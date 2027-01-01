@@ -76,12 +76,63 @@ int fourth = TWICE(LIMIT) + TWICE;
         ("main.c", "first = |ROW(1)", "#define |ROW(a) (a)\n"),
         ("main.c", "second = |ROW(2)", "#define |ROW(a) (a + 1)"),
         ("main.c", "inside = |SIZE", "#define |SIZE 4"),
-        ("main.c", "third = |SIZE", "~#define |SIZE 4"),
+        // Each build has one of them, and the usual one has the last.
+        ("main.c", "third = |SIZE", "#define |SIZE 4"),
         ("main.c", "|TWICE(LIMIT)", "#define |TWICE(a)"),
         // Without brackets it is the variable, and nobody here includes the other file.
         ("main.c", "+ |TWICE;", "extern int |TWICE"),
         ("main.c", "TWICE(|LIMIT)", ", |LIMIT = 3"),
         ("main.c", "#undef |ROW", "#define |ROW(a) (a)\n"),
+    ]);
+}
+
+/// Definitions of which each build reads one are one macro. Two that a build can read one after the other are not.
+#[test]
+fn a_macro_can_have_a_definition_for_each_build() {
+    let kit = "#ifdef KIT_T
+#undef KIT_T
+#endif
+#if defined KIT_WIDE
+#define KIT_T(by) L##by
+#else
+#define KIT_T(by) by
+#endif
+#if KIT_LARGE
+#define KIT_SIZE 8
+#elif KIT_SMALL
+#define KIT_SIZE 2
+#endif
+#ifndef KIT_ROWS
+#define KIT_ROWS 1
+#endif
+#ifndef KIT_ROWS
+#define KIT_ROWS 2
+#endif
+#if KIT_LARGE
+#define KIT_TWICE 8
+#endif
+#if KIT_SMALL
+#define KIT_TWICE 2
+#endif
+#if KIT_LARGE
+#define KIT_GONE 8
+#else
+#define KIT_GONE 2
+#endif
+int gone = KIT_GONE;
+#undef KIT_GONE
+#define KIT_GONE 3
+";
+    let main = "#include \"kit.h\"\nint use(void) { return KIT_T(1) + KIT_SIZE + KIT_ROWS + KIT_TWICE + KIT_GONE; }\n";
+    check(&[("kit.h", kit), ("main.c", main)], &[
+        ("main.c", "|KIT_T(1)", "KIT_T(by) L##by\n#else\n#define |KIT_T"),
+        ("kit.h", "#ifdef |KIT_T", "KIT_T(by) L##by\n#else\n#define |KIT_T"),
+        // No text says which of the two the usual build has.
+        ("main.c", "+ |KIT_SIZE", "#define |KIT_SIZE 8"),
+        ("main.c", "+ |KIT_ROWS", "#define |KIT_ROWS 1"),
+        ("main.c", "+ |KIT_TWICE", "~#define |KIT_TWICE 8"),
+        ("kit.h", "gone = |KIT_GONE", "#define |KIT_GONE 8"),
+        ("main.c", "+ |KIT_GONE", "#define |KIT_GONE 3"),
     ]);
 }
 

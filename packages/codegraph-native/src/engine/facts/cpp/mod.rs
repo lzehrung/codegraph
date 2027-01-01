@@ -164,11 +164,14 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let (this, owner, opened, entered, friend_of, defined) = Default::default();
     let state = State { is_plain: is_c, ..State::default() };
     let condition = None;
-    let mut cpp = Cpp { b: builder, is_c, macros, built_in: HashMap::new(), values: HashMap::new(), this, owner, state, opened, entered, friend_of, condition, defined, given: HashSet::new(), spaces: Vec::new(), hidden: Vec::new(), joined: Vec::new(), labels: HashSet::new(), heads: Vec::new(), asked: String::new(), is_concept: false, bound: None, module: None, is_broken: false, done: 0, is_condition: false };
+    let mut cpp = Cpp { b: builder, is_c, macros, built_in: HashMap::new(), values: HashMap::new(), this, owner, state, opened, entered, friend_of, condition, defined, arms: Vec::new(), given: HashSet::new(), spaces: Vec::new(), hidden: Vec::new(), joined: Vec::new(), labels: HashSet::new(), heads: Vec::new(), asked: String::new(), is_concept: false, bound: None, module: None, is_broken: false, done: 0, is_condition: false };
     if root.is_error() {
         cpp.broken(root);
     } else {
         cpp.children(root);
+    }
+    for (name, all) in std::mem::take(&mut cpp.defined) {
+        cpp.join_arms(name, &all);
     }
     let joined = std::mem::take(&mut cpp.joined);
     let facts = &mut cpp.b.facts;
@@ -245,6 +248,33 @@ pub(crate) const TURNS: &str = "operator ()";
 pub(crate) const POINTEE: Part = Part::Key;
 pub(crate) const ARROW: Part = Part::Rest;
 
+/// An arm of an `#if` around a place.
+#[derive(Clone, Copy)]
+struct Arm {
+    /// Where the `#if` starts, and the number of the arm.
+    chain: u32,
+    nth: u32,
+    /// The macro that nothing may have defined for the arm to be read: `#ifndef KIT_SIZE`.
+    free: Option<Name>,
+}
+
+/// A `#define` that still counts.
+struct Defined {
+    decl: DeclId,
+    arms: Vec<Arm>,
+}
+
+impl Defined {
+    /// Whether no build reads this one and a later one.
+    fn excludes(&self, later: &Self, name: Name) -> bool {
+        let is_apart = |arm: &Arm| later.arms.iter().any(|other| other.chain == arm.chain && other.nth != arm.nth);
+        later.arms.iter().any(|arm| arm.free == Some(name)) || self.arms.iter().any(is_apart)
+    }
+}
+
+/// How many definitions of one macro are compared with each other.
+const MOST_DEFINED: usize = 16;
+
 struct Cpp<'b, 's> {
     b: &'b mut Builder<'s>,
     is_c: bool,
@@ -283,7 +313,8 @@ struct Cpp<'b, 's> {
     /// The names that a structured binding has declared and that wait for its value, by their numbers.
     bound: Option<Range<usize>>,
     /// The macros that the file has defined so far.
-    defined: HashMap<Name, Vec<DeclId>>,
+    defined: HashMap<Name, Vec<Defined>>,
+    arms: Vec<Arm>,
     /// The module that the file belongs to.
     module: Option<String>,
     /// Whether the current place is in text that the parser gave up on.
@@ -606,7 +637,8 @@ impl Cpp<'_, '_> {
         let decl = self.b.declare_in(name, kind, self.marks(), holder, MACROS);
         // No scope binds a macro, so this place is free to say how far it certainly counts.
         self.b.facts.decls[decl].visible_from = self.state.until.unwrap_or(u32::MAX);
-        self.defined.entry(Name::new(self.b.text(name))).or_default().push(decl);
+        let own = Defined { decl, arms: self.arms.clone() };
+        self.defined.entry(Name::new(self.b.text(name))).or_default().push(own);
         let taken: Vec<_> = parameters.into_iter().flat_map(parts).map(|part| self.b.text(part).to_string()).collect();
         let body = node.child_by_field_name("value").map_or(String::new(), |value| self.b.text(value).to_string());
         if !taken.is_empty() && body.contains("##") && words_of(&body).any(|word| ["class", "struct", "typedef", "using"].contains(&&body[word])) {
@@ -754,13 +786,26 @@ impl Cpp<'_, '_> {
     }
 
     fn undefine(&mut self, name: &str, end: u32) {
-        for decl in self.defined.remove(&Name::new(name)).unwrap_or_default() {
+        let all = self.defined.remove(&Name::new(name)).unwrap_or_default();
+        self.join_arms(Name::new(name), &all);
+        for Defined { decl, .. } in all {
             let decl = &mut self.b.facts.decls[decl];
             let is_same_arm = self.state.until.is_none_or(|until| decl.visible_from == until);
             if is_same_arm {
-                decl.visible_from = decl.visible_from.min(end);
+                decl.visible_from = end;
             }
             decl.flags |= if is_same_arm { marks::UNDONE } else { marks::CHOSEN };
+        }
+    }
+
+    /// Definitions of a macro of which each build reads one are one thing.
+    fn join_arms(&mut self, name: Name, all: &[Defined]) {
+        let kind = |own: &Defined| self.b.facts.decls[own.decl].kind;
+        let mut pairs = (1..all.len()).flat_map(|later| all[..later].iter().map(move |own| (own, later)));
+        let is_one = (2..=MOST_DEFINED).contains(&all.len())
+            && pairs.all(|(own, later)| kind(own) == kind(&all[later]) && own.excludes(&all[later], name));
+        for own in all.iter().filter(|_| is_one) {
+            self.b.facts.decls[own.decl].flags |= Flags::VARIANT;
         }
     }
 
@@ -796,6 +841,18 @@ impl Cpp<'_, '_> {
         let written = condition.map(|condition| Condition::Is(self.b.text(condition).into()));
         let written = if is_not { written.map(|written| Condition::Not(vec![written])) } else { written };
         let outside = self.condition.clone();
+        // `#ifndef KIT_SIZE`, `#if !defined(KIT_SIZE)`, and what stands behind the `#else` of an `#ifdef KIT_SIZE`.
+        let is_free = |node: Node| node.kind() == "unary_expression" && has_word(node, "!");
+        let asked = name.or(condition.filter(|node| is_free(*node)).and_then(|node| node.child_by_field_name("argument")).and_then(first_part));
+        let asked = asked.filter(|asked| asked.kind() == "identifier").map(|asked| Name::new(self.b.text(asked)));
+        let is_asked_free = name.is_none() || is_not;
+        let is_first = !node.kind().starts_with("preproc_elif");
+        if is_first {
+            self.arms.push(Arm { chain: self.b.span(node).start, nth: 0, free: None });
+        }
+        if let Some(arm) = self.arms.last_mut() {
+            arm.free = asked.filter(|_| is_asked_free);
+        }
         self.stands_under(self.b.span(node).start, written.clone());
         if !is_linkage {
             let end = node.child_by_field_name("alternative").map_or(self.b.span(node).end, |next| self.b.span(next).start);
@@ -814,6 +871,9 @@ impl Cpp<'_, '_> {
                 let (is_unusual, until) = (around.is_unusual || holds == Some(true), Some(self.b.span(part).end));
                 self.state = State { is_chosen: around.is_chosen || !is_in(false), is_unusual, until, since: self.b.span(part).start, ..around };
             }
+            if let Some(arm) = self.arms.last_mut() {
+                (arm.nth, arm.free) = (arm.nth + 1, asked.filter(|_| !is_asked_free));
+            }
             if part.kind() == "preproc_else" {
                 let other = match &written {
                     Some(Condition::Not(each)) => each.first().cloned(),
@@ -827,6 +887,9 @@ impl Cpp<'_, '_> {
         }
         self.stands_under(self.b.span(node).end, outside);
         self.state = around;
+        if is_first {
+            self.arms.pop();
+        }
     }
 
     /// Takes note of the condition that is in force from a place on.
@@ -838,7 +901,7 @@ impl Cpp<'_, '_> {
     /// Whether the usual build has a macro at the current place, as far as the file itself says.
     fn is_defined(&self, name: Node) -> Option<bool> {
         let name = self.b.text(name);
-        let is_usual = |own: &DeclId| !marks::unusual(self.b.facts.decls[*own].flags);
+        let is_usual = |own: &Defined| !marks::unusual(self.b.facts.decls[own.decl].flags);
         let is_own = || self.defined.get(&Name::new(name)).is_some_and(|all| all.iter().any(is_usual));
         // Some builds check their assertions, and others do not.
         (name != "NDEBUG").then(|| is_predefined(name, self.is_c) || is_own())

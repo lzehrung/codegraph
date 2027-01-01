@@ -53,6 +53,9 @@ pub(crate) fn unproven(generation: &Generation, facts: &FileFacts, decl: &Decl) 
         // `namespace std { template <> struct hash<Row> {}; }`
         _ if decl.container == of_values(path_of(ROOT_PATH, Name::new("std"))) => Some(DoubtKind::Outside),
         _ if is_local => None,
+        // A build or a header from outside can have the macro, and the text asks for it: `#ifndef KIT_SIZE`.
+        _ if decl.container == MACROS && is_asked_for(facts, decl) => Some(DoubtKind::Configured),
+        _ if decl.container == MACROS && decl.flags.has(Flags::VARIANT) => None,
         // Nobody looks for a value of the object itself: `row.size` with `int size;` is only what the code writes.
         _ if decl.kind == DeclKind::Variable && !decl.flags.has(Flags::STATIC) && decl.flags.has(Flags::MEMBER) => None,
         _ if decl.flags.has(Flags::MEMBER) && is_one_of(OF_MEMBERS) => Some(DoubtKind::Framework),
@@ -63,6 +66,14 @@ pub(crate) fn unproven(generation: &Generation, facts: &FileFacts, decl: &Decl) 
         _ if marks::chosen(decl.flags) => Some(DoubtKind::Linked),
         _ => None,
     }
+}
+
+/// Whether a directive names a macro before the file defines it.
+fn is_asked_for(facts: &FileFacts, decl: &Decl) -> bool {
+    let all = facts.decls.iter().filter(|(_, each)| each.container == MACROS && each.name == decl.name);
+    let first = all.map(|(_, each)| each.span.start).min();
+    let is_directive = |each: &Use| matches!(each.place, Place::Member(of) if facts.terms[of] == Term::Space(MACROS));
+    facts.uses.iter().any(|(_, each)| each.name == decl.name && Some(each.span.start) < first && is_directive(each))
 }
 
 /// Whether a namespace can have a part that no file shows: one that a macro opens, or one of a library whose header a file
@@ -98,6 +109,9 @@ pub(crate) fn related(generation: &Generation, targets: &[Declared], new_name: O
     if own.kind == DeclKind::Namespace && !own.flags.has(Flags::ALIAS) && has_far_part(generation, name) {
         found.obstacles.push(Doubt { kind: DoubtKind::Linked, file: targets[0].file, at: facts.declaring_use(targets[0].decl) });
     }
+    // No static function takes the place of another one.
+    let is_static = own.kind == DeclKind::Function && targets.iter().filter_map(known).any(|(_, decl)| decl.flags.has(Flags::STATIC));
+    found.obstacles.retain(|each| !is_static || each.kind != DoubtKind::Outside);
     let mut bodies = Related::default();
     for member in &found.members {
         let others = same(generation, *member);

@@ -222,3 +222,13 @@ int places() { return OF(Left, wide) + PORT(port, _tx); }
     assert_eq!(listed(&files, "kit.h", "|tall"), "");
     assert!(listed(&files, "kit.h", "|port_tx").contains("main.cpp:5:45"));
 }
+
+/// No file can see two classes of one name, so a macro hides the namespace of one of them.
+#[test]
+fn a_class_behind_a_macro_is_not_the_one_of_another_file() {
+    let kit = "#define KIT_BEGIN namespace kit {\n#define KIT_END }\nKIT_BEGIN\nclass Facet { public: virtual int put(int by); int size(); };\nKIT_END\n";
+    let main = "#include \"kit.h\"\nclass Facet : public kit::Facet { public: int put(int by) override; };\nint Facet::put(int by) { return by; }\n";
+    let files = [("kit.h", kit), ("main.cpp", main)];
+    assert!(listed(&files, "kit.h", "|put").contains("Linked"));
+    assert!(listed(&files, "main.cpp", "|put").contains("Linked"));
+}

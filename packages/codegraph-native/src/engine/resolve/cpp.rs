@@ -805,13 +805,20 @@ impl<'g> Resolver<'g> {
     /// Whether a use stands in the arm of an `#if` that a declaration of the same file stands in, something in there, or
     /// another arm with the same condition.
     fn is_inside(&self, ask: &Ask, found: &Found) -> bool {
+        let start = ask.id.map(|id| self.facts.uses[id].span.start);
+        let own = self.own_start(found).and_then(|_| self.facts.decl_with_stable(found.symbol.stable));
+        own.zip(start).is_some_and(|(own, start)| start < self.facts.decls[own].visible_from) || self.is_under(ask, found)
+    }
+
+    /// Whether the conditions around a declaration of the file hold at the place that asks as well.
+    fn is_under(&self, ask: &Ask, found: &Found) -> bool {
         let own = Some(found.symbol.stable).filter(|_| found.symbol.file == self.file);
         let own = own.and_then(|own| self.facts.decl_with_stable(own)).zip(ask.id);
         own.is_some_and(|(own, id)| {
             let (own, each) = (&self.facts.decls[own], &self.facts.uses[id]);
             let around = self.facts.conditions_at((each.scope, each.span.start));
             let needed = self.facts.conditions_at((own.scope, own.span.start));
-            each.span.start < own.visible_from || !needed.is_empty() && needed.iter().all(|condition| around.contains(condition))
+            !needed.is_empty() && needed.iter().all(|condition| around.contains(condition))
         })
     }
 
@@ -937,6 +944,7 @@ impl<'g> Resolver<'g> {
     /// The macro that a name stands for, and whether nothing else can. `is_only` says that nothing but a macro can stand
     /// there.
     fn cpp_macro(&self, ask: &Ask, is_only: bool) -> Option<(Resolution, bool)> {
+        let is_here = |each: &Found| each.symbol.file == self.file;
         let key = ThingKey::new(self.unit, self.file, MACROS);
         let mut found = self.reader.members(key, Meaning::VALUE, ask.name).found;
         if found.is_empty() {
@@ -955,13 +963,25 @@ impl<'g> Resolver<'g> {
             file if file == self.file => own(each).is_none_or(|start| start < at),
             file => self.cpp_start(file).is_none_or(|start| start < at),
         };
+        // `#ifndef KIT_SIZE` in front of the definitions, if no other file has one.
+        let is_asked = is_only && found.iter().all(is_here);
+        let ahead: Vec<_> = found.iter().filter(|each| is_asked && own(each).is_some_and(|start| start > at)).copied().collect();
         found.retain(|each| is_used(each) && self.cpp_sees(each.symbol.file) && is_before(each) && !is_over(each));
+        if let Some(next) = ahead.iter().min_by_key(|each| own(each)).filter(|_| found.is_empty()) {
+            let run: Vec<_> = ahead.iter().filter(|each| is_one_macro((each.flags, until(each)), (next.flags, until(next)))).copied().collect();
+            return Some((self.cpp_of_arms(&run).unwrap_or(Resolution::Target(next.symbol)), true));
+        }
         // The last definition in the file itself takes the place of all before it, up to the end of its arm of an `#if`.
-        let last = found.iter().filter(|each| own(each).is_some()).max_by_key(|each| own(each)).copied();
-        if let Some(last) = last.filter(|last| until(last).is_some_and(|until| until > at)) {
+        let last = found.iter().filter(|each| is_here(each)).max_by_key(|each| own(each)).copied();
+        let is_in_arm = |last: &Found| !marks::undone(last.flags) || !marks::chosen(last.flags) || self.is_under(ask, last);
+        if let Some(last) = last.filter(|last| until(last).is_some_and(|until| until > at) && is_in_arm(last)) {
             return Some((Resolution::Target(last.symbol), true));
         }
         let is_macro_like = |ask: &Ask| ask.id.is_some_and(|id| is_loud(self.facts.text(self.facts.uses[id].name)));
+        let is_sure = is_only || is_macro_like(ask) || found.iter().any(|each| !marks::chosen(each.flags));
+        if let Some(all) = self.cpp_of_arms(&found).filter(|_| is_sure) {
+            return Some((all, true));
+        }
         match found[..] {
             [] => None,
             [only] if !is_only && marks::unusual(only.flags) && !self.reader.is_trusting => {
@@ -978,6 +998,21 @@ impl<'g> Resolver<'g> {
             }
             _ => Some((self.at_most(found.iter().map(|each| each.symbol), Reason::BuildVariants), true)),
         }
+    }
+
+    /// The definitions of a macro of which each build reads one, first that of the usual build.
+    fn cpp_of_arms(&self, all: &[Found]) -> Option<Resolution> {
+        let is_one = |each: &Found| each.flags.has(Flags::VARIANT) && each.symbol.file == all[0].symbol.file;
+        if all.len() < 2 || !all.iter().all(is_one) {
+            return None;
+        }
+        let usual = usual_arm(all.iter().map(|each| each.flags));
+        if self.reader.is_trusting {
+            return Some(Resolution::Target(all[usual].symbol));
+        }
+        let others = all.iter().enumerate().filter(|(at, _)| *at != usual).map(|(_, each)| each);
+        let targets = std::iter::once(&all[usual]).chain(others).map(|each| Target::Declaration(each.symbol)).collect();
+        Some(Resolution::Several(self.set(Set { targets, rest: None, is_one: true })))
     }
 
     /// What the name of a declaration means, which can be a macro.
@@ -1008,7 +1043,7 @@ impl<'g> Resolver<'g> {
         }
         self.memory.cpp.joining.borrow_mut().insert((name, nth), false);
         let ask = Ask { file: self.file, id, name, usage: Usage::Call(None), scope: None };
-        let found = self.cpp_macro(&ask, false).map(|(found, _)| self.sets_of(found)).unwrap_or_default();
+        let found = self.cpp_macro(&ask, false).map(|(found, _)| self.parted([self.as_shared(found)].into_iter()).0).unwrap_or_default();
         let joins = |term: Written<'g>| match term.term() {
             // It can also make a string of it, which means nothing here.
             Term::OneOf(others) => term.list(others).any(|other| {
@@ -1126,6 +1161,17 @@ impl<'g> Resolver<'g> {
 /// Whether two declarations of a name in one place are one thing. In C the parameters do not tell functions apart.
 fn is_one(one: &Found, other: &Found) -> bool {
     one.ty == other.ty || is_function(one) && is_function(other) && (marks::plain(one.flags) || marks::plain(other.flags))
+}
+
+/// Which of the definitions in the arms of an `#if` the usual build reads, as far as the text says so.
+pub(crate) fn usual_arm(mut all: impl Iterator<Item = Properties>) -> usize {
+    all.position(|flags| !marks::unusual(flags)).unwrap_or_default()
+}
+
+/// Whether two definitions of a macro in one file, each with the place up to which it counts, are one thing.
+pub(crate) fn is_one_macro((one, until): (Properties, Option<u32>), (other, end): (Properties, Option<u32>)) -> bool {
+    let is_undone = marks::undone(one);
+    one.has(Flags::VARIANT) && other.has(Flags::VARIANT) && is_undone == marks::undone(other) && (!is_undone || until == end)
 }
 
 /// Whether only a block says that there is such a thing. See [`marks::FRIEND`].

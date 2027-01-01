@@ -13,7 +13,7 @@ use crate::engine::facts::{Decl, DeclId, DeclKind, FileFacts, Flags, ImportKind,
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
-use crate::engine::resolve::cpp::{included, is_source};
+use crate::engine::resolve::cpp::{included, is_one_macro, is_source, usual_arm};
 use crate::engine::resolve::{Reason, Resolution};
 use crate::engine::tables::{FileId, Found, Reader, Symbol, ThingKey};
 use crate::engine::work::{count, Work};
@@ -84,12 +84,18 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
     let stray = strays.iter().find(|(_, each, is_lost)| *is_lost || is_member && (is_homeless(own) || is_homeless(each)));
     found.doubts.extend(stray.map(|(at, ..)| doubt(DoubtKind::Linked, *at)));
     if is_macro {
-        // Each `#define` is one of its own, which counts up to the next.
-        all.retain(|(each, _)| *each == target);
+        // Each `#define` is one of its own, which counts up to the next, unless each build reads one of them.
+        let run = |each: &Decl| (each.flags, Some(each.visible_from));
+        all.retain(|(at, each)| *at == target || is_one_macro(run(each), run(own)));
     }
-    let groups = if own.kind == DeclKind::Namespace { vec![0; all.len()] } else { together(generation, &all, &files) };
+    let groups = if is_macro || own.kind == DeclKind::Namespace { vec![0; all.len()] } else { together(generation, &all, &files) };
     let is_own = |each: &Declared| each.file == target.file && at_token.contains(&each.decl);
     let of_target: Vec<_> = all.iter().zip(&groups).filter(|((each, _), _)| is_own(each)).map(|(_, group)| *group).collect();
+    // No file can see two classes of one name, so one of them is in a namespace that a macro opens: nothing says which.
+    let is_home = |each: &Decl| !marks::outside(each.flags) && (each.flags.has(Flags::MEMBER) || is_type(each.kind) && !marks::bodiless(each.flags));
+    let in_class: Vec<_> = all.iter().zip(&groups).filter(|((_, each), group)| of_target.contains(group) && is_home(each)).map(|((at, _), _)| *at).collect();
+    let other = in_class.iter().find(|at| at.file != in_class[0].file);
+    found.doubts.extend(other.map(|at| doubt(DoubtKind::Linked, *at)));
     let has_body = |group: usize| all.iter().zip(&groups).any(|((_, each), own)| *own == group && !marks::bodiless(each.flags));
     // `extern "C"` and a function of C++ with the same parameters are two.
     let is_plain = |group: usize| all.iter().zip(&groups).any(|((_, each), own)| *own == group && marks::plain(each.flags));
@@ -151,6 +157,15 @@ pub(crate) fn announcements(generation: &Generation, file: FileId) -> Vec<(Decla
     // All of one name, each kind and each list of parameters apart.
     let mut known: HashMap<(u64, Name, bool), HashMap<ThingKey, Vec<Found>>> = HashMap::new();
     let mut joined = Vec::new();
+    let mut macros: HashMap<(Name, Option<u32>), Vec<DeclId>> = HashMap::new();
+    for (decl, own) in facts.decls.iter().filter(|(_, own)| own.container == MACROS && own.flags.has(Flags::VARIANT)) {
+        macros.entry((facts.name(own.name), marks::undone(own.flags).then_some(own.visible_from))).or_default().push(decl);
+    }
+    for all in macros.into_values() {
+        let usual = usual_arm(all.iter().map(|decl| facts.decls[*decl].flags));
+        let one = Declared { file, decl: all[usual] };
+        joined.extend(all.iter().filter(|decl| **decl != one.decl).map(|decl| (Declared { file, decl: *decl }, one)));
+    }
     for (decl, own) in facts.decls.iter() {
         let is_other = own.container == MACROS || matches!(own.kind, DeclKind::Label | DeclKind::Namespace);
         if is_other || own.flags.has(Flags::LOCAL) || own.flags.has(Flags::ALIAS) || marks::bodiless(own.flags) {

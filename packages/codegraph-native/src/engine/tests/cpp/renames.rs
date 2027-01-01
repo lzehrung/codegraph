@@ -92,6 +92,36 @@ KIT_MAKE(deep);
     assert_eq!(renamed(&files, "main.c", ", |high", "other"), "main.c:3:63 high");
 }
 
+/// A macro with a definition for each build takes a new name in all of them. A build can give it from outside if the text asks.
+#[test]
+fn a_macro_of_each_build_is_renamed_as_one() {
+    let kit = "#if KIT_LARGE
+#define KIT_ROWS 8
+#else
+#define KIT_ROWS 2
+#endif
+#ifndef KIT_SIZE
+#define KIT_SIZE 8
+#endif
+";
+    let main = "#include \"kit.h\"\nint use(void) { return KIT_ROWS + KIT_SIZE; }\n#ifdef KIT_ROWS\n#undef KIT_ROWS\n#endif\n";
+    let files = [("kit.h", kit), ("main.c", main)];
+    for quote in ["|KIT_ROWS 8", "|KIT_ROWS 2"] {
+        let other = if quote.ends_with('8') { "+ kit.h:4:9 KIT_ROWS" } else { "+ kit.h:2:9 KIT_ROWS" };
+        let uses = "main.c:2:24 KIT_ROWS, main.c:3:8 KIT_ROWS, main.c:4:8 KIT_ROWS";
+        assert_eq!(renamed(&files, "kit.h", quote, "KIT_LINES"), format!("{uses}, {other}"));
+    }
+    let asked = renamed(&files, "kit.h", "|KIT_SIZE 8", "KIT_WIDTH");
+    assert!(asked.starts_with("kit.h:6:9 KIT_SIZE, main.c:2:35 KIT_SIZE, Configured"), "{asked}");
+}
+
+#[test]
+fn a_static_function_overrides_nothing() {
+    let kit = "#include <exception>\nclass Error : public std::exception { public: static int make(); private: int code(); };\n";
+    assert_eq!(renamed(&[("kit.h", kit)], "kit.h", "|make", "other"), "");
+    assert!(renamed(&[("kit.h", kit)], "kit.h", "|code", "other").contains("Outside"));
+}
+
 #[test]
 fn a_call_in_a_template_can_mean_another_function_later() {
     let main = "int show(long by);
