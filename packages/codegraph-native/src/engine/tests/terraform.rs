@@ -427,6 +427,95 @@ module \"map\" {
     }
 }
 
+#[test]
+fn a_directory_supplies_only_files_of_the_importers_family() {
+    let main = "module \"net\" {\n  source = \"./net\"\n  size = 1\n}\noutput \"endpoint\" { value = module.net.size }\n";
+    let go = "package main\nimport \"example.com/net\"\nfunc run() { net.Endpoint() }\n";
+    let values = "size = 2\n";
+    let now = Fixture::new(&[
+        ("go.mod", "module example.com\n"),
+        ("main.tf", main),
+        ("main.go", go),
+        ("net/client.go", "package net\nfunc Endpoint() {}\n"),
+        ("net/outputs.tf", BOX),
+        ("net/extra.tf", "locals { extra = 1 }\n"),
+        ("net/dev.tfvars", values),
+        ("net/client.py", "def Endpoint(): pass\n"),
+        ("net/client.rb", "def Endpoint; end\n"),
+        ("net/client.cpp", "void Endpoint() {}\n"),
+        ("net/client.zig", "pub fn Endpoint() void {}\n"),
+    ]).now();
+    assert_eq!(ask(&now, "main.tf", main, "  |size ="), ["net/outputs.tf:1:11 size"]);
+    assert_eq!(ask(&now, "main.tf", main, "module.net.|size"), ["net/outputs.tf:2:9 size"]);
+    assert_eq!(ask(&now, "main.go", go, "net.|Endpoint"), ["net/client.go:2:6 Endpoint"]);
+    assert_eq!(keys("net/dev.tfvars", values, &[("net/client.go", "package net\n"), ("net/outputs.tf", BOX)]),
+        ["1:1 size = one of net/outputs.tf:1:11 size"]);
+    let targets = |path: &str| {
+        use crate::engine::resolve::ImportTarget;
+        let file = file_id(&now, path);
+        let import = now.facts(file).unwrap().imports.ids().next().unwrap();
+        let imports = now.imports(file).unwrap();
+        let mut paths: Vec<_> = imports.targets_of(import).map(|target| match target {
+            ImportTarget::File(file) => now.file(file).path.as_ref(),
+            other => panic!("unexpected import target {other:?}"),
+        }).collect();
+        paths.sort_unstable();
+        paths
+    };
+    assert_eq!(targets("main.go"), ["/p/net/client.go"]);
+    assert_eq!(targets("main.tf"), ["/p/net/extra.tf", "/p/net/outputs.tf"]);
+}
+
+#[test]
+fn an_index_can_name_an_output_after_selecting_an_instance() {
+    let calls = "module \"list\" {\n  source = \"./box\"\n  count = 1\n}\n\
+                 module \"map\" {\n  source = \"./box\"\n  for_each = { prod = 1 }\n}\n";
+    let box_tf = "output \"size\" { value = { inside = 1 } }\noutput \"far\" { value = 2 }\n";
+    let main = "output \"all\" {\n  value = [module.list[*][\"size\"], module.map.prod[\"size\"], module.list[0].size[\"inside\"]]\n}\n";
+    let project = Fixture::new(&[("calls.tf", calls), ("box/main.tf", box_tf), ("main.tf", main)]);
+    let now = project.now();
+    for quote in ["[*][\"|size", ".prod[\"|size"] {
+        assert_eq!(ask(&now, "main.tf", main, quote), ["box/main.tf:1:9 size"]);
+    }
+    assert_eq!(ask(&now, "main.tf", main, "size[\"|inside"), ["External"]);
+    let target = declared_in(&now, "box/main.tf", box_tf, "\"|size");
+    let rename = rename_references(&now, target, "width", 1);
+    assert!(rename.is_complete() && rename.obstacles.is_empty());
+    assert_eq!(rename.sites.len(), 3);
+
+    let computed = "locals { key = \"size\" }\noutput \"all\" { value = module.list[0][local.key] }\n";
+    let now = Fixture::new(&[("calls.tf", calls), ("box/main.tf", box_tf), ("main.tf", computed)]).now();
+    let target = declared_in(&now, "box/main.tf", box_tf, "\"|size");
+    assert!(!rename_references(&now, target, "width", 1).is_complete());
+}
+
+#[test]
+fn depends_on_is_an_address_list_only_as_a_meta_argument() {
+    let main = "variable \"region\" { default = \"west\" }\n\
+                module \"box\" {\n  source = \"./box\"\n  size = 1\n}\n\
+                locals {\n  depends_on = module.box.far\n  key = { depends_on = \"var.region\" }\n}\n\
+                output \"part\" {\n  value = [var.region, local.key]\n  depends_on = [\"module.box\"]\n}\n";
+    let now = Fixture::new(&[("main.tf", main), ("box/main.tf", BOX)]).now();
+    assert_eq!(ask(&now, "main.tf", main, "depends_on = module.box.|far"), ["box/main.tf:5:9 far"]);
+    assert!(ask(&now, "main.tf", main, "depends_on = \"var.|region").iter().all(|answer| !answer.contains(".tf")));
+    assert_eq!(ask(&now, "main.tf", main, "depends_on = [\"module.|box"), ["main.tf:2:9 box"]);
+}
+
+#[test]
+fn dotfiles_and_editor_backups_cannot_replace_a_module_source() {
+    let main = "module \"box\" { source = \"./box\" }\noutput \"all\" { value = module.box.size }\n";
+    let override_source = "module \"box\" { source = \"./other\" }\n";
+    let mut project = Fixture::new(&[
+        ("main.tf", main),
+        ("box/main.tf", BOX),
+        ("other/main.tf", BOX),
+        (".dev_override.tf", override_source),
+    ]);
+    assert_eq!(ask(&project.now(), "main.tf", main, "module.box.|size"), ["box/main.tf:2:9 size"]);
+    let now = project.edit("dev_override.tf", Some(override_source));
+    assert_eq!(ask(&now, "main.tf", main, "module.box.|size"), ["other/main.tf:2:9 size"]);
+}
+
 /// The keys that give a variable a value, as the place of each and what it means.
 fn keys(path: &str, text: &str, files: &[(&str, &str)]) -> Vec<String> {
     let files: Vec<_> = files.iter().copied().chain([(path, text)]).collect();
@@ -707,8 +796,11 @@ fn a_variable_of_a_loop_hides_the_first_word_of_a_path() {
     assert_eq!(["box_thing", "box_far"].map(|name| obstacles(&text, "for |v", name)), [&hidden[..], &none]);
     let body = "    for_each = box_far.all\n    iterator = each_one\n    content {\n      a = [each_one.value, box_thing.main.id]\n    }\n";
     let block = format!("resource \"box\" \"a\" {{\n  dynamic \"part\" {{\n{body}  }}\n}}\n");
-    let found = ["box_thing", "box_far", "var", "one"].map(|name| obstacles(&block, "= |each_one", name));
-    assert_eq!(found, [&hidden[..], &none, &["Reserved"], &none]);
+    let found = ["box_thing", "box_far", "var", "for", "one"].map(|name| obstacles(&block, "= |each_one", name));
+    assert_eq!(found, [&hidden[..], &none, &["Reserved"], &["Reserved"], &none]);
+    let input = "variable \"size\" { default = 1 }\noutput \"all\" { value = var.size }\n";
+    assert_eq!(obstacles(input, "\"|size", "locals"), ["Reserved"]);
+    assert!(obstacles(input, "\"|size", "width").is_empty());
 }
 
 /// The list of a `dynamic` block is worked out outside of it, and its labels inside.
@@ -718,8 +810,12 @@ fn a_dynamic_block_sees_its_variable_in_its_labels() {
         format!("resource \"box\" \"key\" {{}}\nresource \"far\" \"a\" {{\n  dynamic \"box\" {{\n    for_each = [box.key]\n{iterator}    \
                  labels = [box.key, box.value]\n    content {{\n      size = box.key\n    }}\n  }}\n}}\n")
     };
-    for (iterator, declared) in [("", "main.tf:3:12 box"), ("    iterator = box\n", "main.tf:5:16 box")] {
-        let text = block(iterator);
+    let late = block("").replace("    }\n  }\n", "    }\n    iterator = box\n  }\n");
+    for (text, declared) in [
+        (block(""), "main.tf:3:12 box"),
+        (block("    iterator = box\n"), "main.tf:5:16 box"),
+        (late, "main.tf:9:16 box"),
+    ] {
         let now = Fixture::new(&[("main.tf", &text)]).now();
         assert_eq!(ask(&now, "main.tf", &text, "= [box.|key]"), ["main.tf:1:17 key"]);
         for quote in ["labels = [|box.key", "size = |box.key"] {

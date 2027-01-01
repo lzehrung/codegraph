@@ -69,7 +69,11 @@ fn keys(source: &str, is_terragrunt: bool) -> Option<Vec<Range<usize>>> {
 /// and `{ (var.key) = 1 }`.
 fn object_keys<'t>(value: Node<'t>) -> Option<Vec<Range<usize>>> {
     let only = |node: Node<'t>| first_part(node).filter(|_| parts(node).count() == 1).map(|node| (node.kind(), node.byte_range()));
-    let inside = |node: &Node<'t>| matches!(node.kind(), "expression" | "collection_value").then(|| first_part(*node)).flatten();
+    let inside = |node: &Node<'t>| {
+        let is_wrapper = matches!(node.kind(), "expression" | "collection_value");
+        let mut children = parts(*node);
+        children.next().filter(|_| is_wrapper && children.next().is_none())
+    };
     let object = std::iter::successors(Some(value), inside).find(|node| node.kind() == "object")?;
     let elements = parts(object).filter(|part| part.kind() == "object_elem");
     let keys = elements.map(|element| first_part(element).and_then(only));

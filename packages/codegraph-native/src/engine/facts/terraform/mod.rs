@@ -124,15 +124,16 @@ pub(crate) const CHECKED_DATA: &str = "data.";
 /// Stands for each output of a module that is a value as a whole, as in `value = module.net`.
 pub(crate) const ANY_OUTPUT: &str = "output.";
 
-/// The words that mean something where a path can start, besides the types of resources. A variable of `for` can have such a
-/// name and then hides that.
-pub(crate) const ROOTS: [&str; 15] = [
+/// Words that already have a meaning at the start of an expression, besides resource types. `for` can also turn the
+/// first element of a collection into the start of a comprehension.
+pub(crate) const ROOTS: [&str; 16] = [
     "action",
     "count",
     "data",
     "each",
     "ephemeral",
     "false",
+    "for",
     "local",
     "module",
     "null",
@@ -145,12 +146,18 @@ pub(crate) const ROOTS: [&str; 15] = [
 ];
 
 /// What a module call says to Terraform. Every other argument is a variable of the module.
-pub(crate) const OF_CALL: [&str; 7] = ["count", "depends_on", "for_each", "lifecycle", "providers", "source", "version"];
+pub(crate) const OF_CALL: [&str; 8] =
+    ["count", "depends_on", "for_each", "lifecycle", "locals", "providers", "source", "version"];
 
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
+    // Terraform ignores hidden files, editor backups, and autosaves.
+    let name = builder.path.rsplit('/').next().unwrap_or(builder.path);
+    if name.starts_with('.') || name.ends_with('~') || (name.starts_with('#') && name.ends_with('#')) {
+        return;
+    }
     // All files of a folder belong together, and none says so.
     builder.facts.package = Some(builder.name(""));
-    Terraform { b: builder, around: Around::Top, paths: Paths::Values }.node(root);
+    Terraform { b: builder, around: Around::Top, paths: Paths::Values, iterators: Vec::new() }.node(root);
 }
 
 /// Whether a block of the module declares this, and no `for` or `dynamic`.
@@ -213,6 +220,7 @@ enum Around {
     Check,
     /// `from` and `to` are addresses: `moved`, `import`, `removed`.
     Move,
+    Output,
     /// A resource, or whatever else a provider gives.
     Resource,
     Lifecycle,
@@ -244,6 +252,8 @@ struct Terraform<'b, 's> {
     b: &'b mut Builder<'s>,
     around: Around,
     paths: Paths,
+    /// Iterator names in scope whose declarations can still be ahead of the current token.
+    iterators: Vec<&'s str>,
 }
 
 impl<'s> Lowering<'s> for Terraform<'_, 's> {
@@ -295,6 +305,7 @@ impl<'s> Terraform<'_, 's> {
             _ if object.is_some_and(|object| object.is_typed) => Around::Resource,
             (Around::Top, "locals") => Around::Locals,
             (Around::Top, "check") => Around::Check,
+            (Around::Top, "output") => Around::Output,
             (Around::Top, "import" | "moved" | "removed") => Around::Move,
             (Around::Top, "terraform") => Around::Settings,
             (Around::Settings, "required_providers") => Around::Providers,
@@ -401,7 +412,8 @@ impl<'s> Terraform<'_, 's> {
             _ => self.describe(name),
         }
         self.paths = match (self.around, text) {
-            (_, "depends_on") | (Around::Move, "from" | "to") => Paths::Addresses,
+            (Around::Call(_) | Around::Resource | Around::Output, "depends_on")
+            | (Around::Move, "from" | "to") => Paths::Addresses,
             (Around::Resource | Around::Move, "provider")
             | (Around::Call(_), "providers")
             | (Around::Lifecycle, "ignore_changes")
@@ -482,7 +494,7 @@ impl<'s> Terraform<'_, 's> {
         let texts: Vec<_> = steps.iter().map(|step| if let Step::Word(text, _) = step { *text } else { "" }).collect();
         let root = texts.first().copied().unwrap_or_default();
         // What `for` and `dynamic` name comes before everything else.
-        let is_variable = self.b.declaring_scope(root).is_some();
+        let is_variable = self.iterators.contains(&root) || self.b.declaring_scope(root).is_some();
         let is_call = !is_variable && self.paths == Paths::Values && root == "module";
         let objects = match self.paths {
             Paths::Others => Vec::new(),
@@ -497,7 +509,7 @@ impl<'s> Terraform<'_, 's> {
                 Step::Word(text, range) => (text, range),
                 Step::Index(index) => {
                     let part = if index.is_none() { Part::Each } else { Part::Value };
-                    if let (Some(of), Some(index), true, 2) = (last, index, is_call, at) {
+                    if let (Some(of), Some(index), true) = (last, index, is_call) {
                         self.output_in(of, index);
                     }
                     last = last.map(|of| if is_call { self.instance(of, part) } else { of });
@@ -643,23 +655,35 @@ impl<'s> Terraform<'_, 's> {
         } else if is_name(label, self.b.source) {
             self.bind(scope, label, marks::BLOCK.into());
         }
+        let around = std::mem::replace(&mut self.around, Around::Other);
         for part in body.into_iter().flat_map(parts) {
-            match named.filter(|word| part.byte_range().contains(&word.start_byte()) && part.kind() == "attribute") {
-                Some(word) => {
-                    first_part(part).into_iter().for_each(|name| self.describe(name));
-                    self.bind(scope, word, Properties::default());
+            if let Some(name) = first_part(part).filter(|_| part.kind() == "attribute") {
+                match (self.b.text(name), named) {
+                    ("iterator", Some(word)) => {
+                        self.describe(name);
+                        self.bind(scope, word, Properties::default());
+                        continue;
+                    }
+                    // The list is evaluated outside this iterator's scope.
+                    ("for_each", _) => {
+                        self.each([part]);
+                        continue;
+                    }
+                    _ => {}
                 }
-                // Only the list is worked out before the variable has a value. The labels and the content see it.
-                None if first_part(part).is_none_or(|name| self.b.text(name) != "for_each") => {
-                    self.inside(scope, |terraform| {
-                        let around = std::mem::replace(&mut terraform.around, Around::Other);
-                        terraform.each([part]);
-                        terraform.around = around;
-                    });
-                }
-                None => self.each([part]),
             }
+            self.inside(scope, |terraform| {
+                // Treat earlier uses as bare variables without emitting the declaration out of source order.
+                if let Some(word) = named {
+                    terraform.iterators.push(terraform.b.text(word));
+                }
+                terraform.each([part]);
+                if named.is_some() {
+                    terraform.iterators.pop();
+                }
+            });
         }
+        self.around = around;
     }
 
     fn inside(&mut self, scope: ScopeId, read: impl FnOnce(&mut Self)) {
