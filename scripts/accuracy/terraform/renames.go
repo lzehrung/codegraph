@@ -129,8 +129,9 @@ func difference(old, now []string, restore func(string) string) string {
 	return ""
 }
 
-// Of all resources without a provider, Terraform names one, and another one each time.
-var byChance = regexp.MustCompile(`^(Provider configuration not present: To work with )\S+`)
+// Of all resources without a provider, Terraform names one with its provider, and another one each time. So only the kind
+// of the error says something.
+var byChance = regexp.MustCompile(`(?s)^(Provider configuration not present: ).*`)
 
 func (w *world) problems() []string {
 	out := []string{}
