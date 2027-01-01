@@ -37,7 +37,7 @@ use crate::engine::rules::{DeclRole, Rules};
 use crate::engine::text::{LineStarts, Span};
 pub(crate) use builder::{first_part, parts, Builder, EXPORTS_PATH, GLOBAL_PATH, ROOT_PATH, WHOLE};
 pub(crate) use flags::{Flags, Properties};
-pub(crate) use language::{Family, Language, JSON_GRAMMAR, LANGUAGES};
+pub(crate) use language::{Family, Language, DATA, JSON_GRAMMAR, LANGUAGES};
 pub(crate) use lexical::{bound_around, has_parts};
 pub(crate) use lower::{in_other_build, lower, words_of, Beside, LowerError, Mended, Script};
 pub(crate) use shape::{Bound, ImportShape, NameShape, Print, GENERIC};

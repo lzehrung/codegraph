@@ -42,6 +42,15 @@ pub(crate) enum Family {
     Sql,
 }
 
+/// The ends of files without code. Any other file can pass on what the project declares, also one with an end that only
+/// a config of the project knows.
+pub(crate) const DATA: [&str; 40] = [
+    ".avif", ".bmp", ".css", ".csv", ".eot", ".flac", ".gif", ".glsl", ".gql", ".graphql", ".ico", ".jpeg", ".jpg",
+    ".json", ".json5", ".jsonc", ".less", ".md", ".mp3", ".mp4", ".node", ".ogg", ".otf", ".pcss", ".pdf", ".png",
+    ".postcss", ".sass", ".scss", ".sql", ".styl", ".svg", ".toml", ".ttf", ".txt", ".wasm", ".webp", ".woff",
+    ".woff2", ".yaml",
+];
+
 /// The grammar that also reads JSON with comments, by its id.
 pub(crate) const JSON_GRAMMAR: &str = "js";
 
