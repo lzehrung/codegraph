@@ -557,7 +557,7 @@ fn add_uses(facts: &mut FileFacts, open: Vec<Open>) {
         add(facts, each);
     }
     for term in facts.terms.as_mut_slice() {
-        if let Term::Name(id) = term {
+        if let Term::Name(id) | Term::After { call: id, .. } = term {
             *id = moved[id.index()];
         }
     }
