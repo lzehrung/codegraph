@@ -1,8 +1,8 @@
 {
   "schemaVersion": 3,
   "source": "tests/languages/*.test.ts via vitest",
-  "numTotalTests": 1904,
-  "numFailedTests": 0,
+  "numTotalTests": 1908,
+  "numFailedTests": 9,
   "languages": [
     {
       "language": "AsciiDoc",
@@ -317,11 +317,11 @@
       "files": [
         "tests/languages/zig.test.ts"
       ],
-      "tests": 18,
-      "passed": 18,
-      "failed": 0,
+      "tests": 22,
+      "passed": 13,
+      "failed": 9,
       "skipped": 0,
-      "status": "passing"
+      "status": "failing"
     }
   ],
   "unattributed": {

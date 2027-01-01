@@ -980,10 +980,13 @@ The following limits apply when the [TypeScript engine](#engines) reads Rust ins
 ## Zig
 
 - Only `pub` file-scope declarations are exports (`export` alone is C ABI visibility); `@import("api.zig")` resolves relative to the importing file.
+- A Zig assignment writes the existing binding, including a compound assignment or a destructuring target without its own `const` or `var`. In `const first, total = pair()`, only `first` is a declaration. A bare `_` discards a value and cannot be renamed. In `.{ .total = total }`, only the value on the right reads the local `total`.
 - A sibling member is reached as `Self.helper()`, `@This().helper()`, or an instance; bare `helper()` has no edge and is `not_found`.
 - `goToDefinition` and `findReferences` bind named function parameters in later parameter types, the return type, and the body. Prototype parameters stay in their own signature; `_` and labels in function types do not bind. `previewRename` keeps same-named selectors and labels out of parameter edits. Relevant parse errors or a possible alternate quoted spelling leave parameter references partial and rename unsafe.
 - `Self.helper(s)` (member called through its type with an explicit receiver) has no graph edge even when go-to-definition resolves it.
-- With an unproven receiver, `goToDefinition` and `findReferences` can still match a same-named file or container declaration, and `previewRename` can include that selector. Check its receiver before applying the rename.
+- Comments do not change import aliases. `@import("api.zig").name` names that file's export even on the right of an assignment or discard, without declaring a name on the left.
+- A selector on a parameter, local value, or capture does not fall back to a same-named file declaration. Fields and enum tags are not generally indexed.
+- A receiver with a proven owner, such as `self: *const Self` or a local initialized with `Row{}`, keeps its method's references complete. If the owner is unproven, separate containers declare the same name in a file, or an alternate spelling or binding leaves a use uncertain, `findReferences` reports partial coverage and `previewRename` refuses to call the edit safe.
 
 ## HTML, Astro, and Handlebars
 

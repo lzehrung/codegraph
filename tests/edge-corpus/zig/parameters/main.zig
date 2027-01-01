@@ -28,7 +28,7 @@ extern fn consume(protoName: c_int) void; // @def protoName @coverage protoName 
 const Callback = *const fn (signatureName: c_int) void; // @goto not_found=signatureName
 
 fn call(receiver: api.Ops, run: i32) i32 { // @def receiver @def parameter=run @coverage parameter complete
-    const result = receiver.run(); // @goto receiver @ref receiver @goto method @ref method @rename method safe @not-ref parameter @not-ref decoy
+    const result = receiver.run(); // @goto receiver @ref receiver @goto method @ref method @rename method unsafe @not-ref parameter @not-ref decoy
     return result + run; // @goto parameter @ref parameter @rename parameter safe @not-ref method
 }
 

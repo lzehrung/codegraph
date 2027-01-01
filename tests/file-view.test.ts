@@ -740,6 +740,40 @@ describe("agent file view", () => {
     }
   });
 
+  it.each([
+    ["prod.tfvars", 'region = "eu"\nkey = <<EOT\ntail_of_key=\nEOT\n', ["eu", "tail_of_key", "region"]],
+    ["env/prod.auto.tfvars.json", '{ "region": "eu", "token": "json-secret" }\n', ["eu", "json-secret", "region"]],
+    ["terraform.tfstate", '{ "outputs": { "password": { "value": "state-secret" } } }\n', ["state-secret", "outputs"]],
+    ["terraform.tfstate.1700000000.backup", '{ "password": "old-secret" }\n', ["old-secret"]],
+  ])("shows only the size of %s unless values are allowed", async (file, raw, hidden) => {
+    const root = await makeTempDir("cg-file-view-terraform-values-");
+    await fs.mkdir(path.dirname(path.join(root, file)), { recursive: true });
+    await writeFile(root, file, raw);
+    const view = await getCodegraphFileView({ root, file });
+    expect(view.text).toBe(`Sensitive Terraform values omitted.\nSize: ${raw.length} bytes.`);
+    expect(view.sensitive).toEqual({ kind: "terraform-values", redacted: true, allowSensitiveRequired: true });
+    for (const text of hidden) expect(JSON.stringify(view)).not.toContain(text);
+    expect((await getCodegraphFileView({ root, file, allowSensitive: true })).text).toBe(raw);
+  });
+
+  it("reads the source of a module beside its values", async () => {
+    const root = await makeTempDir("cg-file-view-terraform-source-");
+    await writeFile(root, "tfvars.tf", 'variable "region" {}\n');
+    expect(await getCodegraphFileView({ root, file: "tfvars.tf" })).not.toHaveProperty("sensitive");
+  });
+
+  it("does not take the last line of a key over several lines for the name of a value", async () => {
+    const root = await makeTempDir("cg-file-view-multiline-key-");
+    await writeFile(
+      root,
+      ".env",
+      'NAME=app\nKEY="-----BEGIN KEY-----\nMIIEsecretBody\nsecretTail==\n-----END KEY-----"\nURL: x\n',
+    );
+    const view = await getCodegraphFileView({ root, file: ".env" });
+    expect(view.text).toContain("Keys: KEY, NAME, URL");
+    expect(view.text).not.toContain("secretTail");
+  });
+
   const sensitiveConfigFixtures = [
     {
       file: ".npmrc",

@@ -1,0 +1,755 @@
+//! Queries: the tables behind `FROM`, what `WITH` names, and the columns that an expression can mean.
+
+use std::rc::Rc;
+
+use tree_sitter::Node;
+
+use super::tree::{all, child, first, has, items, words};
+use super::{Key, Named, Sql};
+use crate::engine::facts::builder::{parts, Builder};
+use crate::engine::facts::flags::sql as marks;
+use crate::engine::facts::{DeclId, DeclKind, Flags, Place, Term, TermId, Usage, UseId};
+use crate::engine::name::Name;
+
+/// What a row has under a name.
+#[derive(Clone, Copy)]
+pub(super) enum Known {
+    Here(DeclId),
+    /// A declaration that only counts if no other file has made the table before.
+    Soft(DeclId, TermId),
+    /// Whatever another use in the file means.
+    Same(UseId),
+    /// A value that nothing declares, such as the result of a function.
+    Made,
+    No,
+    /// Only other files can say.
+    Ask(TermId),
+    Unread,
+}
+
+/// Something in a `FROM` list.
+#[derive(Clone)]
+pub(super) struct Row {
+    /// The name in front of its columns.
+    name: Option<Name>,
+    alias: Option<DeclId>,
+    /// The database itself gives the name: `NEW`, `excluded`.
+    is_given: bool,
+    of: Of,
+}
+
+#[derive(Clone)]
+enum Of {
+    Table(Named),
+    Rows(Rc<Rows>),
+    Unread,
+}
+
+/// The columns that a query gives.
+#[derive(Clone, Default)]
+pub(super) struct Rows {
+    pub own: Vec<(Name, Known)>,
+    /// Everything of these belongs to it as well: `*`.
+    more: Vec<Row>,
+    pub is_open: bool,
+}
+
+/// What an expression sees, from the inside out.
+#[derive(Default)]
+pub(super) struct Env<'e> {
+    pub rows: Vec<Row>,
+    up: Option<&'e Env<'e>>,
+    with: Vec<(Name, DeclId, Rc<Rows>)>,
+    /// The results of the query. Some clauses see them, if nothing else has the name.
+    late: Vec<(Name, Known)>,
+}
+
+impl Row {
+    pub(super) fn unknown() -> Self {
+        Self { name: None, alias: None, is_given: false, of: Of::Unread }
+    }
+
+    pub(super) fn of_table(table: Named) -> Self {
+        Self { name: Some(table.key.1), alias: None, is_given: false, of: Of::Table(table) }
+    }
+
+    /// The same row under the name of a variable that the database itself gives.
+    pub(super) fn called(&self, name: &str) -> Self {
+        Self { name: Some(Name::new(&format!("table.{name}"))), of: self.of.clone(), alias: None, is_given: true }
+    }
+
+    /// The use that names the table, for a place that names it again.
+    fn table(&self) -> Option<TermId> {
+        match self.of {
+            Of::Table(Named { term, .. }) if term != Builder::unknown() && !self.is_given => Some(term),
+            _ => None,
+        }
+    }
+}
+
+impl Rows {
+    pub(super) fn unread() -> Self {
+        Self { is_open: true, ..Self::default() }
+    }
+
+    fn known(&self, sql: &Sql, name: Name) -> Known {
+        if let Some((_, known)) = self.own.iter().find(|(own, _)| *own == name) {
+            return *known;
+        }
+        let found = self.more.iter().map(|row| sql.known_in(row, name)).find(|known| !matches!(known, Known::No));
+        found.unwrap_or(if self.is_open { Known::Unread } else { Known::No })
+    }
+
+    /// The names that the query itself gives to columns.
+    pub(super) fn labels(&self) -> Vec<(Name, DeclId)> {
+        let label = |(name, known): &(Name, Known)| if let Known::Here(decl) = known { Some((*name, *decl)) } else { None };
+        self.own.iter().filter_map(label).collect()
+    }
+}
+
+impl<'e> Env<'e> {
+    pub(super) fn of(row: Row) -> Self {
+        Self::of_rows(vec![row])
+    }
+
+    pub(super) fn of_rows(rows: Vec<Row>) -> Self {
+        Self { rows, ..Self::default() }
+    }
+
+    fn inside(up: &'e Env<'e>) -> Self {
+        Self { up: Some(up), ..Self::default() }
+    }
+
+    fn outwards(&self) -> impl Iterator<Item = &Env<'e>> {
+        std::iter::successors(Some(self), |env| env.up)
+    }
+}
+
+impl Sql<'_, '_> {
+    pub(super) fn known_in(&self, row: &Row, name: Name) -> Known {
+        let table = match &row.of {
+            Of::Rows(rows) => return rows.known(self, name),
+            Of::Unread => return Known::Unread,
+            Of::Table(table) => table,
+        };
+        let Some(object) = table.at.map(|at| &self.objects[at]) else { return Known::Ask(table.term) };
+        match (object.parts.get(&name), &object.rows) {
+            (Some(Some(decl)), _) if object.is_soft => Known::Soft(*decl, table.term),
+            (Some(Some(decl)), _) => Known::Here(*decl),
+            (Some(None), _) => Known::No,
+            (None, Some(rows)) => rows.known(self, name),
+            (None, None) if object.is_whole && !object.is_soft => Known::No,
+            // Everything that a new table can have without a word about it comes from another one.
+            (None, None) if object.decl.is_some() && !object.is_soft && table.term == Builder::unknown() => Known::Unread,
+            _ => Known::Ask(table.term),
+        }
+    }
+
+    /// Takes note of the use of a member: a column, or something else that belongs to a table.
+    pub(super) fn part(&mut self, space: &str, node: Node, of: &Row) {
+        self.among(space, node, &[std::slice::from_ref(of)], None);
+    }
+
+    /// Takes note of a name that the rows of one of these levels have, the nearest first.
+    fn among(&mut self, space: &str, node: Node, levels: &[&[Row]], late: Option<Known>) -> Option<Known> {
+        let name = self.named(space, node);
+        let known = self.known(name);
+        let mut asked = Vec::new();
+        let mut last = late;
+        for rows in levels {
+            let said: Vec<_> = rows.iter().map(|row| self.known_in(row, known)).collect();
+            let here = said.iter().find(|one| matches!(one, Known::Here(_) | Known::Same(_) | Known::Made));
+            if let Some(here) = here {
+                last = Some(*here);
+                break;
+            }
+            let terms = said.iter().filter_map(|one| match one {
+                Known::Ask(term) | Known::Soft(_, term) => Some(*term),
+                Known::Unread => Some(Builder::unknown()),
+                _ => None,
+            });
+            let terms: Vec<_> = terms.collect();
+            let soft = said.iter().find(|one| matches!(one, Known::Soft(..)));
+            last = soft.copied().filter(|_| late.is_none()).or(last);
+            if !terms.is_empty() {
+                let list = self.b.list(&terms);
+                asked.push(self.b.term(Term::OneOf(list)));
+            }
+            if soft.is_some() {
+                break;
+            }
+        }
+        let last = last.filter(|last| !matches!(last, Known::Ask(_) | Known::Unread | Known::No));
+        if asked.is_empty() {
+            let term = match last {
+                Some(Known::Here(decl) | Known::Soft(decl, _)) => {
+                    self.mean(node, name, decl, Usage::Read);
+                    return last;
+                }
+                Some(Known::Same(id)) => {
+                    let of = self.b.term(Term::Name(id));
+                    let of = self.b.term(Term::Cast(of));
+                    self.ask(node, name, of, None, Usage::Read)
+                }
+                _ => self.ask(node, name, Builder::unknown(), None, Usage::Read),
+            };
+            return last.or_else(|| self.same(term));
+        }
+        let hint = match last {
+            Some(Known::Here(decl) | Known::Soft(decl, _)) => Some(decl),
+            _ => None,
+        };
+        if let Some(Known::Same(id)) = last {
+            asked.push(self.b.term(Term::Name(id)));
+        }
+        let list = self.b.list(&asked);
+        let of = self.b.term(Term::Union(list));
+        let term = self.ask(node, name, of, hint, Usage::Read);
+        self.same(term)
+    }
+
+    fn same(&self, term: TermId) -> Option<Known> {
+        match self.b.facts.terms[term] {
+            Term::Name(id) => Some(Known::Same(id)),
+            _ => None,
+        }
+    }
+
+    /// A name without anything in front of it.
+    fn bare(&mut self, node: Node, env: &Env) -> Option<Known> {
+        let column = Name::new(&format!("column.{}", self.text(node)));
+        let levels: Vec<&[Row]> = env.outwards().map(|env| &env.rows[..]).filter(|rows| !rows.is_empty()).collect();
+        let late = env.outwards().find_map(|env| env.late.iter().find(|(name, _)| *name == column)).map(|(_, known)| *known);
+        let is_column = late.is_some()
+            || levels.iter().flat_map(|rows| rows.iter()).any(|row| !matches!(self.known_in(row, column), Known::No));
+        if !is_column && self.row_named(node, env).is_some() {
+            self.qualifier(node, env);
+            return None;
+        }
+        self.among("column", node, &levels, late)
+    }
+
+    fn row_named(&self, node: Node, env: &Env) -> Option<Row> {
+        let text = self.text(node);
+        let names = ["alias", "table"].map(|space| Name::new(&format!("{space}.{text}")));
+        let all = env.outwards().flat_map(|env| env.rows.iter());
+        all.filter(|row| row.name.is_some_and(|name| names.contains(&name))).next().cloned()
+    }
+
+    /// Takes note of the name in front of a column, and gives the row that it stands for.
+    fn qualifier(&mut self, node: Node, env: &Env) -> Option<Row> {
+        let Some(row) = self.row_named(node, env) else {
+            self.leave_open("alias", node);
+            return None;
+        };
+        match (row.alias, row.table()) {
+            (Some(alias), _) => {
+                let name = self.named("alias", node);
+                self.mean(node, name, alias, Usage::Qualifier);
+            }
+            (None, Some(table)) => {
+                let name = self.named("table", node);
+                let of = self.b.term(Term::Cast(table));
+                self.ask(node, name, of, None, Usage::Qualifier);
+            }
+            _ => self.leave_open("alias", node),
+        }
+        Some(row)
+    }
+
+    /// `total`, `o.total` or `o.*`.
+    fn column(&mut self, node: Node, env: &Env) -> Option<Known> {
+        for index in all(node, &["a_expr"]) {
+            self.walk(index, env);
+        }
+        let path = words(node);
+        let is_star = self.b.source[node.byte_range()].trim_end().ends_with('*');
+        let (last, before) = path.split_last()?;
+        if is_star {
+            let row = self.qualifier(*last, env);
+            self.schema_of(before, &row);
+            return None;
+        }
+        let Some((of, schema)) = before.split_last() else { return self.bare(*last, env) };
+        let row = self.qualifier(*of, env);
+        self.schema_of(schema, &row);
+        match row {
+            Some(row) => self.among("column", *last, &[std::slice::from_ref(&row)], None),
+            None => {
+                self.leave_open("column", *last);
+                None
+            }
+        }
+    }
+
+    /// The schema in `app.orders.total`.
+    fn schema_of(&mut self, before: &[Node], row: &Option<Row>) {
+        if let (Some(schema), Some(_)) = (before.last(), row) {
+            self.object("schema", &[*schema], Usage::Qualifier);
+        }
+    }
+
+    pub(super) fn walk_all<'t>(&mut self, nodes: impl Iterator<Item = Node<'t>>, env: &Env) {
+        nodes.for_each(|node| self.walk(node, env));
+    }
+
+    /// Reads an expression, and whatever stands around one.
+    pub(super) fn walk(&mut self, node: Node, env: &Env) {
+        match node.kind() {
+            "columnref" => drop(self.column(node, env)),
+            "select_with_parens" | "SelectStmt" | "select_no_parens" => drop(self.query(node, env)),
+            "Typename" => self.type_name(node),
+            "func_application" => self.call(node, env),
+            "param_name" | "ColLabel" | "BareColLabel" | "ERROR" => {}
+            _ => {
+                // A list, and a chain of operators, nests to the left.
+                let (mut chain, mut inner) = (vec![node], node);
+                while let Some(next) = first(inner).filter(|next| next.kind() == node.kind()) {
+                    chain.push(next);
+                    inner = next;
+                }
+                let innermost = chain.len() - 1;
+                for (at, each) in chain.iter().enumerate().rev() {
+                    self.walk_all(parts(*each).skip(usize::from(at != innermost)), env);
+                }
+            }
+        }
+    }
+
+    fn type_name(&mut self, node: Node) {
+        for modifier in all(node, &["a_expr"]) {
+            self.walk(modifier, &Env::default());
+        }
+        // A type of the language has a node of its own.
+        let Some(named) = all(node, &["GenericType"]).first().copied() else { return };
+        self.object("type", &words(named), Usage::Read);
+    }
+
+    fn call(&mut self, node: Node, env: &Env) {
+        let list = child(node, &["func_arg_list"]);
+        let count = list.map_or(0, |list| items(list).len()) + usize::from(has(node, "func_arg_expr"));
+        if let Some(name) = child(node, &["func_name"]) {
+            let path = words(name);
+            self.called(&path, count as u16);
+        }
+        self.walk_all(parts(node).filter(|part| part.kind() != "func_name"), env);
+    }
+
+    /// Takes note of the call of a function. The versions of it that take as many arguments can be meant.
+    pub(super) fn called(&mut self, path: &[Node], count: u16) {
+        let Some((last, before)) = path.split_last() else { return };
+        let name = self.named("function", *last);
+        let (places, of) = self.places(before.last().copied());
+        let known = self.known(name);
+        let key: Option<Key> = places.iter().map(|place| (*place, known)).find(|key| self.world.contains_key(key));
+        let at = key.and_then(|key| self.now(key));
+        let own: Vec<DeclId> = at.map_or(Vec::new(), |at| self.objects[at].parts.values().flatten().copied().collect());
+        let facts = &self.b.facts;
+        let takes = |decl: &DeclId| facts.decls[*decl].signature.is_some_and(|id| facts.signatures[id].takes(count));
+        let mut fitting: Vec<_> = own.into_iter().filter(takes).collect();
+        fitting.sort_unstable_by_key(|decl| decl.index());
+        // Of several, only the types of the arguments say which one it is.
+        let usage = if fitting.len() > 1 { Usage::Perhaps } else { Usage::Call(Some(count)) };
+        // What the file has said about a version counts more than what another file has.
+        let said = at.map_or(Vec::new(), |at| self.objects[at].parts.keys().filter_map(|version| self.types.get(version)).copied().collect());
+        let mut said: Vec<TermId> = said;
+        said.sort_unstable_by_key(|term| term.index());
+        let said = self.b.list(&said);
+        let said = self.b.term(Term::OneOf(said));
+        let of = self.b.term(Term::Map(of, said));
+        self.ask(*last, name, of, fitting.last().copied(), usage);
+    }
+
+    // --- queries
+
+    fn with(&mut self, node: Node, env: &mut Env) {
+        let is_recursive = has(node, "kw_recursive");
+        for each in child(node, &["cte_list"]).map(items).unwrap_or_default() {
+            let (Some(name), Some(body)) = (child(each, &["name"]), child(each, &["PreparableStmt"])) else { continue };
+            let known = self.named("alias", name);
+            let decl = self.local("alias", name);
+            let list = child(each, &["opt_name_list"]).map(|list| all(list, &["name"])).unwrap_or_default();
+            let own: Vec<_> = list.into_iter().map(|column| self.label(column)).collect();
+            let known = self.known(known);
+            if is_recursive {
+                let rows = Rows { is_open: own.is_empty(), own: own.clone(), more: Vec::new() };
+                env.with.push((known, decl, Rc::new(rows)));
+            }
+            let found = self.run(body, env);
+            let rows = Rc::new(renamed(found, own));
+            if is_recursive {
+                env.with.pop();
+            }
+            env.with.push((known, decl, rows));
+        }
+    }
+
+    /// Declares something that only the statement around it can name.
+    fn local(&mut self, space: &str, node: Node) -> DeclId {
+        let name = self.named(space, node);
+        let (scope, container) = (self.b.scope(), self.b.container());
+        self.b.declare_at(node, name, DeclKind::Variable, Flags::OPEN_USES | marks::NONE, scope, container)
+    }
+
+    fn label(&mut self, node: Node) -> (Name, Known) {
+        let decl = self.local("column", node);
+        (self.known(self.b.facts.decls[decl].name), Known::Here(decl))
+    }
+
+    pub(super) fn query(&mut self, node: Node, env: &Env) -> Rows {
+        let mut node = node;
+        while matches!(node.kind(), "SelectStmt" | "select_with_parens" | "PreparableStmt" | "select_clause" | "create_query") {
+            let Some(inner) = first(node) else { return Rows::unread() };
+            node = inner;
+        }
+        match node.kind() {
+            "select_no_parens" => {
+                let mut env = Env::inside(env);
+                if let Some(with) = child(node, &["with_clause"]) {
+                    self.with(with, &mut env);
+                }
+                let main = ["select_clause", "simple_select", "values_clause"];
+                let Some(main) = child(node, &main) else { return Rows::unread() };
+                let rest: Vec<_> = parts(node).filter(|part| *part != main && part.kind() != "with_clause").collect();
+                self.select(main, &env, &rest)
+            }
+            "simple_select" | "values_clause" => self.select(node, env, &[]),
+            _ => {
+                self.walk(node, env);
+                Rows::unread()
+            }
+        }
+    }
+
+    /// Reads a query with the clauses behind it, which see its tables and its results.
+    fn select(&mut self, node: Node, up: &Env, behind: &[Node]) -> Rows {
+        let mut node = node;
+        while node.kind() == "select_clause" {
+            let Some(inner) = first(node) else { return Rows::unread() };
+            node = inner;
+        }
+        if node.kind() != "simple_select" {
+            let rows = if node.kind() == "values_clause" { self.values(node, up) } else { self.query(node, up) };
+            return self.behind(behind, Env::inside(up), rows);
+        }
+        if let Some(values) = child(node, &["values_clause"]) {
+            let rows = self.values(values, up);
+            return self.behind(behind, Env::inside(up), rows);
+        }
+        if let Some(whole) = child(node, &["relation_expr"]) {
+            let named = self.relation(Some(whole));
+            return Rows { more: vec![self.row(named)], ..Rows::default() };
+        }
+        // `UNION` gives the columns of its first query.
+        let mut sides = parts(node).filter(|part| matches!(part.kind(), "simple_select" | "select_clause" | "select_with_parens"));
+        if let Some(first) = sides.next() {
+            let rows = self.select(first, up, &[]);
+            sides.for_each(|side| drop(self.select(side, up, &[])));
+            return self.behind(behind, Env::inside(up), rows);
+        }
+        let mut env = Env::inside(up);
+        if let Some(from) = child(node, &["from_clause"]) {
+            self.from(from, &mut env);
+        }
+        let list = child(node, &["opt_target_list", "target_list"]);
+        let rows = list.map_or(Rows::default(), |list| self.results(list, &env));
+        env.late = rows.own.clone();
+        for part in parts(node).filter(|part| !matches!(part.kind(), "from_clause" | "opt_target_list" | "target_list")) {
+            self.walk(part, &env);
+        }
+        self.behind(behind, env, rows)
+    }
+
+    fn values(&mut self, node: Node, env: &Env) -> Rows {
+        self.walk_lists(node, env);
+        let made = |at: usize| (Name::new(&format!("column.column{}", at + 1)), Known::Made);
+        let first = all(node, &["expr_list"]).first().map_or(0, |list| items(*list).len());
+        Rows { own: (0..first).map(made).collect(), ..Rows::default() }
+    }
+
+    fn walk_lists(&mut self, node: Node, env: &Env) {
+        for list in all(node, &["expr_list"]) {
+            self.walk(list, env);
+        }
+    }
+
+    /// The clauses behind a query. `ORDER BY` takes a result before a column of the tables.
+    fn behind(&mut self, parts_behind: &[Node], mut env: Env, rows: Rows) -> Rows {
+        env.late = rows.own.clone();
+        for part in parts_behind {
+            if !matches!(part.kind(), "opt_sort_clause" | "sort_clause") {
+                self.walk(*part, &env);
+                continue;
+            }
+            for by in all(*part, &["sortby"]) {
+                let plain = first(by).and_then(whole_column).map(words).filter(|path| path.len() == 1);
+                let result = plain.and_then(|path| {
+                    let name = Name::new(&format!("column.{}", self.text(path[0])));
+                    env.late.iter().find(|(own, _)| *own == name).map(|(_, known)| (path[0], *known))
+                });
+                match result {
+                    Some((name, known)) => drop(self.among("column", name, &[], Some(known))),
+                    None => self.walk(by, &env),
+                }
+            }
+        }
+        rows
+    }
+
+    /// The results that a query lists.
+    fn results(&mut self, list: Node, env: &Env) -> Rows {
+        let mut rows = Rows::default();
+        for each in all(list, &["target_el"]) {
+            if self.b.source[each.byte_range()].trim() == "*" {
+                rows.more.extend(env.rows.iter().cloned());
+                rows.is_open |= env.rows.is_empty();
+                continue;
+            }
+            let Some(value) = first(each) else { continue };
+            let plain = whole_column(value);
+            let known = match plain {
+                Some(column) => self.column(column, env),
+                None => {
+                    self.walk(value, env);
+                    None
+                }
+            };
+            let label = child(each, &["ColLabel", "BareColLabel"]);
+            // Without `AS` it can be the start of whatever the parser did not understand.
+            if let Some(label) = label.filter(|label| list.has_error() && label.kind() == "BareColLabel") {
+                self.leave_open("column", label);
+                rows.is_open = true;
+                continue;
+            }
+            if let Some(label) = label {
+                let label = self.label(label);
+                rows.own.push(label);
+                continue;
+            }
+            let Some(column) = plain else {
+                let name = all(value, &["func_name", "columnref"]).first().and_then(|name| words(*name).last().copied());
+                let name = name.map_or(Name::new("column.?"), |name| Name::new(&format!("column.{}", self.text(name))));
+                rows.own.push((name, Known::Made));
+                continue;
+            };
+            let Some(last) = words(column).last().copied() else { continue };
+            if self.b.source[column.byte_range()].trim_end().ends_with('*') {
+                let row = self.row_named(last, env);
+                rows.is_open |= row.is_none();
+                rows.more.extend(row);
+            } else {
+                rows.own.push((Name::new(&format!("column.{}", self.text(last))), known.unwrap_or(Known::Made)));
+            }
+        }
+        rows
+    }
+
+    pub(super) fn from(&mut self, node: Node, env: &mut Env) {
+        for part in parts(node) {
+            match part.kind() {
+                "table_ref" => self.table(part, env),
+                "from_list" | "joined_table" => self.from(part, env),
+                "join_qual" if has(part, "kw_using") => {
+                    for name in all(part, &["name"]) {
+                        let rows = [&env.rows[..]];
+                        self.among("column", name, &rows, None);
+                    }
+                }
+                "join_qual" => self.walk(part, env),
+                _ => {}
+            }
+        }
+    }
+
+    fn table(&mut self, node: Node, env: &mut Env) {
+        if let Some(joined) = child(node, &["joined_table"]) {
+            return self.from(joined, env);
+        }
+        let mut row = Row::unknown();
+        if let Some(name) = child(node, &["relation_expr"]) {
+            row = self.source(&words(name), env);
+        } else if let Some(query) = child(node, &["select_with_parens"]) {
+            let none = Env::default();
+            let around = if has(node, "kw_lateral") { &*env } else { env.up.unwrap_or(&none) };
+            let rows = self.query(query, around);
+            row.of = Of::Rows(Rc::new(rows));
+        } else if let Some(function) = child(node, &["func_table"]) {
+            self.walk(function, env);
+            let name = all(function, &["func_name"]).first().and_then(|name| words(*name).last().copied());
+            row.name = name.map(|name| Name::new(&format!("alias.{}", self.text(name))));
+        }
+        if let Some(alias) = child(node, &["alias_clause", "func_alias_clause", "opt_alias_clause"]) {
+            self.alias(alias, &mut row);
+        }
+        env.rows.push(row);
+    }
+
+    /// The table that a name behind `FROM` stands for.
+    fn source(&mut self, path: &[Node], env: &Env) -> Row {
+        if let [name] = path {
+            let known = self.named("alias", *name);
+            let wanted = self.known(known);
+            let with = env.outwards().find_map(|env| env.with.iter().rev().find(|(name, ..)| *name == wanted));
+            if let Some((_, decl, rows)) = with {
+                self.mean(*name, known, *decl, Usage::Read);
+                return Row { name: Some(wanted), alias: Some(*decl), is_given: false, of: Of::Rows(rows.clone()) };
+            }
+        }
+        let named = self.object("table", path, Usage::Read);
+        self.row(named)
+    }
+
+    /// `AS o (id, total)`
+    fn alias(&mut self, node: Node, row: &mut Row) {
+        let mut names = all(node, &["ColId", "TableFuncElement", "name"]).into_iter().peekable();
+        if let Some(name) = names.next_if(|name| name.kind() != "TableFuncElement") {
+            let decl = self.local("alias", name);
+            (row.name, row.alias) = (Some(self.known(self.b.facts.decls[decl].name)), Some(decl));
+        }
+        let mut own = Vec::new();
+        for column in names {
+            match child(column, &["ColId"]).filter(|_| column.kind() == "TableFuncElement") {
+                Some(name) => {
+                    own.push(self.label(name));
+                    self.walk_all(parts(column).filter(|part| part.kind() == "Typename"), &Env::default());
+                }
+                None => own.push(self.label(column)),
+            }
+        }
+        if !own.is_empty() {
+            let is_open = matches!(row.of, Of::Table(_));
+            let found = Rows { more: vec![Row { of: row.of.clone(), ..Row::unknown() }], ..Rows::default() };
+            row.of = Of::Rows(Rc::new(if is_open { renamed(found, own) } else { Rows { own, ..Rows::default() } }));
+        }
+    }
+
+    // --- statements
+
+    pub(super) fn statement(&mut self, node: Node, env: &Env) {
+        match node.kind() {
+            "SelectStmt" | "InsertStmt" | "UpdateStmt" | "DeleteStmt" | "MergeStmt" => {
+                let span = self.b.byte_span(&node.byte_range());
+                self.b.enter(crate::engine::facts::ScopeKind::Block, span);
+                self.run(node, env);
+                self.b.leave();
+            }
+            "ExplainStmt" | "PrepareStmt" | "DeclareCursorStmt" => {
+                for inner in all(node, &["SelectStmt", "InsertStmt", "UpdateStmt", "DeleteStmt", "MergeStmt"]) {
+                    self.statement(inner, env);
+                }
+            }
+            _ => self.define(node, env),
+        }
+    }
+
+    /// Reads a statement that can stand in `WITH`, and gives the columns of its result.
+    fn run(&mut self, node: Node, up: &Env) -> Rows {
+        let mut node = node;
+        while node.kind() == "PreparableStmt" {
+            let Some(inner) = first(node) else { return Rows::unread() };
+            node = inner;
+        }
+        let mut with = Env::inside(up);
+        if let Some(clause) = child(node, &["opt_with_clause"]).and_then(first) {
+            self.with(clause, &mut with);
+        }
+        let mut env = Env::inside(&with);
+        match node.kind() {
+            "InsertStmt" => return self.insert(node, &with),
+            "UpdateStmt" | "DeleteStmt" | "MergeStmt" => {}
+            _ => return self.query(node, &with),
+        }
+        let Some(target) = child(node, &["relation_expr_opt_alias"]) else { return Rows::unread() };
+        let row = self.target(target, "relation_expr", &with);
+        env.rows.push(row.clone());
+        for part in parts(node).filter(|part| matches!(part.kind(), "from_clause" | "using_clause")) {
+            self.from(part, &mut env);
+        }
+        if node.kind() == "MergeStmt" {
+            self.from(node, &mut env);
+        }
+        self.sets(node, &row, &env);
+        for part in parts(node) {
+            match part.kind() {
+                "where_or_current_clause" | "a_expr" => self.walk(part, &env),
+                "merge_when_list" => {
+                    for when in all(part, &["merge_when_clause"]) {
+                        self.sets(when, &row, &env);
+                        all(when, &["insert_column_item"]).into_iter().filter_map(first).for_each(|name| self.part("column", name, &row));
+                        self.walk_lists(when, &env);
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.returning(node, &env)
+    }
+
+    /// The table that a statement changes, under the name that it has there.
+    fn target(&mut self, node: Node, table: &str, env: &Env) -> Row {
+        let path = child(node, &[table]).map(words).unwrap_or_default();
+        let mut row = self.source(&path, env);
+        if let Some(alias) = child(node, &["ColId"]) {
+            let decl = self.local("alias", alias);
+            (row.name, row.alias) = (Some(self.known(self.b.facts.decls[decl].name)), Some(decl));
+        }
+        row
+    }
+
+    fn insert(&mut self, node: Node, with: &Env) -> Rows {
+        let Some(target) = child(node, &["insert_target"]) else { return Rows::unread() };
+        let row = self.target(target, "qualified_name", &Env::default());
+        if let Some(rest) = child(node, &["insert_rest"]) {
+            all(rest, &["insert_column_list"]).into_iter().flat_map(items).filter_map(first).for_each(|name| self.part("column", name, &row));
+            if let Some(query) = child(rest, &["SelectStmt"]) {
+                self.query(query, with);
+            }
+        }
+        let mut env = Env::inside(with);
+        env.rows.push(row.clone());
+        if let Some(conflict) = child(node, &["opt_on_conflict"]) {
+            all(conflict, &["index_elem"]).into_iter().for_each(|each| self.indexed(each, &row));
+            if let Some(name) = child(conflict, &["opt_conf_expr"]).and_then(|target| child(target, &["name"])) {
+                self.part("constraint", name, &row);
+            }
+            // A bare name is a column of the table, and never of the row that was left out.
+            let excluded = Env { rows: vec![row.called("excluded")], up: Some(&env), ..Env::default() };
+            let both = Env { rows: vec![row.clone()], up: Some(&excluded), ..Env::default() };
+            self.sets(conflict, &row, &both);
+            self.walk_all(parts(conflict).filter(|part| part.kind() == "where_clause"), &both);
+        }
+        self.returning(node, &env)
+    }
+
+    fn sets(&mut self, node: Node, row: &Row, env: &Env) {
+        for set in all(node, &["set_clause"]) {
+            for target in all(set, &["set_target"]) {
+                if let Some(name) = child(target, &["ColId"]) {
+                    self.part("column", name, row);
+                }
+            }
+            self.walk_all(parts(set).filter(|part| !part.kind().starts_with("set_target")), env);
+        }
+    }
+
+    fn returning(&mut self, node: Node, env: &Env) -> Rows {
+        let list = child(node, &["returning_clause"]).and_then(|clause| child(clause, &["target_list"]));
+        list.map_or(Rows::default(), |list| self.results(list, env))
+    }
+}
+
+/// The result of a query whose first columns get other names.
+fn renamed(mut rows: Rows, own: Vec<(Name, Known)>) -> Rows {
+    rows.own.drain(..own.len().min(rows.own.len()));
+    rows.own.splice(0..0, own);
+    rows
+}
+
+/// The column that an expression is as a whole.
+fn whole_column(node: Node) -> Option<Node> {
+    let mut inner = node;
+    while inner.kind() != "columnref" {
+        inner = first(inner).filter(|next| next.byte_range() == node.byte_range())?;
+    }
+    Some(inner)
+}

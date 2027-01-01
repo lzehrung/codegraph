@@ -1,3 +1,4 @@
+import { zigFieldDeclarationName, zigImportExpression, zigSelectorObject } from "../../languages/definitions/zig.js";
 import { cReferenceHooks, cppReferenceHooks } from "./c-family-references.js";
 import { csharpGraphImportHooks, csharpReferenceHooks } from "./csharp-references.js";
 import {
@@ -27,6 +28,10 @@ const REFERENCE_RULES: Readonly<Record<string, ReferenceHooks>> = {
   scss: scssReferenceHooks,
   swift: swiftReferenceHooks,
   zig: {
+    namespaceBindingScope: "lexical-alias",
+    graphImporterOccurrence: (node) => !!zigImportExpression(zigSelectorObject(node)),
+    verifyLexicalOccurrence: (node) => !!zigSelectorObject(node) || zigFieldDeclarationName(node),
+    occurrenceRole: (node) => (zigFieldDeclarationName(node) ? "other" : undefined),
     occurrenceFileLocal: (node, { sup }) => sup.isDeclarationName(node) && !isExportedDeclaration(sup.id, node),
   },
 };
