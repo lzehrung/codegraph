@@ -38,9 +38,29 @@ export function cppCellsForEngine(rust: boolean): readonly MatrixCell[] {
       const { knownGap: _gap, ...proved } = cell;
       return proved;
     }
-    if (cell.id !== "cpp/class-type-alias-qualified-call") return cell;
-    // The C++ base alias names the inherited declaration, not the derived namesake.
-    return { ...cell, expected: { file: "base.hpp", line: 1, token: "check" }, decoyAmbiguous: false };
+    if (cell.id === "cpp/class-type-alias-qualified-call") {
+      return { ...cell, expected: { file: "base.hpp", line: 1, token: "check" }, decoyAmbiguous: false };
+    }
+    if (cell.id === "cpp/imported-module-export") {
+      // A positioned call keeps the dependency; no second uses edge is needed at that same use.
+      return { ...cell, extraEdges: cell.extraEdges!.map((edge) => ({ ...edge, absent: true })) };
+    }
+    if (
+      cell.id === "cpp/explicit-new-constructor" ||
+      cell.id === "cpp/explicit-temporary-constructor" ||
+      cell.id === "cpp/explicit-constructor-in-template"
+    ) {
+      const newExpression = cell.id === "cpp/explicit-new-constructor";
+      const inTemplate = cell.id === "cpp/explicit-constructor-in-template";
+      const { decoyOccurrence, ...rest } = cell;
+      return {
+        ...rest,
+        expected: { file: "widget.hpp", line: 2, token: "Widget" },
+        ...(inTemplate ? { decoyAmbiguous: true, decoyOccurrence: decoyOccurrence! } : {}),
+        ...(newExpression ? { edge: { label: "instantiates", fromFile: "use.cpp", fromName: "make", atUse: true } } : {}),
+      };
+    }
+    return cell;
   });
 }
 
@@ -523,7 +543,7 @@ export const cppCells: MatrixCell[] = [
     expected: { file: "shapes.cppm", line: 2, token: "area" },
     decoy: { file: "other.cppm", line: 2, token: "area" },
     decoyKind: "callable",
-    edge: { label: "calls", fromFile: "use.cpp", fromName: "probe" },
+    edge: { label: "calls", fromFile: "use.cpp", fromName: "probe", atUse: true },
     extraEdges: [
       { label: "uses", fromFile: "use.cpp", fromName: "probe", fromKind: "function" },
       { label: "uses", fromFile: "use.cpp", fromName: "unused", fromKind: "function", absent: true },

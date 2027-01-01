@@ -136,8 +136,8 @@ const SHADOW: Sequence = {
 };
 
 /**
- * `Inner` and `Mode` are nested types, so no export names them and lookup places none of their qualifier uses. `Unused`
- * is a nested type that no file spells as a qualifier; the lexical uses in the class body prove its references.
+ * `Inner` and `Mode` have written qualifier uses. The nested type `Unused` is only spelled in the class body, so no
+ * qualifier should change its references or rename edits.
  */
 const NESTED_TYPES = [
   "#pragma once",
@@ -169,6 +169,29 @@ const NESTED_ALL_PROVEN = {
   mode: ["types.hpp:5:14"],
   unused: ["types.hpp:6:10", "types.hpp:8:3"],
 };
+const NESTED_QUALIFIER_ANSWERS = byEngine(
+  "a C++ nested type named as a qualifier",
+  {
+    references: [
+      partial(...NESTED_ALL_PROVEN.inner),
+      partial(...NESTED_ALL_PROVEN.mode),
+      complete(...NESTED_ALL_PROVEN.unused),
+    ],
+    renames: [unsafe(...NESTED_ALL_PROVEN.inner), unsafe(...NESTED_ALL_PROVEN.mode), safe(...NESTED_ALL_PROVEN.unused)],
+  },
+  {
+    references: [
+      complete("qualified.cpp:2:26", "qualified.cpp:4:17", ...NESTED_ALL_PROVEN.inner),
+      complete("qualified.cpp:5:34", ...NESTED_ALL_PROVEN.mode),
+      complete(...NESTED_ALL_PROVEN.unused),
+    ],
+    renames: [
+      safe("qualified.cpp:2:26", "qualified.cpp:4:17", ...NESTED_ALL_PROVEN.inner),
+      safe("qualified.cpp:5:34", ...NESTED_ALL_PROVEN.mode),
+      safe(...NESTED_ALL_PROVEN.unused),
+    ],
+  },
+);
 const NESTED: Sequence = {
   files: {
     "types.hpp": NESTED_TYPES,
@@ -192,18 +215,7 @@ const NESTED: Sequence = {
       name: "a file names two nested types between qualifiers",
       change: async (root) => await writeFiles(root, { "qualified.cpp": NESTED_QUALIFIED }),
       declarations: [INNER, MODE, UNUSED],
-      expected: {
-        references: [
-          partial(...NESTED_ALL_PROVEN.inner),
-          partial(...NESTED_ALL_PROVEN.mode),
-          complete(...NESTED_ALL_PROVEN.unused),
-        ],
-        renames: [
-          unsafe(...NESTED_ALL_PROVEN.inner),
-          unsafe(...NESTED_ALL_PROVEN.mode),
-          safe(...NESTED_ALL_PROVEN.unused),
-        ],
-      },
+      expected: NESTED_QUALIFIER_ANSWERS,
     },
     {
       name: "that file is deleted",
@@ -222,25 +234,14 @@ const NESTED: Sequence = {
       name: "that file is restored",
       change: async (root) => await writeFiles(root, { "qualified.cpp": NESTED_QUALIFIED }),
       declarations: [INNER, MODE, UNUSED],
-      expected: {
-        references: [
-          partial(...NESTED_ALL_PROVEN.inner),
-          partial(...NESTED_ALL_PROVEN.mode),
-          complete(...NESTED_ALL_PROVEN.unused),
-        ],
-        renames: [
-          unsafe(...NESTED_ALL_PROVEN.inner),
-          unsafe(...NESTED_ALL_PROVEN.mode),
-          safe(...NESTED_ALL_PROVEN.unused),
-        ],
-      },
+      expected: NESTED_QUALIFIER_ANSWERS,
     },
   ],
 };
 
 /**
- * `noise::Other` has a nested type of the same name. The first call is not listed for the renamed type,
- * but its binding is unproven. `real.cpp` spells the renamed type itself.
+ * `noise::Other` has a nested type of the same name. The call through `Other` does not name `Widget::Inner`.
+ * Only `real.cpp` spells `Widget::Inner`.
  */
 const NESTED_OUTER = "namespace toolkit { struct Widget { struct Inner { static int make(); }; Inner pick(); }; }";
 const TARGET_INNER = { file: "types.hpp", line: 2, token: "Inner" };
@@ -248,10 +249,17 @@ const OTHER_INNER = { file: "types.hpp", line: 3, token: "Inner" };
 const TARGET_INNER_SITES = ["types.hpp:2:44", "types.hpp:2:74"];
 const OTHER_OWNER_STEP = {
   declarations: [TARGET_INNER, OTHER_INNER],
-  expected: {
-    references: [occurrence("use.cpp:2:32", ...TARGET_INNER_SITES), partial("types.hpp:3:41")],
-    renames: [unsafe(...TARGET_INNER_SITES), unsafe("types.hpp:3:41")],
-  },
+  expected: byEngine(
+    "a C++ nested type named as a qualifier",
+    {
+      references: [occurrence("use.cpp:2:32", ...TARGET_INNER_SITES), partial("types.hpp:3:41")],
+      renames: [unsafe(...TARGET_INNER_SITES), unsafe("types.hpp:3:41")],
+    },
+    {
+      references: [complete(...TARGET_INNER_SITES), complete("types.hpp:3:41", "use.cpp:2:32")],
+      renames: [safe(...TARGET_INNER_SITES), safe("types.hpp:3:41", "use.cpp:2:32")],
+    },
+  ),
 };
 const UNRELATED_OWNER: Sequence = {
   files: {
@@ -272,10 +280,17 @@ const UNRELATED_OWNER: Sequence = {
           "real.cpp": ['#include "types.hpp"', "int g() { return toolkit::Widget::Inner::make(); }", ""].join("\n"),
         }),
       declarations: [TARGET_INNER, OTHER_INNER],
-      expected: {
-        references: [partial(...TARGET_INNER_SITES), partial("types.hpp:3:41")],
-        renames: [unsafe(...TARGET_INNER_SITES), unsafe("types.hpp:3:41")],
-      },
+      expected: byEngine(
+        "a C++ nested type named as a qualifier",
+        {
+          references: [partial(...TARGET_INNER_SITES), partial("types.hpp:3:41")],
+          renames: [unsafe(...TARGET_INNER_SITES), unsafe("types.hpp:3:41")],
+        },
+        {
+          references: [complete("real.cpp:2:35", ...TARGET_INNER_SITES), complete("types.hpp:3:41", "use.cpp:2:32")],
+          renames: [safe("real.cpp:2:35", ...TARGET_INNER_SITES), safe("types.hpp:3:41", "use.cpp:2:32")],
+        },
+      ),
     },
     {
       name: "that file is deleted",
@@ -523,12 +538,15 @@ describe("the files that make a C++ type qualifier unproven", () => {
     const root = await roots.create("cg-cpp-nested-qualifier-files-");
     await writeFiles(root, { ...NESTED.files, "qualified.cpp": NESTED_QUALIFIED });
     const snapshot = await coldSnapshot(root);
-    expect(await coverageAt(root, snapshot, INNER)).toEqual({
-      state: "partial",
-      reasons: ["strategy_unavailable"],
-      affected: ["qualified.cpp"],
-    });
+    expect(await coverageAt(root, snapshot, INNER)).toEqual(
+      byEngine(
+        "a C++ nested type named as a qualifier",
+        { state: "partial", reasons: ["strategy_unavailable"], affected: ["qualified.cpp"] },
+        UNDOUBTED,
+      ),
+    );
     expect(await coverageAt(root, snapshot, UNUSED)).toEqual(UNDOUBTED);
+    expect(await answersOf(root, snapshot, [INNER, MODE, UNUSED])).toEqual(NESTED_QUALIFIER_ANSWERS);
   });
 
   it("covers a nested type named in an out-of-line definition, a derived or aliased qualifier, a template, and its own header", async () => {

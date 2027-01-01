@@ -174,7 +174,11 @@ type DifferenceAfterEdit =
   | "a C declarator wrapped in a macro"
   | "the openings of a C++ namespace"
   | "a C++ class-scope using declaration"
-  | "a C++ namespace from a block using directive";
+  | "a C++ namespace from a block using directive"
+  /** A named module may not import itself in its own interface. */
+  | "a C++ module that imports itself"
+  | "a C++ nested type named as a qualifier"
+  | "a C++ class declaration with an empty macro";
 
 /** What a test expects of the engine that answers in this run, for a language that both engines read. */
 export function byEngine<T, R = T>(_difference: EngineDifference | DifferenceAfterEdit, typescript: T, rust: R): T | R {

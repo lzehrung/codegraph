@@ -65,6 +65,11 @@ function collectCppNames(file: string, source: string, support: LanguageSupport 
   };
 }
 
+const moduleSelfImport = {
+  from: "module-import.cpp",
+  to: { type: "file", path: "module-import.cpp" },
+} as const;
+
 const definition: LanguageTestDefinition = {
   id: "cpp",
   samples: [
@@ -86,6 +91,7 @@ const definition: LanguageTestDefinition = {
   ],
   parity: {
     sampleDir: "cpp",
+    absentDependencyGraph: byEngine("a C++ module that imports itself", [], [moduleSelfImport]),
     exact: {
       dependencyGraph: [
         {
@@ -100,10 +106,7 @@ const definition: LanguageTestDefinition = {
           from: "namespace-usage.cpp",
           to: { type: "file", path: "namespaces.hpp" },
         },
-        {
-          from: "module-import.cpp",
-          to: { type: "file", path: "module-import.cpp" },
-        },
+        ...byEngine("a C++ module that imports itself", [moduleSelfImport], []),
       ],
       symbols: [
         {
@@ -305,8 +308,8 @@ describe("C++ class macro limits", () => {
         ...placeOf(fixture.sources, usage),
       });
       if (result.status !== "ok") throw new Error("Expected the empty declaration's name");
-      // The empty braces are an initializer in this parse. A rename of Tag can still edit both of its tokens.
-      expect(result.definition.kind).toBe("variable");
+      // The older reader takes the empty braces for an initializer; the empty macro leaves a class declaration.
+      expect(result.definition.kind).toBe(byEngine("a C++ class declaration with an empty macro", "variable", "class"));
       const rename = await previewRenameInSnapshot(snapshot, {
         root: fixture.root,
         handle: symbolId(result.definition),
