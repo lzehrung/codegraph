@@ -134,6 +134,26 @@ Order.late.recent
 }
 
 #[test]
+fn a_scope_gives_values_of_the_class_that_is_asked() {
+    let main = "module Mail
+  included do
+    scope :open, -> { where(a: 1) }
+    scope :due, -> { where(b: 1) }
+  end
+end
+class User; include Mail; scope :old, -> { 1 }; end
+class Guest < User; scope :new_ones, -> { 1 }; end
+class Lid; def self.due = 1; def self.new_ones = 2; end
+User.open.due
+Guest.old.new_ones
+";
+    check(&[], main, &[
+        ("User.open.|due", "one of main.rb:4:12 due"),
+        ("Guest.old.|new_ones", "one of main.rb:8:28 new_ones"),
+    ]);
+}
+
+#[test]
 fn the_only_method_of_a_name_is_the_likely_one() {
     let main = "def go(given) = [given.recent, given.only_here, given.size, given.name, given.gone, @only_here]
 class Box; def only_here = 1; def name = 2; end

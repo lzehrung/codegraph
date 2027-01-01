@@ -68,7 +68,7 @@ impl<'g> Resolver<'g> {
             Term::Element { of, part } => return self.ruby_part(&self.ruby_seen(callee.at(of), by), part),
             Term::Cast(class) => {
                 let held: Vec<_> = at.list(args).map(|way| self.ruby_seen(way, by)).collect();
-                return match self.eval_value(callee.at(class)) {
+                return match self.ruby_seen(callee.at(class), by).value() {
                     class if !held.is_empty() => self.ruby_list(class, held),
                     Ty::Named { key, symbol, .. } => Ty::Inline(key, Some(symbol)),
                     other => other,

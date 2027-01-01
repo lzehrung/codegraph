@@ -115,9 +115,12 @@ impl Ruby<'_, '_, '_> {
         if is_many { self.list_of("Relation", &[one]) } else { one }
     }
 
-    /// What a `scope` gives: a list of values of the class around it.
+    /// What a `scope` gives: a list of values of the class that is asked for it, which can stand below the one around it.
     pub(super) fn own_list(&mut self) -> TermId {
-        let one = self.b.term(Term::This { class: self.around.class, instance: true });
+        let class = self.around.class;
+        let class = if self.around.is_for_includers { of_values(path_of(class, Name::new(CLASS_METHODS))) } else { class };
+        let asked = self.b.term(Term::This { class, instance: false });
+        let one = self.kind_of(asked);
         self.list_of("Relation", &[one])
     }
 }

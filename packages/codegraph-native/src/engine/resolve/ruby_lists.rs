@@ -149,8 +149,11 @@ impl<'g> Resolver<'g> {
     /// The method that a list has under a name: one that the project adds to `Array`, or for a relation one of the class.
     pub(super) fn ruby_of_list(&self, ask: &Ask, list: &Ty<'g>) -> Said {
         let Some((class, held)) = as_list(list) else { return Said::No };
-        match held.filter(|_| class == Name::new("Relation")).map(|held| self.ruby_in(ask, &held.clone().type_name())) {
+        let model = held.filter(|_| class == Name::new("Relation"));
+        match model.map(|held| self.ruby_in(ask, &held.clone().type_name())) {
             Some(Said::Here(found) | Said::Perhaps(found)) => Said::Perhaps(found),
+            // The class that includes the module can have it.
+            _ if model.and_then(Ty::thing).is_some_and(|(_, symbol)| self.ruby_is_mixin(symbol)) => Said::Unread(Reason::MayBeHidden),
             _ => self.ruby_of_core(ask, class),
         }
     }

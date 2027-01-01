@@ -337,7 +337,7 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    fn ruby_is_mixin(&self, symbol: Option<Symbol>) -> bool {
+    pub(super) fn ruby_is_mixin(&self, symbol: Option<Symbol>) -> bool {
         symbol.and_then(|symbol| self.item_of(symbol)).is_some_and(|item| marks::mixin(item.flags))
     }
 

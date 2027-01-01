@@ -136,6 +136,10 @@ fn a_likely_answer_rules_nobody_out() {
     ] {
         assert!(!is_safe(&format!("{kit}{other}\n"), "fresh"), "{other}");
     }
+    // A relation has what the class has that includes the module.
+    let scopes = "module Mail; included { scope :open, -> { 1 }; scope :|due, -> { 2 } }; end\nclass User; include Mail; end\n";
+    let due = listed(scopes, "User.open.due\n");
+    assert!(is_open(&due) && due.iter().any(|each| each.contains("main.rb:1:11")), "{due:?}");
     // Which of two definitions counts is open, but it is one of them.
     let twice = "class Lid; def size = 3 if ENV['A']; end\nclass Lid; def size = 4 if ENV['B']; end\nLid.new.size\n";
     assert!(is_safe(&format!("{kit}{twice}"), "fresh"));
