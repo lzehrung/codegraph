@@ -271,8 +271,9 @@ impl<'s> Terraform<'_, 's> {
                 self.declare(*name, object, Typing::Written(ty));
             }
             (None, [name]) if !is_top && text == "dynamic" => return self.dynamic(node, *name, body),
-            // No rule reads the names of providers yet.
-            _ if is_top => {}
+            // What a block declares that nobody here knows stays open. No rule finds providers yet, but nothing else has
+            // their names.
+            _ if is_top && text != "provider" => {}
             _ => labels.into_iter().for_each(|label| self.describe(label)),
         }
         self.around = inside;

@@ -528,6 +528,17 @@ fn nothing_of_a_value_is_kept() {
     }
 }
 
+/// The label of a provider is no name of anything else. Of a block that nobody knows, that is not certain.
+#[test]
+fn a_provider_has_the_name_of_no_resource() {
+    let main = "resource \"box_thing\" \"size\" {}\n";
+    for (block, is_open) in [("provider", false), ("unheard", true)] {
+        let text = format!("{block} \"size\" {{\n  size = 1\n}}\n");
+        let now = Fixture::new(&[("main.tf", main), ("other.tf", &text)]).now();
+        assert_eq!(!uses_of(&now, "main.tf", main, "\"|size", Purpose::Rename).is_empty(), is_open, "{block}");
+    }
+}
+
 #[test]
 fn a_string_in_brackets_names_an_output_of_a_single_module() {
     let calls = "module \"one\" {\n  source = \"./box\"\n}\nmodule \"map\" {\n  source   = \"./box\"\n  for_each = var.all\n}\n";
