@@ -80,7 +80,7 @@ Iterable<FileSpan> forwardNames(ForwardRule rule) sync* {
   if (clause == null) clause = RegExp(r'\b(?:show|hide)\s+([^;(]+)').firstMatch(tail);
   if (clause == null) return;
   var list = clause[1]!;
-  var offset = start + tail.indexOf(list, clause.start);
+  var offset = start + tail.indexOf(list, clause.start + 'show '.length);
   for (var match in RegExp(r'/\*[\s\S]*?\*/|//[^\n]*|\$?[-\w\u0080-\uffff]+').allMatches(list)) {
     var name = match[0]!;
     if (name.startsWith('/')) continue;
