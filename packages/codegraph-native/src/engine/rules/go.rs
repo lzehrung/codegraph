@@ -80,6 +80,7 @@ pub(super) static RULES: Rules = Rules {
         // A lower-case name of another package is out of reach behind a dot. Nobody uses that yet, so it stays a doubt.
     ],
     parts: None,
+    announcements: None,
     related: None,
     unproven: answers::go::unproven,
     new_name_obstacle: |generation, target, _, sites, name| answers::go::hidden(generation, target, sites, name),

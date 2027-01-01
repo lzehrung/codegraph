@@ -9,13 +9,13 @@ use super::references::{Doubt, DoubtKind};
 use super::{is_type, Declared};
 use crate::engine::facts::cpp::{MACROS, MADE};
 use crate::engine::facts::flags::cpp as marks;
-use crate::engine::facts::{Decl, DeclId, DeclKind, FileFacts, Flags, Place, ScopeKind, Usage, Use, UseId};
+use crate::engine::facts::{Decl, DeclId, DeclKind, FileFacts, Flags, Meaning, Place, ROOT_PATH, ScopeKind, Usage, Use, UseId, of_values};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
 use crate::engine::resolve::cpp::{included, is_source};
 use crate::engine::resolve::{Reason, Resolution};
-use crate::engine::tables::FileId;
+use crate::engine::tables::{FileId, Found, Symbol, ThingKey};
 use crate::engine::work::{count, Work};
 
 /// The other declarations of the thing, in any file, and what can be one or can mean it although nothing says so.
@@ -53,6 +53,15 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
         found.doubts.extend(inner.map(|(decl, _)| doubt(DoubtKind::Linked, Declared { file, decl: *decl })));
         for (decl, each) in named {
             let at = Declared { file, decl };
+            // `static int size(void) {}` is one of its file, also if a header of another `size` is included there.
+            let is_kept = |file: FileId, each: &Decl| file != target.file && marks::internal(each.flags) && is_source(&generation.file(file).path);
+            if is_kept(file, each) || file != target.file && marks::internal(own.flags) && is_source(&generation.file(target.file).path) {
+                continue;
+            }
+            // `struct KIT_API Row;`, which is a variable if `KIT_API` is a class.
+            if is_type(own.kind) && each.kind == DeclKind::Variable && marks::picky(each.flags) {
+                found.doubts.push(doubt(DoubtKind::Linked, at));
+            }
             if is_it(&(decl, each)) {
                 all.push((at, each));
             } else if each.kind == own.kind && !each.flags.has(Flags::LOCAL) && !is_macro {
@@ -104,6 +113,40 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
     let taker = taken.into_iter().find(|taker| if is_kept { *taker == target.file } else { is_ours(taker) });
     found.doubts.extend(taker.map(|file| Doubt { kind: DoubtKind::UnresolvedImport, file, at: None }));
     found
+}
+
+/// The declarations that only say that there is the thing which this one is, such as the prototypes of a function with a
+/// body. If several programs have a body of it, those that this one sees and no other.
+pub(crate) fn announcements(generation: &Generation, body: Declared) -> Vec<Declared> {
+    let known = generation.facts(body.file).zip(body.get(generation)).zip(generation.unit(body.file));
+    let Some(((facts, own), unit)) = known else { return Vec::new() };
+    let is_other = own.container == MACROS || matches!(own.kind, DeclKind::Label | DeclKind::Namespace);
+    if is_other || own.flags.has(Flags::LOCAL) || own.flags.has(Flags::ALIAS) || marks::bodiless(own.flags) {
+        return Vec::new();
+    }
+    let (reader, name) = (generation.reader(), facts.name(own.name));
+    let meaning = if is_type(own.kind) { Meaning::TYPE } else { Meaning::VALUE };
+    let found = if own.container == ROOT_PATH {
+        reader.names(unit, meaning, name).found
+    } else {
+        reader.members(ThingKey::new(unit, body.file, of_values(own.container)), meaning, name).found
+    };
+    let symbol = Symbol { file: body.file, stable: own.stable };
+    let Some(ty) = found.iter().find(|each| each.symbol == symbol).map(|each| each.ty) else { return Vec::new() };
+    // `static int size(void) {}` is one of its file, also if a header of another `size` is included there.
+    let is_kept = |file: FileId, flags| marks::internal(flags) && is_source(&generation.file(file).path);
+    let is_near = |each: &&Found| each.symbol.file == body.file || !is_kept(body.file, own.flags) && !is_kept(each.symbol.file, each.flags);
+    let is_plain = |each: &Found| own.kind == DeclKind::Function && (marks::plain(own.flags) || marks::plain(each.flags));
+    let is_one = |each: &&Found| each.kind == own.kind && each.symbol != symbol && (each.ty == ty || is_plain(each));
+    let (mut all, rivals): (Vec<_>, Vec<_>) = found.iter().filter(is_one).filter(is_near).partition(|each| marks::bodiless(each.flags));
+    if !all.is_empty() && !rivals.is_empty() {
+        let sees = |file, other: &Found| included(&reader, file, |files| files.contains(&other.symbol.file));
+        let (homes, others): (Vec<_>, Vec<_>) = all.into_iter().partition(|each| sees(body.file, each));
+        all = homes.into_iter().filter(|each| !rivals.iter().any(|rival| sees(rival.symbol.file, each))).collect();
+        let beside: Vec<_> = others.into_iter().filter(|each| all.iter().any(|home| sees(each.symbol.file, home))).collect();
+        all.extend(beside);
+    }
+    all.into_iter().filter_map(|each| Declared::of_symbol(generation, each.symbol)).collect()
 }
 
 /// Whether no rule took the path of an `#include`. No other word of C has such a sign.

@@ -31,6 +31,11 @@ const NAMES: [&str; 10] = [
     "qualified_identifier", "template_function", "template_method", "type_identifier",
 ];
 
+/// The marks of what a block only says to be there.
+fn of_block() -> Properties {
+    Properties::from(marks::FRIEND) | Flags::UNLISTED | Flags::OUTLINE_HIDDEN | Flags::VARIANT
+}
+
 /// The declarator in one that adds something to the type.
 fn inner(node: Node) -> Option<Node> {
     let is_qualifier = |part: &Node| part.kind().ends_with("_qualifier") || part.kind().starts_with("ms_");
@@ -211,6 +216,19 @@ impl Cpp<'_, '_> {
         }
     }
 
+    /// Where something belongs that a block only says to be there: `int size(int);`, `extern int limit;`. The name counts in
+    /// the block, and what it means stands outside. None outside of code, and where a local of the name makes it unclear.
+    fn linked(&self, name: Node) -> Option<(ScopeId, TypePath)> {
+        if !self.is_inside_code() || !name.kind().ends_with("identifier") || name.kind() == "qualified_identifier" {
+            return None;
+        }
+        let mut scopes = self.b.facts.scopes_from(self.b.scope()).map(|(_, scope)| scope);
+        let start = scopes.find(|scope| scope.kind == ScopeKind::Function).map_or(0, |scope| scope.span.start);
+        let mut before = self.b.facts.decls.as_slice().iter().rev().take_while(|decl| decl.span.start >= start);
+        let is_rival = before.any(|decl| decl.flags.has(Flags::LOCAL) && self.b.facts.text(decl.name) == self.b.text(name));
+        (!is_rival).then(|| self.space_around())
+    }
+
     fn variable(&mut self, name: Node, front: Front) -> Option<DeclId> {
         let around = if front.form == Form::Parameter { self.b.scope() } else { self.outside_of_heads() };
         let before = name.prev_named_sibling().filter(|before| front.form == Form::Parameter && self.is_before_macro(*before));
@@ -225,7 +243,12 @@ impl Cpp<'_, '_> {
         if is_alias {
             flags |= Flags::ALIAS;
         }
-        let (scope, mut container) = (around, of_values(self.b.container()));
+        let (mut scope, mut container) = (around, of_values(self.b.container()));
+        let outside = Some(name).filter(|_| front.form == Form::Variable && marks::bodiless(flags)).and_then(|name| self.linked(name));
+        if let Some(outside) = outside {
+            (scope, container) = outside;
+            flags |= of_block();
+        }
         if let Some((path, _)) = at {
             flags |= Flags::MEMBER | Flags::VARIANT | marks::OUTSIDE;
             container = path;
@@ -313,7 +336,13 @@ impl Cpp<'_, '_> {
         let entered = std::mem::take(&mut self.entered);
         let is_template = self.b.facts.scopes[self.b.scope()].kind == ScopeKind::Head;
         let friend_of = self.friend_of.take();
-        let membership = if friend_of.is_some() { marks::FRIEND.into() } else { Properties::from(self.membership()) };
+        let outside = Some(front.form).filter(|form| *form == Form::Variable && friend_of.is_none()).and_then(|_| self.linked(name));
+        let membership = match outside {
+            Some(_) => of_block(),
+            None if friend_of.is_some() => marks::FRIEND.into(),
+            None => Properties::from(self.membership()),
+        };
+        let friend_of = friend_of.or(outside);
         let (mut around, mut container) = friend_of.unwrap_or((self.outside_of_heads(), of_values(self.b.container())));
         if front.form == Form::Body {
             // No function stands in another one, also where the text in front is broken.

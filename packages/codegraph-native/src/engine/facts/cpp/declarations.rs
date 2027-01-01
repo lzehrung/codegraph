@@ -120,6 +120,10 @@ impl Cpp<'_, '_> {
         if flags.has(Flags::STATIC) || marks::bodiless(flags) {
             flags |= Flags::VARIANT;
         }
+        // It can be a class, and then another declaration of that takes its name along.
+        if part(node, "type").zip(part(node, "declarator")).is_some_and(|(ty, inner)| self.announced(ty, inner).is_some()) {
+            flags |= marks::PICKY;
+        }
         let is_alone = node.child_by_field_name("declarator").is_none();
         let is_typed = self.is_typed(node);
         let (mut ty, mut last) = (Builder::unknown(), None);
@@ -136,11 +140,30 @@ impl Cpp<'_, '_> {
         self.leave_head(around);
     }
 
-    /// Reads two forms in which the grammar takes a macro for the type: `class KIT_API Row {};`, and
+    /// Whether `class KIT_API Row;` announces the class `Row`. Nothing in the text says it of `struct KIT_API Row;` if the
+    /// macro is defined elsewhere, because a tag can be written like one.
+    fn announced(&self, ty: Node, inner: Node) -> Option<bool> {
+        let name = part(ty, "name").filter(|name| !self.is_c && has_members(ty) && is_loud(self.b.text(*name)))?;
+        if part(ty, "body").is_some() || !inner.kind().ends_with("identifier") || self.is_inside_code() {
+            return None;
+        }
+        let own = Name::new(self.b.text(name));
+        let is_tag = [ROOT_PATH, of_values(self.b.container())].iter().any(|around| self.b.has_declared(path_of(*around, own)));
+        let is_macro = self.defined.contains_key(&own) || ty.kind() == "class_specifier";
+        (!is_tag || is_macro).then_some(is_macro)
+    }
+
+    /// Reads the forms in which the grammar takes a macro for the type: `class KIT_API Row;`, `class KIT_API Row {};`, and
     /// `typedef KIT_PLAIN(Row) Plain;` with the name in what it could not read. False for any other one.
     fn is_behind_macro(&mut self, node: Node, form: Form) -> bool {
         let [ty, inner] = ["type", "declarator"].map(|field| node.child_by_field_name(field));
         let (Some(ty), Some(inner)) = (ty, inner) else { return false };
+        if let (Some(true), Some(name)) = (self.announced(ty, inner), part(ty, "name")) {
+            self.path(name, None, Usage::Read);
+            let flags = self.marks() | Flags::VARIANT | self.membership() | marks::BODILESS;
+            self.declare_type(inner, DeclKind::Class, flags, (self.outside_of_heads(), of_values(self.b.container())));
+            return true;
+        }
         let is_empty = |value: Node| value.kind() == "initializer_list" && value.named_child_count() == 0;
         if ty.kind() == "class_specifier" && ty.child_by_field_name("body").is_none() && inner.child_by_field_name("value").is_some_and(is_empty) {
             let [Some(name), Some(own)] = [ty.child_by_field_name("name"), inner.child_by_field_name("declarator")] else { return false };
@@ -359,23 +382,26 @@ impl Cpp<'_, '_> {
 
     /// A friend belongs to the namespace around the class, and a class only mentions it.
     fn friend(&mut self, node: Node) {
-        let around = (self.owner.take(), self.b.scope());
+        let around = self.owner.take();
         for part in parts(node) {
             match part.kind() {
                 "declaration" | "function_definition" => {
-                    let scopes = self.b.facts.scopes_from(around.1);
-                    let outside = scopes.filter(|(_, scope)| matches!(scope.kind, ScopeKind::Module | ScopeKind::Namespace));
-                    let outside = outside.map(|(id, scope)| (id, scope.container)).next();
-                    let (scope, container) = outside.unwrap_or((Builder::module_scope(), ROOT_PATH));
                     // It sees the names of the class, and other code finds it beside the class.
-                    self.friend_of = Some((scope, of_values(container)));
+                    self.friend_of = Some(self.space_around());
                     self.node(part);
                     self.friend_of = None;
                 }
                 _ => drop(self.ty(part)),
             }
         }
-        self.owner = around.0;
+        self.owner = around;
+    }
+
+    /// The namespace around the current place, and what it is known by.
+    pub(super) fn space_around(&self) -> (ScopeId, TypePath) {
+        let mut scopes = self.b.facts.scopes_from(self.b.scope());
+        let outside = scopes.find(|(_, scope)| matches!(scope.kind, ScopeKind::Module | ScopeKind::Namespace));
+        outside.map_or((Builder::module_scope(), ROOT_PATH), |(id, scope)| (id, of_values(scope.container)))
     }
 
     /// Reads a statement with names of its own. False for any other node.

@@ -1,5 +1,5 @@
 import { engineModuleAt } from "../engine/navigation.js";
-import { defNodeId } from "../graphs/symbol-graph.js";
+import { nodeIdIn } from "../graphs/symbol-graph.js";
 import { isProjectSymbolExported } from "../indexer/declarations.js";
 import { findLocalSymbolDefinitions, parseQualifiedSymbolPath, resolveSymbolTarget } from "../indexer/symbols.js";
 import type { SymbolDef } from "../indexer/types.js";
@@ -10,6 +10,7 @@ import type { AgentProjectSnapshot } from "./session.js";
 import { semanticProvenance, type SemanticSymbol } from "./semantic.js";
 
 export type ResolvedSemanticSymbol = {
+  /** The node of the symbol graph that stands for it, which can be another declaration of the same thing. */
   id: string;
   def: SymbolDef;
 };
@@ -22,7 +23,7 @@ export function resolveSemanticSymbol(snapshot: AgentProjectSnapshot, handle: st
   const def = findLocalSymbolDefinitions(snapshot.index, file, parsed.name).findLast(
     ({ range }) => range.start.line === parsed.line && range.start.column === parsed.column,
   );
-  return def ? { id: defNodeId(def), def } : null;
+  return def ? { id: nodeIdIn(snapshot.symbolGraph, def), def } : null;
 }
 
 function looksLikeLegacyDefNodeId(input: string): boolean {
@@ -51,7 +52,8 @@ export function requireSemanticSymbol(snapshot: AgentProjectSnapshot, input: str
 
   const resolution = resolveSymbolTarget(snapshot.index, input);
   if (resolution.status === "exact") {
-    return { id: resolution.target.handle, def: resolution.target.definition };
+    const def = resolution.target.definition;
+    return { id: nodeIdIn(snapshot.symbolGraph, def), def };
   }
   if (resolution.status === "ambiguous") {
     const choices = resolution.candidates

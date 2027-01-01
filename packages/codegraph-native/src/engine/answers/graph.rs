@@ -61,6 +61,8 @@ pub(crate) struct OuterCall {
 pub(crate) struct Graph {
     pub edges: Vec<Edge>,
     pub outer_calls: Vec<OuterCall>,
+    /// Declarations that only announce something, each with the one that stands for it.
+    pub joined: Vec<(Declared, Declared)>,
 }
 
 /// Which edges a caller wants.
@@ -83,6 +85,7 @@ pub(crate) fn graph(generation: &Generation, files: &[FileId], extent: Extent, t
     for part in parts {
         whole.edges.extend(part.edges);
         whole.outer_calls.extend(part.outer_calls);
+        whole.joined.extend(part.joined);
     }
     whole
 }
@@ -128,6 +131,12 @@ impl<'g> FileGraph<'g> {
         let Some(results) = self.generation.results(self.file) else { return };
         self.memberships(facts, results);
         self.bases(facts, results);
+        if let Some(announcements) = facts.rules().announcements {
+            for decl in facts.decls.ids() {
+                let own = Declared { file: self.file, decl };
+                self.graph.joined.extend(announcements(self.generation, own).into_iter().map(|other| (other, own)));
+            }
+        }
         for (id, each) in facts.uses.iter() {
             // What looks like a call in a place that nobody read hardly is anything else.
             if each.tentative && !matches!(each.usage, Usage::Call(_)) { continue; }
@@ -137,7 +146,8 @@ impl<'g> FileGraph<'g> {
                 Resolution::Target(symbol) => symbol.file == self.file,
                 _ => false,
             };
-            let targets = || Declared::all(self.generation, self.file, results, id);
+            let one = self.standing(facts, results, id);
+            let targets = || one.into_iter().chain(Declared::all(self.generation, self.file, results, id).filter(|_| one.is_none()));
             // An alias stands for something else, mostly from another file.
             let is_alias =
                 |target: Declared| target.file == self.file && facts.stands_for(&facts.decls[target.decl]).is_some();
@@ -171,6 +181,12 @@ impl<'g> FileGraph<'g> {
                 self.push(caller, data, EdgeLabel::Uses, None, false);
             }
         }
+    }
+
+    /// The declaration that stands for a thing with several. Its others have no node.
+    fn standing(&self, facts: &FileFacts, results: &FileResults, id: UseId) -> Option<Declared> {
+        results.set(id).filter(|set| set.is_one && facts.rules().announcements.is_some())?;
+        Declared::all(self.generation, self.file, results, id).next()
     }
 
     fn push(&mut self, from: Declared, to: Declared, label: EdgeLabel, site: Option<Span>, field_is_callable: bool) {

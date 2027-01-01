@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
+use super::cpp::is_of_block;
 use super::ty::{Origin, Ty};
 use super::*;
 use crate::engine::facts::cpp::TURNS;
@@ -146,8 +147,11 @@ impl<'g> Resolver<'g> {
             Resolution::Target(_) | Resolution::Several(_) | Resolution::OneOf(_) => self.sets_of(found),
             _ => return found,
         };
-        // Only a function beside others lets the arguments say more.
+        // Only a function beside others lets the arguments say more, and not one that the block around the call announces.
         let mut own: Vec<_> = own.into_iter().filter_map(|target| self.item_behind(target.into())).collect();
+        if own.iter().any(|item| is_of_block(item.flags)) {
+            return found;
+        }
         if matches!(found, Resolution::OneOf(_)) {
             // Only an object of its class finds a friend.
             let count = own.len();
@@ -168,7 +172,7 @@ impl<'g> Resolver<'g> {
         let others = spaces.into_iter().map(|space| {
             let friends = self.reader.members(space, Meaning::VALUE, ask.name).found.into_iter();
             let friends = friends.chain(self.reader.names(self.unit, Meaning::VALUE, ask.name).found.into_iter().filter(|_| space == self.cpp_top()));
-            let friends: Vec<_> = friends.filter(|each| marks::friend(each.flags)).collect();
+            let friends: Vec<_> = friends.filter(|each| marks::friend(each.flags) && !is_of_block(each.flags)).collect();
             self.cpp_own(ask, space, None, &friends)
         });
         let mut all: Vec<_> = Some(found).filter(|_| !own.is_empty()).into_iter().collect();

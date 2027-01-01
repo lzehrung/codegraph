@@ -297,6 +297,8 @@ pub(crate) struct Rules {
     pub reach: &'static [(At, &'static [Reach])],
     /// Which other declarations are one thing with this one, if the files of both do not say it by themselves?
     pub parts: Option<fn(&Generation, Declared) -> Related>,
+    /// Which declarations only say that there is the thing which this one is? The graph has one node for all of them.
+    pub announcements: Option<fn(&Generation, Declared) -> Vec<Declared>>,
     /// Which members of other types take a new name together with these, because the declarations of the types say so? And
     /// what stands against a new name for all of them?
     pub related: Option<fn(&Generation, &[Declared], Option<Name>, usize) -> Related>,
@@ -391,6 +393,7 @@ impl Rules {
         renames_imports: false,
         reach: &[],
         parts: None,
+        announcements: None,
         related: None,
         unproven: |_, _, _| Some(DoubtKind::OpenUse(Reason::Unsupported)),
         new_name_obstacle: |_, _, _, _, _| None,

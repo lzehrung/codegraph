@@ -21,7 +21,8 @@
     },
     "nobody yet": {
       "takes_text": "`#include` puts the text of a file in its place, and no other language does that so far.",
-      "parts": "Many programs of a project can each have a function `size`, and only the includes say which files belong together."
+      "parts": "Many programs of a project can each have a function `size`, and only the includes say which files belong together.",
+      "announcements": "A header says that there is a function `size`, and another file has its body."
     }
   },
   "sites": []

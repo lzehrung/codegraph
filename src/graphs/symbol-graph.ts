@@ -79,6 +79,8 @@ export type CallerContextCall = {
 export type SymbolGraph = {
   nodes: Map<string, SymbolNode>;
   edges: SymbolEdge[];
+  /** The node that stands for a declaration without one: C and C++ can declare one thing in several places. */
+  nodeAliases?: ReadonlyMap<string, string>;
   callerContextCalls?: CallerContextCall[];
 };
 
@@ -112,6 +114,12 @@ export function defNodeId(def: { file: string; localName: string; range?: { star
   const file = typeof def.file === "string" ? def.file.replace(/\\/g, "/") : def.file;
   // Joined, it is one string. A template would leave a chain of pieces, and add the one string on the first comparison.
   return [file, def.localName, index].join("::");
+}
+
+/** The id of the node that stands for a declaration in a graph. */
+export function nodeIdIn(graph: SymbolGraph, def: Parameters<typeof defNodeId>[0]): string {
+  const id = defNodeId(def);
+  return graph.nodeAliases?.get(id) ?? id;
 }
 
 export function nodeForDef(def: {

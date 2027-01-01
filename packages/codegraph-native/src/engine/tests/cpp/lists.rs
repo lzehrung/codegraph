@@ -116,7 +116,7 @@ fn a_name_from_outside_is_no_proof_where_the_text_is_odd() {
     assert_eq!(doubt("plain.cpp", plain, "|fill"), "");
     // A declaration in a function is the one that other files have.
     let inner = "int use(void) { int size(void); return size(); }\n";
-    assert_eq!(doubt("inner.c", inner, "int |size"), "Linked inner.c:1:21 size, OpenUse(Unsupported) inner.c:1:21 size");
+    assert_eq!(doubt("inner.c", inner, "int |size"), "inner.c:1:40 size");
 }
 
 #[test]
@@ -143,4 +143,17 @@ fn a_value_among_the_types_of_a_template_is_a_use() {
     let files = [("main.cpp", main)];
     assert_eq!(listed(&files, "main.cpp", "int |count"), "main.cpp:3:12 count");
     assert_eq!(listed(&files, "main.cpp", "int |size"), "main.cpp:4:17 size");
+}
+
+#[test]
+fn a_class_behind_a_macro_is_one_with_its_announcement() {
+    let kit = "#define API\nclass API Box;\nclass API Box { public: int size; };\nint get(Box &box) { return box.size; }\n";
+    // The other declaration is a part of it and no use.
+    let both = "kit.h:4:9 Box";
+    for quote in ["class API |Box;", "class API |Box {"] {
+        assert_eq!(listed(&[("kit.h", kit)], "kit.h", quote), both, "{quote}");
+    }
+    // The macro can be a class that stands elsewhere, and then this is a variable.
+    let odd = "struct API Box;\nstruct API Box { int size; };\n";
+    assert!(listed(&[("kit.hpp", odd)], "kit.hpp", "struct API |Box {").contains("Linked"));
 }

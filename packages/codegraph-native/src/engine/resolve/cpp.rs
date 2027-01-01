@@ -12,7 +12,7 @@ use super::ty::{Origin, Ty};
 use super::*;
 use crate::engine::facts::cpp::{is_loud, HIDDEN, MACROS, TAGS};
 use crate::engine::facts::flags::cpp as marks;
-use crate::engine::facts::{name_in, Part, numbered_path, of_values, Language, List, TypePath, ROOT_PATH};
+use crate::engine::facts::{Language, List, Part, Properties, ROOT_PATH, Scope, TypePath, name_in, numbered_path, of_values};
 use crate::engine::name::HashedSet;
 use crate::engine::tables::{directory_of, Manifest, join, Candidates, End, Given, Key, Row, Standing as At, Stars, Written};
 use crate::engine::text::Span;
@@ -497,6 +497,9 @@ impl<'g> Resolver<'g> {
     fn cpp_choice(&self, ask: &Ask, known: Candidates, class: Option<Symbol>, more: &[Found]) -> Said {
         let Candidates { mut found, is_open } = known;
         found.retain(|each| !marks::constructor(each.flags));
+        // `{ int size(int); size(1); }`: in there nothing else of the name counts, and outside of it that declaration does not.
+        let near: Vec<_> = found.iter().filter(|each| is_of_block(each.flags) && self.is_in_block(ask, each)).copied().collect();
+        found.retain(|each| if near.is_empty() { !is_of_block(each.flags) } else { near.iter().any(|own| is_one(own, each)) });
         if found.is_empty() {
             return if is_open { Said::Unread(Reason::Unsupported) } else { Said::No };
         }
@@ -581,7 +584,7 @@ impl<'g> Resolver<'g> {
             }
         }
         // A friend that nobody declares beside the class.
-        let is_hidden = more.is_empty() && things.iter().any(|thing| thing.iter().all(|each| marks::friend(each.flags)));
+        let is_hidden = more.is_empty() && near.is_empty() && things.iter().any(|thing| thing.iter().all(|each| marks::friend(each.flags)));
         let mut is_odd = is_hidden || is_late || is_open || is_all || has_special && (special.iter().any(is_function) || !self.is_dependent(ask));
         if let Usage::Call(Some(count)) = ask.usage {
             let takes = |each: &Found| {
@@ -627,6 +630,17 @@ impl<'g> Resolver<'g> {
             [first, ..] if self.reader.is_trusting => self.cpp_thing(first).map_or(Said::No, Said::Here),
             all => Said::Here(self.at_most(all.iter().map(|thing| thing[0].symbol), Reason::SeveralMembers)),
         }
+    }
+
+    /// Whether a use stands in the block that only says that there is such a thing.
+    fn is_in_block(&self, ask: &Ask, each: &Found) -> bool {
+        let Some((id, start)) = ask.id.zip(self.own_start(each)) else { return false };
+        let holds = |scope: &Scope| scope.span.start <= start && start < scope.span.end;
+        let Some((block, _)) = self.facts.scopes_from(self.facts.uses[id].scope).find(|(_, scope)| holds(scope)) else { return false };
+        let own = self.facts.decl_with_stable(each.symbol.stable);
+        // Another block inside of it can hold the declaration. Its own head does as well.
+        let mut inside = self.facts.scopes.as_slice()[block.index() + 1..].iter().take_while(|scope| scope.span.start <= start);
+        self.facts.scopes[block].decl == own || !inside.any(|scope| holds(scope) && scope.decl != own)
     }
 
     /// Where a declaration of this file stands.
@@ -975,6 +989,11 @@ impl<'g> Resolver<'g> {
 /// Whether two declarations of a name in one place are one thing. In C the parameters do not tell functions apart.
 fn is_one(one: &Found, other: &Found) -> bool {
     one.ty == other.ty || is_function(one) && is_function(other) && (marks::plain(one.flags) || marks::plain(other.flags))
+}
+
+/// Whether only a block says that there is such a thing. See [`marks::FRIEND`].
+pub(super) fn is_of_block(flags: Properties) -> bool {
+    marks::friend(flags) && flags.has(Flags::OUTLINE_HIDDEN)
 }
 
 /// The declarations of each thing among some of one name, which can be thousands.

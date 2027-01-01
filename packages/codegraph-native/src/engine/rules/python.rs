@@ -94,6 +94,7 @@ pub(super) static RULES: Rules = Rules {
         (At::Label, &[Reach::Parameter, Reach::Member]),
     ],
     parts: None,
+    announcements: None,
     related: Some(answers::python::related),
     unproven: answers::python::unproven,
     new_name_obstacle: answers::python::new_name_obstacle,

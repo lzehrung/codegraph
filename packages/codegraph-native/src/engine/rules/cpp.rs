@@ -26,6 +26,7 @@ pub(super) static RULES: Rules = Rules {
     ],
     quoted,
     parts: Some(answers::cpp::parts),
+    announcements: Some(answers::cpp::announcements),
     related: Some(answers::cpp_names::related),
     unproven: answers::cpp_names::unproven,
     new_name_obstacle: answers::cpp_names::new_name_obstacle,

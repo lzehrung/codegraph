@@ -73,6 +73,7 @@ pub(super) const RULES: Rules = Rules {
     renames_imports: false,
     reach: &[(At::Label, &[])],
     parts: None,
+    announcements: None,
     related: Some(names::related),
     unproven: names::unproven,
     new_name_obstacle: names::new_name_obstacle,

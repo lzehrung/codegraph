@@ -37,6 +37,7 @@ export function engineGraphUnits(
   const idOf = nodeIds(index, view, nodes);
   addEdges(columns.edges, view.binding.engineEdgeLabels(), view, byNumber, idOf, nodes);
   addOuterCalls(columns.calls, byNumber, idOf, nodes);
+  joinNodes(columns.joined, byNumber, idOf);
   return units;
 }
 
@@ -119,6 +120,16 @@ function addEdges(
       const node = nodes.get(to) ?? unit.newNodes?.get(to);
       if (node) node.callable = true;
     }
+  }
+}
+
+/** What only announces something is no node of its own: a prototype in a header, whose function has its body elsewhere. */
+function joinNodes(words: Uint32Array, units: ReadonlyMap<number, FileUnit>, idOf: NodeIds): void {
+  for (let at = 0; at < words.length; at += 4) {
+    const unit = units.get(words[at + 2]!);
+    const own = idOf(words[at]!, words[at + 1]!);
+    const one = idOf(words[at + 2]!, words[at + 3]!, unit);
+    if (unit && own && one && own !== one) (unit.nodeAliases ??= new Map()).set(own, one);
   }
 }
 

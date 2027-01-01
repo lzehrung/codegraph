@@ -721,3 +721,28 @@ int three() { return high(1); }
         ("main.cpp", "|high(1)", "~int |high(T"),
     ]);
 }
+
+#[test]
+fn a_block_only_says_that_something_is_there() {
+    let kit = "int size(int by);\nint size(long by);\nextern int limit;\n";
+    let body = "#include \"kit.hpp\"\nint size(int by) { return by; }\nint limit = 4;\n";
+    let main = "#include \"kit.hpp\"
+int first() { int size(int); extern int limit; return size(1) + limit; }
+int second() { return size(2L) + limit; }
+int third(int lone) { { int lone(int); } return lone; }
+int fourth() { int alone(int); return alone(4); }
+int fifth() { { int alone(int); } return size(5); }
+int sixth() { int size(long); return size(6); }
+";
+    check(&[("kit.hpp", kit), ("kit.cpp", body), ("main.cpp", main)], &[
+        ("main.cpp", "|size(1)", "int |size(int by) {"),
+        ("main.cpp", "{ int |size(int);", "{ int |size(int);"),
+        ("main.cpp", "|limit; return", "extern int |limit; return"),
+        ("main.cpp", "+ |limit; }\nint second", "extern int |limit;"),
+        ("main.cpp", "|size(2L)", "open"),
+        ("main.cpp", "return |lone;", "int |lone)"),
+        ("main.cpp", "|alone(4)", "{ int |alone(int); return"),
+        ("main.cpp", "|size(5)", "int |size(int by) {"),
+        ("main.cpp", "|size(6)", "int |size(long by);"),
+    ]);
+}

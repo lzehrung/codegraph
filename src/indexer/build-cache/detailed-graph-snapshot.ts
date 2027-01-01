@@ -614,7 +614,6 @@ function decimalIndex(tail: string): number | undefined {
   return value < ABSENT ? value : undefined;
 }
 
-type CanonicalizedSymbolGraph = SymbolGraph & { nodeAliases?: ReadonlyMap<string, string> };
 const NO_ALIASES: ReadonlyMap<string, string> = new Map();
 
 export type DetailedSymbolGraphSidecarInput = {
@@ -632,7 +631,7 @@ export type DetailedSymbolGraphSidecarInput = {
 function encodeColumns(input: DetailedSymbolGraphSidecarInput) {
   const { graph } = input;
   const paths = new SidecarPaths(input.projectRoot);
-  const aliases = (graph as CanonicalizedSymbolGraph).nodeAliases ?? NO_ALIASES;
+  const aliases = graph.nodeAliases ?? NO_ALIASES;
   let siteCount = 0;
   for (const edge of graph.edges) if (edge.site !== undefined) siteCount += 1;
   const callers = graph.callerContextCalls;
