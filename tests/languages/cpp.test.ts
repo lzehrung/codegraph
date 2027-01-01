@@ -3882,7 +3882,6 @@ it("previews a bare C++ macro use without renaming same-spelled variables", asyn
 });
 
 it("resolves a C++ receiver in a namespace written after a bare macro", async () => {
-  useTypeScriptEngine("a C or C++ name beside a macro");
   // The macro can introduce another outer namespace, but the written namespace is still visible.
   const header = (sameFileDecoy: string): string =>
     [
@@ -3918,7 +3917,7 @@ it("resolves a C++ receiver in a namespace written after a bare macro", async ()
       snapshot.index,
       { file: "other.hpp", line: 1, token: "high" },
       [{ file: "other.hpp", line: 1, token: "high" }],
-      "partial",
+      byEngine("a C or C++ list that needs no doubt", "partial", "complete"),
     );
     const target = await goToDefinition(snapshot.index, { file: fixture.files["api.hpp"]!, ...placeOf(sources, high) });
     if (target.status !== "ok") throw new Error("Expected uint128::high");
@@ -3933,7 +3932,9 @@ it("resolves a C++ receiver in a namespace written after a bare macro", async ()
     const edited = await coldSnapshot(fixture.root);
     const use = placeOf(withDecoy, { file: "api.hpp", line: 15, token: "high" });
     const answer = await goToDefinition(edited.index, { file: fixture.files["api.hpp"]!, ...use });
-    expect(answer.status === "ok" && answer.definition.range.start.line).toBe(7);
+    expect(answer.status === "ok" && answer.definition.range.start.line).toBe(
+      byEngine("a member of a known C or C++ value", false, 7),
+    );
   });
 });
 

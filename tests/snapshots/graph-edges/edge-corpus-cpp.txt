@@ -442,6 +442,8 @@ symbol type-qualifiers/api.cpp::Widget@3:9 -[member_of]-> type-qualifiers/api.hp
 symbol type-qualifiers/api.cpp::Widget@3:9 -[uses]-> type-qualifiers/api.hpp::Widget@5:15
 symbol type-qualifiers/api.cpp::make@6:13 -[member_of]-> type-qualifiers/api.hpp::Widget@5:15
 symbol type-qualifiers/api.cpp::make@6:13 -[uses]-> type-qualifiers/api.hpp::Widget@5:15
+symbol type-qualifiers/api.cpp::~Widget@5:1 -[member_of]-> type-qualifiers/api.hpp::Widget@5:15
+symbol type-qualifiers/api.cpp::~Widget@5:1 -[uses]-> type-qualifiers/api.hpp::Widget@5:15
 symbol type-qualifiers/api.hpp::b@29:9 -[uses]-> type-qualifiers/api.hpp::A@28:7
 symbol type-qualifiers/api.hpp::call_f@32:13 -[calls]-> type-qualifiers/api.hpp::f@30:10 site=32:31
 symbol type-qualifiers/api.hpp::f@30:10 -[uses]-> type-qualifiers/api.hpp::A@28:7

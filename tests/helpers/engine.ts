@@ -173,6 +173,8 @@ type DifferenceAfterEdit =
   | "a Python file with old line ends"
   /** The engine keeps the documentation of a Python name, so a name without one can be reported. */
   | "the documentation of a Python name"
+  /** A listing names a declaration with what is around it, whatever a `using` makes of the name elsewhere. */
+  | "the name of a C or C++ declaration"
   /** An include does not introduce a named alias for every declaration in a C or C++ header. */
   | "a synthetic C-family import symbol"
   /** The C parser does not mistake a parenthesized local pointer or field for an imported function. */

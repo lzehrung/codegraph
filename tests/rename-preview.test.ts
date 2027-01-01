@@ -243,7 +243,9 @@ function expectProvenRename(preview: RenamePreviewResponse): void {
 
 async function previewMember(snapshot: AgentProjectSnapshot, file: string, name: string) {
   const symbols = await workspaceSymbolsInSnapshot(snapshot, { query: name });
-  const symbol = symbols.symbols.find(({ location, name: spelling }) => location.file === file && spelling === name);
+  // The Rust engine names a member of C++ with its class.
+  const isMeant = (spelling: string): boolean => spelling === name || spelling.endsWith(`::${name}`);
+  const symbol = symbols.symbols.find(({ location, name: spelling }) => location.file === file && isMeant(spelling));
   if (!symbol) throw new Error(`Missing rename target ${file}::${name}`);
   return previewRenameInSnapshot(snapshot, { root: snapshot.root, handle: symbol.handle, newName: "renamedMember" });
 }
@@ -4720,6 +4722,7 @@ describe("rename preview", () => {
     { declaration: "~Widget() {}", definition: "" },
     { declaration: "Widget();", definition: "inline toolkit::Widget::Widget() {}\n" },
   ])("keeps C++ class rename unsafe with $declaration", async ({ declaration, definition }) => {
+    useTypeScriptEngine("a C or C++ list that needs no doubt");
     const sources = {
       "types.hpp": [
         `namespace toolkit { struct Widget { ${declaration} }; }`,
@@ -4794,6 +4797,7 @@ describe("rename preview", () => {
       ],
     },
   ])("edits only the proven C++ rename sites for $form", async ({ sources, target, proven, safe }) => {
+    useTypeScriptEngine("a C or C++ list that needs no doubt", /a nested type/);
     await withBatch3Fixture("cg-cpp-qualifier-gap-rename-", sources, async (fixture) => {
       const snapshot = await coldSnapshot(fixture.root);
       const hit = await navigationModule.goToDefinition(snapshot.index, {
@@ -4821,7 +4825,7 @@ describe("rename preview", () => {
     const sources = namespaceHeaderCallableSources;
     for (const [target, name] of [
       [sites.definition, "impl::make"],
-      [sites.prototype, "api::make"],
+      [sites.prototype, byEngine("the name of a C or C++ declaration", "api::make", "impl::make")],
     ] as const) {
       const result = await renameInFixture(
         sources,
@@ -4839,6 +4843,7 @@ describe("rename preview", () => {
   });
 
   it("keeps rename unsafe across a C-parsed header included by C++", async () => {
+    useTypeScriptEngine("a C or C++ function that several files declare");
     const { sources, prototype, definition } = headerCallableFixture("cpp", "h");
     for (const [target, expectedReason] of [
       [definition, "unresolved_reference"],
@@ -5130,6 +5135,7 @@ describe("names that are not plain identifiers", () => {
       ],
     },
   ])("keeps a $form rename unsafe at its declaration", async ({ form, file, name, uses = [], line, lines }) => {
+    useTypeScriptEngine("the place of a doubt", /'C\+\+/);
     const answer = preview({ [file]: lines.join("\n") }, { file, name, line }, "other");
     if (form === "TypeScript quoted module") {
       // The address of a module is no name, so there is no declaration to rename.
@@ -5143,6 +5149,7 @@ describe("names that are not plain identifiers", () => {
   });
 
   it("names the place and why in the unsafe site", async () => {
+    useTypeScriptEngine("the place of a doubt");
     const result = await renameDefinition(
       { "v.cpp": "struct V { ~V() {} };\n" },
       { file: "v.cpp", name: "~V" },
