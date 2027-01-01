@@ -1,4 +1,4 @@
-//! Text that is no SQL: what tools put between it, and what nobody reads.
+//! Text that is no SQL: what tools and templates put between it, and what nobody reads.
 
 use tree_sitter::Node;
 
@@ -6,8 +6,10 @@ use super::tree::leaves;
 use super::{schema_path, Sql};
 use crate::engine::facts::lower::Mended;
 use crate::engine::facts::spelling::words;
-use crate::engine::facts::{Place, Usage};
+use crate::engine::facts::tokens::Tokens;
+use crate::engine::facts::{Language, Place, Usage};
 use crate::engine::name::Name;
+use crate::parser_pool::parse_source;
 
 /// The marks that migration tools put between what a file does and what takes it back.
 const DOWN: [&str; 3] = ["+goose down", "+migrate down", "migrate:down"];
@@ -18,8 +20,21 @@ pub(super) fn is_start_of_down(node: Node, source: &str) -> bool {
 }
 
 /// A parameter with a name, as tools write it, is no SQL: `@id`, `:id`, `$id`. The parser would take the name for a column.
-/// So the text gets `$11` in place of `@id`. Only a word of the parser counts, and one in a string or a comment stays.
+/// The same goes for what a template puts into the text.
 pub(crate) fn mended(source: &str, root: Node) -> Option<Mended> {
+    let filled = without_templates(source);
+    let Some(text) = &filled else { return with_numbers(source, root).map(mend) };
+    let (id, grammar) = Language::Sql.grammar()?;
+    let tree = parse_source(text, id, &grammar).ok()?;
+    with_numbers(text, tree.root_node()).or(filled).map(mend)
+}
+
+fn mend(text: String) -> Mended {
+    Mended { text, names: Vec::new() }
+}
+
+/// The text with `$11` in place of `@id`. Only a word of the parser counts, so one in a string or a comment stays.
+fn with_numbers(source: &str, root: Node) -> Option<String> {
     let bytes = source.as_bytes();
     let is_word = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
     // `a::text`, `a[1:n]` and `@@b` have no such name.
@@ -42,11 +57,28 @@ pub(crate) fn mended(source: &str, root: Node) -> Option<Mended> {
         }
         while !cursor.goto_next_sibling() {
             if !cursor.goto_parent() {
-                let text = String::from_utf8(text?).ok()?;
-                return Some(Mended { text, names: Vec::new() });
+                return text.and_then(|text| String::from_utf8(text).ok());
             }
         }
     }
+}
+
+/// The text with blanks for `{% if %}` and `{# note #}`, and a name for `{{ value }}`, which stands for one or for a value.
+fn without_templates(source: &str) -> Option<String> {
+    let mut text = None;
+    for (open, close) in [("{#", "#}"), ("{%", "%}"), ("{{", "}}")] {
+        let mut from = 0;
+        while let Some(start) = source[from..].find(open).map(|at| from + at) {
+            let Some(end) = source[start..].find(close).map(|at| start + at + 2) else { break };
+            // `config` leaves nothing behind.
+            let is_value = open == "{{" && !source[start + 2..end].trim_start_matches(['-', ' ']).starts_with("config");
+            let text: &mut Vec<u8> = text.get_or_insert_with(|| source.as_bytes().to_vec());
+            let hidden = text[start..end].iter_mut().filter(|byte| **byte != b'\n');
+            hidden.for_each(|byte| *byte = if is_value { b'_' } else { b' ' });
+            from = end;
+        }
+    }
+    text.and_then(|text| String::from_utf8(text).ok())
 }
 
 /// Without one of these words a text changes nothing that a name means: `GRANT`, `ALTER TABLE .. OWNER TO`.
@@ -60,6 +92,9 @@ impl Sql<'_, '_> {
     pub(super) fn broken(&mut self, node: Node) {
         for word in leaves(node).into_iter().filter(|leaf| leaf.kind().starts_with("kw_")) {
             self.b.add_use(word, Place::Unplaced, Usage::Read);
+        }
+        for body in leaves(node).into_iter().filter(|leaf| leaf.kind() == "dollar_quoted_string") {
+            self.b.inner.push(Tokens::of_part(self.b.source, body.byte_range()));
         }
         self.unread(node);
     }
@@ -81,11 +116,11 @@ impl Sql<'_, '_> {
     }
 
     /// The same for all that stands between two `;`, if something in it has no place. In `RENAME TABLE a TO b` the parser
-    /// places some of the words, and none of them as what it is.
-    pub(super) fn unread_between(&mut self, nodes: &[Node]) {
-        let ([first, ..], [.., last]) = (nodes, nodes) else { return };
+    /// places some of the words, and none of them as what it is. Says whether it is such a statement.
+    pub(super) fn unread_between(&mut self, nodes: &[Node]) -> bool {
+        let ([first, ..], [.., last]) = (nodes, nodes) else { return false };
         if !nodes.iter().any(Node::has_error) {
-            return;
+            return false;
         }
         let start = first.start_byte();
         let mut text = self.b.source.as_bytes()[start..last.end_byte()].to_vec();
@@ -100,6 +135,7 @@ impl Sql<'_, '_> {
             let end = words(&text).find(|word| &text[word.clone()] == "on").map_or(text.len(), |word| word.start);
             self.doubt_words(&text[..end]);
         }
+        text.starts_with("rename")
     }
 
     fn doubt_words(&mut self, text: &str) {

@@ -87,6 +87,8 @@ pub(crate) enum DoubtKind {
     Observed,
     /// A jump and its block share a namespace separate from values.
     Label,
+    /// A statement that the parser could not read has the name.
+    Unread,
 }
 
 impl DoubtKind {
@@ -128,6 +130,7 @@ impl DoubtKind {
             Self::Kept => 23,
             Self::Observed => 24,
             Self::Label => 25,
+            Self::Unread => 26,
             Self::OpenUse(reason) => 32 + reason as u32,
         }
     }

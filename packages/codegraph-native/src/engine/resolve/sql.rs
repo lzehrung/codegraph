@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use super::*;
 use crate::engine::facts::flags::sql as marks;
-use crate::engine::facts::sql::object_path;
+use crate::engine::facts::sql::{object_path, temporary, ANY};
 use crate::engine::facts::{Bound, DeclKind, List, Typing};
 use crate::engine::tables::{Found as Row, Item, ThingKey};
 
@@ -186,6 +186,16 @@ impl<'g> Resolver<'g> {
             _ => {
                 let arity = if let Usage::Call(count) = each.usage { count } else { None };
                 let mut said = self.sql_object(self.own(of), name, arity, at, self.file);
+                // Something has happened to the name that nobody follows, or a temporary table hides it for a while.
+                let is_doubted =
+                    matches!(self.facts.terms[of], Term::Either(_, why) if self.facts.terms[why] == Term::Unknown);
+                let is_temporary =
+                    matches!(each.lexical, Lexical::Local(own) if self.facts.decls[own].container == temporary());
+                said = match said {
+                    Said::Here(found) if own.is_some() && (is_doubted || is_temporary) => Said::Perhaps(found),
+                    Said::No if own.is_none() && is_doubted => self.sql_elsewhere(name, self.file),
+                    said => said,
+                };
                 let text = self.facts.text(each.name).to_lowercase();
                 // Every table is a type as well.
                 if matches!(said, Said::No) && name == Name::new(&format!("type.{text}")) {
@@ -193,7 +203,9 @@ impl<'g> Resolver<'g> {
                 }
                 // A word that no rule has read can be one more version of a function, or the only thing of the name.
                 match self.beside_own(said, own, arity.is_some()) {
-                    Resolution::External if self.has_word(id) => Resolution::Unresolved(Reason::Unsupported),
+                    Resolution::External if is_doubted || self.has_word(id) => {
+                        Resolution::Unresolved(Reason::Unsupported)
+                    }
                     found if arity.is_some() && self.has_word(id) => self.perhaps(found),
                     found => found,
                 }
@@ -203,6 +215,7 @@ impl<'g> Resolver<'g> {
             // All that could have the name has been read, so it means nothing in the project, unless the word means a row.
             found if found.is_missing() && each.usage != Usage::Qualifier => Resolution::External,
             Resolution::External if each.usage == Usage::Qualifier => Resolution::Unresolved(Reason::UnknownReceiver),
+            Resolution::OneOf(_) => found,
             found if each.usage == Usage::Perhaps => self.perhaps(found),
             found => found,
         }
@@ -282,19 +295,39 @@ impl<'g> Resolver<'g> {
         let unit = UnitId::program(self.facts.language.family());
         let rows = self.reader.names(unit, Meaning::VALUE, name).found;
         let rows: Vec<_> = rows.into_iter().filter(|row| row.symbol.file != from).collect();
-        if rows.is_empty() {
-            return Said::No;
-        }
         let item = |row: &Row| self.reader.item(row.symbol);
         let place_of = |row: &Row| item(row).map(|item| item.container);
+        // A schema with another name than before has what the old one had.
+        let nothing = || {
+            let moved = self.reader.names(unit, Meaning::VALUE, Name::new(ANY)).found;
+            let is_moved = moved.iter().any(|row| place_of(row).is_some_and(|place| places.contains(&place)));
+            if is_moved {
+                self.sql_elsewhere(name, from)
+            } else {
+                Said::No
+            }
+        };
+        if rows.is_empty() {
+            return nothing();
+        }
         for place in &places {
             let here: Vec<_> = rows.iter().copied().filter(|row| place_of(row) == Some(*place)).collect();
             if here.is_empty() {
                 continue;
             }
+            // All that is said of it there is that something has come from another schema.
+            if here.iter().all(|row| marks::doubted(row.flags)) {
+                return self.sql_elsewhere(name, from);
+            }
             return self.sql_left(here, types, arity, at);
         }
         if is_written {
+            return nothing();
+        }
+        // The temporary table of another file is not there beside an own one.
+        let is_near = |row: &Row| !at.makes_it || place_of(row) != Some(temporary());
+        let rows: Vec<_> = rows.iter().copied().filter(is_near).collect();
+        if rows.is_empty() {
             return Said::No;
         }
         // Nobody writes the schema if the connection sets where names are looked for.
@@ -302,6 +335,17 @@ impl<'g> Resolver<'g> {
         match self.sql_left(rows, types, arity, at) {
             Said::Here(found) if schemas.len() > 1 => Said::Perhaps(found),
             said => said,
+        }
+    }
+
+    /// What has a name in some schema, if nobody can say in which one it is by now.
+    fn sql_elsewhere(&self, name: Name, from: FileId) -> Said {
+        let rows = self.reader.names(UnitId::program(self.facts.language.family()), Meaning::VALUE, name).found;
+        let is_made = |row: &&Row| !marks::gone(row.flags) && !marks::doubted(row.flags) && row.symbol.file != from;
+        let all: Vec<_> = rows.iter().filter(is_made).map(|row| Resolution::Target(row.symbol)).collect();
+        match all.is_empty() {
+            true => Said::Unread(Reason::Unsupported),
+            false => Said::Perhaps(self.one_of_these(&all, Reason::SeveralMembers)),
         }
     }
 

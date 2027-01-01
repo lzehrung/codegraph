@@ -9,7 +9,10 @@ use super::new_names::uses_of;
 use super::things::linked;
 use super::{Declared, Doubt, DoubtKind, Related, Site};
 use crate::engine::facts::flags::sql as marks;
-use crate::engine::facts::{grammar_for_id, is_inner, Decl, FileFacts, Flags, Language, Meaning, Term, Typing, UseId};
+use crate::engine::facts::sql::normal;
+use crate::engine::facts::{
+    grammar_for_id, is_inner, Decl, FileFacts, Flags, Language, Meaning, Place, Term, Typing, Usage, Use, UseId,
+};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
@@ -117,6 +120,24 @@ pub(crate) fn new_name_obstacle(
 ) -> Option<Doubt> {
     let facts = generation.facts(target.file)?;
     let own = facts.declaring_use(target.decl)?;
+    // A statement that nobody could read can name it as well.
+    let word = normal(facts.text(facts.decls[target.decl].name).into());
+    let known = ["alias.", "column.", "table.", "function.", "type."].map(|space| Name::new(&format!("{space}{word}")));
+    let broken = generation.mentions().of([About::Unclear(facts.language.family())]);
+    let unread = broken.into_iter().find_map(|file| {
+        let facts = generation.facts(file)?;
+        let is_doubtful = |at: &UseId| match &facts.uses[*at] {
+            each if each.is_unplaced() || each.usage == Usage::Perhaps => true,
+            Use { place: Place::Declaration(decl), .. } => facts.decls[*decl].flags.has(Flags::OPEN_USES),
+            _ => false,
+        };
+        let names = known.into_iter().chain([Name::new(&word)]);
+        let at = names.into_iter().find_map(|name| uses_of(facts, name).find(is_doubtful))?;
+        Some(Doubt { kind: DoubtKind::Unread, file, at: Some(at) })
+    });
+    if unread.is_some() {
+        return unread;
+    }
     let all: Vec<(FileId, UseId)> = sites.iter().map(|site| (site.file, site.at)).chain([(target.file, own)]).collect();
     // `USING (id)` names the column of both tables.
     let is_shared = |(file, at): &(FileId, UseId)| {

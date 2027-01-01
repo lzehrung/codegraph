@@ -300,6 +300,9 @@ impl Sql<'_, '_> {
         let late =
             env.outwards().find_map(|env| env.late.iter().find(|(name, _)| *name == column)).map(|(_, known)| *known);
         let var = env.var(column, |var| var.is_bare).and_then(|var| var.decl).map(Known::Here);
+        if self.is_variable_first && var.is_some() {
+            return self.among("column", node, &[], var);
+        }
         let late = late.or(var);
         let said: Vec<_> = levels.iter().flat_map(|rows| rows.iter()).map(|row| self.known_in(row, column)).collect();
         if late.is_some() || said.iter().any(|known| !matches!(known, Known::No | Known::Ask(_) | Known::Unread)) {
@@ -476,7 +479,14 @@ impl Sql<'_, '_> {
         let name = self.named("function", *last);
         let (places, of) = self.places(before.last().copied());
         let known = self.known(name);
-        let key: Option<Key> = places.iter().map(|place| (*place, known)).find(|key| self.world.contains_key(key));
+        if self.is_open(known, &places, before.is_empty()) {
+            self.leave_open("function", *last);
+            return Builder::unknown();
+        }
+        let found: Option<Key> = places.iter().map(|place| (*place, known)).find(|key| self.world.contains_key(key));
+        // Nobody writes the schema if the connection says where names are looked for.
+        let home = self.homes.get(&known).filter(|homes| before.is_empty() && homes.len() == 1);
+        let key = found.or(home.map(|homes| (homes[0], known)));
         let at = key.and_then(|key| self.now(key));
         let own: Vec<DeclId> = at.map_or(Vec::new(), |at| self.objects[at].parts.values().flatten().copied().collect());
         let facts = &self.b.facts;
@@ -484,7 +494,10 @@ impl Sql<'_, '_> {
         let mut fitting: Vec<_> = own.into_iter().filter(takes).collect();
         fitting.sort_unstable_by_key(|decl| decl.index());
         // Of several, only the types of the arguments say which one it is.
-        let usage = if fitting.len() > 1 { Usage::Perhaps } else { Usage::Call(Some(count)) };
+        if fitting.len() > 1 {
+            self.leave_open("function", *last);
+            return Builder::unknown();
+        }
         // What the file has said about a version counts more than what another file has.
         let said = at.map_or(Vec::new(), |at| {
             self.objects[at].parts.keys().filter_map(|version| self.types.get(version)).copied().collect()
@@ -494,7 +507,7 @@ impl Sql<'_, '_> {
         let said = self.b.list(&said);
         let said = self.b.term(Term::OneOf(said));
         let of = self.b.term(Term::Map(of, said));
-        self.ask(*last, name, of, fitting.last().copied(), usage)
+        self.ask(*last, name, of, fitting.last().copied(), Usage::Call(Some(count)))
     }
 
     // --- queries
@@ -502,24 +515,27 @@ impl Sql<'_, '_> {
     fn with(&mut self, node: Node, env: &mut Env) {
         let is_recursive = has(node, "kw_recursive");
         let around = self.itself.take();
+        let mut queries = Vec::new();
         for each in child(node, &["cte_list"]).map(items).unwrap_or_default() {
             let (Some(name), Some(body)) = (child(each, &["name"]), child(each, &["PreparableStmt"])) else { continue };
             let known = self.named("alias", name);
             let decl = self.local("alias", name);
             let list = child(each, &["opt_name_list"]).map(|list| all(list, &["name"])).unwrap_or_default();
             let own: Vec<_> = list.into_iter().map(|column| self.label(column)).collect();
-            let known = self.known(known);
-            if is_recursive {
-                let rows = Rows { is_open: own.is_empty(), own: own.clone(), ..Rows::default() };
-                env.with.push((known, decl, Rc::new(rows)));
-            }
-            self.itself = (!is_recursive || own.is_empty()).then_some((known, decl, is_recursive));
-            let found = self.run(body, env);
-            let rows = Rc::new(renamed(found, own));
-            if is_recursive {
-                env.with.pop();
-            }
-            env.with.push((known, decl, rows));
+            queries.push((self.known(known), decl, own, body));
+        }
+        // With `RECURSIVE` each query sees all others, also the later ones. Without it, SQLite does that and PostgreSQL not.
+        let ahead = |(known, decl, own, _): &(Name, DeclId, Vec<(Name, Known)>, Node)| {
+            let rows = Rows { is_open: own.is_empty(), is_doubted: !is_recursive, own: own.clone(), ..Rows::default() };
+            (*known, *decl, Rc::new(rows))
+        };
+        let first = env.with.len();
+        for (at, (known, decl, own, body)) in queries.iter().enumerate() {
+            env.with.extend(queries[at + usize::from(!is_recursive)..].iter().map(ahead));
+            self.itself = (!is_recursive || own.is_empty()).then_some((*known, *decl, is_recursive));
+            let found = self.run(*body, env);
+            env.with.truncate(first + at);
+            env.with.push((*known, *decl, Rc::new(renamed(found, own.clone()))));
         }
         self.itself = around;
     }
@@ -528,11 +544,12 @@ impl Sql<'_, '_> {
     pub(super) fn local(&mut self, space: &str, node: Node) -> DeclId {
         let name = self.named(space, node);
         let (scope, container) = (self.b.scope(), self.b.container());
+        let is_open = if self.is_template { Flags::OPEN_USES } else { Flags::default() };
         let decl = self.b.declare_at(
             node,
             name,
             DeclKind::Variable,
-            Flags::OUTLINE_HIDDEN | if self.is_template { Flags::OPEN_USES } else { Flags::default() } | marks::NONE,
+            Flags::OUTLINE_HIDDEN | Flags::IMPLICIT_PRIVATE | is_open | marks::NONE,
             scope,
             container,
         );
@@ -617,7 +634,11 @@ impl Sql<'_, '_> {
         env.late = rows.own.clone();
         for part in parts(node).filter(|part| !matches!(part.kind(), "from_clause" | "opt_target_list" | "target_list"))
         {
-            self.walk(part, &env);
+            // `DISTINCT ON (total)`
+            match child(part, &["expr_list"]).filter(|_| part.kind() == "distinct_clause") {
+                Some(list) => items(list).into_iter().for_each(|by| self.result_first(by, Some(by), &env)),
+                None => self.walk(part, &env),
+            }
         }
         self.behind(behind, env, rows)
     }
@@ -635,7 +656,20 @@ impl Sql<'_, '_> {
         }
     }
 
-    /// The clauses behind a query. `ORDER BY` takes a result before a column of the tables.
+    /// `ORDER BY` and `DISTINCT ON` take a result before a column of the tables.
+    fn result_first(&mut self, by: Node, value: Option<Node>, env: &Env) {
+        let plain = value.and_then(whole_column).map(words).filter(|path| path.len() == 1);
+        let result = plain.and_then(|path| {
+            let name = Name::new(&format!("column.{}", self.text(path[0])));
+            env.late.iter().find(|(own, _)| *own == name).map(|(_, known)| (path[0], *known))
+        });
+        match result {
+            Some((name, known)) => drop(self.among("column", name, &[], Some(known))),
+            None => self.walk(by, env),
+        }
+    }
+
+    /// The clauses behind a query.
     fn behind(&mut self, parts_behind: &[Node], mut env: Env, rows: Rows) -> Rows {
         env.late = rows.own.clone();
         for part in parts_behind {
@@ -644,15 +678,7 @@ impl Sql<'_, '_> {
                 continue;
             }
             for by in all(*part, &["sortby"]) {
-                let plain = first(by).and_then(whole_column).map(words).filter(|path| path.len() == 1);
-                let result = plain.and_then(|path| {
-                    let name = Name::new(&format!("column.{}", self.text(path[0])));
-                    env.late.iter().find(|(own, _)| *own == name).map(|(_, known)| (path[0], *known))
-                });
-                match result {
-                    Some((name, known)) => drop(self.among("column", name, &[], Some(known))),
-                    None => self.walk(by, &env),
-                }
+                self.result_first(by, first(by), &env);
             }
         }
         rows
@@ -755,7 +781,9 @@ impl Sql<'_, '_> {
             let name = all(function, &["func_name"]).first().and_then(|name| words(*name).last().copied());
             row.name = name.map(|name| Name::new(&format!("alias.{}", self.text(name))));
         }
-        if let Some(alias) = child(node, &["alias_clause", "func_alias_clause", "opt_alias_clause"]) {
+        let alias = child(node, &["alias_clause", "func_alias_clause", "opt_alias_clause"]);
+        // `FROM orders FORCE INDEX (total_idx)`
+        if let Some(alias) = alias.filter(|alias| !self.is_misnamed(&[*alias])) {
             self.alias(alias, &mut row);
         }
         // `unnest(ids) AS id` has one column with that name.
@@ -776,6 +804,7 @@ impl Sql<'_, '_> {
             let with = env.outwards().find_map(|env| env.with.iter().rev().find(|(name, ..)| *name == wanted));
             if with.is_some_and(|(.., rows)| rows.is_doubted) {
                 self.leave_open("alias", *name);
+                self.object("table", path, Usage::Perhaps);
                 return Row { name: Some(wanted), ..Row::unknown() };
             }
             if let Some((_, decl, rows)) = with {
@@ -852,7 +881,7 @@ impl Sql<'_, '_> {
             _ => return self.query(node, &with),
         }
         let Some(target) = child(node, &["relation_expr_opt_alias"]) else { return Rows::unread() };
-        let row = self.target(target, "relation_expr", &with);
+        let row = self.target(target, "relation_expr");
         env.rows.push(row.clone());
         for part in parts(node).filter(|part| matches!(part.kind(), "from_clause" | "using_clause")) {
             self.from(part, &mut env);
@@ -880,10 +909,10 @@ impl Sql<'_, '_> {
         self.returning(node, &env)
     }
 
-    /// The table that a statement changes, under the name that it has there.
-    fn target(&mut self, node: Node, table: &str, env: &Env) -> Row {
+    /// The table that a statement changes, under the name that it has there. It is never a query of `WITH`.
+    fn target(&mut self, node: Node, table: &str) -> Row {
         let path = child(node, &[table]).map(words).unwrap_or_default();
-        let mut row = self.source(&path, env);
+        let mut row = self.source(&path, &Env::default());
         if let Some(alias) = child(node, &["ColId"]) {
             let decl = self.local("alias", alias);
             (row.name, row.alias) = (Some(self.known(self.b.facts.decls[decl].name)), Some(decl));
@@ -893,7 +922,7 @@ impl Sql<'_, '_> {
 
     fn insert(&mut self, node: Node, with: &Env) -> Rows {
         let Some(target) = child(node, &["insert_target"]) else { return Rows::unread() };
-        let row = self.target(target, "qualified_name", &Env::default());
+        let row = self.target(target, "qualified_name");
         if let Some(rest) = child(node, &["insert_rest"]) {
             all(rest, &["insert_column_list"])
                 .into_iter()

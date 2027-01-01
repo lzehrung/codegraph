@@ -145,6 +145,7 @@ const OBSTACLES: Readonly<Record<number, Omit<RenameObstacle, "file" | "range">>
   },
   24: { reason: "dynamic_access", message: "The program reads this name here while it runs." },
   25: { reason: "unsupported_syntax", message: "Renaming a block label is not supported." },
+  26: { reason: "unaccounted_occurrence", message: "A statement that Codegraph cannot read has this name." },
 };
 
 /** By the kind of a doubt: why the new name itself does not fit. */

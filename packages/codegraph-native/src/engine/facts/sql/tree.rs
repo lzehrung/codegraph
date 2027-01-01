@@ -36,6 +36,25 @@ pub(super) fn all<'t>(node: Node<'t>, kinds: &[&str]) -> Vec<Node<'t>> {
     gather(node, |each| if kinds.contains(&each.kind()) { Step::Take } else { Step::Open })
 }
 
+/// The outermost nodes that the parser could not place. They are among no [`parts`].
+pub(super) fn errors(node: Node) -> Vec<Node> {
+    let (mut found, mut cursor) = (Vec::new(), node.walk());
+    loop {
+        let is_error = cursor.node().is_error();
+        if is_error {
+            found.push(cursor.node());
+        }
+        if !is_error && cursor.node().has_error() && cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return found;
+            }
+        }
+    }
+}
+
 /// The tokens below a node, in the order of the text.
 pub(super) fn leaves(node: Node) -> Vec<Node> {
     let (mut found, mut cursor) = (Vec::new(), node.walk());
