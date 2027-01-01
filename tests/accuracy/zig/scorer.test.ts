@@ -28,11 +28,7 @@ it("keeps the named underscore field but excludes the discard", () => {
   const lines = input.files["primitive.zig"].split("\n");
   const written = (text: string) => lines.findIndex((line: string) => line.trimStart().startsWith(text)) + 1;
 
-  expect(underscores.map(({ at }) => at[1])).toEqual([
-    written("_: usize"),
-    written("._ = 2"),
-    written("if (box.true"),
-  ]);
+  expect(underscores.map(({ at }) => at[1])).toEqual([written("_: usize"), written("._ = 2"), written("if (box.true")]);
   expect(underscores[0].declares).toBe(true);
   expect(sites.find((site) => site.name === "@sizeOf")?.role).toBe("builtin");
 });
