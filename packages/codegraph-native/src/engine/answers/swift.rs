@@ -3,10 +3,10 @@
 use std::collections::HashMap;
 
 use super::new_names::{name_reader, uses_of};
-use super::{Declared, Doubt, DoubtKind, Related};
+use super::{Declared, Doubt, DoubtKind, Related, Site};
 use crate::engine::facts::{
     flags::swift as marks, name_in, tags_in, BaseKind, Decl, DeclId, Family, FileFacts, Flags, List,
-    ScopeKind, Term, TermId, TypePath, Typing,
+    Opening, Place, ScopeKind, Term, TermId, TypePath, Typing,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
@@ -251,8 +251,16 @@ pub(crate) fn related(g: &Generation, targets: &[Declared], _: Option<Name>, _: 
     walk.result
 }
 
-pub(crate) fn new_name(g: &Generation, target: Declared, proposed: &str) -> Option<Doubt> {
+pub(crate) fn new_name(g: &Generation, target: Declared, sites: &[Site], proposed: &str) -> Option<Doubt> {
     let f = g.facts(target.file)?;
+    let name = Name::new(proposed);
+    for site in sites {
+        let facts = g.facts(site.file)?;
+        if facts.uses[site.at].place != Place::Bare { continue; }
+        if facts.openings(site.at).any(|(_, o)| matches!(o, Opening::Implicit(id) if facts.name(id) == name)) {
+            return Some(Doubt { kind: DoubtKind::Captured, file: site.file, at: Some(site.at) });
+        }
+    }
     let d = &f.decls[target.decl];
     if f.rules().confines(d) { return None; }
     if fixed(proposed) { return Some(doubt(f, target, DoubtKind::Reserved)); }
@@ -262,7 +270,6 @@ pub(crate) fn new_name(g: &Generation, target: Declared, proposed: &str) -> Opti
     }
     // A label may hide a different overload and a member may capture a
     // previously bare name in a separate extension. A collision needs proof.
-    let name = Name::new(proposed);
     let mut files = g.mentions().of([About::Name(name)]);
     files.push(target.file);
     for file in files {

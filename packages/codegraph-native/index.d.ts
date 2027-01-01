@@ -119,7 +119,7 @@ export interface DeclarationColumns {
  * of several files at the import there whose number plus one is `decl`.
  * `how` is a number of `How`, plus [`LIKELY`] for a declaration that nobody can prove. Kind 8 is a place that only another
  * build reads. If [`EngineGeneration::read_elsewhere`] needs the texts of `files` first, there are some. Otherwise
- * `declared` is the declaration that the name means there.
+ * `declared` is the declaration that the name means there. Kind 9 is an implicit local with no declaration.
  */
 export interface EngineDefinition {
   kind: number

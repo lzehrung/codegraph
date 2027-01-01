@@ -24,7 +24,7 @@ pub(super) static RULES: Rules = Rules {
     parts: Some(|_, _| super::Related::default()),
     related: Some(answers::swift::related),
     unproven: answers::swift::unproven,
-    new_name_obstacle: |g, target, _, _, name| answers::swift::new_name(g, target, name),
+    new_name_obstacle: |g, target, _, sites, name| answers::swift::new_name(g, target, sites, name),
     constructor: Some("init"),
     has: |r, ask, of| r.swift_has(ask, of),
     element: Some(|r, at, of, part| r.swift_element(at, of, part)),

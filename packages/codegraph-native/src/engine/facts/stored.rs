@@ -483,7 +483,7 @@ stored_variants! {
     PublicApi { 0 Implicit, 1 Unchecked, 2 Listed(names) }
     ScopeKind { 0 Module, 1 Namespace, 2 Function, 3 Block, 4 Head, 5 Type }
     Unnamed { 0 Function, 1 Arrow, 2 Lambda, 3 Closure, 4 Block }
-    Opening { 0 MembersOf(term), 1 ReceiverOfArgument { call, argument }, 2 Unsaid, 3 Globs(import) }
+    Opening { 0 MembersOf(term), 1 ReceiverOfArgument { call, argument }, 2 Unsaid, 3 Globs(import), 4 Implicit(name) }
     DeclKind { 0 Function, 1 Class, 2 Interface, 3 Type, 4 Enum, 5 Namespace, 6 Variable, 7 Label }
     Typing { 0 Unknown, 1 Written(term), 2 Value(term) }
     Place {

@@ -57,7 +57,6 @@ struct Swift<'a, 's> {
     expected: TermId,
     subject: TermId,
     callback: TermId,
-    implicit_error: Option<ScopeId>,
 }
 
 pub(crate) fn lower(root: Node, b: &mut Builder) {
@@ -76,7 +75,6 @@ pub(crate) fn lower(root: Node, b: &mut Builder) {
     let unknown = Builder::unknown();
     Swift {
         b, owner: None, is_static: false, result: unknown, expected: unknown, subject: unknown, callback: unknown,
-        implicit_error: None,
     }.node(root);
     b.leave_container();
 }
@@ -179,17 +177,6 @@ impl Swift<'_, '_> {
                     let name = self.b.name(&word[range]);
                     self.b.add_use_as(node, name, Place::Unplaced, Usage::Perhaps);
                 }
-                Builder::unknown()
-            }
-            "error" | "`error`" if place == Place::Bare && usage != Usage::Type && self.implicit_error.is_some() => {
-                // A bare catch supplies a local with no declaration token.
-                let local = self.b.facts.scopes_from(self.b.scope())
-                    .take_while(|(id, _)| Some(*id) != self.implicit_error)
-                    .any(|(id, _)| self.b.binds(id, Name::new("error")));
-                if local {
-                    return self.b.name_term(node, place, usage);
-                }
-                self.b.add_use(node, Place::Member(Builder::unknown()), usage);
                 Builder::unknown()
             }
             "self" | "Self" if place == Place::Bare => {
@@ -334,11 +321,22 @@ impl<'s> Lowering<'s> for Swift<'_, 's> {
                 self.subject = before;
             }
             "capture_list_item" | "lambda_parameter" => self.input(node),
-            "catch_block" if node.child_by_field_name("error").is_none() => {
+            "catch_block" | "computed_setter" | "willset_clause" | "didset_clause" => {
                 let scope = self.scope(node, ScopeKind::Block);
-                let outer = self.implicit_error.replace(scope);
-                self.children(node);
-                self.implicit_error = outer;
+                let catch = node.kind() == "catch_block";
+                let parameter = child(node, "simple_identifier").filter(|_| !catch);
+                if let Some(word) = parameter {
+                    self.variable(word, Typing::Written(self.result), 0, Flags::LOCAL.into());
+                } else if !catch || node.child_by_field_name("error").is_none() {
+                    let given = match node.kind() {
+                        "catch_block" => "error",
+                        "didset_clause" => "oldValue",
+                        _ => "newValue",
+                    };
+                    let name = self.b.name(given);
+                    self.b.facts.scopes[scope].opening = Some(Opening::Implicit(name));
+                }
+                for part in parts(node).filter(|part| Some(*part) != parameter) { self.node(part); }
                 self.b.leave();
             }
             "switch_entry" => {
@@ -354,8 +352,7 @@ impl<'s> Lowering<'s> for Swift<'_, 's> {
                 }
                 self.b.stand_in(outer);
             }
-            "statements" | "catch_block" | "computed_getter" | "computed_setter"
-            | "willset_clause" | "didset_clause" | "do_statement" => {
+            "statements" | "computed_getter" | "do_statement" => {
                 let outer = self.b.scope();
                 self.scope(node, ScopeKind::Block);
                 let expression = node.kind() == "statements" && node.named_child_count() == 1

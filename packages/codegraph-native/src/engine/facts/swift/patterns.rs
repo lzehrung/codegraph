@@ -3,7 +3,7 @@
 use super::*;
 
 impl Swift<'_, '_> {
-    fn variable(&mut self, name: Node, ty: Typing, after: u32, flags: Properties) {
+    pub(super) fn variable(&mut self, name: Node, ty: Typing, after: u32, flags: Properties) {
         if self.b.text(name) == "_" {
             self.identifier(name, Place::Bare, Usage::Write);
             return;

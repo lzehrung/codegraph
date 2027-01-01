@@ -127,6 +127,22 @@ describe("a language on trial in the Rust engine", () => {
     expect(await targetOf(trial, "Reader.swift", 2, "pages")).toBe("Book.swift:1");
   });
 
+  it("keeps a Swift observer's implicit argument out of navigation and rename edits", async () => {
+    const file = at("Card.swift");
+    const observer = "var current = 0 { didSet { print(oldValue) } }";
+    await fsp.writeFile(file, ["let oldValue = 5", observer, "print(oldValue)"].join("\n"));
+    const trial = await build("SWIFT");
+    const column = observer.indexOf("oldValue") + 1;
+    expect(await goToDefinition(trial, { file, line: 2, column })).toMatchObject({
+      status: "not_found",
+      reason: "The language gives this name",
+    });
+    const def = trial.byFile.get(fileIdentityKey(file))!.locals.find(({ localName }) => localName === "oldValue")!;
+    const rename = await previewRename({ root, handle: symbolId(def), newName: "prior", buildOptions: BUILD });
+    expect(rename.safe).toBe(true);
+    expect(rename.edits.map(({ range }) => range.start.line).sort()).toEqual([1, 3]);
+  });
+
   it("renames the Swift storage and projection together, without touching a local with the same prefix", async () => {
     const file = path.join(root, "Wrapper.swift");
     await fsp.writeFile(

@@ -319,6 +319,8 @@ pub(crate) struct Scope {
 pub(crate) enum Opening {
     /// Members of whatever type the term has are visible: a Kotlin lambda with receiver, C++ `using namespace`.
     MembersOf(TermId),
+    /// A local value supplied by the language, with no declaration in the text.
+    Implicit(NameId),
     /// One of the wildcard imports in this scope. They compete as a group.
     Globs(ImportId),
     /// The receiver of the parameter that this lambda is passed to, as the callee declares it.

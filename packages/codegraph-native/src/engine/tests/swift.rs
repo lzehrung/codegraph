@@ -384,6 +384,78 @@ func reversed(_ rhs: Right) -> Bool { .warm == rhs }
 }
 
 #[test]
+fn swift_implicit_locals_have_no_written_target_or_edit() {
+    let src = r#"let oldValue = 1
+let newValue = 2
+let error = 3
+struct Box {
+    var current = 0 {
+        willSet { print(newValue) }
+        didSet { print(oldValue); do { try work() } catch { print(error, oldValue) } }
+    }
+    var score: Int { get { current } set { current = newValue } }
+    var other = 0 {
+        willSet(next) { print(next, newValue) }
+        didSet(last) { print(last, oldValue) }
+    }
+    var value: Int { get { current } set(amount) { print(amount, newValue) } }
+}
+print(oldValue, newValue, error)
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let get = |quote| ask(&now, "A.swift", src, quote);
+    for quote in ["print(|newValue)", "print(|oldValue)", "print(|error,", "print(error, |oldValue", "current = |newValue"] {
+        assert_eq!(get(quote), ["NotAReference"], "{quote}");
+    }
+    for (quote, decl) in [("print(|next", "willSet(|next"), ("print(|last", "didSet(|last"), ("print(|amount", "set(|amount"),
+        ("next, |newValue", "let |newValue"), ("last, |oldValue", "let |oldValue"), ("amount, |newValue", "let |newValue")] {
+        assert_eq!(get(quote), get(decl), "{quote}");
+    }
+    for (quote, count) in [("let |oldValue", 2), ("let |newValue", 3), ("let |error", 1)] {
+        let target = declared_in(&now, "A.swift", src, quote);
+        for list in [references(&now, target, Purpose::Read, 1), rename_references(&now, target, "changed", 1)] {
+            assert_eq!(list.sites.len(), count, "{quote}");
+            assert!(list.is_complete() && list.obstacles.is_empty(), "{quote}");
+        }
+    }
+}
+
+#[test]
+fn swift_implicit_locals_hide_members_but_not_qualified_or_nested_locals() {
+    let src = r#"struct Box {
+    var oldValue = 1
+    var size = 0 { didSet {
+        print(oldValue, self.oldValue)
+        let oldValue = 2
+        print(oldValue)
+    } }
+}
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let get = |quote| ask(&now, "A.swift", src, quote);
+    assert_eq!(get("print(|oldValue,"), ["NotAReference"]);
+    assert_eq!(get("self.|oldValue"), get("var |oldValue"));
+    assert_eq!(get("print(|oldValue)"), get("let |oldValue"));
+}
+
+#[test]
+fn swift_implicit_locals_block_a_rename_that_would_capture_a_use() {
+    let src = r#"let size = 1
+var current = 0 {
+    willSet { print(size) }
+    didSet { print(size) }
+}
+func run(_ code: Int) { do { try work() } catch { print(code) } }
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    for (quote, name) in [("let |size", "oldValue"), ("let |size", "newValue"), ("_ |code", "error")] {
+        let target = declared_in(&now, "A.swift", src, quote);
+        assert!(!rename_references(&now, target, name, 1).obstacles.is_empty(), "{name}");
+        assert!(rename_references(&now, target, "fresh", 1).obstacles.is_empty(), "{name}");
+    }
+}
+
+#[test]
 fn swift_an_implicit_catch_error_shadows_the_parameter_but_not_inner_locals() {
     let src = r#"struct Row { func use() {} }
 func work(_ error: Row) {
@@ -398,7 +470,7 @@ func work(_ error: Row) {
 "#;
     let now = Fixture::new(&[("A.swift", src)]).now();
     let get = |quote| ask(&now, "A.swift", src, quote);
-    assert!(get("catch {\n        |error")[0].starts_with("Unresolved"));
+    assert_eq!(get("catch {\n        |error"), ["NotAReference"]);
     assert!(get("catch {\n        error.|use")[0].starts_with("Unresolved"));
     assert_eq!(get("Row()\n        |error"), ["A.swift:5:13 error"]);
     assert_eq!(get("other { |error"), ["A.swift:2:13 error"]);
