@@ -153,3 +153,17 @@ fn a_value_that_is_made_by_the_name_of_its_type_is_a_call() {
     let called = ["Row", "Far", "days"].map(|name| calls.iter().filter(|call| call.ends_with(&format!(" {name}"))).count());
     assert_eq!((called, calls.len()), ([1; 3], 3), "{calls:?}");
 }
+
+#[test]
+fn a_field_is_used_where_it_stands() {
+    let main = "struct Row { int size; int (*apply)(int); };\nint use(struct Row *by) {\n  struct Own { int size; };\n  struct Own own = {4};\n  return own.size + by->apply(1) + by->apply(2);\n}\n";
+    for path in ["main.c", "main.cpp"] {
+        let now = Fixture::new(&[(path, main)]).now();
+        let graph = graph(&now, now.listed(), Extent::All, 1);
+        let facts = now.facts(now.listed()[0]).unwrap();
+        let fields = graph.edges.iter().filter(|edge| edge.site.is_some());
+        let fields: Vec<_> = fields.map(|edge| (facts.text(facts.decls[edge.to.decl].name), facts.decls[edge.to.decl].span.start > 60, edge.site.unwrap().start)).collect();
+        let at = |quote: &str| main.find(quote).unwrap() as u32;
+        assert_eq!(fields, [("size", true, at("own.size") + 4), ("apply", false, at("by->apply(1)") + 4), ("apply", false, at("by->apply(2)") + 4)], "{path}");
+    }
+}

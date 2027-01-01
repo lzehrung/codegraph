@@ -48,6 +48,8 @@ fn token_of(kind: &str, text: &str, is_directive: bool) -> Token {
         "const" | "final" | "noexcept" | "override" | "volatile" => Const,
         "auto" | "long" | "short" | "signed" | "unsigned" => Plain,
         _ if kind == "primitive_type" => Plain,
+        // A word in a text is no name: `KIT_TRACE(row, "ok")`.
+        _ if kind.ends_with("_content") => Sign(b'"'),
         _ if FRONTS.split_whitespace().any(|word| word == text) => Front,
         _ if FLOW.split_whitespace().any(|word| word == text) => Sign(0),
         _ if !text.starts_with(|each: char| each.is_alphabetic() || each == '_') => Sign(text.as_bytes()[0]),

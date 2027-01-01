@@ -1082,3 +1082,52 @@ int use(Row *row) { return row->size() + Box::held; }
         ("main.cpp", "+ |Box::held", "~class |Box"),
     ]);
 }
+
+#[test]
+fn what_no_include_reaches_hides_nothing() {
+    let kit = "namespace ui { struct Panel { int area(); }; }\nstruct Order { int total(); };\n";
+    let main = "#include \"kit.hpp\"\nint ui::Panel::area() { return 8; }\nint cost() { return 10; }\nint Order::total() { return cost(); }\n";
+    let space = "namespace ui { namespace Panel { int height(); } }\n";
+    let member = "struct Order { int cost(); };\nint Order::cost() { return 3; }\n";
+    check(&[("kit.hpp", kit), ("main.cpp", main), ("space.hpp", space), ("other.cpp", member)], &[
+        ("main.cpp", "ui::|Panel", "struct |Panel"),
+        ("main.cpp", "return |cost()", "int |cost() { return 10"),
+    ]);
+    // With the include the namespace and the member are there.
+    let main = "#include \"space.hpp\"\nint ui::Panel::height() { return 8; }\nstruct Order { int total(); int cost(); };\nint cost();\nint Order::total() { return cost(); }\n";
+    check(&[("space.hpp", space), ("main.cpp", main)], &[("main.cpp", "ui::|Panel", "namespace |Panel"), ("main.cpp", "return |cost()", "total(); int |cost")]);
+}
+
+#[test]
+fn an_enum_can_have_names_in_an_arm() {
+    for path in ["main.c", "main.cpp"] {
+        let main = "#define EXTRA 1\nenum { SMALL = 1,\n#ifdef EXTRA\n  MEDIUM = 2,\n#else\n  OTHER = 4,\n#endif\n  LARGE = MEDIUM };\nint use(void) { return MEDIUM + OTHER + LARGE; }\n";
+        check(&[(path, main)], &[
+            (path, "= |MEDIUM }", "  |MEDIUM = 2"),
+            (path, "return |MEDIUM", "  |MEDIUM = 2"),
+            (path, "+ |OTHER", "~  |OTHER = 4"),
+            (path, "+ |LARGE", "|LARGE = MEDIUM"),
+        ]);
+    }
+}
+
+#[test]
+fn a_call_in_an_arm_means_the_body_beside_it() {
+    let main = "#ifdef KIT_LOG\nstatic int log(void) { return 1; }\nint first(void) { return log(); }\n#else\nstatic int log(void) { return 2; }\n#endif\nint second(void) { return log() + 1; }\n";
+    for path in ["main.c", "main.cpp"] {
+        check(&[(path, main)], &[(path, "return |log();", "int |log(void) { return 1"), (path, "return |log() +", "~int |log(void) { return 2")]);
+    }
+}
+
+#[test]
+fn a_module_has_a_name() {
+    let core = "export module kit.core;\nexport int twice(int by) { return by; }\n";
+    let other = "export module other;\nexport import kit.core;\n";
+    let main = "import other;\nimport kit.core;\nint other;\n";
+    check(&[("core.cppm", core), ("other.cppm", other), ("own.cpp", "module kit.core;\n"), ("main.cpp", main)], &[
+        ("main.cpp", "import |other", "export module |other"),
+        ("main.cpp", "import kit.|core", "core.cppm:1:15 kit.core"),
+        ("other.cppm", "import |kit.core", "core.cppm:1:15 kit.core"),
+        ("own.cpp", "module |kit.core", "core.cppm:1:15 kit.core"),
+    ]);
+}

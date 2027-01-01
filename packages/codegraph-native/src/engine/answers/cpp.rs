@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use super::members::{of_token, Related};
 use super::references::{Doubt, DoubtKind};
 use super::{is_type, Declared};
-use crate::engine::facts::cpp::{MACROS, MADE};
+use crate::engine::facts::cpp::{MACROS, MADE, MODULES};
 use crate::engine::facts::flags::cpp as marks;
 use crate::engine::facts::{Decl, DeclId, DeclKind, FileFacts, Flags, ImportKind, Meaning, Place, ROOT_PATH, ScopeKind, Usage, Use, UseId, of_values};
 use crate::engine::generation::Generation;
@@ -23,6 +23,9 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
     let mut found = Related::default();
     let Some((facts, own)) = generation.facts(target.file).zip(target.get(generation)) else { return found };
     let (name, family) = (facts.name(own.name), facts.language.family());
+    if own.container == MODULES {
+        return found;
+    }
     let doubt = |kind, at: Declared| {
         let declared = generation.facts(at.file).and_then(|facts| facts.declaring_use(at.decl));
         Doubt { kind, file: at.file, at: declared }

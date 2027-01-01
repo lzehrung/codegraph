@@ -84,6 +84,11 @@ export type SymbolGraph = {
   callerContextCalls?: CallerContextCall[];
 };
 
+/** The id of the node that stands for a declaration: its own, or that of another declaration of the same thing. */
+export function standingNodeId(graph: SymbolGraph, id: string): string {
+  return graph.nodes.has(id) ? id : (graph.nodeAliases?.get(id) ?? id);
+}
+
 export type BuildSymbolGraphOptions = {
   files?: Set<FileId>;
 };

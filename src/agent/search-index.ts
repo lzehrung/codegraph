@@ -1,5 +1,6 @@
 import { visitLocals } from "../engine/modules.js";
-import { defNodeId, type SymbolNode } from "../graphs/symbol-graph.js";
+import { engineFileOf } from "../engine/view.js";
+import { defNodeId, nodeForDef, type SymbolNode } from "../graphs/symbol-graph.js";
 import type { SymbolDef } from "../indexer/types.js";
 import type { CallableIdentity } from "../languages/callable-arity.js";
 import { isDeclaredSymbol } from "../indexer/declarations.js";
@@ -88,18 +89,25 @@ export function getSymbolSearchIndex(snapshot: AgentProjectSnapshot): SymbolSear
   return index;
 }
 
+/** What another declaration stands for in the detailed graph is a result of its own, as it is without that graph. */
+function announcedNode(snapshot: AgentProjectSnapshot, id: string, def: SymbolDef): SymbolNode | undefined {
+  const isAnnounced = snapshot.symbolGraph.nodeAliases?.has(id) && engineFileOf(snapshot.index, def.file);
+  return isAnnounced ? nodeForDef(def) : undefined;
+}
+
 function buildSymbolSearchIndex(snapshot: AgentProjectSnapshot): SymbolSearchIndex {
   const graph = snapshot.symbolGraph.nodes;
   const nodes: SymbolNode[] = [];
-  const lines = new Int32Array(graph.size);
-  const columns = new Int32Array(graph.size);
-  const exported = new Uint8Array(graph.size);
-  const structural = new Uint8Array(graph.size);
+  const size = graph.size + (snapshot.symbolGraph.nodeAliases?.size ?? 0);
+  const lines = new Int32Array(size);
+  const columns = new Int32Array(size);
+  const exported = new Uint8Array(size);
+  const structural = new Uint8Array(size);
   const callables = new Map<number, CallableIdentity>();
-  const nameIds = new Int32Array(graph.size);
-  const fileIds = new Int32Array(graph.size);
-  const docIds = new Int32Array(graph.size);
-  const sqlObject = new Uint8Array(graph.size);
+  const nameIds = new Int32Array(size);
+  const fileIds = new Int32Array(size);
+  const docIds = new Int32Array(size);
+  const sqlObject = new Uint8Array(size);
   const nameValues: string[] = [];
   const names: SearchField[] = [];
   const nameIdByValue = new Map<string, number>();
@@ -123,7 +131,7 @@ function buildSymbolSearchIndex(snapshot: AgentProjectSnapshot): SymbolSearchInd
     }
     for (const [id, def] of locals) {
       // A Swift extension header is the graph's member owner, not a symbol: the type it extends is the one result.
-      const node = graph.get(id);
+      const node = graph.get(id) ?? announcedNode(snapshot, id, def);
       if (!node || !isDeclaredSymbol(def)) continue;
       const slot = nodes.push(node) - 1;
       lines[slot] = def.range.start.line;

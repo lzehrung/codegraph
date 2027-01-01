@@ -7,6 +7,7 @@ impl Cpp<'_, '_> {
     /// Reads a node that declares something. False for any other one.
     pub(super) fn declaration(&mut self, node: Node) -> bool {
         match node.kind() {
+            "declaration" if self.is_torn(node) => self.torn(node),
             kind @ ("declaration" | "field_declaration") => match body_apart(node, self.b.source) {
                 Some(body) => self.function(node, Some(body)),
                 None if kind == "declaration" && self.is_inside_code() && self.is_bare_call(node) => {}
@@ -38,6 +39,21 @@ impl Cpp<'_, '_> {
             _ => return false,
         }
         true
+    }
+
+    /// Whether an `#endif` stands in front of an `else`, which the grammar then takes for a type.
+    fn is_torn(&self, node: Node) -> bool {
+        part(node, "type").is_some_and(|ty| ty.kind() == "type_identifier" && self.b.text(ty) == "else")
+    }
+
+    /// `else if (*by == 3) return 1;` and `else return *by;`. Only what stands in brackets is read as it is meant.
+    fn torn(&mut self, node: Node) {
+        for part in parts(node).skip(1) {
+            match part.kind() {
+                "init_declarator" => parts(part).filter(|part| part.kind() == "argument_list").for_each(|list| self.children(list)),
+                _ => self.opaque(part),
+            }
+        }
     }
 
     /// What the words in front of a declaration say about it.

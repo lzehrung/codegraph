@@ -1,6 +1,6 @@
 import { engineModuleAt } from "../engine/navigation.js";
 import { engineFileOf } from "../engine/view.js";
-import { defNodeId } from "../graphs/symbol-graph.js";
+import { defNodeId, standingNodeId } from "../graphs/symbol-graph.js";
 import { isProjectSymbolExported } from "../indexer/declarations.js";
 import { findLocalSymbolDefinitions, parseQualifiedSymbolPath, resolveSymbolTarget } from "../indexer/symbols.js";
 import type { SymbolDef } from "../indexer/types.js";
@@ -47,8 +47,7 @@ function formatSemanticCandidate(snapshot: AgentProjectSnapshot, candidate: Reso
  */
 export function nodeIdIn(snapshot: AgentProjectSnapshot, def: SymbolDef): string {
   const id = defNodeId(def);
-  const isJoined = engineFileOf(snapshot.index, def.file);
-  return (isJoined && snapshot.symbolGraph.nodeAliases?.get(id)) || id;
+  return engineFileOf(snapshot.index, def.file) ? standingNodeId(snapshot.symbolGraph, id) : id;
 }
 
 /** Resolve a target that can be passed to semantic agent queries or return a clear target error. */

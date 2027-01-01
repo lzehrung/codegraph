@@ -33,6 +33,8 @@ pub(crate) const TAGS: TypePath = 32;
 
 /// What stands in front of the name of a module in an import, and of the one that a file has bodies for.
 
+/// What holds the names of the modules.
+pub(crate) const MODULES: TypePath = 64;
 /// What holds the names of the namespaces that macros open.
 pub(crate) const HIDDEN: TypePath = 48;
 
@@ -164,7 +166,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let (this, owner, opened, entered, friend_of, defined) = Default::default();
     let state = State { is_plain: is_c, ..State::default() };
     let condition = None;
-    let mut cpp = Cpp { b: builder, is_c, macros, built_in: HashMap::new(), values: HashMap::new(), this, owner, state, opened, entered, friend_of, condition, defined, arms: Vec::new(), given: HashSet::new(), spaces: Vec::new(), hidden: Vec::new(), joined: Vec::new(), labels: HashSet::new(), heads: Vec::new(), asked: String::new(), is_concept: false, bound: None, module: None, is_broken: false, done: 0, is_condition: false };
+    let mut cpp = Cpp { b: builder, is_c, macros, built_in: HashMap::new(), values: HashMap::new(), this, owner, state, opened, entered, friend_of, condition, defined, arms: Vec::new(), given: HashSet::new(), spaces: Vec::new(), hidden: Vec::new(), joined: Vec::new(), labels: HashSet::new(), heads: Vec::new(), asked: String::new(), is_concept: false, listed: None, bound: None, module: None, is_broken: false, done: 0, is_condition: false };
     if root.is_error() {
         cpp.broken(root);
     } else {
@@ -307,6 +309,8 @@ struct Cpp<'b, 's> {
     labels: HashSet<&'s str>,
     /// The names that macros can make of two that they are given.
     joined: Vec<Beside>,
+    /// Where the names of the current enum are declared, with their marks and their type.
+    listed: Option<((ScopeId, TypePath), Properties, TermId)>,
     /// The scopes of what stands in the head of a function before its name.
     heads: Vec<ScopeId>,
     /// What the head of the current template asks of its types, and whether a concept does.
@@ -482,6 +486,7 @@ impl<'s> Lowering<'s> for Cpp<'_, 's> {
             // Behind these stands the name of a macro, and nothing else.
             "attribute_macro" | "macro_statement" | "preproc_defined" => self.of_macro(node),
             "attribute_declaration" | "attribute_specifier" | "gnu_asm_expression" => self.opaque(node),
+            "enumerator" if self.listed.is_some() => self.enumerator(node),
             "module_declaration" => self.module(node),
             "import_declaration" => self.module_import(node),
             "export_declaration" => {
@@ -592,7 +597,16 @@ impl Cpp<'_, '_> {
         self.module = Some(self.b.text(name).to_string());
         if has_word(node, "export") {
             self.b.facts.package = Some(self.b.name(&whole));
-            self.leads(name, None);
+            if part.is_empty() {
+                let holder = self.b.enter(ScopeKind::Namespace, self.b.span(node));
+                self.b.facts.scopes[holder].opening = None;
+                let decl = self.b.declare_in(name, DeclKind::Class, Flags::default(), holder, MODULES);
+                self.b.facts.decls[decl].meaning = Meaning::VALUE;
+                self.b.leave();
+                parts(name).filter(|_| name.named_child_count() > 1).for_each(|word| self.b.lacks(word, Roles::ANY));
+            } else {
+                self.leads(name, None);
+            }
             node.child_by_field_name("partition").into_iter().for_each(|part| self.leads(part, None));
         } else {
             self.import_from(whole, ImportKind::Around, name);
@@ -618,7 +632,13 @@ impl Cpp<'_, '_> {
         let span = Some(self.b.spelled(name).0);
         let import = Import { imported_span: span, ..Import::new(from.into(), kind, self.b.scope()) };
         let id = self.b.import(import);
-        self.leads(name, Some(id));
+        if name.kind() == "module_name" {
+            let modules = self.b.term(Term::Space(MODULES));
+            self.b.add_use(name, Place::Member(modules), Usage::Read);
+            parts(name).filter(|_| name.named_child_count() > 1).for_each(|word| self.b.lacks(word, Roles::ANY));
+        } else {
+            self.leads(name, Some(id));
+        }
     }
 
     /// Takes a path, or each word in the name of a module.
@@ -854,7 +874,10 @@ impl Cpp<'_, '_> {
         let is_own = !has_value || name.is_some_and(|name| is_loud(self.b.text(name)));
         let is_guard = is_not && is_own && first.is_some_and(is_same);
         // `#if 1` and `#if 0` choose nothing.
-        let is_in = |is_first| holds == Some(is_first) && condition.is_some_and(|condition| condition.kind() == "number_literal");
+        let is_number = condition.is_some_and(|condition| condition.kind() == "number_literal");
+        // Neither does `#ifdef SIZE` behind `#define SIZE 3`.
+        let is_told_here = name.is_some_and(|name| self.is_defined_here(name));
+        let is_in = |is_first| holds == Some(is_first) && (is_number || is_told_here);
         let written = condition.map(|condition| Condition::Is(self.b.text(condition).into()));
         let written = if is_not { written.map(|written| Condition::Not(vec![written])) } else { written };
         let outside = self.condition.clone();
@@ -871,7 +894,8 @@ impl Cpp<'_, '_> {
         if let Some(arm) = self.arms.last_mut() {
             (arm.free, arm.is_told) = (asked.filter(|_| is_asked_free), arm.is_told && is_told);
         }
-        self.stands_under(self.b.span(node).start, written.clone());
+        // The file itself, which can start here, does not stand under the condition.
+        self.stands_under(self.b.span(node).start + 1, written.clone());
         if !is_linkage {
             let end = node.child_by_field_name("alternative").map_or(self.b.span(node).end, |next| self.b.span(next).start);
             (self.state.until, self.state.since) = (Some(end), self.b.span(node).start);
@@ -923,6 +947,12 @@ impl Cpp<'_, '_> {
         let is_own = || self.defined.get(&Name::new(name)).is_some_and(|all| all.iter().any(is_usual));
         // Some builds check their assertions, and others do not.
         (name != "NDEBUG").then(|| is_predefined(name, self.is_c) || is_own())
+    }
+
+    /// Whether each build has read a definition of the macro in the file itself.
+    fn is_defined_here(&self, name: Node) -> bool {
+        let is_sure = |own: &Defined| !marks::chosen(self.b.facts.decls[own.decl].flags);
+        self.defined.get(&Name::new(self.b.text(name))).is_some_and(|all| all.iter().any(is_sure))
     }
 
     /// Whether a condition holds in the usual build, if its form says so.

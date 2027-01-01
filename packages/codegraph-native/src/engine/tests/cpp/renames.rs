@@ -161,3 +161,26 @@ fn a_namespace_takes_a_new_name_with_all_of_its_parts() {
     assert!(new(&kit.replace("<vector>", "<kit/core.hpp>")).contains("Linked"));
     assert!(new(&kit.replace("#include <vector>", "#define KIT_BEGIN namespace kit {")).contains("Linked"));
 }
+
+#[test]
+fn only_what_the_library_can_call_keeps_its_name() {
+    let kit = "struct Table { int first(int by); int front(); int size(int by); };\n";
+    assert_eq!(renamed(&[("kit.hpp", kit)], "kit.hpp", "int |first", "other"), "");
+    assert_eq!(renamed(&[("kit.hpp", kit)], "kit.hpp", "int |size", "other"), "");
+    assert!(renamed(&[("kit.hpp", kit)], "kit.hpp", "int |front", "other").contains("Framework"));
+}
+
+#[test]
+fn a_static_function_in_an_arm_is_all_there_is() {
+    let arm = "#ifdef KIT_LOG\nstatic int log_it(void) { return 1; }\nint use(void) { return log_it(); }\n#endif\n";
+    for path in ["main.c", "main.cpp"] {
+        assert_eq!(renamed(&[(path, arm)], path, "int |log_it", "other"), format!("{path}:3:24 log_it"));
+        assert!(renamed(&[(path, &arm.replace("static ", ""))], path, "int |log_it", "other").contains("Linked"));
+    }
+}
+
+#[test]
+fn a_module_keeps_its_name() {
+    let files = [("core.cppm", "export module core;\n"), ("main.cpp", "import core;\n")];
+    assert_eq!(renamed(&files, "core.cppm", "module |core", "other"), "main.cpp:1:8 core, Fixed core.cppm:1:15 core");
+}

@@ -17,7 +17,7 @@ use super::new_names::uses_of;
 use super::references::{Doubt, DoubtKind, Site};
 use super::things::same;
 use super::{is_type, Declared};
-use crate::engine::facts::cpp::{is_loud, MACROS};
+use crate::engine::facts::cpp::{is_loud, MACROS, MODULES};
 use crate::engine::facts::flags::cpp as marks;
 use crate::engine::facts::{name_in, of_values, path_of, ROOT_PATH, Decl, DeclId, DeclKind, FileFacts, Flags, Import, Language, Lexical, Place, ScopeKind, Term, Usage, Use, UseId};
 use crate::engine::generation::Generation;
@@ -43,6 +43,10 @@ const OF_MEMBERS: &str = "allocate await_ready await_resume await_suspend back b
     select_on_container_copy_construction size size_type swap test_and_set traits_type try_lock try_lock_for \
     try_lock_until type unhandled_exception unlock unlock_shared value value_compare value_type wait what yield_value";
 
+/// Those of them that it calls without an argument.
+const WITHOUT_ARGUMENTS: &str = "await_ready await_resume back begin c_str capacity cbegin cend clear data empty end final_suspend first front \
+    get_return_object initial_suspend lock max min pop_back pop_front rbegin release rend second size top try_lock unlock what";
+
 /// What the language or somebody outside needs by its name.
 pub(crate) fn unproven(generation: &Generation, facts: &FileFacts, decl: &Decl) -> Option<DoubtKind> {
     let text = facts.text(decl.name);
@@ -50,6 +54,8 @@ pub(crate) fn unproven(generation: &Generation, facts: &FileFacts, decl: &Decl) 
     let (is_local, is_cpp) = (decl.flags.has(Flags::LOCAL), facts.language == Language::Cpp);
     match () {
         _ if decl.kind == DeclKind::Namespace => None,
+        // What builds the program asks for a module by its name.
+        _ if decl.container == MODULES => Some(DoubtKind::Fixed),
         _ if marks::picky(decl.flags) && decl.kind == DeclKind::Variable => Some(DoubtKind::Generated),
         _ if text.starts_with("operator") || text.starts_with('~') => Some(DoubtKind::Fixed),
         // `namespace std { template <> struct hash<Row> {}; }`
@@ -60,14 +66,22 @@ pub(crate) fn unproven(generation: &Generation, facts: &FileFacts, decl: &Decl) 
         _ if decl.container == MACROS && decl.flags.has(Flags::VARIANT) => None,
         // Nobody looks for a value of the object itself: `row.size` with `int size;` is only what the code writes.
         _ if decl.kind == DeclKind::Variable && !decl.flags.has(Flags::STATIC) && decl.flags.has(Flags::MEMBER) => None,
-        _ if decl.flags.has(Flags::MEMBER) && is_one_of(OF_MEMBERS) => Some(DoubtKind::Framework),
+        // `first(3)` is not what `first()` asks for.
+        _ if decl.flags.has(Flags::MEMBER) && is_one_of(OF_MEMBERS) && !(is_given(facts, decl) && is_one_of(WITHOUT_ARGUMENTS)) => {
+            Some(DoubtKind::Framework)
+        }
         _ if !is_type(decl.kind) && !decl.flags.has(Flags::MEMBER) && (is_one_of(FIXED) || is_cpp && is_one_of(OF_TYPES)) => Some(DoubtKind::Framework),
         // `typename Box<T>::held` is the member of whichever of these templates takes the type.
         _ if decl.flags.has(Flags::MEMBER) && has_special(generation, facts, decl) => Some(DoubtKind::Linked),
         // The arms of an `#if` can each have one, and a build that nobody reads another one still.
-        _ if marks::chosen(decl.flags) => Some(DoubtKind::Linked),
+        _ if marks::chosen(decl.flags) && !marks::internal(decl.flags) => Some(DoubtKind::Linked),
         _ => None,
     }
+}
+
+/// Whether nobody can call a function without an argument.
+fn is_given(facts: &FileFacts, decl: &Decl) -> bool {
+    decl.signature.is_some_and(|own| !facts.signatures[own].takes(0))
 }
 
 /// Whether a directive names a macro before the file defines it.

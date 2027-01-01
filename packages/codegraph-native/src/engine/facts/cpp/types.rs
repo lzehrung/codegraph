@@ -347,38 +347,43 @@ impl Cpp<'_, '_> {
     }
 
     fn enumerators(&mut self, body: Node, path: Option<TypePath>, around: (ScopeId, TypePath), ty: TermId) {
-        let (mut holder, mut flags) = (around, self.marks() | self.type_membership());
+        let (mut holder, mut flags) = (around, Properties::from(self.type_membership()));
         if let Some(path) = path {
             let scope = self.b.enter(ScopeKind::Type, self.b.span(body));
             self.b.enter_value(path);
             let own = self.b.term(Term::This { class: path, instance: false });
             self.b.facts.scopes[scope].opening = Some(Opening::MembersOf(own));
-            (holder, flags) = ((scope, path), self.marks() | Flags::MEMBER);
+            (holder, flags) = ((scope, path), Flags::MEMBER.into());
         }
-        // `KIT_COLORS(ENTRY)` with a macro that makes the names, and `LAST` behind it without a comma.
-        let text = self.b.source;
-        for part in parts(body) {
-            let last = parts(part).last().filter(|last| part.is_error() && text[..last.start_byte()].trim_end().ends_with(')'));
-            let Some(name) = last.or(part.child_by_field_name("name").filter(|_| part.kind() == "enumerator")) else {
-                self.node(part);
-                continue;
-            };
-            parts(part).filter(|word| part.is_error() && *word != name).for_each(|word| self.loose(word));
-            if text[name.end_byte()..].trim_start().starts_with('(') {
-                self.b.add_use(name, Place::Bare, Usage::Call(None));
-                continue;
-            }
-            let decl = self.b.declare_in(name, DeclKind::Variable, flags | Flags::STATIC, holder.0, holder.1);
-            self.b.facts.decls[decl].typing = Typing::Written(ty);
-            if self.b.facts.decls[decl].flags.has(Flags::LOCAL) {
-                self.b.facts.decls[decl].visible_from = self.b.span(name).end;
-            }
-            self.until(decl);
-            self.field(part, "value");
-        }
+        let around = self.listed.replace((holder, flags, ty));
+        parts(body).for_each(|part| self.enumerator(part));
+        self.listed = around;
         if path.is_some() {
             self.b.leave_container();
             self.b.leave();
         }
+    }
+    /// Declares a name of an enum, which can also stand in an arm of an `#if` in there.
+    pub(super) fn enumerator(&mut self, part: Node) {
+        let text = self.b.source;
+        // `KIT_COLORS(ENTRY)` with a macro that makes the names, and `LAST` behind it without a comma.
+        let last = parts(part).last().filter(|last| part.is_error() && text[..last.start_byte()].trim_end().ends_with(')'));
+        let name = last.or(part.child_by_field_name("name").filter(|_| part.kind() == "enumerator"));
+        let (Some(name), Some((holder, flags, ty))) = (name, self.listed) else {
+            self.node(part);
+            return;
+        };
+        parts(part).filter(|word| part.is_error() && *word != name).for_each(|word| self.loose(word));
+        if text[name.end_byte()..].trim_start().starts_with('(') {
+            self.b.add_use(name, Place::Bare, Usage::Call(None));
+            return;
+        }
+        let decl = self.b.declare_in(name, DeclKind::Variable, self.marks() | flags | Flags::STATIC, holder.0, holder.1);
+        self.b.facts.decls[decl].typing = Typing::Written(ty);
+        if self.b.facts.decls[decl].flags.has(Flags::LOCAL) {
+            self.b.facts.decls[decl].visible_from = self.b.span(name).end;
+        }
+        self.until(decl);
+        self.field(part, "value");
     }
 }

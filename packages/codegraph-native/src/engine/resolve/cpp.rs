@@ -134,6 +134,10 @@ impl<'g> Resolver<'g> {
         let stands = |directory: &str| at(&join(directory, path));
         let (own, root) = (directory_of(self.reader.path_of(self.file)).unwrap_or_default(), &*self.reader.rules().root);
         let (near, top) = (stands(own).filter(|_| is_quoted), stands(root));
+        if is_quoted && near.is_none() {
+            // A file that nobody lists comes before all others if it stands beside this one.
+            self.sought.borrow_mut().push((join(own, path).into(), "".into(), 0));
+        }
         // `<kit.h>` can be a header of the system, unless an option of the build or a folder for headers says otherwise.
         // The language has `<math.h>` itself.
         let is_plain = !is_quoted && !path.contains('/');
@@ -173,7 +177,7 @@ impl<'g> Resolver<'g> {
             (first, _) => told().unwrap_or_else(|| {
                 if is_quoted && first.is_none() {
                     // It can be a file without the end of one in C or C++, which nobody lists.
-                    self.sought.borrow_mut().extend([own, root].map(|from| (join(from, path).into(), "".into(), 0)));
+                    self.sought.borrow_mut().push((join(root, path).into(), "".into(), 0));
                 }
                 if is_quoted || first.is_some() { ImportTarget::Missing } else { ImportTarget::Outside }
             }),
@@ -498,20 +502,21 @@ impl<'g> Resolver<'g> {
     /// What a namespace or a class declares itself.
     pub(super) fn cpp_own(&self, ask: &Ask, key: ThingKey, class: Option<Symbol>, more: &[Found]) -> Said {
         let is_before = ask.usage == Usage::Qualifier;
-        if is_before && class.is_none() {
-            if ask.name == Name::new("std") {
-                return Said::Outside(None);
-            }
-            if let Some(space) = self.reader.namespace(key, ask.name) {
-                return self.cpp_part(ask, space);
+        if is_before && class.is_none() && ask.name == Name::new("std") {
+            return Said::Outside(None);
+        }
+        let space = Some(key).filter(|_| is_before && class.is_none()).and_then(|key| self.reader.namespace(key, ask.name));
+        if let Some(space) = space {
+            let said = self.cpp_part(ask, space);
+            // A class that this file sees comes before a namespace that it does not see.
+            let is_class = |each: &Found| is_type(each.kind) && self.cpp_sees(each.symbol.file);
+            let is_hidden = said == Said::Perhaps(Resolution::Target(space)) && !self.cpp_sees(space.file);
+            if !is_hidden || !self.cpp_found(key, Meaning::TYPE, ask.name).0.found.iter().any(is_class) {
+                return said;
             }
         }
         let meaning = if is_before { Meaning::TYPE } else { ask.usage.meaning(self.rules) };
-        let (mut known, place) = if key == self.cpp_top() {
-            (self.reader.names(self.unit, meaning, ask.name), Key::Name(self.unit, meaning, ask.name))
-        } else {
-            (self.reader.members(key, meaning, ask.name), Key::Member(key, meaning, ask.name))
-        };
+        let (mut known, place) = self.cpp_found(key, meaning, ask.name);
         // What nobody has read in a file that this one does not see says nothing here.
         known.is_open = known.is_open && self.is_left_open(place);
         if known.found.iter().any(is_function) {
@@ -524,6 +529,15 @@ impl<'g> Resolver<'g> {
             known.is_open = true;
         }
         self.cpp_choice(ask, known, class, more)
+    }
+
+    /// What all files together have under a name in a namespace or a class, and the key of it.
+    fn cpp_found(&self, holder: ThingKey, meaning: Meaning, name: Name) -> (Candidates, Key) {
+        if holder == self.cpp_top() {
+            (self.reader.names(self.unit, meaning, name), Key::Name(self.unit, meaning, name))
+        } else {
+            (self.reader.members(holder, meaning, name), Key::Member(holder, meaning, name))
+        }
     }
 
     /// Whether a file that this one sees has a name there that no rule took.
@@ -642,6 +656,12 @@ impl<'g> Resolver<'g> {
                 found.retain(|each| marks::outside(each.flags) || is_in(own.span, each));
             }
         }
+        // So can each have a body of one function. The use in one of them means the one beside it.
+        let is_rival = |each: &Found| is_function(each) && marks::chosen(each.flags) && !marks::bodiless(each.flags) && each.symbol.file == self.file;
+        if found.iter().filter(|each| is_rival(each)).count() > 1 {
+            let here: Vec<_> = found.iter().filter(|each| is_rival(each) && self.is_under(ask, each)).copied().collect();
+            found.retain(|each| !is_rival(each) || here.contains(each) || !here.iter().any(|own| is_one(own, each)));
+        }
         // `struct row` is never the other name.
         let is_tag = ask.id.map(|id| &self.facts.uses[id]).is_some_and(|each| {
             let around = &self.facts.scopes[each.scope];
@@ -682,6 +702,11 @@ impl<'g> Resolver<'g> {
             return if is_wanted { Said::Missed(Reason::MissingModule) } else { Said::No };
         }
         if seen.is_empty() {
+            // Another program can have a class of this name too. What that one has says nothing about this one.
+            let has_body = class.and_then(|class| self.item_of(class)).is_some_and(|item| !marks::bodiless(item.flags));
+            if has_body && unseen.iter().any(|each| !marks::outside(each.flags)) {
+                return Said::No;
+            }
             // A header can rely on what stands before it wherever it is included.
             let things = things(&unseen.iter().filter(is_shown).copied().collect::<Vec<_>>());
             let [only] = &things[..] else { return Said::No };
@@ -795,14 +820,13 @@ impl<'g> Resolver<'g> {
 
     /// Whether a declaration only says that something else has the thing, or stands where few builds read it.
     fn is_elsewhere(&self, ask: &Ask, found: &Found, class: Option<Symbol>) -> bool {
-        let is_promised = marks::bodiless(found.flags) && is_type(found.kind);
         // Behind a dot nothing else has the name, also if some builds leave the member out.
         let is_behind_dot = ask.id.is_some_and(|id| matches!(self.facts.uses[id].place, Place::Member(_))) && found.flags.has(Flags::MEMBER);
         if is_behind_dot && !is_type(found.kind) && !marks::picky(found.flags) {
             return false;
         }
         let is_in_arm = marks::unusual(found.flags) || marks::chosen(found.flags);
-        is_promised || marks::picky(found.flags) || is_in_arm && !self.is_inside(ask, found) && !self.is_needed(ask, found, class)
+        marks::picky(found.flags) || is_in_arm && !self.is_inside(ask, found) && !self.is_needed(ask, found, class)
     }
 
     /// Whether the code that asks is only there if the declaration is: `int Box::fill() {}` needs the class, and whoever
@@ -821,12 +845,7 @@ impl<'g> Resolver<'g> {
     /// Whether no build has another class in the place of this one.
     fn has_one_body(&self, class: Symbol) -> bool {
         let Some(item) = self.item_of(class) else { return false };
-        let holder = ThingKey::new(self.unit, class.file, of_values(item.container));
-        let all = if holder == self.cpp_top() {
-            self.reader.names(self.unit, Meaning::TYPE, item.name)
-        } else {
-            self.reader.members(holder, Meaning::TYPE, item.name)
-        };
+        let (all, _) = self.cpp_found(ThingKey::new(self.unit, class.file, of_values(item.container)), Meaning::TYPE, item.name);
         let is_body = |each: &&Found| is_type(each.kind) && !marks::bodiless(each.flags) && self.cpp_sees(each.symbol.file);
         all.found.iter().filter(is_body).count() == 1
     }

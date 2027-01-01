@@ -170,7 +170,11 @@ impl<'g> FileGraph<'g> {
             // A macro can have the name of what looks like a declaration.
             let is_own = |decl| targets().next() == Some(Declared { file: self.file, decl });
             let is_shown = is_every
-                && matches!(resolved, Resolution::Target(_))
+                && match resolved {
+                    // A struct inside of a function has fields as well.
+                    Resolution::Local(decl) => facts.decls[decl].flags.has(Flags::MEMBER),
+                    _ => matches!(resolved, Resolution::Target(_)),
+                }
                 && match each.place {
                     Place::Declaration(decl) => !is_own(decl),
                     _ => true,
@@ -430,7 +434,9 @@ impl<'g> FileGraph<'g> {
             let unit = |scope| facts.scopes_from(scope).find(|(_, s)| s.kind == ScopeKind::Namespace).map(|(id, _)| id);
             let crosses = target.file == self.file && matches!(each.usage, Usage::Type | Usage::Qualifier)
                 && facts.rules().member_edges == MemberEdges::InlineUnits && unit(each.scope) != unit(decl.scope);
-            if member_access && named.flags.has(Flags::MEMBER) {
+            // `row->apply(3)` runs what a field holds.
+            let is_held = is_every && decl.kind == DeclKind::Variable && matches!(each.place, Place::Member(_)) && matches!(each.usage, Usage::Call(_));
+            if (member_access || is_held) && named.flags.has(Flags::MEMBER) {
                 self.push(caller, target, EdgeLabel::Uses, Some(at), false);
             } else if crosses || is_wanted && !method_call && target.file != self.file || is_every {
                 self.push(caller, target, EdgeLabel::Uses, None, false);

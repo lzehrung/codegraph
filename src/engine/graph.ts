@@ -3,10 +3,11 @@ import type { FileUnit } from "../graphs/symbol-graph-detailed/file-units.js";
 import { defNodeId, nodeForDef, type CallerContextOrigin, type SymbolNode } from "../graphs/symbol-graph.js";
 import type { ProjectIndex } from "../indexer/types.js";
 import { FLAG, readRange, type EngineDeclarations } from "./modules.js";
-import { dataIn, engineViewOf, type EngineView } from "./view.js";
+import { dataIn, declarationAt, engineViewOf, type EngineView } from "./view.js";
 
 const EDGE_WORDS = 12;
 const CALL_WORDS = 16;
+const JOINED_WORDS = 4;
 
 /** What a function without a name is called, in the order of the addon. */
 const UNNAMED = ["function", "arrow", "lambda", "closure", "block"] as const;
@@ -39,6 +40,20 @@ export function engineGraphUnits(
   addOuterCalls(columns.calls, byNumber, idOf, nodes);
   joinNodes(columns.joined, byNumber, idOf);
   return units;
+}
+
+/** The ids of declarations that only announce something, each with the one that stands for it, in the wanted files. */
+export function engineAnnouncements(index: ProjectIndex, isWanted: (file: string) => boolean): Map<string, string> {
+  const standing = new Map<string, string>();
+  const view = engineViewOf(index);
+  const files = [...(view?.files ?? [])].filter(([, { module }]) => isWanted(module.file)).map(([number]) => number);
+  if (!view || !files.length) return standing;
+  const { joined } = view.generation.graph(Uint32Array.from(files), true);
+  for (let at = 0; at < joined.length; at += JOINED_WORDS) {
+    const [own, one] = [0, 2].map((from) => declarationAt(view, joined[at + from]!, joined[at + from + 1]!));
+    if (own && one) standing.set(defNodeId(own), defNodeId(one));
+  }
+  return standing;
 }
 
 /** Marks the variables that hold a function and the abstract classes. */
@@ -125,7 +140,7 @@ function addEdges(
 
 /** What only announces something is no node of its own: a prototype in a header, whose function has its body elsewhere. */
 function joinNodes(words: Uint32Array, units: ReadonlyMap<number, FileUnit>, idOf: NodeIds): void {
-  for (let at = 0; at < words.length; at += 4) {
+  for (let at = 0; at < words.length; at += JOINED_WORDS) {
     const unit = units.get(words[at + 2]!);
     const own = idOf(words[at]!, words[at + 1]!);
     const one = idOf(words[at + 2]!, words[at + 3]!, unit);

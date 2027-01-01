@@ -250,3 +250,35 @@ fn a_body_that_the_parser_takes_for_a_variable_can_be_the_function() {
     assert_eq!(listed(&files, "kit.cpp", "Box::|fill"), "Linked kit.h:3:3 fill");
     assert_eq!(listed(&files, "kit.h", "|size"), "");
 }
+
+#[test]
+fn an_arm_before_an_else_leaves_a_doubt() {
+    let arm = |body: &str| format!("int next(const char *by) {{\n  if (*by == 0) return 0;\n#ifdef KIT_COLOR\n  {body}\n#endif\n  else return *by;\n}}\n");
+    for path in ["main.c", "main.cpp"] {
+        for body in ["else if (*by == 3) return 1;", "if (*by == 3) return 1;"] {
+            let found = listed(&[(path, &arm(body))], path, "char *|by");
+            assert!(found.contains("OpenUse") || found.contains("SyntaxError"), "{path} {body}: {found}");
+        }
+    }
+    let plain = "int next(const char *by) {\n  if (*by == 0) return 0;\n  else return *by;\n}\n";
+    assert_eq!(listed(&[("main.c", plain)], "main.c", "char *|by"), "main.c:2:8 by, main.c:3:16 by");
+}
+
+#[test]
+fn a_word_in_a_text_is_no_name() {
+    let main = "#define KIT_TRACE(row, what) trace(row, what);\nvoid trace(const char *row, const char *what);\nstruct Row { char *text; };\nvoid use(struct Row *row) {\n  char *all = row->text;\n  KIT_TRACE(all, \"text\")\n  KIT_TRACE(row->text, \"all\")\n  all = 0;\n}\n";
+    for path in ["main.c", "main.cpp"] {
+        let used = |quote| listed(&[(path, main)], path, quote).replace(path, "");
+        assert_eq!(used("char *|all"), ":6:13 all, :8:3 all");
+        assert_eq!(used("char *|text; }"), ":5:20 text, :7:18 text");
+    }
+}
+
+#[test]
+fn a_class_that_is_only_announced_has_its_uses() {
+    let files = [("kit.hpp", "class Shape;\nint width(Shape &by);\n"), ("shape.cpp", "#include \"kit.hpp\"\nclass Shape { int all; };\nint width(Shape &by) { return 1; }\n")];
+    let used = "kit.hpp:2:11 Shape, shape.cpp:3:11 Shape";
+    for (path, quote) in [("kit.hpp", "class |Shape"), ("shape.cpp", "class |Shape")] {
+        assert_eq!(listed(&files, path, quote), used, "{path}");
+    }
+}
