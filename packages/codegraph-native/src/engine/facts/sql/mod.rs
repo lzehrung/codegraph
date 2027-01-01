@@ -92,12 +92,11 @@ pub(super) struct Sql<'b, 's> {
 }
 
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
-    let down = unread::start_of_down(builder.source);
     let mut sql = Sql { b: builder, types: HashMap::new(), objects: Vec::new(), world: HashMap::new(), search_path: vec![ROOT_PATH], is_undoing: false };
     let mut cursor = root.walk();
     let statements: Vec<_> = root.named_children(&mut cursor).collect();
     for statement in statements {
-        if !sql.is_undoing && down.is_some_and(|down| down <= statement.start_byte()) {
+        if !sql.is_undoing && unread::is_start_of_down(statement, sql.b.source) {
             sql.end();
             sql.is_undoing = true;
         }
@@ -124,6 +123,24 @@ fn in_text_order(facts: &mut FileFacts) {
             *id = UseId::new(moved[id.index()]);
         }
     }
+}
+
+/// The database has several words for some types.
+fn usual_type(written: &str) -> String {
+    let words: Vec<_> = written.split_whitespace().collect();
+    let text = words.join(" ");
+    let text = text.split('(').next().unwrap_or_default().trim();
+    let usual = match text {
+        "integer" | "int4" => "int",
+        "bigint" => "int8",
+        "smallint" => "int2",
+        "character varying" => "varchar",
+        "boolean" => "bool",
+        "timestamp with time zone" => "timestamptz",
+        "double precision" => "float8",
+        other => other,
+    };
+    usual.to_string()
 }
 
 /// The text between the quotes of a name.
@@ -847,7 +864,7 @@ impl<'s> Sql<'_, 's> {
     fn types(&self, node: Node) -> String {
         let written = |of: Node| self.b.source[of.byte_range()].to_lowercase();
         let given = all(node, &["func_arg"]).into_iter().filter(|each| !self.is_result(*each));
-        let types = given.filter_map(|each| child(each, &["func_type"])).map(|each| unread::usual_type(&written(each)));
+        let types = given.filter_map(|each| child(each, &["func_type"])).map(|each| usual_type(&written(each)));
         types.collect::<Vec<_>>().join(",")
     }
 

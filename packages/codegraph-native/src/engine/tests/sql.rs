@@ -202,3 +202,35 @@ fn a_function_is_found_by_what_it_takes() {
         ("select |f", "one of one.sql:1:17 f + two.sql:1:17 f + use.sql:1:17 f"),
     ]);
 }
+
+#[test]
+fn what_a_tool_or_a_template_puts_into_the_text_is_no_name() {
+    let schema = "create table orders (id int, total int);\n";
+    let text = "-- @id\nselect id, ':id' from orders where id = @id and total=:total and id = $id -- it's @id\n  and total::int = @total;\n";
+    let now = Fixture::new(&[("1.sql", schema), ("q.sql", text)]).now();
+    for quote in ["= @|id", "=:|total", "$|id", "@|total"] {
+        assert!(ask(&now, "q.sql", text, quote).iter().all(|found| !found.contains(".sql")), "{quote}");
+    }
+    check(&[("1.sql", schema), ("q.sql", text)], &[("|id, ", "1.sql:1:22 id"), ("and |total::int", "1.sql:1:30 total")]);
+    let text = "{{ config(a='b') }}\n{# it's @id #}\nselect id {% if x %}, total{% endif %} from orders where total > {{ var('id') }};\n\
+                select o.x from {{ ref('orders') }} as o;\n";
+    check(&[("1.sql", schema), ("q.sql", text)], &[
+        ("select |id", "1.sql:1:22 id"),
+        (", |total", "1.sql:1:30 total"),
+        ("|o.x", "q.sql:4:40 o"),
+        ("o.|x", "Unresolved(UnknownReceiver)"),
+    ]);
+}
+
+#[test]
+fn a_text_that_nobody_reads_leaves_a_doubt_about_every_word_in_it() {
+    let first = "create table s.a (id int);\ncreate table b (id int);\ncreate table c (id int);\n";
+    for hidden in ["do $$ begin execute 'alter table ' || 's.a rename to b'; end $$;\n", "alter tabel \"s\".\"a\" to b;\n"] {
+        check(&[("1_a.sql", first), ("2_a.sql", hidden), ("3_a.sql", "select a.id from s.a;\nselect b.id from b;\nselect c.id from c;\n")], &[
+            ("s.|a", "one of 1_a.sql:1:16 a"),
+            ("a.|id", "one of 1_a.sql:1:19 id"),
+            ("from |b", "one of 1_a.sql:2:14 b"),
+            ("from |c", "1_a.sql:3:14 c"),
+        ]);
+    }
+}
