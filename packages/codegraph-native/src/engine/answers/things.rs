@@ -46,7 +46,11 @@ pub(super) fn same(generation: &Generation, target: Declared) -> Related {
     let own = alike.into_iter().chain(of_token(facts, target.decl));
     found.members.extend(own.map(|decl| Declared { decl, ..target }));
     let is_unknown_elsewhere = decl.flags.has(Flags::LOCAL) || decl.flags.has(Flags::REPLACED);
-    if !is_unknown_elsewhere && decl.kind != DeclKind::Label {
+    if let Some(parts) = facts.rules().parts.filter(|_| !is_unknown_elsewhere) {
+        let others = parts(generation, target);
+        found.members.extend(others.members);
+        (found.doubts, found.obstacles) = (others.doubts, others.obstacles);
+    } else if !is_unknown_elsewhere && decl.kind != DeclKind::Label {
         beside(generation, target, &mut found);
         in_blocks(generation, target, &mut found);
     }
@@ -265,7 +269,8 @@ pub(super) fn together(
     let is_variant = |other: &&Declared| {
         let both = side(&targets[0]).zip(side(other));
         both.is_some_and(|(one, other)| {
-            !one.1.has(Flags::CONDITIONAL) && Tie::of(facts.rules(), &reader, one, other) == Tie::Variant
+            facts.rules().parts.is_none()
+                && !one.1.has(Flags::CONDITIONAL) && Tie::of(facts.rules(), &reader, one, other) == Tie::Variant
         })
     };
     found.obstacles.extend(targets[1..].iter().find(is_variant).map(|variant| linked(generation, *variant)));

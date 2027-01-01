@@ -1,6 +1,8 @@
 //! Answers, read from the results of a generation. Nothing here looks up a name: whatever a rule decides, it decided
 //! in `resolve`, so go-to-definition, references and the graph cannot disagree.
 
+pub(crate) mod cpp;
+pub(crate) mod cpp_names;
 pub(crate) mod csharp;
 mod definition;
 mod dependencies;

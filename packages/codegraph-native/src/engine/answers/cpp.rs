@@ -1,0 +1,189 @@
+//! Which C and C++ declarations are one thing. A class is announced in one file, a function declared in a header and given
+//! its body somewhere else. Nothing but the name and the place of both says so, and many programs of a project can each have
+//! one. What one file sees together is one thing.
+
+use std::collections::{HashMap, HashSet};
+
+use super::members::{of_token, Related};
+use super::references::{Doubt, DoubtKind};
+use super::{is_type, Declared};
+use crate::engine::facts::cpp::{MACROS, MADE};
+use crate::engine::facts::flags::cpp as marks;
+use crate::engine::facts::{Decl, DeclId, DeclKind, FileFacts, Flags, Place, ScopeKind, Usage, Use, UseId};
+use crate::engine::generation::Generation;
+use crate::engine::mentions::About;
+use crate::engine::name::Name;
+use crate::engine::resolve::cpp::{included, is_source};
+use crate::engine::resolve::{Reason, Resolution};
+use crate::engine::tables::FileId;
+use crate::engine::work::{count, Work};
+
+/// The other declarations of the thing, in any file, and what can be one or can mean it although nothing says so.
+pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
+    let mut found = Related::default();
+    let Some((facts, own)) = generation.facts(target.file).zip(target.get(generation)) else { return found };
+    let (name, family) = (facts.name(own.name), facts.language.family());
+    let doubt = |kind, at: Declared| {
+        let declared = generation.facts(at.file).and_then(|facts| facts.declaring_use(at.decl));
+        Doubt { kind, file: at.file, at: declared }
+    };
+    let mut files = generation.mentions().of([About::Name(name)]);
+    let is_ours = |file: &FileId| generation.head(*file).is_some_and(|facts| facts.language.family() == family);
+    files.retain(is_ours);
+    let is_macro = own.container == MACROS;
+    // `int Box::fill() {}` behind `using namespace kit;` is declared in each place that it can mean.
+    let is_alias = |each: &Decl| each.flags.has(Flags::ALIAS);
+    let at_token: Vec<_> = of_token(facts, target.decl).collect();
+    let is_it = |(_, each): &(DeclId, &Decl)| at_token.iter().map(|own| &facts.decls[*own]).any(|own| {
+        let is_one = each.path == own.path
+            || [own, each].iter().all(|each| each.kind == DeclKind::Function) && (marks::plain(own.flags) || marks::plain(each.flags));
+        each.container == own.container && is_type(each.kind) == is_type(own.kind) && is_alias(each) == is_alias(own) && is_one && !each.flags.has(Flags::LOCAL)
+    });
+    // Behind something that the parser could not read, nothing is sure to stand where it seems to.
+    let is_lost = |facts: &FileFacts, decl: &Decl| facts.errors.iter().any(|error| error.start < decl.span.start);
+    let (is_own_lost, mut homes, mut strays) = (is_lost(facts, own), HashSet::new(), Vec::new());
+    let mut all: Vec<(Declared, &Decl)> = Vec::new();
+    for file in files.iter().copied().filter(|file| !is_macro || *file == target.file) {
+        let Some(facts) = generation.facts(file) else { continue };
+        count(Work::PartsCompared, facts.decls.len());
+        let named: Vec<_> = facts.decls.iter().filter(|(_, each)| facts.name(each.name) == name).collect();
+        // `int size(int);` or `extern int size;` in a function declares the one that other files have.
+        let is_inner = |each: &Decl| each.kind == own.kind && each.flags.has(Flags::LOCAL) && marks::bodiless(each.flags);
+        let inner = named.iter().filter(|(_, each)| !is_type(own.kind) && is_inner(each));
+        found.doubts.extend(inner.map(|(decl, _)| doubt(DoubtKind::Linked, Declared { file, decl: *decl })));
+        for (decl, each) in named {
+            let at = Declared { file, decl };
+            if is_it(&(decl, each)) {
+                all.push((at, each));
+            } else if each.kind == own.kind && !each.flags.has(Flags::LOCAL) && !is_macro {
+                strays.push((at, each, is_own_lost || is_lost(facts, each)));
+            }
+            if !marks::outside(each.flags) {
+                homes.insert(each.path);
+            }
+        }
+    }
+    // `int Box::size;` whose class nobody finds belongs to some class with such a member, and so does a function whose
+    // parameters are written in another way than in the class.
+    let is_homeless = |each: &Decl| marks::outside(each.flags) && !homes.contains(&each.path);
+    let is_member = own.flags.has(Flags::MEMBER);
+    let stray = strays.into_iter().find(|(_, each, is_lost)| *is_lost || is_member && (is_homeless(own) || is_homeless(each)));
+    found.doubts.extend(stray.map(|(at, ..)| doubt(DoubtKind::Linked, at)));
+    if is_macro {
+        // Each `#define` is one of its own, which counts up to the next.
+        all.retain(|(each, _)| *each == target);
+    }
+    let groups = if own.kind == DeclKind::Namespace { vec![0; all.len()] } else { together(generation, &all, &files) };
+    let is_own = |each: &Declared| each.file == target.file && at_token.contains(&each.decl);
+    let of_target: Vec<_> = all.iter().zip(&groups).filter(|((each, _), _)| is_own(each)).map(|(_, group)| *group).collect();
+    let has_body = |group: usize| all.iter().zip(&groups).any(|((_, each), own)| *own == group && !marks::bodiless(each.flags));
+    let mut bodies: Vec<_> = groups.iter().copied().filter(|group| has_body(*group)).collect();
+    bodies.dedup();
+    // Whoever gives a member its body has to see the class.
+    let is_apart = own.flags.has(Flags::MEMBER) || marks::internal(own.flags);
+    let is_linked = !is_type(own.kind) && bodies.len() < 2;
+    for ((each, decl), group) in all.iter().zip(&groups).filter(|((each, _), _)| *each != target) {
+        let can_be = !is_apart && !marks::internal(decl.flags);
+        if of_target.contains(group) || can_be && is_linked {
+            found.members.push(*each);
+        } else if [target.file, each.file].into_iter().filter_map(|file| generation.facts(file)).any(has_lost_path) {
+            found.doubts.push(doubt(DoubtKind::Linked, *each));
+        } else if can_be && !(has_body(*group) && of_target.iter().any(|own| has_body(*own))) {
+            found.doubts.push(doubt(DoubtKind::Linked, *each));
+        }
+    }
+    // Two templates that only take some types can look alike.
+    let is_body = |(each, decl): &&(Declared, &Decl)| each.file == target.file && decl.path == own.path && !marks::bodiless(decl.flags) && !marks::chosen(decl.flags);
+    if own.kind == DeclKind::Function && all.iter().filter(is_body).count() > 1 {
+        found.doubts.push(doubt(DoubtKind::OpenUse(Reason::SeveralMembers), target));
+    }
+    found.doubts.extend(files.into_iter().filter_map(|file| overlooked(generation, file, target, is_macro)));
+    // A text that no grammar reads, which an `#include` puts where it can see the declaration.
+    let is_kept = marks::internal(own.flags) && is_source(&generation.file(target.file).path);
+    let taken = generation.mentions().of(generation.unlisted().iter().map(|file| About::Runs(*file)));
+    let taker = taken.into_iter().find(|taker| if is_kept { *taker == target.file } else { is_ours(taker) });
+    found.doubts.extend(taker.map(|file| Doubt { kind: DoubtKind::UnresolvedImport, file, at: None }));
+    found
+}
+
+/// Whether no rule took the path of an `#include`. No other word of C has such a sign.
+fn has_lost_path(facts: &FileFacts) -> bool {
+    facts.uses.iter().any(|(_, each)| each.can_declare() && facts.text(each.name).contains(['.', '/']))
+}
+
+/// The number of the thing that each of these declarations belongs to.
+fn together(generation: &Generation, all: &[(Declared, &Decl)], viewers: &[FileId]) -> Vec<usize> {
+    let mut groups: Vec<usize> = (0..all.len()).collect();
+    let mut in_file: HashMap<FileId, Vec<usize>> = HashMap::new();
+    for (at, (each, _)) in all.iter().enumerate() {
+        in_file.entry(each.file).or_default().push(at);
+    }
+    let (reader, is_plain) = (generation.reader(), all.iter().any(|(_, each)| marks::plain(each.flags)));
+    let place = |at: usize| (all[at].1.container, all[at].1.path * u64::from(!is_plain));
+    let join = |groups: &mut Vec<usize>, file| {
+        let seen: Vec<usize> = included(&reader, file, |files| files.iter().filter_map(|file| in_file.get(file)).flatten().copied().collect());
+        for at in &seen {
+            let (own, first) = (groups[*at], seen.iter().filter(|other| place(**other) == place(*at)).map(|other| groups[*other]).min());
+            groups.iter_mut().filter(|group| **group == own).for_each(|group| *group = first.unwrap_or(own));
+        }
+    };
+    // Most often the file with the body includes the other one.
+    in_file.keys().for_each(|file| join(&mut groups, *file));
+    for file in viewers {
+        if groups.iter().all(|group| *group == groups[0]) {
+            break;
+        }
+        join(&mut groups, *file);
+    }
+    groups
+}
+
+/// A use that seems to mean something from outside the project, although it can mean the declaration.
+fn overlooked(generation: &Generation, file: FileId, target: Declared, is_macro: bool) -> Option<Doubt> {
+    let (facts, results) = generation.facts(file).zip(generation.results(file))?;
+    let (there, own) = generation.facts(target.file).zip(target.get(generation))?;
+    let (name, start) = (there.name(own.name), own.span.start);
+    let (is_member, is_here) = (own.flags.has(Flags::MEMBER), file == target.file);
+    // A header can rely on what stands before it where it is included, and an `#include` in a namespace puts what it
+    // brings in there.
+    let is_header = !is_here && !is_source(&generation.file(file).path);
+    let is_moved = || facts.imports.iter().any(|(_, import)| facts.scopes[import.scope].kind != ScopeKind::Module);
+    let makes_classes = || !generation.mentions().of([About::Name(Name::new(MADE))]).is_empty();
+    // What a template is given decides where else a call looks: `show(value)` for a `kit::Row` finds `kit::show`.
+    let is_beside = own.kind == DeclKind::Function && !is_member && own.signature.is_some_and(|own| !there.list(there.signatures[own].params).is_empty());
+    let is_passed = |id: UseId, each: &Use| {
+        is_beside && each.place == Place::Bare && matches!(each.usage, Usage::Call(count) if count != Some(0))
+            && (results.of(id) == Resolution::External || facts.scopes_from(each.scope).any(|(_, scope)| scope.kind == ScopeKind::Head))
+    };
+    // A name of what holds the declaration stands where no rule took it, or a path. Either can bring the name here.
+    let is_around = |name: &str| there.scopes_from(own.scope).filter_map(|(_, scope)| scope.decl).any(|around| there.text(there.decls[around].name) == name);
+    let is_brought = || has_lost_path(facts) || facts.uses.iter().any(|(_, each)| each.can_declare() && is_around(facts.text(each.name)));
+    let can_mean = |id: UseId, each: &Use| {
+        if is_passed(id, each) {
+            return true;
+        }
+        if is_macro {
+            return results.of(id) == Resolution::External && each.place == Place::Bare || (is_header || is_here && each.span.start < start) && !matches!(each.place, Place::Declaration(_));
+        }
+        // Behind something that the parser could not read, nothing is sure to stand where it seems to.
+        let is_lost = || each.usage == Usage::Perhaps || facts.errors.iter().any(|error| error.start < each.span.start);
+        results.of(id) == Resolution::External
+            && match each.place {
+                Place::Bare | Place::Member(_) if is_brought() => true,
+                Place::Bare => !is_member && (is_header || is_moved()) || is_lost(),
+                Place::Member(_) => is_lost() || is_member && makes_classes() || !is_member && is_moved(),
+                _ => false,
+            }
+    };
+    // A call of a macro that the grammar takes for the head of a function.
+    let is_head = |id: UseId, each: &Use| {
+        let Place::Declaration(decl) = each.place else { return false };
+        is_macro && (Declared { file, decl }) != target && Declared::all(generation, file, results, id).any(|each| each == target)
+    };
+    if let Some((at, _)) = facts.uses.iter().find(|(id, each)| facts.name(each.name) == name && is_head(*id, each)) {
+        return Some(Doubt { kind: DoubtKind::OpenUse(Reason::Unsupported), file, at: Some(at) });
+    }
+    let mut named = facts.uses.iter().filter(|(_, each)| facts.name(each.name) == name);
+    let (at, _) = named.find(|(id, each)| can_mean(*id, each) && Declared::all(generation, file, results, *id).all(|each| each != target))?;
+    Some(Doubt { kind: DoubtKind::OpenUse(Reason::UnknownName), file, at: Some(at) })
+}
