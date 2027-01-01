@@ -30,6 +30,7 @@ export const RUST_LANGUAGES: Readonly<Record<string, { hasOlderRules: boolean }>
 
 /** Whether the Rust engine reads a language in this run. */
 export function isInRust(language: string): boolean {
+  if (language === "zig") return ZIG_TRIAL;
   const known = RUST_LANGUAGES[language];
   return !!known && (PREFERS_RUST || !known.hasOlderRules);
 }
