@@ -18,7 +18,7 @@ use std::sync::LazyLock;
 use super::*;
 use crate::engine::facts::flags::ruby as marks;
 use crate::engine::facts::ruby::{below, below_unnamed, of_main, read_from, CLASS_METHODS};
-use crate::engine::facts::{name_in, of_values, path_of, ROOT_PATH};
+use crate::engine::facts::{is_own_file, name_in, of_values, path_of, ROOT_PATH};
 use crate::engine::name::{names, HashedSet};
 use crate::engine::tables::{directory_of, join, Candidates, FoundBase, Item};
 
@@ -67,11 +67,14 @@ pub(super) struct Order {
     unread_from: Option<usize>,
     /// The methods that others define or remove in one of the modules, whenever that is.
     changed: Vec<(ThingKey, Name)>,
+    /// Whether a class or a module from outside the project is among them.
+    has_outside: bool,
 }
 
 impl Order {
     fn add(&mut self, other: &Self) {
         self.changed.extend_from_slice(&other.changed);
+        self.has_outside |= other.has_outside;
         let read = other.unread_from.unwrap_or(usize::MAX);
         for (at, module) in other.modules.iter().enumerate() {
             if at == read || self.modules.len() == MAX_ABOVE {
@@ -288,6 +291,11 @@ impl<'g> Resolver<'g> {
         symbol.and_then(|symbol| self.item_of(symbol)).is_some_and(|item| marks::mixin(item.flags))
     }
 
+    /// The class or module around a member.
+    fn ruby_owner(&self, item: Item<'g>) -> Option<Symbol> {
+        self.type_at(item.symbol.file, of_values(item.container))?.thing()?.1
+    }
+
     fn ruby_is_variable(&self, ask: &Ask) -> bool {
         !matches!(ask.usage, Usage::Call(_))
     }
@@ -404,7 +412,7 @@ impl<'g> Resolver<'g> {
         let add = |order: &mut Order, of: &Ty<'g>, is_class: bool| match of.thing() {
             Some((above, _)) => order.add(&self.ruby_order(if is_class { above.of_name() } else { above })),
             // What a gem has is no doubt about what the project declares.
-            None if matches!(of, Ty::Outside(origin) if *origin != Origin::Handed) => {}
+            None if matches!(of, Ty::Outside(origin) if *origin != Origin::Handed) => order.has_outside = true,
             None => order.stop(),
         };
         // Others change what the module has.
@@ -703,4 +711,73 @@ pub(crate) fn depends(facts: &FileFacts, results: &FileResults, id: UseId, decl:
         _ => false,
     };
     !is_told && !marks::nests(decl.flags) && !facts.text(facts.uses[id].name).starts_with('$')
+}
+
+/// Whether others than the project add to a module that is declared here.
+pub(crate) fn is_filled(file: FileId, facts: &FileFacts, reader: Reader, decl: &Decl) -> bool {
+    is_type(decl.kind) && Resolver::new(file, facts, reader).ruby_is_filled(decl.path, facts.name(decl.name))
+}
+
+/// The classes and modules whose objects can have what a member is declared for.
+pub(crate) struct Kin<'g> {
+    resolver: Resolver<'g>,
+    own: ThingKey,
+    is_mixin: bool,
+    above: Rc<Order>,
+    below: Rc<Below>,
+}
+
+impl<'g> Kin<'g> {
+    /// Those around a member that is declared here. Nothing if it belongs to no class that anybody knows.
+    pub(crate) fn of(file: FileId, facts: &'g FileFacts, reader: Reader<'g>, decl: &Decl) -> Option<Self> {
+        let resolver = Resolver::new(file, facts, reader);
+        let class = of_values(decl.container);
+        if class == ROOT_PATH || is_own_file(class) {
+            return None;
+        }
+        let (own, of) = (resolver.type_key(file, decl.container)?, resolver.type_at(file, class)?);
+        let is_mixin = of.thing().is_some_and(|(_, symbol)| resolver.ruby_is_mixin(symbol));
+        let of = if class == decl.container { of } else { of.type_name() };
+        let (above, below) = (resolver.ruby_order(own), resolver.ruby_below(&of));
+        Some(Self { resolver, own, is_mixin, above, below })
+    }
+
+    fn others(&self) -> impl Iterator<Item = ThingKey> + use<'_, 'g> {
+        let all = self.above.modules.iter().chain(&self.below.before).chain(&self.below.after);
+        all.copied().filter(|other| *other != self.own)
+    }
+
+    /// What one of the others declares under a name.
+    pub(crate) fn beside(&self, meaning: Meaning, name: Name) -> Vec<Item<'g>> {
+        let found = self.others().flat_map(|other| self.resolver.reader.members(other, meaning, name).found);
+        found.filter_map(|found| self.resolver.item_of(found.symbol)).collect()
+    }
+
+    /// What the class itself declares under a name.
+    pub(crate) fn own(&self, meaning: Meaning, name: Name) -> Vec<Item<'g>> {
+        let found = self.resolver.reader.members(self.own, meaning, name).found.into_iter();
+        found.filter_map(|found| self.resolver.item_of(found.symbol)).collect()
+    }
+
+    /// A module of the project in which something writes the `@name` of this one, although no class here has both.
+    pub(crate) fn apart(&self, name: Name) -> Option<Symbol> {
+        let mut all = self.resolver.reader.givers(name).filter(|(holder, _)| self.is_mixin && *holder != self.own);
+        let is_in_mixin = |symbol| {
+            let owner = self.resolver.item_of(symbol).and_then(|item| self.resolver.ruby_owner(item));
+            self.resolver.ruby_is_mixin(owner)
+        };
+        all.find(|(_, symbol)| is_in_mixin(*symbol)).map(|(_, symbol)| symbol)
+    }
+
+    /// Whether it is a module that nobody in the project includes, so that somebody else must.
+    pub(crate) fn is_for_others(&self) -> bool {
+        let is_its_own = || self.resolver.ruby_order(self.own.of_name()).modules.contains(&self.own);
+        self.is_mixin && self.own != self.own.of_name() && self.below.before.is_empty() && self.below.after.is_empty() && !is_its_own()
+    }
+
+    /// Whether something from outside the project is among them.
+    pub(crate) fn has_outside(&self) -> bool {
+        let is_open = |order: &Order| order.has_outside || order.unread_from.is_some();
+        is_open(&self.above) || self.others().any(|other| is_open(&self.resolver.ruby_order(other)))
+    }
 }

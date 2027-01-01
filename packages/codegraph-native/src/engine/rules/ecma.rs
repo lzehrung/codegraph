@@ -93,6 +93,7 @@ pub(super) static RULES: Rules = Rules {
         (At::Label, &[Reach::Member]),
     ],
     related: Some(answers::members::related),
+    unlisted: None,
     unproven: answers::ecma::unproven,
     new_name_obstacle: |generation, _, targets, sites, name| other_form(generation, targets, sites, name),
     parted: Some(answers::members::alike),

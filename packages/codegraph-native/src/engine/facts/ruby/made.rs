@@ -101,6 +101,14 @@ impl Ruby<'_, '_, '_> {
                 "simple_symbol" | "string" if is_named(at) => last = self.made(argument, makes, class),
                 // `alias_method :new, :old`
                 "simple_symbol" if at == 1 && makes.names == Names::First => self.names_method(argument, self.around.is_meta),
+                // `delegate :size, to: :box`
+                "pair" if self.option(arguments, "to").is_some_and(|to| {
+                    to.kind() == "simple_symbol" && argument.child_by_field_name("value") == Some(to)
+                }) => {
+                    let (key, to) = (argument.child_by_field_name("key"), argument.child_by_field_name("value"));
+                    key.into_iter().for_each(|key| self.unknown_key(key));
+                    to.into_iter().for_each(|to| self.names_method(to, self.around.is_meta));
+                }
                 _ => {
                     self.node(argument);
                 }
@@ -151,6 +159,7 @@ impl Ruby<'_, '_, '_> {
         };
         self.b.facts.decls[decl].typing = Typing::Value(value);
         let flags = &mut self.b.facts.decls[decl].flags;
+        *flags |= marks::MADE;
         if makes.writes {
             *flags |= marks::WRITES;
         }
@@ -176,7 +185,7 @@ impl Ruby<'_, '_, '_> {
         let is_of_class = is_of_class || self.around.is_meta;
         let class = self.around.class;
         let (container, level) = if is_of_class { (of_name(class), Flags::STATIC) } else { (class, Flags::default()) };
-        let flags = Flags::MEMBER | Flags::METHOD | Flags::OPEN_USES | level;
+        let flags = Flags::MEMBER | Flags::METHOD | level;
         let decl = self.b.declare_at(token, name, DeclKind::Function, flags, self.around.home, container);
         let path = path_of(container, method) | container & 1;
         if let Some(before) = self.methods.insert(path, decl).filter(|_| is_plain) {

@@ -70,6 +70,7 @@ pub(super) const RULES: Rules = Rules {
     renames_imports: false,
     reach: &[(At::Label, &[])],
     related: Some(names::related),
+    unlisted: None,
     unproven: names::unproven,
     new_name_obstacle: names::new_name_obstacle,
     parted: None,
@@ -121,6 +122,7 @@ pub(crate) static KOTLIN: Rules = Rules {
     element: Some(|resolver, at, of, part| resolver.kotlin_element(at, of, part)),
     built_in_call: |resolver, at, callee, args| resolver.kotlin_called(at, callee, args),
     constructor: Some(jvm::CONSTRUCTOR),
+    unlisted: None,
     unproven: kotlin_names::unproven,
     new_name_obstacle: kotlin_names::new_name_obstacle,
     ..RULES

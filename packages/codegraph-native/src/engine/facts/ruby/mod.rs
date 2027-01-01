@@ -156,6 +156,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         read: HashSet::new(),
         methods: HashMap::new(),
         hands_on: false,
+        passes_all: false,
         given: BTreeMap::new(),
         locals: HashMap::new(),
         objects: HashMap::new(),
@@ -165,6 +166,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         breaks: false,
         captured: HashSet::new(),
         core: HashMap::new(),
+        calling: HashSet::new(),
     };
     if ruby.b.source.contains("<<") {
         ruby.collect_texts(root);
@@ -261,6 +263,8 @@ struct Ruby<'b, 's, 't> {
     methods: HashMap<TypePath, DeclId>,
     /// Whether the method around the place hands its block on.
     hands_on: bool,
+    /// Whether it has a `super` without arguments.
+    passes_all: bool,
     /// What the writes of each variable give it, by the number of its declaration.
     given: BTreeMap<usize, Vec<TermId>>,
     /// The variable of a method or a block that each read means.
@@ -279,6 +283,8 @@ struct Ruby<'b, 's, 't> {
     captured: HashSet<&'s str>,
     /// A value of each class of Ruby itself that the file writes.
     core: HashMap<&'static str, TermId>,
+    /// The names of calls that can run a method of another name: `new`, `size=`.
+    calling: HashSet<NameId>,
 }
 
 impl<'s> Lowering<'s> for Ruby<'_, 's, '_> {
@@ -294,6 +300,7 @@ impl<'s> Lowering<'s> for Ruby<'_, 's, '_> {
         match node.kind() {
             kind if TRANSPARENT.contains(&kind) => self.children(node),
             "identifier" => return self.identifier(node),
+            "super" => self.passes_all = true,
             "constant" => return self.name_term(node, Place::Bare, Usage::Type),
             "scope_resolution" => return self.path(node),
             "self" => return self.around.asked,
@@ -432,7 +439,19 @@ impl<'s, 't> Ruby<'_, 's, 't> {
     /// The name of a method in a call.
     fn called(&mut self, name: Node, of: TermId, usage: Usage) -> UseId {
         self.read_texts(name.start_byte());
-        self.b.add_use(name, Place::Member(of), usage)
+        let call = self.b.add_use(name, Place::Member(of), usage);
+        if self.b.text(name).trim_start_matches(':') == "new" {
+            self.can_run(self.b.facts.uses[call].name, "initialize");
+        }
+        call
+    }
+
+    /// Lets the uses of a name count for the method that they can run.
+    fn can_run(&mut self, name: NameId, method: &str) {
+        if self.calling.insert(name) {
+            let method = self.b.name(method);
+            self.b.facts.use_names.push((name, method));
+        }
     }
 
     /// `Outer::Inner`, `::Top`, `Outer::method`
@@ -477,6 +496,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             self.called(method, of, Usage::Call(count))
         });
         self.hands_on |= HANDING_ON.contains(&name);
+        self.passes_all |= arguments.is_none() && method.is_some_and(|method| method.kind() == "super");
         self.changed_by(name, receiver, arguments, is_in_class);
         if let ("require" | "require_relative" | "load" | "autoload", None, Some(arguments)) = (name, receiver, arguments) {
             self.load(name, arguments);
@@ -543,10 +563,16 @@ impl<'s, 't> Ruby<'_, 's, 't> {
                 "pair" => {
                     let (key, value) = (each.child_by_field_name("key"), each.child_by_field_name("value"));
                     match (key.filter(|key| key.kind() == "hash_key_symbol"), value, callee) {
-                        (Some(key), Some(value), Some(callee)) => {
+                        (Some(key), value, Some(callee)) => {
                             self.read_texts(key.start_byte());
+                            // `size:` alone is the variable or the method as well.
+                            if value.is_none() {
+                                self.pair(each);
+                            }
                             self.b.add_use(key, Place::Key(callee), Usage::Read);
-                            self.node(value);
+                            value.into_iter().for_each(|value| {
+                                self.node(value);
+                            });
                         }
                         _ => {
                             self.pair(each);
@@ -752,11 +778,17 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             return self.asked_of(name);
         }
         if key.kind() == "hash_key_symbol" {
-            self.unknown(key);
+            self.unknown_key(key);
         } else {
             self.node(key);
         }
         value.map_or(Builder::unknown(), |value| self.node(value))
+    }
+
+    /// The key of a hash, which `**` can pass on to any call.
+    fn unknown_key(&mut self, key: Node) {
+        self.read_texts(key.start_byte());
+        self.b.add_use(key, Place::Key(Builder::unknown()), Usage::Read);
     }
 
     /// What a symbol names depends on who gets it.

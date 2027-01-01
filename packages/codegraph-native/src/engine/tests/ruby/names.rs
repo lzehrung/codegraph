@@ -1,8 +1,7 @@
 //! What a name means in Ruby files. Each form stands beside something of the same name that it does not mean.
 
-use super::super::support::{ask, file_id, uses_of, Fixture};
+use super::super::support::{ask, file_id, Fixture};
 use super::check;
-use crate::engine::answers::Purpose;
 use crate::engine::facts::{is_own_file, DeclKind};
 
 #[test]
@@ -311,16 +310,6 @@ fn a_constant_at_the_top_is_only_likely_in_a_module_that_others_fill() {
     check(&[], base, &[("Low::|DEEP", "main.rb:1:13 DEEP"), ("= |SIZE", "one of main.rb:4:1 SIZE")]);
     // Nothing stands around this one.
     check(&[("kit.rb", kit)], filled, &[("\n|SIZE", "kit.rb:5:1 SIZE"), ("Kit::|GONE", "External")]);
-}
-
-#[test]
-fn no_list_is_complete_yet() {
-    let main = "def go(a, b:, *c)\n  d = a\n  [a, b, c, d]\nend\nSIZE = 1\n@size = SIZE\n";
-    let now = Fixture::new(&[("main.rb", main)]).now();
-    for name in ["go", "a, b:", "b:", "c)", "d =", "SIZE =", "@size ="] {
-        let found = uses_of(&now, "main.rb", main, &format!("|{name}"), Purpose::Read);
-        assert!(found.iter().any(|each| each.contains("OpenUse")), "{name}: {found:?}");
-    }
 }
 
 #[test]

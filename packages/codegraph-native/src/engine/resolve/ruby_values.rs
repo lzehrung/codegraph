@@ -123,9 +123,13 @@ impl<'g> Resolver<'g> {
 
     /// What a method gives back to whoever calls it on this receiver, which is `self` in it.
     fn ruby_result(&self, method: &Item<'g>, receiver: &Ty<'g>) -> Ty<'g> {
-        let Typing::Value(term) = method.typing else { return Ty::Unknown };
+        let result = match (method.signature, method.typing) {
+            (Some(signature), _) => method.place.list(method.place.signature(signature).results).next(),
+            (None, Typing::Value(term)) => Some(method.written(term)),
+            _ => None,
+        };
         let by = (!matches!(receiver, Ty::Unknown)).then_some(Runs { me: receiver, class: of_values(method.container) });
-        self.ruby_seen(method.written(term), by)
+        result.map_or(Ty::Unknown, |result| self.ruby_seen(result, by))
     }
 
     /// The method that a call in another method means, for a receiver of its own. Those outside of every class are for all.

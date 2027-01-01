@@ -426,7 +426,10 @@ impl Builder<'_> {
             let is_said = needed.0 & Roles::SAID.0 != 0;
             let needed = Roles(needed.0 & !Roles::SAID.0);
             let span = self.byte_span(&range);
-            let is_spaced = self.source[..range.start].ends_with([' ', '\t', '"', '\'', '`']);
+            let before = &self.source[..range.start];
+            // The colon of `:name` belongs to the name.
+            let is_opened = |text: &str| text.ends_with(|each: char| each.is_whitespace() || "([{,&*".contains(each));
+            let is_spaced = before.ends_with([' ', '\t', '"', '\'', '`']) || before.strip_suffix(':').is_some_and(is_opened);
             let Details { uses, decls, .. } = &mut *self.facts.details;
             let uses = uses.as_mut_slice();
             // A nameless slot can have a zero-width declaration at the start of its written type.

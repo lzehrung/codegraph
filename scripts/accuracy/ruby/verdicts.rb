@@ -300,6 +300,12 @@ class Verdicts
     parameters.any? ? Verdict.new(parameters, false) : OUTSIDE
   end
 
+  # `f(size:)` names the variable, and the parameter as well. If nobody can prove the call, it is any one of the name.
+  def besides(site)
+    keyword = label(site)
+    keyword.unknown && keyword.targets.empty? ? @keywords[site.name] : keyword.targets
+  end
+
   def callee_of(site)
     call = census(site.context).by_node[site.outer.node_id] or return
     @verdicts[call] ||= judge(call)
@@ -468,7 +474,7 @@ class Verdicts
       verdict.overrides&.each { |override| optional[override.__id__] << at.(site) }
       {
         at: at.(site), name: site.name, role: declares?(site) ? "decl" : site.role, targets: set.(verdict.targets), unknown: verdict.unknown || nil,
-        alternates: set.(site.symbol == :shorthand ? label(site).targets : []), reason: declares?(site) ? site.role : verdict.reason, refusalOk: verdict.refusal_ok || nil, declares: declares?(site) || nil
+        alternates: set.(site.symbol == :shorthand ? besides(site) : []), reason: declares?(site) ? site.role : verdict.reason, refusalOk: verdict.refusal_ok || nil, declares: declares?(site) || nil
       }.compact
     end
     declarations = @all.filter_map do |_, site|

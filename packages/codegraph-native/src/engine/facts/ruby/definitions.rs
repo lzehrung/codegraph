@@ -42,8 +42,7 @@ impl Ruby<'_, '_, '_> {
         };
         let is_top = container == ROOT_PATH;
         let scope = if is_top { Builder::module_scope() } else { scope };
-        // Calls, symbols and strings can name whatever is no variable, and no rule reads them yet.
-        let flags = Flags::OPEN_USES | if is_top { Flags::EXPORTED } else { Flags::MEMBER };
+        let flags = if is_top { Flags::EXPORTED } else { Flags::MEMBER };
         Some(Spot { name, scope, container, flags })
     }
 
@@ -271,7 +270,7 @@ impl Ruby<'_, '_, '_> {
                 _ if is_of_self => (Flags::MEMBER | Flags::METHOD, of_main()),
                 _ => (Flags::EXPORTED, ROOT_PATH),
             };
-            self.b.declare_at(token, name, DeclKind::Function, flags | Flags::OPEN_USES, around.home, container)
+            self.b.declare_at(token, name, DeclKind::Function, flags, around.home, container)
         };
         let itself = match around.itself {
             _ if !is_known => Itself::Unknown,
@@ -286,6 +285,7 @@ impl Ruby<'_, '_, '_> {
         (own.opening, own.decl) = (None, Some(decl));
         self.stand_for(Around { itself, is_body: false, is_meta: false, is_made: false, callee: None, ..around });
         let outer_hands_on = std::mem::take(&mut self.hands_on);
+        let outer_passes_all = std::mem::take(&mut self.passes_all);
         self.b.enter_value(self.b.facts.decls[decl].path);
         self.parameters(node.child_by_field_name("parameters"));
         self.b.facts.decls[decl].signature = self.keywords(node.child_by_field_name("parameters"));
@@ -300,9 +300,15 @@ impl Ruby<'_, '_, '_> {
         self.read_texts(node.end_byte());
         let ends = std::mem::replace(&mut self.ends, outer_ends);
         let value = self.result(last, ends);
-        self.b.facts.decls[decl].typing = Typing::Value(value);
+        match self.b.facts.decls[decl].signature {
+            Some(signature) => self.b.facts.signatures[signature].results = self.b.list(&[value]),
+            None => self.b.facts.decls[decl].typing = Typing::Value(value),
+        }
         if std::mem::replace(&mut self.hands_on, outer_hands_on) {
             self.b.facts.decls[decl].flags |= marks::HANDS_ON;
+        }
+        if std::mem::replace(&mut self.passes_all, outer_passes_all) {
+            self.b.facts.decls[decl].flags |= marks::PASSES_ALL;
         }
         self.b.leave_container();
         self.around = outer;

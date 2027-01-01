@@ -4,6 +4,7 @@ mod files;
 mod lists;
 mod methods;
 mod names;
+mod uses;
 mod values;
 
 use super::support::{ask, Fixture};

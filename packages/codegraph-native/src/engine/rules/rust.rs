@@ -90,6 +90,7 @@ pub(super) static RULES: Rules = Rules {
         (At::Label, &[]),
     ],
     related: Some(edits::related),
+    unlisted: None,
     unproven: edits::unproven,
     new_name_obstacle: |g, target, _, sites, text| {
         for site in sites {

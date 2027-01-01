@@ -288,6 +288,8 @@ pub(crate) struct Rules {
     /// Which members of other types take a new name together with these, because the declarations of the types say so? And
     /// what stands against a new name for all of them?
     pub related: Option<fn(&Generation, &[Declared], Option<Name>, usize) -> Related>,
+    /// What says that a declaration has uses that no list can show? Nothing if every one spells its name.
+    pub unlisted: Option<fn(&Generation, Declared) -> Option<Doubt>>,
     /// Why does nothing prove that the uses are all that depends on the name of a declaration? Nothing if something does.
     pub unproven: fn(&Generation, &FileFacts, &Decl) -> Option<DoubtKind>,
     /// Is the proposed spelling one that a use cannot have, or that hides the declaration from a use?
@@ -374,6 +376,7 @@ impl Rules {
         renames_imports: false,
         reach: &[],
         related: None,
+        unlisted: None,
         unproven: |_, _, _| Some(DoubtKind::OpenUse(Reason::Unsupported)),
         new_name_obstacle: |_, _, _, _, _| None,
         parted: None,

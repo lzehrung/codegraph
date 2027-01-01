@@ -342,7 +342,7 @@ pub(super) fn declarations(
         let mut above_overloads = HashMap::new();
         let mut listed = 0;
         for (id, decl) in facts.decls.iter() {
-            if decl.narrows.is_some() || decl.kind == DeclKind::Label || only.is_some_and(|only| only != id) {
+            if facts.is_copy(decl) || decl.kind == DeclKind::Label || only.is_some_and(|only| only != id) {
                 continue;
             }
             listed += 1;
