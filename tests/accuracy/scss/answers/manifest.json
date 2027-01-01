@@ -3,7 +3,7 @@
   "tools": {
     "versions": "Dart Sass 2.3.0 / PostCSS Modules 9.1.4 / TypeScript 6.0.3"
   },
-  "judgeSha256": "f0dbcb44be97c0c0e47770bd2cce3c1dcd61bb8bfd2a15e18ee58922851e2d8a",
+  "judgeSha256": "78e97a4c04457665f634170e5172955927b8c883ed5e80646884c42bd7a7c322",
   "sets": [
     {"id":"bootstrap","commit":"25aa8cc0b32f0d1a54be575347e6d84b70b1acd7","inputSha256":"65adefdfbf18977f58b1702be9631694883822684c81145643f0815fc0c032de","answerSha256":"b37576be05f2cd8a2d29b3be718437709b15114ed6a9e223153707a6932c629e","files":92,"names":8567,"declarations":2108,"unknown":491,"outside":1126,"disagreements":2,"errors":0},
     {"id":"bulma","commit":"e133d45b7a829b278d2613cd0591b793f2f69f13","inputSha256":"cb5737066a5f5390cef553b95aaa43503dae7400588898e25d90e3b616e20257","answerSha256":"d6b34ea3f790bff51c2dda191d34472b83d6096ff07d2981dff5a900f9a54b92","files":73,"names":10690,"declarations":1205,"unknown":415,"outside":436,"disagreements":0,"errors":0},

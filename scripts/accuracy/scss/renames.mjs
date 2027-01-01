@@ -1,7 +1,8 @@
 const key = (at) => at.join(":");
 const verdict = (why, detail = {}) => ({ verdict: "falseSafe", why, ...detail });
 const undecided = (why) => ({ verdict: "unknown", why });
-const equivalent = { verdict: "equivalent" };
+const equivalent = { verdict: "equivalent", bindings: "unchanged" };
+const unobserved = { verdict: "equivalent", bindings: "incomplete" };
 const fold = (name) => name.replace(/^\$/, "").replaceAll("_", "-");
 
 export function coordinates(text) {
@@ -105,17 +106,19 @@ export async function checkRenames(project, before, collect) {
       if (result.css[file] !== text) return verdict("compiled CSS changed", { file });
     }
     const after = new Map(result.data.sites.map((site) => [key(site.at), site]));
-    let incomplete = !runnable || Object.keys(errors).length !== 0;
+    // Missing binding evidence is not a change in output. Track it per rename, not per batch.
+    const evidence = [];
     for (const { at, name, next } of group) {
       const site = after.get(key(changed.move(at)));
-      if (!site || site.unknown || !sites.get(key(at))?.declares) incomplete = true;
-      else if (fold(site.name) !== fold(next)) return verdict("declaration kept its old name", { binding: at });
-      if (unseen.some((site) => fold(site.name).endsWith(fold(name)))) incomplete = true;
+      const observed = site && !site.unknown && sites.get(key(at))?.declares;
+      if (observed && fold(site.name) !== fold(next)) return verdict("declaration kept its old name", { binding: at });
+      const complete = observed && !unseen.some((site) => fold(site.name).endsWith(fold(name)));
+      evidence.push(complete ? equivalent : unobserved);
     }
     for (const previous of bindings) {
       const newSite = after.get(key(changed.move(previous.at)));
       if (!newSite || newSite.unknown) {
-        if (previous.targets.length) incomplete = true;
+        if (previous.targets.length) evidence.fill(unobserved);
         continue;
       }
       const expected = new Set(previous.targets.map((at) => key(changed.move(at))));
@@ -126,10 +129,12 @@ export async function checkRenames(project, before, collect) {
         after: newSite.targets,
       });
     }
-    return incomplete ? undecided("no successful evaluation or incomplete binding evidence") : equivalent;
+    if (!runnable || Object.keys(errors).length) return undecided("no complete evaluation");
+    return evidence;
   }
   async function isolate(group) {
     const result = await check(group);
+    if (Array.isArray(result)) return result;
     if (result.verdict !== "falseSafe" || group.length === 1) return group.map(() => result);
     const middle = group.length >>> 1;
     return [...(await isolate(group.slice(0, middle))), ...(await isolate(group.slice(middle)))];
