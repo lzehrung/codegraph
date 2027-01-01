@@ -26,7 +26,8 @@ export async function openEngine(dist, { released } = {}) {
     if (!addon?.digest || !addon.layout) throw new Error("The release did not load its native addon.");
     const onlyInRust = ["csharp", "go", "js", "java", "python", "rust"].filter((id) => isOnlyInRust?.(id));
     if (onlyInRust.includes("java")) onlyInRust.push("jvm");
-    return { ...addon, onlyInRust };
+    const { supportById } = await load("languages.js");
+    return { ...addon, onlyInRust, cfamilyPorted: !!supportById("c")?.rustEngineManifests };
   }
   const [api, parsed, preview, analysis, addon, languages, known] = await Promise.all([
     load("index.js"),

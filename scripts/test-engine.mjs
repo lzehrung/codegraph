@@ -39,9 +39,14 @@ const WITHOUT_ENGINE = [
   "release-script.test.ts",
 ];
 
-// That engine still has older rules for C#, Java, Kotlin and Rust. They change no more, so these suites are enough:
+// The older rules still read C, C++, C#, Java, Kotlin and Rust. These suites cover:
 // definitions, references, renames, calls, imports, and updates of a cache and a session.
 const GUARD = [
+  "c-cpp-swift-navigation",
+  "call-form-matrix.cpp",
+  "languages/c",
+  "languages/cpp",
+  "languages/cpp-module-incremental",
   "call-form-matrix.csharp",
   "call-form-matrix.java",
   "call-form-matrix.kotlin",
@@ -104,6 +109,8 @@ const api = await openEngine(path.join(root, "dist"));
 const probe = fs.mkdtempSync(path.join(os.tmpdir(), "cg-engine-route-"));
 try {
   const sources = {
+    "route.c": "int c_route(void) { return 1; }\n",
+    "route.cpp": "int cpp_route() { return 1; }\n",
     "Route.cs": "class Route { }\n",
     "Route.java": "class Route { }\n",
     "Route.kt": "fun route() = Route()\n",
@@ -117,7 +124,7 @@ try {
   const files = Object.keys(sources).map((name) => path.join(probe, name));
   const index = await api.buildProjectIndexFromFiles(probe, files, { cache: "off", threads: 1, logLevel: "silent" });
   api.checkEngine(index, files, "test-engine positive control");
-  for (const family of ["js", "go", "python", "csharp", "jvm", "rust"]) {
+  for (const family of ["cfamily", "js", "go", "python", "csharp", "jvm", "rust"]) {
     if (index.buildReport.engine.families[family].fallback) {
       throw new Error(`ENGINE_ROUTE test-engine positive control fell back for ${family}`);
     }

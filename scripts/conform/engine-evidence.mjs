@@ -104,7 +104,9 @@ export async function verifyCheckout(dist) {
   const onlyInRust = Object.keys(PORTED).filter((family) => isOnlyInRust?.(PORTED[family]));
   const choice = path.join(dist, "engine/choice.js");
   const { engineChoice } = fs.existsSync(choice) ? await import(pathToFileURL(choice).href) : {};
-  return { ...addon, onlyInRust, trials: [...(engineChoice?.().trials ?? [])] };
+  const { supportById } = await import(pathToFileURL(path.join(dist, "languages.js")).href);
+  const cfamilyPorted = !!supportById("c")?.rustEngineManifests;
+  return { ...addon, onlyInRust, cfamilyPorted, trials: [...(engineChoice?.().trials ?? [])] };
 }
 
 /**
@@ -124,7 +126,8 @@ export function requireEngineReport(report, addon, mode, context, families = [])
     if (!Object.hasOwn(evidence.families, family)) throw new Error(`ENGINE_ROUTE ${context}: missing ${family} route`);
   }
   for (const [family, { engine, files, fallback }] of Object.entries(evidence.families)) {
-    const isRead = Object.hasOwn(PORTED, family) || addon.trials?.includes(family);
+    const isRead =
+      Object.hasOwn(PORTED, family) || (family === "cfamily" && addon.cfamilyPorted) || addon.trials?.includes(family);
     const isPorted = mode === "rust" ? isRead : addon.onlyInRust.includes(family);
     const isUnported = mode === "rust" && !isPorted;
     const isExplained = isUnported ? fallback?.reason === "unported-family" && fallback.files === files : !fallback;

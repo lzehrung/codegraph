@@ -4,6 +4,7 @@ import { buildProjectIndex, buildSymbolGraphDetailed, type BuildReport } from ".
 import type { SymbolGraph } from "../src/graphs/symbol-graph.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { buildConsumerAgreementFixture, disposeConsumerAgreementFixture } from "./helpers/consumer-agreement.js";
+import { byEngine } from "./helpers/engine.js";
 
 const C = { language: "C", header: "api.h", source: "use.c" } as const;
 const CPP = { language: "C++", header: "api.hpp", source: "use.cpp" } as const;
@@ -14,21 +15,22 @@ function sources({ header, source }: FixtureFiles, declarations: string, consume
   return { [header]: declarations, [source]: `#include "${header}"\n${consumer}` };
 }
 
-function headerUses(graph: SymbolGraph, paths: Record<string, string>, files: FixtureFiles): string[] {
+function headerDependencies(graph: SymbolGraph, paths: Record<string, string>, files: FixtureFiles): string[] {
   const fromFile = paths[files.source]!;
   const toFile = paths[files.header]!;
-  const uses: string[] = [];
+  // The older reader also emits a uses edge for a call; both edges name the same dependency.
+  const dependencies = new Set<string>();
   for (const edge of graph.edges) {
-    if (edge.label !== "uses") continue;
+    if (edge.label !== "uses" && edge.label !== "calls") continue;
     const from = graph.nodes.get(edge.from);
     const to = graph.nodes.get(edge.to);
     if (from?.file !== fromFile || to?.file !== toFile) continue;
-    uses.push(`${from.name} -> ${to.name} (${to.kind})`);
+    dependencies.add(`${from.name} -> ${to.name} (${to.kind})`);
   }
-  return uses.sort();
+  return [...dependencies].sort();
 }
 
-async function expectColdUses(
+async function expectColdDependencies(
   files: FixtureFiles,
   declarations: string,
   consumer: string,
@@ -36,7 +38,7 @@ async function expectColdUses(
 ): Promise<void> {
   const fixture = await buildConsumerAgreementFixture("cg-c-family-names-", sources(files, declarations, consumer));
   try {
-    expect(headerUses(fixture.graph, fixture.paths, files)).toEqual(expected);
+    expect(headerDependencies(fixture.graph, fixture.paths, files)).toEqual(expected);
   } finally {
     await disposeConsumerAgreementFixture(fixture);
   }
@@ -51,12 +53,16 @@ int fields(void) { struct L { void (CJSON_CDECL *fn)(void *p); }; return 0; }
 int clean_block(void) { int add(int a, int b); return 0; }
 int clean_field(void) { struct L { int (*fn)(void); }; return 0; }
 `,
-    expected: [
-      "fields -> CJSON_CDECL (variable)",
-      "fields -> fn (function)",
-      "hooks -> CJSON_CDECL (variable)",
-      "hooks -> add (function)",
-    ],
+    expected: byEngine(
+      "a C declarator wrapped in a macro",
+      [
+        "fields -> CJSON_CDECL (variable)",
+        "fields -> fn (function)",
+        "hooks -> CJSON_CDECL (variable)",
+        "hooks -> add (function)",
+      ],
+      ["fields -> CJSON_CDECL (variable)", "hooks -> CJSON_CDECL (variable)"],
+    ),
   },
   {
     ...CPP,
@@ -118,8 +124,8 @@ describe("C-family declaration-name uses", () => {
       expect(report.files?.cached).toBe(2);
       const reopenedGraph = await buildSymbolGraphDetailed(reopened, { logLevel: "silent" });
       expect({
-        cold: headerUses(fixture.graph, fixture.paths, files),
-        reopened: headerUses(reopenedGraph, fixture.paths, files),
+        cold: headerDependencies(fixture.graph, fixture.paths, files),
+        reopened: headerDependencies(reopenedGraph, fixture.paths, files),
       }).toEqual({ cold: files.expected, reopened: files.expected });
     } finally {
       closeDiskCacheDatabase(fixture.root, disk);
@@ -128,11 +134,11 @@ describe("C-family declaration-name uses", () => {
   });
 
   it.each(cppCases)("omits declared names in C++ $form, not operands", async ({ declarations, consumer, expected }) => {
-    await expectColdUses(CPP, declarations, consumer, expected);
+    await expectColdDependencies(CPP, declarations, consumer, expected);
   });
 
   it.each(cFamily)("omits $language macro names and formals, not calls", async (files) => {
-    await expectColdUses(
+    await expectColdDependencies(
       files,
       "int defd(void);\nint fnmacro(int x);\nint formal(void);\nint operand(void);\n",
       `int read_macros(void) { return defd() + fnmacro(1) + formal(); }
@@ -152,7 +158,7 @@ int declare_macros(void) {
   });
 
   it.each(cFamily)("omits $language attributed declarator names, not initializers", async (files) => {
-    await expectColdUses(
+    await expectColdDependencies(
       files,
       "int attr(void);\nint operand(void);\n",
       `int declare_attr(void) { int attr [[maybe_unused]] = operand(); return 0; }
@@ -163,7 +169,7 @@ int read_attr(void) { return attr(); }
   });
 
   it.each(cFamily)("omits $language array declarator names, not bounds", async (files) => {
-    await expectColdUses(
+    await expectColdDependencies(
       files,
       "int arrname(void);\nenum { Extent = 2 };\n",
       `int declare_array(void) { int arrname[Extent]; return 0; }

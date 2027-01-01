@@ -5,7 +5,7 @@
  * is for the report generator, which needs the whole set.
  */
 import { cCells, cOmissions } from "./languages/c.js";
-import { cppCells, cppOmissions } from "./languages/cpp.js";
+import { cppCellsForEngine, cppOmissions } from "./languages/cpp.js";
 import { csharpCells, csharpOmissions } from "./languages/csharp.js";
 import { goCells, goOmissions } from "./languages/go.js";
 import { javaCells, javaOmissions } from "./languages/java.js";
@@ -31,7 +31,7 @@ export const ALL_CELLS: readonly MatrixCell[] = [
   ...goCells,
   ...javaCells,
   ...cCells,
-  ...cppCells,
+  ...cppCellsForEngine(true),
   ...csharpCells,
   ...kotlinCells,
   ...rubyCells,

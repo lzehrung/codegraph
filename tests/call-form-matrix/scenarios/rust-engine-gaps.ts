@@ -275,6 +275,12 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
     reason: "The edits put a keyword or a name that starts with a digit between backticks, which Kotlin accepts.",
     failures: ["wrong: rename fn to when: says safe", "wrong: rename fn to 2load: says safe"],
   },
+  "cpp/override-rename": SCENARIO_GAPS["cpp/override-rename"]!,
+  "cpp/redeclared-member": {
+    frequency: "rare",
+    reason: "The qualified base call and its references are found, but renaming either member is still refused.",
+    failures: ["cautious: rename field to count: says unsafe", "cautious: rename base to length: says unsafe"],
+  },
   "rust/unread-text": {
     frequency: "rare",
     reason: "A macro may have replaced the receiver, so the references of the old method stay partial.",
@@ -289,7 +295,7 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
 
 /** The gaps of the engines that answer: those of the TypeScript engine, except where the Rust engine owns the language. */
 export function scenarioGaps(isRust: boolean): Readonly<Record<string, ScenarioGap>> {
-  const owned = isRust ? /^(?:go|java|js|kotlin|python|rust|ts|tsx)\//u : /^(?:go|js|python|ts|tsx)\//u;
+  const owned = isRust ? /^(?:c|cpp|go|java|js|kotlin|python|rust|ts|tsx)\//u : /^(?:go|js|python|ts|tsx)\//u;
   const own = Object.entries(RUST_ENGINE_GAPS).filter(([id]) => owned.test(id));
   const others = Object.entries(SCENARIO_GAPS).filter(([id]) => !owned.test(id));
   return Object.fromEntries([...others, ...own]);
