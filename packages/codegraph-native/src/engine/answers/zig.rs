@@ -8,9 +8,12 @@ use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
 
-pub(crate) fn taken_whole(generation: &Generation, target: Declared) -> Option<Doubt> {
+pub(crate) fn unlisted(generation: &Generation, target: Declared) -> Option<Doubt> {
     let facts = generation.facts(target.file)?;
     let decl = &facts.decls[target.decl];
+    if is_inner(decl) {
+        return None;
+    }
     let public = decl.flags.has(Flags::EXPORTED);
     let mentions = generation.mentions();
     if public {

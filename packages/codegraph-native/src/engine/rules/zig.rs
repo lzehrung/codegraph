@@ -33,7 +33,7 @@ pub(super) static RULES: Rules = Rules {
     member_edges: MemberEdges::Accesses,
     // A usingnamespace can bring a public declaration into bare lookup. Calls never name parameters.
     reach: &[(At::Bare, &[Reach::Member, Reach::Shown]), (At::Label, &[])],
-    taken_whole: Some(answers::zig::taken_whole),
+    unlisted: Some(answers::zig::unlisted),
     unproven: |_, facts, decl| answers::zig::unproven(facts, decl),
     new_name_obstacle: |generation, target, _, sites, name| answers::zig::new_name(generation, target, sites, name),
     ..Rules::OPEN
