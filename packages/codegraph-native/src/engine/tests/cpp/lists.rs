@@ -303,4 +303,12 @@ fn another_name_beside_an_opened_namespace_leaves_a_doubt() {
         assert!(used("class |Row").contains("OpenUse"), "{}", used("class |Row"));
         assert_eq!(used("class |Far"), "main.cpp:3:18 Far");
     }
+    // In another namespace its own class hides the one that stands outside of it.
+    let hidden = "#include \"kit.hpp\"\nnamespace own { class Far { }; using namespace kit; Far *by; }\n";
+    let files = [("kit.hpp", kit), ("main.cpp", hidden)];
+    assert_eq!(listed(&files, "main.cpp", "class |Far"), "main.cpp:2:53 Far");
+    assert_eq!(listed(&files, "kit.hpp", "class |Far"), "");
+    let inner = "namespace own { namespace inner { class Row { }; } using namespace inner; typedef inner::Row Row; Row *by; }\n";
+    let found = listed(&[("main.cpp", inner)], "main.cpp", "class |Row");
+    assert!(found.contains("OpenUse") && found.contains("main.cpp:1:99 Row"), "{found}");
 }

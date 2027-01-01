@@ -70,6 +70,8 @@ type Start = (FileId, u32);
 pub(super) struct Sources {
     /// The namespaces that a `using namespace` opens, and those that are open anyway: `inline namespace v1 {}`.
     spaces: Vec<(ThingKey, Start)>,
+    /// Those of them that stand in the namespace that opens them. What it has itself does not hide their names.
+    inside: Vec<ThingKey>,
     /// The names that a `using kit::size;` takes, with what has them, and if that is a class, which one.
     given: Vec<(Name, ThingKey, Option<Symbol>, Start)>,
     /// The names that a `using std::size;` takes from outside.
@@ -396,12 +398,12 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    /// What a namespace has itself, with what a `using namespace` in it opens. Neither hides the other, so both are one
-    /// thing: `typedef kit::Row Row;` behind `using namespace kit;`.
+    /// What a namespace has itself, with what a `using namespace` opens that stands in it. Neither hides the other, so both
+    /// are one thing: `typedef kit::Row Row;` behind `using namespace kit;`.
     fn cpp_beside_opened(&self, ask: &Ask, key: ThingKey, class: Option<Symbol>, own: Said) -> Said {
         let (Said::Here(found) | Said::Perhaps(found), None, false) = (own, class, self.reader.is_trusting) else { return own };
         let sources = self.cpp_sources(ask, key);
-        let opened = sources.spaces.iter().filter(|(space, start)| *space != key && self.is_open_at(ask, *start));
+        let opened = sources.spaces.iter().filter(|(space, start)| sources.inside.contains(space) && self.is_open_at(ask, *start));
         let others = opened.filter_map(|(space, _)| if let Said::Here(other) = self.cpp_own(ask, *space, None, &[]) { Some(other) } else { None });
         let others: Vec<_> = others.filter(|other| *other != found).collect();
         if others.is_empty() {
@@ -1002,9 +1004,13 @@ impl<'g> Resolver<'g> {
                     }
                     continue;
                 }
-                match self.eval_value(base.written).unapplied() {
+                let space = self.eval_value(base.written).unapplied();
+                let holder = |symbol: &Symbol| self.item_of(*symbol).map(|item| ThingKey::new(self.unit, self.file, of_values(item.container)));
+                let is_inside = key == self.cpp_top() || !matches!(&space, Ty::Named { symbol, .. } if holder(symbol) != Some(key));
+                match space {
                     Ty::Named { key, kind: DeclKind::Namespace, .. } | Ty::Inline(key, None) => {
                         if known.insert(values(key)) {
+                            found.inside.extend(is_inside.then_some(values(key)));
                             found.spaces.push((values(key), start));
                             open.push_back((values(key), Some(start)));
                             keep(&found);
