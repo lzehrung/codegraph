@@ -45,7 +45,16 @@ import {
   JAVA_SELECTOR_SCOPE_SOURCES,
 } from "./helpers/header-parameter-fixture.js";
 import { placeOf, withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
-import { coldSnapshot, moveFile, REOPENED, snapshotOf, warmBuildsWith, WARM_BUILDS } from "./helpers/warm-builds.js";
+import {
+  coldSnapshot,
+  moveFile,
+  probeAnswers,
+  REOPENED,
+  requestAt,
+  snapshotOf,
+  warmBuildsWith,
+  WARM_BUILDS,
+} from "./helpers/warm-builds.js";
 import { PYTHON_DOTTED_IMPORT_FILES } from "./helpers/python-dotted-import-fixture.js";
 import {
   parameterPropertyRedeclarationFixture,
@@ -4159,6 +4168,108 @@ describe("rename preview", () => {
       expectProvenRename(await previewMember(snapshot, "main.cpp", "first"));
       expectProvenRename(await previewMember(snapshot, "control.c", "begin"));
     } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps Swift declaration labels out of navigation, references, renames, and uses edges", async () => {
+    const root = await mkTmpDir("cg-swift-declaration-labels-");
+    const at = (line: number, occurrence = 1, file = "main.swift") => ({ file, line, token: "size", occurrence });
+    try {
+      await writeFixtureFiles(root, {
+        "main.swift": [
+          "public let size = 3",
+          "func area(size s: Int = size) -> Int { s }",
+          "struct Item { init(size s: Int) {} }",
+          "struct Map { subscript(size s: Int) -> Int { s } }",
+          "enum Motion { case move(size: Int) }",
+          "protocol P { func place(size s: Int) }",
+          "typealias Action = (_ size: Int) -> Void",
+          "func alone(size: Int) -> Int { size }",
+          "print(area(size: size))",
+        ].join("\n"),
+        "peer.swift": "import let main.size\nfunc labelOnly(size s: Int) -> Int { s }\nfunc useValue() -> Int { size }\n",
+      });
+      const labels = [at(2), at(3), at(4), at(5), at(6), at(7), at(9), at(2, 1, "peer.swift")];
+      const uses = [at(2, 2), at(9, 2), at(3, 1, "peer.swift")];
+      const real = [at(1), ...uses, at(1, 1, "peer.swift")];
+      const location = async (site: ReturnType<typeof at>) =>
+        `${site.file}:${site.line}:${(await requestAt(root, site)).column}`;
+      const referenceSites = (await Promise.all(real.map(location))).sort();
+      await REOPENED.build(root, { timings: {} });
+      for (const snapshot of [
+        await coldSnapshot(root),
+        await snapshotOf(root, await REOPENED.build(root, { timings: {} })),
+      ]) {
+        const result = await probeAnswers(root, snapshot, {
+          uses: [...labels, ...uses, at(8, 2)],
+          declarations: [at(1)],
+          rename: true,
+          detail: true,
+        });
+        const definition = await location(at(1));
+        expect(result.gotos).toEqual([
+          ...labels.map(() => "not_found"),
+          ...uses.map(() => definition),
+          await location(at(8)),
+        ]);
+        expect(result.references).toEqual([{ sites: referenceSites, coverage: "complete" }]);
+        expect(result.renames).toEqual([{ sites: referenceSites, safe: true, warnings: [] }]);
+        expect(result.uses?.filter((edge) => edge.includes(" -> main.swift:size"))).toEqual([
+          "peer.swift:useValue -> main.swift:size @",
+        ]);
+      }
+    } finally {
+      closeDiskCacheDatabase(root);
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a Swift enum selector separate from a same-named type during rename", async () => {
+    const root = await mkTmpDir("cg-swift-enum-type-decoy-");
+    const at = (line: number, occurrence = 1, token = "Node") => ({ file: "main.swift", line, token, occurrence });
+    try {
+      await writeFixtureFiles(root, {
+        "main.swift": [
+          "struct Node {}",
+          "enum Kind { case Node, leaf }",
+          "func make(_ kind: Kind) -> Node? { if kind == Kind.Node { return Node() }; return nil }",
+          "print(make(Kind.Node) != nil)",
+          "func empty() {}",
+          "func check() { _ = Kind.empty }",
+        ].join("\n"),
+      });
+      await REOPENED.build(root, { timings: {} });
+      for (const snapshot of [
+        await coldSnapshot(root),
+        await snapshotOf(root, await REOPENED.build(root, { timings: {} })),
+      ]) {
+        const result = await probeAnswers(root, snapshot, {
+          uses: [at(3), at(3, 2), at(3, 3), at(4), at(6, 1, "empty")],
+          declarations: [at(1), at(2)],
+          newName: "TreeNode",
+          rename: true,
+        });
+        expect(result.gotos).toEqual([
+          "main.swift:1:8",
+          "main.swift:2:18",
+          "main.swift:1:8",
+          "main.swift:2:18",
+          "not_found",
+        ]);
+        const typeSites = ["main.swift:1:8", "main.swift:3:28", "main.swift:3:66"];
+        const caseSites = ["main.swift:2:18", "main.swift:3:52", "main.swift:4:17"];
+        expect(result.references).toEqual([
+          { sites: typeSites, coverage: "complete" },
+          { sites: caseSites, coverage: "complete" },
+        ]);
+        expect(result.renames).toEqual([
+          { sites: typeSites, safe: true },
+          { sites: caseSites, safe: true },
+        ]);
+      }
+    } finally {
+      closeDiskCacheDatabase(root);
       await fsp.rm(root, { recursive: true, force: true });
     }
   });

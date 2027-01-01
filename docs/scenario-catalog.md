@@ -833,6 +833,7 @@ The C++ language tests also keep base initializer uses when the parser recovers 
 ## Swift
 
 `tests/rename-preview.test.ts` distinguishes implicit builder, wrapper, callable, and enum names from ordinary names, including a builder's hook in a separate file and cases with explicit string values. An extension header never renames on its own.
+The same suite keeps signature labels out of references and `uses` edges, and keeps enum selectors out of a same-named type's rename on cold and reopened builds.
 
 | Scenario                                | Sample                                                                                                                       | Expected behavior                                                                                                                                                                                                                                   | Source                      | Date added |
 | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- | ---------- |
