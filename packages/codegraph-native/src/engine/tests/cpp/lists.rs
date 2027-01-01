@@ -260,6 +260,15 @@ fn an_arm_before_an_else_leaves_a_doubt() {
             assert!(found.contains("OpenUse") || found.contains("SyntaxError"), "{path} {body}: {found}");
         }
     }
+    // Whatever stands behind the `else` is in the list or keeps it open.
+    for rest in ["return by[0];", "return by;", "by = 0;", "other = by;", "next(by);", "{ next(by); }", "while (*by) by++;", "*by = 3;", "by->size = 3;"] {
+        for path in ["main.c", "main.cpp"] {
+            let text = arm("if (*by == 3) return 1;").replace("return *by;\n}", &format!("{rest}\n}}"));
+            let found = listed(&[(path, &text)], path, "char *|by");
+            let last = text.lines().nth(5).unwrap().matches("by").count();
+            assert!(found.contains("OpenUse") || found.contains("SyntaxError") || found.matches(":6:").count() == last, "{path} {rest}: {found}");
+        }
+    }
     let plain = "int next(const char *by) {\n  if (*by == 0) return 0;\n  else return *by;\n}\n";
     assert_eq!(listed(&[("main.c", plain)], "main.c", "char *|by"), "main.c:2:8 by, main.c:3:16 by");
 }
@@ -287,8 +296,11 @@ fn a_class_that_is_only_announced_has_its_uses() {
 fn another_name_beside_an_opened_namespace_leaves_a_doubt() {
     let kit = "namespace kit { class Row { }; class Far { }; }\ntypedef kit::Row Row;\n";
     let main = "#include \"kit.hpp\"\nusing namespace kit;\nint use(Row *by, Far *far);\n";
-    let used = |quote| listed(&[("kit.hpp", kit), ("main.cpp", main)], "kit.hpp", quote);
-    assert!(used("class |Row").contains("main.cpp:3:9 Row"), "{}", used("class |Row"));
-    assert!(used("class |Row").contains("OpenUse"), "{}", used("class |Row"));
-    assert_eq!(used("class |Far"), "main.cpp:3:18 Far");
+    let arms = kit.replace("typedef kit::Row Row;", "#ifdef KIT_OLD\ntypedef kit::Row Row;\n#else\ntypedef struct Row Row;\n#endif");
+    for kit in [kit, &arms] {
+        let used = |quote| listed(&[("kit.hpp", kit), ("main.cpp", main)], "kit.hpp", quote);
+        assert!(used("class |Row").contains("main.cpp:3:9 Row"), "{}", used("class |Row"));
+        assert!(used("class |Row").contains("OpenUse"), "{}", used("class |Row"));
+        assert_eq!(used("class |Far"), "main.cpp:3:18 Far");
+    }
 }

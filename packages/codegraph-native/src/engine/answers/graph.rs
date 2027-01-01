@@ -201,7 +201,8 @@ impl<'g> FileGraph<'g> {
 
     /// The declaration that stands for a thing with several. Its others have no node.
     fn standing(&self, facts: &FileFacts, results: &FileResults, id: UseId) -> Option<Declared> {
-        results.set(id).filter(|set| set.is_one && facts.rules().announcements.is_some())?;
+        facts.rules().announcements?;
+        results.set(id).filter(|set| set.is_one)?;
         Declared::all(self.generation, self.file, results, id).next()
     }
 

@@ -1093,6 +1093,11 @@ fn what_no_include_reaches_hides_nothing() {
         ("main.cpp", "ui::|Panel", "struct |Panel"),
         ("main.cpp", "return |cost()", "int |cost() { return 10"),
     ]);
+    // The same for a namespace that is open around the use.
+    let kit = "namespace kit { int run(); }\nint size();\n";
+    let main = "#include \"kit.hpp\"\nnamespace kit { int run() { return size(); } }\n";
+    let other = "namespace kit { int size(long); }\n";
+    check(&[("kit.hpp", kit), ("main.cpp", main), ("other.hpp", other)], &[("main.cpp", "return |size", "int |size();")]);
     // With the include the namespace and the member are there.
     let main = "#include \"space.hpp\"\nint ui::Panel::height() { return 8; }\nstruct Order { int total(); int cost(); };\nint cost();\nint Order::total() { return cost(); }\n";
     check(&[("space.hpp", space), ("main.cpp", main)], &[("main.cpp", "ui::|Panel", "namespace |Panel"), ("main.cpp", "return |cost()", "total(); int |cost")]);

@@ -35,6 +35,7 @@ static KEPT: LazyLock<HashedSet<Name>> = LazyLock::new(HashedSet::default);
 #[derive(Default)]
 pub(crate) struct Memory {
     seen: OnceCell<(Vec<FileId>, HashedSet<FileId>)>,
+    is_closed: OnceCell<bool>,
     sources: RefCell<HashedMap<ThingKey, Rc<Sources>>>,
     /// See [`Resolver::cpp_hidden`].
     hidden: OnceCell<Vec<ThingKey>>,
@@ -101,13 +102,18 @@ fn values(key: ThingKey) -> ThingKey {
 
 /// Asks each file that a file sees, itself first and then the nearest.
 pub(crate) fn included<T>(reader: &Reader, file: FileId, ask: impl FnOnce(&[FileId]) -> T) -> T {
+    includes(reader, file, |files, _| ask(files))
+}
+
+/// The same with whether an `#include` leads nowhere, so that the file can see more.
+fn includes<T>(reader: &Reader, file: FileId, ask: impl FnOnce(&[FileId], bool) -> T) -> T {
     // No header has this name, so nobody has it, and that answer says who could.
     let ends = reader.ends(Given { module: file, name: Name::new("#include") });
-    let rest = ends.as_ref().and_then(|ends| ends.places.iter().find_map(|end| match end {
-        End::Nobody(rest) => Some(&rest.spreading[..]),
-        _ => None,
-    }));
-    ask(rest.unwrap_or(&[file]))
+    let rest = ends.as_ref().and_then(|ends| ends.places.iter().find_map(|end| if let End::Nobody(rest) = end { Some(rest) } else { None }));
+    match rest {
+        Some(rest) => ask(&rest.spreading, rest.is_open),
+        None => ask(&[file], true),
+    }
 }
 
 impl<'g> Resolver<'g> {
@@ -212,6 +218,13 @@ impl<'g> Resolver<'g> {
     /// Whether the text of a file is a part of this one.
     fn cpp_sees(&self, file: FileId) -> bool {
         file == self.file || self.cpp_seen().1.contains(&file)
+    }
+
+    /// Whether this file sees nothing but what it includes. A header can rely on what stands before it wherever it is
+    /// included.
+    fn is_closed(&self) -> bool {
+        let is_closed = || is_source(self.reader.path_of(self.file)) && includes(&self.reader, self.file, |_, is_open| !is_open);
+        *self.memory.cpp.is_closed.get_or_init(is_closed)
     }
 
     /// Where the first `#include` stands that brings a file.
@@ -332,7 +345,8 @@ impl<'g> Resolver<'g> {
             };
         }
         let own = self.cpp_level(ask, key, class, &[]);
-        if own != Said::No {
+        let is_inner = class.is_none() && key != self.cpp_top();
+        if own != Said::No && !(is_inner && self.is_beyond_reach(ask, own)) {
             let is_call = matches!(ask.usage, Usage::Call(_)) && matches!(own, Said::Here(_) | Said::Perhaps(_));
             let (more, is_open) = if is_call { self.cpp_more(ask, key, class) } else { (Vec::new(), false) };
             let all = if more.is_empty() { self.cpp_beside_opened(ask, key, class, own) } else { self.cpp_level(ask, key, class, &more) };
@@ -385,7 +399,7 @@ impl<'g> Resolver<'g> {
     /// What a namespace has itself, with what a `using namespace` in it opens. Neither hides the other, so both are one
     /// thing: `typedef kit::Row Row;` behind `using namespace kit;`.
     fn cpp_beside_opened(&self, ask: &Ask, key: ThingKey, class: Option<Symbol>, own: Said) -> Said {
-        let (Said::Here(found), None, false) = (own, class, self.reader.is_trusting) else { return own };
+        let (Said::Here(found) | Said::Perhaps(found), None, false) = (own, class, self.reader.is_trusting) else { return own };
         let sources = self.cpp_sources(ask, key);
         let opened = sources.spaces.iter().filter(|(space, start)| *space != key && self.is_open_at(ask, *start));
         let others = opened.filter_map(|(space, _)| if let Said::Here(other) = self.cpp_own(ask, *space, None, &[]) { Some(other) } else { None });
@@ -396,6 +410,14 @@ impl<'g> Resolver<'g> {
         let targets = self.parted(std::iter::once(found).chain(others).map(|each| self.as_shared(each))).0;
         let rest = Some(Resolution::Ambiguous(Reason::SeveralMembers));
         Said::Here(Resolution::OneOf(self.set(Set { targets: targets.into(), rest, is_one: false })))
+    }
+
+    /// Whether no include brings what a namespace has, and everybody sees something else of the name.
+    fn is_beyond_reach(&self, ask: &Ask, said: Said) -> bool {
+        let Said::Perhaps(found) = said else { return false };
+        let is_seen = |each: Target| self.item_behind(each.into()).is_some_and(|item| self.cpp_sees(item.symbol.file));
+        self.is_closed() && !self.sets_of(found).into_iter().any(is_seen)
+            && matches!(self.cpp_space(ask, self.cpp_top(), None, false), Said::Here(_))
     }
 
     /// The class or enum that a function declares before a `struct Row` in it.
