@@ -3487,9 +3487,11 @@ describe("PHP composer.json above the project root", () => {
     },
     edges: ["instantiates shared/Thing.php#Thing", "uses shared/Thing.php#Thing"],
     rename: {
-      safe: true,
+      safe: false,
       edits: ["pkg/src/User.php:3", "pkg/src/User.php:4", "shared/Thing.php:3"],
-      unsafe: [],
+      unsafe: [
+        'unsupported_syntax: The public type must have the same name as its source file. Rename the file to "shared/Piece.php" too.',
+      ],
     },
   };
   /** The answers of the cold, first disk, and reopened disk builds of `files`, and the project's root. */
