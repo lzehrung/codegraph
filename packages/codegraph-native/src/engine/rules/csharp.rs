@@ -29,6 +29,7 @@ pub(super) static RULES: Rules = Rules {
     // `new Size()` makes a type, also where a property has the name.
     type_names: Some(Meaning::TYPE),
     applies_types: true,
+    takes_text: false,
     runs_variables: true,
     sharing: Sharing::Program,
     build_marker: None,
@@ -67,6 +68,7 @@ pub(super) static RULES: Rules = Rules {
     exported_as: None,
     renames_imports: false,
     reach: &[(At::Key, &[Reach::Member]), (At::Label, &[Reach::Parameter])],
+    parts: None,
     related: Some(answers::csharp::related),
     unlisted: None,
     unproven: answers::csharp::unproven,

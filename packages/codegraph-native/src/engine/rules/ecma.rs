@@ -40,6 +40,7 @@ pub(super) static RULES: Rules = Rules {
     type_names: Some(Meaning::VALUE),
     // Inference, defaults and conditional types decide as well, so nothing is known outside of the declaration.
     applies_types: false,
+    takes_text: false,
     runs_variables: true,
     sharing: Sharing::Scripts,
     build_marker: None,
@@ -96,6 +97,7 @@ pub(super) static RULES: Rules = Rules {
         // No call has labels, but the markup of a component sets and reads its properties by their names.
         (At::Label, &[Reach::Member]),
     ],
+    parts: None,
     related: Some(answers::members::related),
     unlisted: None,
     unproven: answers::ecma::unproven,
