@@ -659,6 +659,7 @@ dependencies = [
 [[package]]
 name = "tree-sitter-scss"
 version = "1.1.0"
+source = "git+https://github.com/lzehrung/tree-sitter-scss?rev=1ae2e0d7c4def508609787bd30d1d9a4737f9322#1ae2e0d7c4def508609787bd30d1d9a4737f9322"
 dependencies = [
  "cc",
  "tree-sitter-language",
