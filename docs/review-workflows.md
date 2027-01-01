@@ -343,7 +343,7 @@ Choose a mode for the first review, a refactor, or a fix round.
 
 Use the shared lock and cache so workers and reviews do not repeat the same evidence runs.
 
-Pass `heavyLock` with the absolute lock path used by `npm run heavy`; do not wrap the whole review in that command. Snapshot cache hits do not take the lock. The snapshot batch and answer ledger runs take shared slots (up to three by default). The single paired timing session takes the lock exclusively. The report shows the time the snapshot batch spent under the lock separately from total snapshot time.
+Pass `heavyLock` with the absolute lock path used by `npm run heavy`; do not wrap the whole review in that command. Snapshot cache hits do not take the lock. Snapshot batches and answer replay phases take shared slots (up to three by default), and long replays rejoin the queue between turns. The paired timing session takes the lock exclusively, and the report separates snapshot time under the lock from total snapshot time.
 
 Use `snapshotKeysOnly: true` to read verified output directories in `cached.snapshots` and
 `cached.ledgers` after validation, without starting a review. A `null` directory means there is no reusable output.
@@ -351,7 +351,7 @@ On a miss, run the snapshot scripts with `--cache-dir <review-cache>` and write 
 separate scratch directories. When `pinned.families` is nonempty, pass that same comma-separated
 list as `--families` to the pinned snapshot producer so it publishes the matching subset.
 For a changed answer snapshot, run `npm run answers:ledger` with
-`--review-cache-dir <review-cache>` and the base and head answer directories. It publishes the report
+`--heavy-lock <lock>` and `--review-cache-dir <review-cache>` and the base and head answer directories. It publishes the default replay report
 if both input snapshots match their cache entries. By default it uses `<review-cache>/answer-ledger`
 for individual queries, the same directory the review passes to `--cache-dir`.
 To import older standalone outputs, pass `priorSnapshots: [{ "dir": "<absolute output directory>", "key": "<recorded key>" }]`.
