@@ -57,7 +57,11 @@ export function zigImportExpression(node: SyntaxNodeLike | null): SyntaxNodeLike
 }
 
 export function zigFieldDeclarationName(node: SyntaxNodeLike): boolean {
-  return node.parent?.type === "container_field" && fieldIncludesNode(node.parent, "name", node);
+  const field = node.parent;
+  // The grammar also puts the type of an unnamed tuple field in its "name" slot.
+  return (
+    field?.type === "container_field" && !!field.childForFieldName("type") && fieldIncludesNode(field, "name", node)
+  );
 }
 
 export function zigDeclarationContainer(name: SyntaxNodeLike): SyntaxNodeLike | undefined {
@@ -131,8 +135,12 @@ export const ZIG_DEF: LanguageDefinition = {
   // `@"name"` is the escaped form of an identifier.
   identifierValidation: {
     writtenPattern: /^(?:[_\p{ID_Start}][_\p{ID_Continue}]*|@"(?:[^"\\]|\\.)*")$/u,
-    reservedNames:
-      /^\.?(?:_|addrspace|align|allowzero|and|anyerror|anyframe|anytype|asm|async|await|bool|break|callconv|catch|comptime|const|continue|defer|else|enum|errdefer|error|export|extern|[iu]\d+|f16|f32|f64|f128|false|fn|for|if|inline|[iu]size|linksection|noalias|noinline|noreturn|nosuspend|null|opaque|or|orelse|packed|pub|resume|return|struct|suspend|switch|test|threadlocal|true|try|type|undefined|union|unreachable|usingnamespace|var|void|volatile|while)$/,
+    reservedNames: new RegExp(
+      "^\\.?(?:_|addrspace|align|allowzero|and|anyerror|anyframe|anytype|asm|async|await|bool|break|callconv|catch|" +
+        "comptime|const|continue|defer|else|enum|errdefer|error|export|extern|[iu]\\d+|f16|f32|f64|f128|false|fn|for|" +
+        "if|inline|[iu]size|linksection|noalias|noinline|noreturn|nosuspend|null|opaque|or|orelse|packed|pub|resume|" +
+        "return|struct|suspend|switch|test|threadlocal|true|try|type|undefined|union|unreachable|usingnamespace|var|void|volatile|while)$",
+    ),
     fixedNames: /^(?:main|\.format)$/,
   },
   structure: {

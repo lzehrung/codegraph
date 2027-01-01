@@ -392,6 +392,11 @@ it("distinguishes Zig file names from selectors and refuses competing container 
     "const shared = 3;",
     "var clean: u32 = 0;",
     "fn readClean() u32 { return clean; }",
+    "const Form = enum { brief };",
+    "const Tuple = struct { Form };",
+    'var @"budget": u32 = 0;',
+    "var balance: u32 = 0;",
+    'fn adjust() void { budget += 1; @"balance" += 1; }',
   ];
   try {
     await writeFile(file, lines.join("\n"));
@@ -413,6 +418,11 @@ it("distinguishes Zig file names from selectors and refuses competing container 
         status: "ok",
         definition: { range: { start: { line: 1 } } },
       });
+      const tupleType = await goToDefinition(index, { file, line: 17, column: columnOf(lines, 17, "Form") });
+      expect(tupleType).toMatchObject({ status: "ok", definition: { range: { start: { line: 16, column: 7 } } } });
+      const tupleRefs = await findReferences(index, { file, line: 16, column: 7 });
+      expect(tupleRefs.status === "ok" && tupleRefs.references.map(({ range }) => range.start.line)).toEqual([16, 17]);
+
       const snapshot = await snapshotOf(root, index);
       for (const [line, name, state] of [
         [1, "level", "partial"],
@@ -421,6 +431,9 @@ it("distinguishes Zig file names from selectors and refuses competing container 
         [10, "len", "partial"],
         [13, "shared", "partial"],
         [14, "clean", "complete"],
+        [16, "Form", "partial"],
+        [18, '@"budget"', "partial"],
+        [19, "balance", "partial"],
       ] as const) {
         const column = columnOf(lines, line, name);
         const refs = await findReferences(index, { file, line, column });
