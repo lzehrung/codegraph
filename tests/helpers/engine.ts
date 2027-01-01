@@ -14,20 +14,20 @@ export const PREFERS_RUST = process.env.CODEGRAPH_ENGINE !== "typescript";
 
 /** By language id: whether the TypeScript engine has rules as well. It reads every language that is not listed alone. */
 export const RUST_LANGUAGES: Readonly<Record<string, { hasOlderRules: boolean }>> = {
-  csharp: { hasOlderRules: true },
+  csharp: { hasOlderRules: false },
   go: { hasOlderRules: false },
-  java: { hasOlderRules: true },
+  java: { hasOlderRules: false },
   js: { hasOlderRules: false },
-  kotlin: { hasOlderRules: true },
+  kotlin: { hasOlderRules: false },
   python: { hasOlderRules: false },
-  rust: { hasOlderRules: true },
+  rust: { hasOlderRules: false },
   svelte: { hasOlderRules: false },
-  terraform: { hasOlderRules: true },
-  "terraform-values": { hasOlderRules: true },
+  terraform: { hasOlderRules: false },
+  "terraform-values": { hasOlderRules: false },
   ts: { hasOlderRules: false },
   tsx: { hasOlderRules: false },
   vue: { hasOlderRules: false },
-  zig: { hasOlderRules: true },
+  zig: { hasOlderRules: false },
 };
 
 /** Whether the Rust engine reads a language in this run. */

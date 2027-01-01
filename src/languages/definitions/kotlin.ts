@@ -20,7 +20,6 @@ const KOTLIN_DECLARATION_NAME_PARENT_TYPES = [
 export const KOTLIN_DEF: LanguageDefinition = {
   id: "kotlin",
   rustEngineManifests: "none",
-  hasOlderRules: true,
   extensions: [".kt", ".kts", ".ktm"],
   capturesDocstrings: true,
   usesQueryDrivenLocals: true,

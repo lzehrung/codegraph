@@ -16,6 +16,7 @@ import {
   type WorkspaceConfig,
 } from "./workspace.js";
 import { clearJvmResolutionCaches } from "./resolution/jvm.js";
+import { keptFamilies } from "./resolution/kept-families.js";
 import { clearCsharpResolutionCaches } from "./resolution/csharp.js";
 import { clearCppResolutionCaches } from "./resolution/cpp.js";
 import { findFirstExistingResolutionCandidate } from "./resolution/find-first-existing.js";
@@ -378,6 +379,7 @@ export async function resolveSpecifier(
 
 export function clearImportResolutionCaches(): void {
   resolveSpecifierCache.clear();
+  keptFamilies.clear();
   clearPythonResolutionCache();
   clearFileExistsCache();
   clearJvmResolutionCaches();

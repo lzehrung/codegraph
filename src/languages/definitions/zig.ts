@@ -130,7 +130,6 @@ export function zigNonLexicalParameterName(node: SyntaxNodeLike): boolean {
 export const ZIG_DEF: LanguageDefinition = {
   id: "zig",
   rustEngineManifests: "none",
-  hasOlderRules: true,
   extensions: [".zig"],
   capturesDocstrings: true,
   usesQueryDrivenLocals: true,

@@ -51,7 +51,6 @@ const LOCALS_DECLARATION = `(config_file (body (block . (identifier) @kind (#eq?
 export const TERRAFORM_DEF: LanguageDefinition = {
   id: "terraform",
   rustEngineManifests: "none",
-  hasOlderRules: true,
   hasDescriptions: true,
   extensions: [".tf"],
   referenceBlockPriorities: { block: 2 },

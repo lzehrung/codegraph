@@ -25,6 +25,7 @@ import { loadWorkspaceConfig } from "../util/workspace.js";
 import { readWithEngine } from "./build.js";
 import { scriptOf } from "./components.js";
 import type { EngineScopeColumns } from "./contracts.js";
+import { familyAround, signatureOfText, type LanguageFamily } from "./families.js";
 import {
   decodeDeclarations,
   decodeModules,
@@ -231,20 +232,28 @@ export async function importsOfText(
   if (!engine) return undefined;
   const source = given ?? (await fsp.readFile(path.resolve(projectRoot, file), "utf8"));
   const own = normalizePath(path.resolve(projectRoot, file));
-  const read = async (packages: readonly string[]): Promise<ImportBinding[]> => {
+  const read = async (packages: readonly string[], around?: LanguageFamily): Promise<ImportBinding[]> => {
     const files = [own, ...packages.filter((each) => each !== own)];
-    const languages = new Map(files.map((each) => [each, support.id]));
+    const languages = new Map(files.map((each) => [each, around?.languages.get(each) ?? support.id]));
     const { rows } = await readWithEngine({ engine, languages, families: [] }, projectRoot, files, {
-      opts: { threads: 1, ...(graph ? { graph } : {}) },
-      knownText: (each) => (each === own ? source : undefined),
+      opts: { ...(around ? {} : { threads: 1 }), ...(graph ? { graph } : {}) },
+      knownText: (each) => (each === own ? source : around?.texts.get(each)),
+      signatureOf: (each) => (around && each === own ? signatureOfText(source) : around?.signatures.get(each)),
+      history: around?.history,
     });
+    around?.texts.clear();
     const { module, isPython, nested } = rows.get(own)!;
     if (!isPython) return module.imports;
     return module.imports.map((each) => ({ ...each, moduleLevel: !nested?.has(each) }));
   };
   const imports = await read([]);
   // The engine looks for the file behind a path itself. A name leads only to the files that somebody lists.
-  const filesBehind = FILES_BEHIND[support.rustEngineManifests!]!;
+  const filesBehind = FILES_BEHIND[support.rustEngineManifests!];
+  if (!filesBehind) {
+    if (!imports.length) return imports;
+    const around = await familyAround(projectRoot, support.id);
+    return await read([...around.languages.keys()], around);
+  }
   const importer = { file: own, projectRoot, language: support.id, graph };
   const packages = await Promise.all(imports.map((imp) => filesBehind(imp, importer)));
   const beside = Array.from(new Set(packages.flat()));
@@ -253,8 +262,11 @@ export async function importsOfText(
 
 type Importer = { file: string; projectRoot: string; language: string; graph: GraphBuildOptions | undefined };
 
-/** By the manifests of a family: the files that a name in an import could mean, which an index would have listed. */
-const FILES_BEHIND: Readonly<Record<string, (imp: ImportBinding, importer: Importer) => Promise<string[]>>> = {
+/**
+ * By the manifests of a family: the files that a name in an import could mean, which an index would have listed. Where
+ * a path does not tell, as with a namespace, every file of the family could.
+ */
+const FILES_BEHIND: Readonly<Partial<Record<string, (imp: ImportBinding, importer: Importer) => Promise<string[]>>>> = {
   "go-module": async ({ from }, { file, projectRoot }) => {
     const entry = await resolveGoImportPath(projectRoot, file, from);
     if (!entry) return [];

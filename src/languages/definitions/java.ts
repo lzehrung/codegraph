@@ -10,7 +10,6 @@ const JAVA_IDENTIFIER_IGNORABLE_PATTERN = new RegExp(`[${JAVA_IDENTIFIER_IGNORAB
 export const JAVA_DEF: LanguageDefinition = {
   id: "java",
   rustEngineManifests: "none",
-  hasOlderRules: true,
   extensions: [".java"],
   bloomSourceTokens: (source, add) => {
     if (source.includes("\\u")) add(JAVA_UNICODE_ESCAPE_BLOOM_TOKEN);

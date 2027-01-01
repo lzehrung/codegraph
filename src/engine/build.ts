@@ -87,7 +87,7 @@ export type EngineBuild = {
    * Lets a finished index answer from this build, and the next build of the owner start from it. With a disk cache the
    * next process can start from it too. Until somebody calls it the build leaves no trace.
    */
-  publish(index: ProjectIndex): void;
+  publish(index?: ProjectIndex): void;
 };
 
 let leavesMemory = false;
@@ -99,25 +99,32 @@ function leaveMemoryAtExit({ EngineGeneration }: EngineBinding): void {
   process.once("exit", () => EngineGeneration.leaveMemory());
 }
 
-/** Reads some files for somebody who keeps no state of them. */
+/** Reads some files for somebody who has no index of them. */
 export async function readWithEngine(
   selection: EngineSelection,
   projectRoot: string,
   files: readonly string[],
-  { opts, knownText }: Pick<EngineBuildInput, "opts" | "knownText">,
+  {
+    opts,
+    knownText,
+    signatureOf = () => undefined,
+    history,
+  }: Pick<EngineBuildInput, "opts" | "knownText"> & Partial<Pick<EngineBuildInput, "signatureOf" | "history">>,
 ): Promise<EngineBuild> {
-  return await buildWithEngine({
+  const build = await buildWithEngine({
     selection,
     projectRoot,
     files,
-    signatureOf: () => undefined,
+    signatureOf,
     ...(knownText ? { knownText } : {}),
     readBytes: (file) => fsp.readFile(file).catch(() => null),
     readManifest: (file) => fsp.readFile(file, "utf8"),
     opts,
-    history: undefined,
+    history,
     workspaceConfig: await loadWorkspaceConfig(projectRoot),
   });
+  if (history) build.publish();
+  return build;
 }
 
 export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBuild> {
@@ -339,7 +346,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
       }
     },
     publish: (index) => {
-      attachEngineView(index, view);
+      if (index) attachEngineView(index, view);
       // Another build may have finished in between. Its state is as good a start for the next one.
       if (history && history.newest === base) history.newest = view;
       if (store && stale.length + rekeyed.length) store.keep(factsRead());
