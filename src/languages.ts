@@ -52,6 +52,7 @@ export type LanguageSupport = {
   bloomAlternateKey?: LanguageDefinition["bloomAlternateKey"];
   bloomSourceTokens?: LanguageDefinition["bloomSourceTokens"];
   capturesDocstrings?: LanguageDefinition["capturesDocstrings"];
+  hasDescriptions?: true;
   referenceBlockPriorities?: LanguageDefinition["referenceBlockPriorities"];
   impactDefinitionTypes?: LanguageDefinition["impactDefinitionTypes"];
   referenceRange?: LanguageDefinition["referenceRange"];
@@ -88,6 +89,7 @@ function adaptDefinition(def: LanguageDefinition): LanguageSupport {
     usesQueryDrivenLocals: def.usesQueryDrivenLocals || false,
     normalizeIdentifier: def.normalizeIdentifier || ((name) => name),
     capturesDocstrings: def.capturesDocstrings ?? false,
+    ...(def.hasDescriptions ? { hasDescriptions: def.hasDescriptions } : {}),
     referenceBlockPriorities: def.referenceBlockPriorities ?? EMPTY_REFERENCE_BLOCK_PRIORITIES,
     ...(def.identifierValidation ? { identifierValidation: def.identifierValidation } : {}),
     ...(def.exportedNamePattern ? { exportedNamePattern: def.exportedNamePattern } : {}),

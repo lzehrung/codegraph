@@ -117,6 +117,8 @@ export interface LanguageDefinition {
   bloomSourceTokens?: (source: string, add: (token: string) => void) => void;
   /** Whether native captures provide definition docstrings; absent means false. */
   capturesDocstrings?: boolean;
+  /** Declarations have a field of their own for what they are, such as `description`, so a missing comment says nothing. */
+  hasDescriptions?: true;
   /** Enclosing-block priorities for reference context; absent node types have priority zero. */
   referenceBlockPriorities?: Readonly<Record<string, 0 | 1 | 2>>;
   /** Definition forms specific to impact analysis; absent uses generic classification. */

@@ -52,6 +52,7 @@ export const TERRAFORM_DEF: LanguageDefinition = {
   id: "terraform",
   rustEngineManifests: "none",
   hasOlderRules: true,
+  hasDescriptions: true,
   extensions: [".tf"],
   referenceBlockPriorities: { block: 2 },
   identifierValidation: { pattern: TERRAFORM_IDENTIFIER_PATTERN },

@@ -813,3 +813,12 @@ fn a_data_source_in_a_check_takes_its_name_from_the_module() {
         assert!(["other", "away", "free"].iter().all(|name| kinds(name).is_empty()), "{quote}");
     }
 }
+
+#[test]
+fn a_comment_above_a_block_says_what_it_is() {
+    let text = "# The license.\n\nlocals {\n  one = 1\n  # Two\n  # lines.\n  two = 2 # behind it\n  three = 3\n}\n/* A box. */\n\
+                resource \"box\" \"a\" {}\n// Where.\nvariable \"zone\" {}\noutput \"none\" {}\n";
+    let (facts, _) = lower(Language::Terraform, "main.tf", text, None);
+    let docs = facts.decls.iter().filter_map(|(_, decl)| Some((facts.text(decl.name), decl.doc.as_deref()?)));
+    assert_eq!(docs.collect::<Vec<_>>(), [("two", "Two\nlines."), ("a", "A box."), ("zone", "Where.")]);
+}

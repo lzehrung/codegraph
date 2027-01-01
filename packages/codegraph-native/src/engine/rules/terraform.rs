@@ -8,7 +8,11 @@ use crate::engine::resolve::{Resolution, Resolver};
 pub(super) static RULES: Rules = Rules {
     lower: terraform::lower,
     presentation: Some(terraform::shown),
-    kinds: &[(Kind::NO_NAME, terraform::NOT_NAMES), (Kind::STRING, &["string_lit"])],
+    kinds: &[
+        (Kind::NO_NAME, terraform::NOT_NAMES),
+        (Kind::STRING, &["string_lit"]),
+        (Kind::OF_PARENT, &["identifier", "string_lit"]),
+    ],
     quoted: terraform::quoted,
     roles: terraform::roles,
     known_as: Some(terraform::known_as),

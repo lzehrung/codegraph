@@ -6,6 +6,7 @@ import {
   buildProjectIndexIncremental,
   chunkFile,
   findReferences,
+  getUndocumentedApiSurface,
   goToDefinition,
   listSymbols,
   supportForFile,
@@ -167,6 +168,30 @@ describe("Terraform language support", () => {
     ]);
     // Every Terraform block is a `block`, a module call included.
     expect(new Set(chunks.map((chunk) => chunk.kind))).toEqual(new Set(["block"]));
+  });
+});
+
+describe("Terraform comments", () => {
+  it("are kept for a declaration, and their absence is no missing documentation", async () => {
+    const contents =
+      'locals {\n  one = 1\n  # Twice as much.\n  two = 2\n}\n\noutput "sum" {\n  value = local.two\n}\n';
+    const root = await createTempProjectRoot("cg-terraform-comments-", [{ path: "main.tf", contents }]);
+    try {
+      const index = await buildProjectIndex(root);
+      const file = normalizePath(path.join(root, "main.tf"));
+      const found = index.byFile.get(fileIdentityKey(file))!.locals.map((each) => [each.localName, each.docstring]);
+      expect(found).toEqual([
+        ["one", undefined],
+        ["two", "Twice as much."],
+        ["sum", undefined],
+      ]);
+      expect(getUndocumentedApiSurface(index)).toEqual({
+        symbols: [],
+        coverage: { state: "partial", uncheckedFiles: [file] },
+      });
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
   });
 });
 
