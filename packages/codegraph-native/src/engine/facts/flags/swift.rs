@@ -9,4 +9,5 @@ own_flags! {
     IN_ARM = 6 => in_arm,
     STORED = 7 => stored,
     WRAPPER = 8 => wrapper,
+    GENERATED = 9 => generated,
 }

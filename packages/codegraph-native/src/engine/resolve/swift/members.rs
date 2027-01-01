@@ -18,7 +18,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// A file may extend a platform type whose declaration is unavailable.
-    /// Only suggest siblings with the same written path in the same module.
+    /// Only compare siblings with the same written path in the same module.
     fn swift_external_parts(&self, key: ThingKey) -> Option<Blocks> {
         let mut parts = Blocks::default();
         let bases = self.bases(key);
@@ -152,15 +152,36 @@ impl<'g> Resolver<'g> {
             _ => false,
         };
         let seek_field = ask.usage == Usage::Read && method(chosen);
-        if own && !seek_field && (concrete || requirement(chosen)) { return chosen; }
+        let seek_method = matches!(ask.usage, Usage::Call(_)) && matches!(chosen, Said::Here(found)
+            if self.item_behind(found).is_some_and(|item| item.kind == DeclKind::Variable)
+                && !matches!(self.type_of(found), Ty::Function(..)));
+        if own && !seek_field && !seek_method && (concrete || requirement(chosen)) { return chosen; }
         if !parts.unknown.is_empty() {
             let mut siblings = Candidates::default();
             for &(part, _) in &parts.unknown {
                 let here = self.reader.members(part, meaning, ask.name);
                 siblings.found.extend(here.found);
             }
+            // Inside the extension, `self` has exactly the extended type.
+            // An unambiguous call on that receiver can use a sibling with
+            // the same written requirements (or a subset). A possible
+            // competing overload with a different bound still blocks it.
+            let on_self = || {
+                let each = &self.facts.uses[ask.id?];
+                let (_, scope) = self.facts.scopes_from(each.scope).find(|(_, s)| s.kind == ScopeKind::Type)?;
+                let Some(Opening::MembersOf(this)) = scope.opening else { return None };
+                let receiver = match each.place {
+                    Place::Bare => this,
+                    Place::Member(of) if matches!(self.facts.terms[of], Term::Cast(inner) if inner == this) => this,
+                    _ => return None,
+                };
+                self.eval_value(self.own(receiver)).thing()
+            };
+            let external = matches!(on_self(), Some((owner, None)) if owner == key);
+            let unique = siblings.found.len() == 1 && !siblings.is_open;
             let possible = self.swift_choose(ask, siblings, concrete, Some(key));
             match possible {
+                Said::Here(found) if !own && external && unique && matches!(ask.usage, Usage::Call(_)) => return Said::Here(found),
                 Said::Here(found) | Said::Perhaps(found) if !own => return Said::Perhaps(found),
                 Said::No => {}
                 _ => return Said::Unread(Reason::IncompleteUnit),
@@ -168,7 +189,20 @@ impl<'g> Resolver<'g> {
         }
         let mut above = Vec::new();
         for owner in owners() {
-            for base in self.bases(owner).into_iter().filter(|base| base.kind == BaseKind::Extends) {
+            for base in self.bases(owner) {
+                if base.kind == BaseKind::Joins {
+                    let here = ask.id.is_some_and(|id| {
+                        let each = &self.facts.uses[id];
+                        self.facts.scopes_from(each.scope).any(|(_, scope)| {
+                            ThingKey::new(self.unit, self.file, scope.container) == owner
+                                && scope.kind == ScopeKind::Type
+                                && (each.place == Place::Bare || matches!((each.place, scope.opening),
+                                    (Place::Member(of), Some(Opening::MembersOf(this)))
+                                        if matches!(self.facts.terms[of], Term::Cast(value) if value == this)))
+                        })
+                    });
+                    if !here { continue; }
+                } else if base.kind != BaseKind::Extends { continue; }
                 if matches!(base.written.term(), Term::Unknown) {
                     above.push(Said::Unread(Reason::IncompleteUnit));
                     continue;
@@ -181,6 +215,7 @@ impl<'g> Resolver<'g> {
         let inherited = self.equals(above.into_iter());
         if requirement(inherited) && !concrete { return inherited; }
         if seek_field && matches!(inherited, Said::Here(_)) && !method(inherited) { return inherited; }
+        if seek_method && method(inherited) { return inherited; }
         if own { return chosen; }
         if !matches!(inherited, Said::No) { return inherited; }
         chosen

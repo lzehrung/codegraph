@@ -96,7 +96,12 @@ impl<'g> Resolver<'g> {
         let item = match target {
             Some(item) if item.kind == DeclKind::Function => item,
             _ => {
-                let ty = self.eval(self.own(callee));
+                // The synthesized memberwise initializer has no declaration
+                // for `init` itself. Its parameters live on the receiver type.
+                let ty = match id.map(|id| (self.name_of(id), self.facts.uses[id].place)) {
+                    Some((name, Place::Member(of))) if name == Name::new("init") => self.eval(self.own(of)),
+                    _ => self.eval(self.own(callee)),
+                };
                 let Ty::TypeName(value) = &ty else { return None };
                 let ask = Ask { file: self.file, id, name: Name::new("init"), usage: Usage::Call(None), scope: None };
                 match self.swift_has(&ask, &ty) {
@@ -129,13 +134,40 @@ impl<'g> Resolver<'g> {
         Some(if tentative { self.perhaps(label) } else { label })
     }
 
+    // The lexical search supplies the first local function. All the
+    // overloads in that exact block participate, not those of outer scopes.
+    fn local_function(&self, id: UseId, first: DeclId) -> Resolution {
+        let locals = self.memory.swift.locals.get_or_init(|| {
+            let mut locals = HashedMap::<_, Vec<_>>::default();
+            for (decl, d) in self.facts.decls.iter() {
+                if d.kind == DeclKind::Function && d.flags.has(Flags::LOCAL) && !d.flags.has(Flags::MEMBER) {
+                    locals.entry((d.scope, self.facts.name(d.name))).or_default().push(decl);
+                }
+            }
+            locals
+        });
+        let d = &self.facts.decls[first];
+        let group = &locals[&(d.scope, self.facts.name(d.name))];
+        let call = self.swift_call(Callee::Name(id));
+        let mut fits = group.iter().copied().filter(|&decl| {
+            let item = Item::own(self.file, self.facts, decl);
+            call.is_none_or(|call| self.swift_fit(call, item, None).is_some())
+        });
+        match (fits.next(), fits.next()) {
+            (Some(decl), None) => self.declared(decl),
+            _ => Resolution::Ambiguous(Reason::SeveralMembers),
+        }
+    }
+
     pub(crate) fn swift_picked(&self, id: UseId, found: Resolution) -> Resolution {
         let each = &self.facts.uses[id];
         if let Place::Argument(call) = each.place {
             return self.swift_label(call, self.name_of(id)).unwrap_or(Resolution::Unresolved(Reason::UnknownReceiver));
         }
-        if self.reader.is_trusting && matches!(found, Resolution::Unresolved(_)) {
+        if found.is_missing() {
             if let Some((original, _)) = self.swift_projection(id) { return original; }
+        }
+        if self.reader.is_trusting && matches!(found, Resolution::Unresolved(_)) {
             if let Place::Member(of) = each.place {
                 if let Some(item) = self.swift_static(id, of) { return item; }
             }
@@ -153,6 +185,11 @@ impl<'g> Resolver<'g> {
             };
         }
         if let Resolution::Local(decl) = found {
+            let d = &self.facts.decls[decl];
+            if each.place == Place::Bare && d.kind == DeclKind::Function && d.flags.has(Flags::LOCAL)
+                && !d.flags.has(Flags::MEMBER) && !marks::in_arm(d.flags) {
+                return self.local_function(id, decl);
+            }
             if !matches!(each.place, Place::Declaration(_)) && marks::in_arm(self.facts.decls[decl].flags) {
                 let item = Item::own(self.file, self.facts, decl);
                 let ask = Ask { file: self.file, id: Some(id), name: item.name, usage: each.usage, scope: None };

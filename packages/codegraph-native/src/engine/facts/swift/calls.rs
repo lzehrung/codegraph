@@ -4,7 +4,7 @@ use super::*;
 
 type Parameter = (TermId, Tag);
 
-fn followed_by(node: Node, kind: &str) -> bool {
+pub(super) fn followed_by(node: Node, kind: &str) -> bool {
     let mut next = node.next_sibling();
     while let Some(part) = next {
         if !part.is_extra() { return part.kind() == kind; }
@@ -51,7 +51,10 @@ impl Swift<'_, '_> {
         if let Some(word) = label.filter(|part| Some(*part) != name) {
             tag.parameter = Some(self.label(word));
         }
-        let local_id = name.map(|word| self.declare(word, DeclKind::Variable, Flags::PARAMETER));
+        // Only a joint parameter can be named by a caller. With a separate
+        // label the binding in the body never leaves this function.
+        let flags = if name == label { Flags::PARAMETER } else { Flags::LOCAL };
+        let local_id = name.map(|word| self.declare(word, DeclKind::Variable, flags));
         if name == label { tag.parameter = local_id; }
         for ty in parts(node).filter(|part| Some(*part) != local && Some(*part) != external) {
             let term = self.node(ty);

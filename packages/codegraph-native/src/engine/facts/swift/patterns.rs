@@ -37,6 +37,9 @@ impl Swift<'_, '_> {
                 self.node(part);
             } else if part.prev_sibling().is_some_and(|before| before.kind() == ".") {
                 payload = self.leading(part, subject);
+            } else if calls::followed_by(part, ":") {
+                // A tuple label or a case's external label, never a binding.
+                self.b.add_use(part, Place::Excluded(Exclusion::Description), Usage::Read);
             } else if bind || node.child_by_field_name("bound_identifier") == Some(part) {
                 self.variable(part, Typing::Value(subject), after, flags);
             } else {
@@ -101,6 +104,7 @@ impl Swift<'_, '_> {
             let mut ty = Typing::Unknown;
             let mut end = self.b.span(pattern).end;
             let mut has_default = false;
+            let mut callable = false;
             while let Some(part) = children.next_if(|p| p.kind() != "pattern") {
                 end = self.b.span(part).end;
                 let expected = if let Typing::Written(value) = ty { value } else { Builder::unknown() };
@@ -111,12 +115,14 @@ impl Swift<'_, '_> {
                     "type_annotation" => {
                         ty = Typing::Written(value);
                         has_default = child(part, "optional_type").is_some();
+                        callable = matches!(self.b.facts.terms[value], Term::Function(_));
                     }
                     "computed_property" | "willset_didset_block" => {}
                     _ => {
                         has_default = true;
                         if matches!(ty, Typing::Unknown) {
                             ty = if tuple.is_some() { Typing::Value(value) } else { self.initializer(value) };
+                            callable = part.kind() == "lambda_literal";
                         }
                     }
                 }
@@ -131,10 +137,19 @@ impl Swift<'_, '_> {
                     Typing::Unknown => Builder::unknown(),
                 };
                 ty = Typing::Written(self.b.term(Term::WithTarget { value, target }));
+                if first + 1 == past {
+                    let property = DeclId::new(first);
+                    let name = self.b.facts.decls[property].name;
+                    for prefix in ["_", "$"] {
+                        let other = self.b.name(&format!("{prefix}{}", self.b.facts.text(name)));
+                        self.b.facts.also.push((property, other));
+                    }
+                }
             }
             for decl in &mut self.b.facts.decls.as_mut_slice()[first..past] {
                 if local { decl.visible_from = end; }
                 if has_default { decl.flags |= Flags::OPTIONAL; }
+                if callable && tuple.is_none() { decl.flags |= Flags::CALLABLE; }
                 if tuple.is_none() && first + 1 == past { decl.typing = ty; }
             }
         }
@@ -142,12 +157,16 @@ impl Swift<'_, '_> {
     }
 
     pub(super) fn input(&mut self, node: Node) {
-        let Some(name) = named(node).filter(|&word| is_name(word)) else { return };
+        let Some(name) = named(node).filter(|&word| is_name(word) || word.kind() == "self_expression") else { return };
         let lambda = node.kind() == "lambda_parameter";
         let shorthand = !lambda && node.child_by_field_name("value").is_none();
         let mut ty = if shorthand { self.previous(name) } else { Typing::Unknown };
-        let id = self.declare(name, DeclKind::Variable, Flags::PARAMETER);
-        self.b.facts.decls[id].visible_from = self.b.span(node).end;
+        let flags = if shorthand { Flags::OPEN_USES } else { Flags::default() };
+        let id = self.declare(name, DeclKind::Variable, flags);
+        // Every capture initializer runs in the enclosing context, before
+        // any binding of this capture list is available.
+        let start = node.parent().filter(|p| p.kind() == "capture_list").unwrap_or(node);
+        self.b.facts.decls[id].visible_from = self.b.span(start).end;
         for part in parts(node).filter(|part| part.start_byte() >= name.end_byte()) {
             let term = self.node(part);
             ty = if lambda { Typing::Written(term) } else { Typing::Value(term) };
@@ -162,7 +181,13 @@ impl Swift<'_, '_> {
     fn previous(&mut self, name: Node) -> Typing {
         let (_, word) = self.b.spelled(name);
         let (decl, _) = self.b.meant(self.b.scope(), word);
-        decl.map_or(Typing::Unknown, |id| self.b.facts.decls[id].typing)
+        // The token also reads an outer name, possibly in another file.
+        // That role cannot be edited independently of the declaration.
+        self.b.add_use(name, Place::Hint(None), Usage::Read);
+        decl.map_or(Typing::Unknown, |id| {
+            self.b.facts.decls[id].flags |= Flags::OPEN_USES;
+            self.b.facts.decls[id].typing
+        })
     }
 
     pub(super) fn iteration(&mut self, node: Node) {
@@ -225,13 +250,16 @@ impl Swift<'_, '_> {
             } else if field == Some("bound_identifier") {
                 // In `if let x` only the new binding has a written name.
                 let ty = subject.map_or_else(|| self.previous(part), Typing::Written);
-                self.variable(part, ty, after, Flags::default().into());
+                let flags = if assigned.is_none() { Flags::OPEN_USES } else { Flags::default() };
+                self.variable(part, ty, after, flags.into());
             } else if part.kind() == "pattern" {
                 let ty = self.slot(payload.or(subject).unwrap_or_else(Builder::unknown), slot);
                 self.pattern(part, bind, ty, after, Flags::default().into());
                 slot += 1;
             } else if is_name(part) && part.prev_sibling().is_some_and(|n| n.kind() == ".") {
                 payload = Some(self.leading(part, subject.unwrap_or_else(Builder::unknown)));
+            } else if is_name(part) && calls::followed_by(part, ":") {
+                self.b.add_use(part, Place::Excluded(Exclusion::Description), Usage::Read);
             } else {
                 self.node(part);
             }

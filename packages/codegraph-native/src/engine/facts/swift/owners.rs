@@ -23,7 +23,9 @@ impl Swift<'_, '_> {
             let path = self.b.unnamed_path();
             self.b.base(path, BaseKind::Adds, of, Some(self.b.span(head)));
             properties |= marks::IN_EXTENSION;
-            if child(node, "type_constraints").is_some() { properties |= marks::CONSTRAINED; }
+            if child(node, "type_constraints").is_some() {
+                properties |= Flags::OPEN_USES | marks::CONSTRAINED;
+            }
             access = flags.shared;
             // Even when the extended type is external the names written in
             // this very body are available to a bare name or explicit self.
@@ -83,7 +85,8 @@ impl Swift<'_, '_> {
                     // different spelling would need a proof of equivalence.
                     if extension.is_some() {
                         for requirement in parts(part).filter(|n| n.kind() == "type_constraint") {
-                            let text = self.b.name(self.b.text(requirement));
+                            let raw = self.b.text(requirement);
+                            let text = if raw.contains('`') { self.b.name(&raw.replace('`', "")) } else { self.b.name(raw) };
                             let term = self.b.term(Term::BuiltIn(text));
                             self.b.base(path, BaseKind::Implements, term, None);
                         }
@@ -138,11 +141,20 @@ impl Swift<'_, '_> {
             let Some(left) = bound.child_by_field_name("constrained_type") else { continue };
             self.node(left);
             let Some(right) = named(bound) else { continue };
+            if self.b.text(left) == "Self" {
+                // A Self constraint is an intersection local to this extension,
+                // not an unconditional conformance of the extended type.
+                let composition = right.kind() == "protocol_composition_type";
+                let types = std::iter::once(right).filter(|_| !composition).chain(parts(right).filter(|_| composition));
+                for ty in types {
+                    let term = self.node(ty);
+                    self.b.base(self.b.container(), BaseKind::Joins, term, None);
+                }
+                continue;
+            }
             let term = self.node(right);
             if left.named_child_count() != 1 { continue; }
-            if self.b.text(left) == "Self" {
-                self.b.base(self.b.container(), BaseKind::Extends, term, Some(self.b.span(right)));
-            } else if let Some(id) = self.b.bound_here(self.b.text(left)) {
+            if let Some(id) = self.b.bound_here(self.b.text(left)) {
                 let decl = &mut self.b.facts.decls[id];
                 if marks::generic(decl.flags) && matches!(decl.typing, Typing::Unknown) {
                     decl.typing = Typing::Written(term);

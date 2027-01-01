@@ -718,6 +718,8 @@ export type MemberLookupPolicy = {
   ): { unsupportedReason: string; ambiguityReason: string } | undefined;
   /** The Rust engine finds the members of related types itself and hands them out with the references. */
   engineFindsRelatives?: true;
+  /** A compiler-generated prefix to retain on a proven use of the declaration. */
+  engineUsePrefix?(declared: string, written: string): string | undefined;
   /**
    * The contract that a new name for `target` may break, from what the Rust engine says against the rename. `isOpen`
    * means that it could not account for every use.

@@ -1,5 +1,6 @@
 //! Modules share declarations, and extension bodies share the nominal owner's members.
-use super::{ImportTarget, Lead, MemberEdges, Relation, Rules, Sharing};
+use super::{At, ImportTarget, Lead, MemberEdges, Reach, Relation, Rules, Sharing};
+use crate::engine::answers;
 use crate::engine::facts::{swift, Kind, Meaning};
 
 pub(super) static RULES: Rules = Rules {
@@ -13,12 +14,17 @@ pub(super) static RULES: Rules = Rules {
         (Kind::TEXT, &["line_str_text", "multi_line_str_text", "raw_str_part"]),
     ],
     normal: Some(swift::normal),
+    declaration: |flags, role| matches!(role, super::DeclRole::DerivedNames) && crate::engine::facts::flags::swift::generated(flags),
     sharing: Sharing::Program,
     type_names: Some(Meaning::TYPE),
     relation: |_, _, _| Relation::Together,
+    reach: &[(At::Label, &[Reach::Member, Reach::Parameter])],
     // An extension adds members; it never makes two declarations of
     // the same name into one symbol, even in the same file.
     parts: Some(|_, _| super::Related::default()),
+    related: Some(answers::swift::related),
+    unproven: answers::swift::unproven,
+    new_name_obstacle: |g, target, _, _, name| answers::swift::new_name(g, target, name),
     constructor: Some("init"),
     has: |r, ask, of| r.swift_has(ask, of),
     element: Some(|r, at, of, part| r.swift_element(at, of, part)),

@@ -2,10 +2,14 @@
  * Swift additions to member navigation, to the call edges of resolved member calls, and to reference collection. This
  * module imports no navigation module: those import the policy registry, so the helpers it needs arrive as `deps`.
  */
+import { realpath } from "node:fs/promises";
+import { readConfinedUtf8File } from "../../util/confined-file.js";
+import { listProjectFiles } from "../../util/project-files.js";
 import { isEngineModule } from "../../engine/modules.js";
 import { supportForFileWithoutHeaderSample } from "../../languages.js";
 import { constructionTypeName, declaresMembers } from "../../graphs/symbol-graph-detailed/receiver-calls.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
+import { engineFileOf } from "../../engine/view.js";
 import { fieldIncludesNode, isCommentNode } from "../../util/ast.js";
 import {
   isSwiftBareName,
@@ -768,6 +772,21 @@ const swiftKeywordMemberNames = perIndexCache((index) => {
   return { names, types };
 });
 
+/** Resources are not source modules. Only keep a word and the file that mentions it, never the resource value. */
+const swiftResourceNames = perIndexCache(async (index) => {
+  const names = new Map<string, string>();
+  const root = index.projectRoot;
+  if (!root) return names;
+  const files = await listProjectFiles(root, ["**/*.storyboard", "**/*.xib", "**/*.strings"]);
+  if (!files.length) return names;
+  const realRoot = await realpath(root);
+  for (const file of files) {
+    const text = await readConfinedUtf8File(realRoot, root, file);
+    for (const [word] of text.matchAll(/[_\p{ID_Start}][_\p{ID_Continue}]*/gu)) names.set(word, file);
+  }
+  return names;
+});
+
 export const swiftMemberLookupPolicy: MemberLookupPolicy = {
   separateMemberScopes: true,
   selection: { normalizeIdentifier: normalizeSwiftIdentifier },
@@ -879,7 +898,20 @@ export const swiftMemberLookupPolicy: MemberLookupPolicy = {
       ambiguityReason: "Swift protocol requirement or default linkage is not proven for rename.",
     };
   },
-  renameCompanions: swiftRenameCompanions,
+  renameCompanions(args) {
+    if (engineFileOf(args.index, args.target.file)) return Promise.resolve(undefined);
+    return swiftRenameCompanions(args);
+  },
+  engineFindsRelatives: true,
+  engineUsePrefix(declared, written) {
+    if ((written.startsWith("_") || written.startsWith("$")) && written.slice(1) === declared) return written[0];
+    return undefined;
+  },
+  async engineContract(index, target, { obstacles, isOpen }) {
+    if (isOpen || obstacles.length || target.functionScoped || !engineFileOf(index, target.file)) return undefined;
+    const resource = (await swiftResourceNames(index)).get(target.localName);
+    return resource && `The name "${target.localName}" also occurs in the resource ${resource}.`;
+  },
   referenceFamilyUnproven: (name) =>
     isSwiftCaptureRead(name) ||
     (name.parent?.type === "capture_list_item" && normalizeSwiftIdentifier(name.text) === "self"),

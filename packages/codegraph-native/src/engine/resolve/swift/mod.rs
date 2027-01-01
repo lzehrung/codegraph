@@ -13,6 +13,7 @@ use crate::engine::tables::{Candidates, Item};
 pub(crate) struct Memory {
     packages: package::Packages,
     calls: OnceCell<HashedMap<calls::Callee, TermId>>,
+    locals: OnceCell<HashedMap<(ScopeId, Name), Vec<DeclId>>>,
     parts: RefCell<HashedMap<(ThingKey, Option<Symbol>), Rc<Blocks>>>,
     imports: RefCell<HashedMap<FileId, Rc<Vec<(Name, Option<Name>)>>>>,
 }

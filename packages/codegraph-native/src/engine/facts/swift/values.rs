@@ -147,7 +147,11 @@ impl Swift<'_, '_> {
         let mut values = Vec::new();
         for (i, part) in parts(node).enumerate() {
             if map && i % 2 == 0 { keys.push(self.node(part)); continue; }
-            let context = if tuple { self.slot(expected, i) } else { element };
+            if tuple && is_name(part) && calls::followed_by(part, ":") {
+                self.b.add_use(part, Place::Excluded(Exclusion::Description), Usage::Read);
+                continue;
+            }
+            let context = if tuple { self.slot(expected, values.len()) } else { element };
             values.push(self.expecting(part, context));
         }
         if tuple {

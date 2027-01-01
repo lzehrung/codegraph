@@ -189,6 +189,8 @@ pub(crate) enum DeclRole {
     Rebinds,
     /// Calling an immutable alias runs its initializer's target. Reading and renaming it still use its own name.
     CallAlias,
+    /// Additional spellings in `also` are generated from this declaration, not independent names.
+    DerivedNames,
 }
 
 /// A declaration's listing can differ from how its name is resolved.

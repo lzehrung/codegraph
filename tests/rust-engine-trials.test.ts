@@ -136,6 +136,36 @@ describe("a language on trial in the Rust engine", () => {
     expect(await targetOf(trial, "Reader.swift", 2, "pages")).toBe("Book.swift:1");
   });
 
+  it("renames the Swift storage and projection together, without touching a local with the same prefix", async () => {
+    const file = path.join(root, "Wrapper.swift");
+    await fsp.writeFile(
+      file,
+      [
+        "@propertyWrapper struct Field { var wrappedValue: Int; var projectedValue: Int { wrappedValue } }",
+        "struct Note {",
+        "  @Field var score: Int = 0",
+        "  func read() { print(_score, $score, score) }",
+        "  func other(_ _score: Int) { print(_score) }",
+        "}",
+      ].join("\n"),
+    );
+    const trial = await build("SWIFT");
+    const def = trial.byFile.get(fileIdentityKey(file))!.locals.find(({ localName }) => localName === "score")!;
+    const rename = await previewRename({ root, handle: symbolId(def), newName: "points", buildOptions: BUILD });
+    expect(rename.safe).toBe(true);
+    expect(rename.edits.map((edit) => edit.newText).sort()).toEqual(["$points", "_points", "points", "points"]);
+  });
+
+  it.each(["storyboard", "xib", "strings"])("protects a Swift name used in a .%s resource", async (extension) => {
+    await fsp.writeFile(path.join(root, `View.${extension}`), '<outlet property="pages" />');
+    const trial = await build("SWIFT");
+    const mod = trial.byFile.get(fileIdentityKey(path.join(root, "Book.swift")))!;
+    const def = mod.locals.find(({ localName }) => localName === "pages")!;
+    const rename = await previewRename({ root, handle: symbolId(def), newName: "count", buildOptions: BUILD });
+    expect(rename.safe).toBe(false);
+    expect(rename.unsafeSites.some((site) => site.provenance.reason?.includes(extension))).toBe(true);
+  });
+
   it("distinguishes Swift return types from suggestions about closure arguments", async () => {
     const file = at("Library.swift");
     const callback = "  books.forEach { $0.read(from: 0) }";
@@ -164,7 +194,7 @@ describe("a language on trial in the Rust engine", () => {
     expect(lines).not.toContain(5);
   });
 
-  it("opens Swift members and their argument labels, without promising complete lists or safe edits", async () => {
+  it("opens Swift members and their argument labels, and moves calls with the extension", async () => {
     const trial = await build("SWIFT");
     expect(await targetOf(trial, "Reader.swift", 1, "Book")).toBe("Book.swift:1");
     expect(await targetOf(trial, "Reader.swift", 2, "pages")).toBe("Book.swift:1");
@@ -176,10 +206,13 @@ describe("a language on trial in the Rust engine", () => {
       .locals.find(({ localName }) => localName === "read")!;
     const uses = await findReferences(trial, { def });
     if (uses.status !== "ok") throw new Error(uses.reason);
-    expect(uses.referenceCoverage.state).toBe("partial");
+    expect(uses.referenceCoverage.state).toBe("complete");
     expect(uses.references.map(({ file }) => path.basename(file))).toContain("App.swift");
     const rename = await previewRename({ root, handle: symbolId(def), newName: "load", buildOptions: BUILD });
-    expect(rename.safe).toBe(false);
+    expect(rename.safe).toBe(true);
+    expect(rename.edits.map(({ file }) => path.basename(file)).sort()).toEqual(["App.swift", "Reader.swift"]);
+    const taken = await previewRename({ root, handle: symbolId(def), newName: "pages", buildOptions: BUILD });
+    expect(taken.safe).toBe(false);
     expect(await targetOf(trial, "app.go", 5, "size")).toBe("app.go:3");
   });
 

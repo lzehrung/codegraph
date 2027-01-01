@@ -2,7 +2,246 @@
 
 use super::stored::{kept, reopen};
 use super::support::{ask, declared_in, everything, Fixture};
-use crate::engine::answers::{references, Purpose};
+use crate::engine::answers::{references, rename_references, Purpose};
+
+#[test]
+fn swift_local_overloads_and_inherited_methods_win_only_their_calls() {
+    let src = r#"protocol Routed {}
+extension Routed { func all(_ path: String) -> [Int] { [] } }
+struct Routes: Routed {
+    var all: [Int] { [] }
+    func run() { print(all); print(self.all("x")) }
+}
+func local() {
+    func send(to value: Int) {}
+    func send(_ value: Int) {}
+    send(to: 0); send(1)
+}
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    for (quote, expected) in [
+        ("print(|all)", "var |all"),
+        ("self.|all", "func |all"),
+        ("    |send(to", "func |send(to"),
+        ("; |send(1)", "func |send(_"),
+    ] {
+        assert_eq!(ask(&now, "A.swift", src, quote), ask(&now, "A.swift", src, expected), "{quote}");
+        let list = references(&now, declared_in(&now, "A.swift", src, expected), Purpose::Read, 1);
+        assert_eq!(list.sites.len(), 1, "{quote}");
+    }
+}
+
+#[test]
+fn swift_capture_initializers_read_outer_names_and_guard_labels_are_not_locals() {
+    let src = r#"enum Item { case card(title: Int) }
+func run(_ title: Int, _ item: Item, _ x: Item) {
+    guard case .card(title: let t) = item else { return }
+    _ = { [x, y = x] in print(x, y) }
+    print(title, t)
+}
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    assert_eq!(ask(&now, "A.swift", src, "y = |x"), ask(&now, "A.swift", src, "_ |x:"));
+    assert_eq!(ask(&now, "A.swift", src, "print(|x"), ["A.swift:4:12 x"]);
+    let rename = rename_references(&now, declared_in(&now, "A.swift", src, "_ |title"), "caption", 1);
+    assert_eq!(super::support::listed_as(&now, &rename), ["A.swift:5:11 title"]);
+}
+
+#[test]
+fn swift_self_constraints_apply_only_inside_the_extension_that_wrote_them() {
+    let src = r#"protocol Base {}
+protocol Q { func needed() }
+protocol R { func other() }
+extension Base where Self: Q & R { func f() { needed(); other() } }
+extension Base { func g() { needed() } }
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    assert_eq!(ask(&now, "A.swift", src, "f() { |needed"), ["A.swift:2:19 needed"]);
+    assert_eq!(ask(&now, "A.swift", src, "; |other"), ["A.swift:3:19 other"]);
+    assert!(!ask(&now, "A.swift", src, "g() { |needed")[0].starts_with("A.swift:"));
+}
+
+#[test]
+fn swift_memberwise_labels_belong_to_the_field_also_with_explicit_init() {
+    let src = "struct Point { var x: Int }\nlet a: Point = .init(x: 0)\nlet b = Point.init(x: 1)\n";
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    for quote in [".init(|x: 0", ".init(|x: 1"] {
+        assert_eq!(ask(&now, "A.swift", src, quote), ["A.swift:1:20 x"]);
+    }
+    let edits = rename_references(&now, declared_in(&now, "A.swift", src, "var |x"), "left", 1);
+    assert_eq!(edits.sites.len(), 2);
+}
+
+#[test]
+fn swift_calls_function_properties_but_not_a_string() {
+    let src = r#"struct Box {
+    static let text = "text"
+    static let draw: (Int) -> Int = { $0 }
+    static var close = { (x: Int) in x }
+}
+func run() { _ = Box.text(); _ = Box.draw(1); _ = Box.close(1) }
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let edges = everything(&now);
+    for (word, expected) in [("draw", true), ("close", true), ("text", false)] {
+        assert_eq!(edges.iter().any(|line| line.contains("run Calls") && line.ends_with(word)), expected);
+    }
+}
+
+#[test]
+fn swift_a_joint_parameter_and_its_labels_move_but_other_labels_do_not() {
+    let lib = "func send(size: Int) -> Int { size }\nfunc next(size n: Int) -> Int { n }\n";
+    let app = "let size = send(size: next(size: 2))\n";
+    let now = Fixture::new(&[("Lib.swift", lib), ("App.swift", app)]).now();
+    let at = |quote| declared_in(&now, "Lib.swift", lib, quote);
+    for (quote, want) in [
+        ("send(|size", vec!["App.swift:1:17 size", "Lib.swift:1:31 size"]),
+        ("next(|size", vec!["App.swift:1:28 size"]),
+        ("size |n:", vec!["Lib.swift:2:33 n"]),
+    ] {
+        let edits = rename_references(&now, at(quote), "amount", 1);
+        let mut got = super::support::listed_as(&now, &edits);
+        got.sort();
+        assert_eq!(got, want);
+    }
+}
+
+#[test]
+fn swift_rename_alone_links_a_requirement_with_its_default_and_witness() {
+    let api = "protocol Job { func work(size: Int) }\n";
+    let body = "extension Job { func work(size: Int) {} }\n";
+    let item = "struct Card: Job { func work(size: Int) {} }\n";
+    let calls = "func run(_ anyJob: Job, _ card: Card) { anyJob.work(size: 1); card.work(size: 2) }\n";
+    let now = Fixture::new(&[("API.swift", api), ("Body.swift", body), ("Item.swift", item), ("Use.swift", calls)]).now();
+    for (quote, new_name) in [("func |work", "send"), ("work(|size", "count")] {
+        for (file, source, uses) in [("API.swift", api, 1), ("Body.swift", body, 0), ("Item.swift", item, 1)] {
+            let target = declared_in(&now, file, source, quote);
+            let list = references(&now, target, Purpose::Read, 1);
+            assert_eq!(list.sites.len(), uses);
+            let edits = rename_references(&now, target, new_name, 1);
+            assert!(edits.doubts.is_empty() && edits.obstacles.is_empty(), "{:?}", super::support::listed_as(&now, &edits));
+            assert_eq!(edits.twins.len(), 2);
+            assert_eq!(edits.sites.len(), 2);
+        }
+    }
+}
+
+#[test]
+fn swift_explicit_self_captures_bind_reads_in_their_own_body() {
+    let src = "class C { func run() {\n_ = { [unowned self] in\n_ = self\n_ = { [self] in self }\n}\n} }\n";
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    assert_eq!(ask(&now, "A.swift", src, "_ = |self"), ["A.swift:2:16 self"]);
+    assert_eq!(ask(&now, "A.swift", src, "[self] in |self"), ["A.swift:4:8 self"]);
+    let first = declared_in(&now, "A.swift", src, "unowned |self");
+    assert!(!references(&now, first, Purpose::Rename, 1).is_complete());
+}
+
+#[test]
+fn swift_conformers_share_only_members_of_their_contract() {
+    let src = r#"protocol Tag {}
+protocol Job { func run() }
+struct A: Job, Tag { func run() {} }
+struct B: Tag { func run() {} }
+func test(_ a: A, _ b: B) { a.run(); b.run() }
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let job = declared_in(&now, "A.swift", src, "Job { func |run");
+    let list = rename_references(&now, job, "start", 1);
+    assert_eq!(list.twins.len(), 1);
+    assert_eq!(super::support::listed_as(&now, &list), ["A.swift:5:31 run"]);
+}
+
+#[test]
+fn swift_macro_and_operator_declarations_cannot_be_renamed_as_functions() {
+    let src = "macro stringify(_ value: Int) = #externalMacro(module: \"M\", type: \"T\")\ninfix operator **\n";
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    for quote in ["macro |stringify", "operator |**"] {
+        let target = declared_in(&now, "A.swift", src, quote);
+        let list = rename_references(&now, target, "run", 1);
+        assert!(!list.doubts.is_empty() || !list.obstacles.is_empty());
+    }
+}
+
+#[test]
+fn swift_a_label_in_another_file_uses_that_files_scope() {
+    let api = "protocol Job { func work(size: Int) }\nfunc test(_ job: Job) { job.work(size: 1) }\n";
+    let body = "struct A { func b() {} }\nstruct B: Job { func work(size: Int) { print(size) } }\n";
+    let now = Fixture::new(&[("API.swift", api), ("Body.swift", body)]).now();
+    let target = declared_in(&now, "API.swift", api, "work(|size");
+    let edits = rename_references(&now, target, "amount", 1);
+    assert!(edits.doubts.is_empty() && edits.obstacles.is_empty());
+    assert_eq!(edits.sites.len(), 2);
+    assert_eq!(edits.twins.len(), 1);
+}
+
+#[test]
+fn swift_calls_within_extensions_of_one_external_owner() {
+    let lib = "extension Collection { func indexed() {} }\n";
+    let app = "extension Collection where Element: Equatable { func a() { self.indexed() } }\n";
+    let other = "extension Stream.Collection { func indexed() {} }\n";
+    let mut files = Fixture::new(&[("Lib.swift", lib), ("App.swift", app), ("Other.swift", other)]);
+    let edges = |files: &mut Fixture| everything(&files.now()).iter().any(|line| line.contains("Calls Lib.swift:1:29 indexed"));
+    assert!(edges(&mut files));
+    files.edit("Other.swift", Some("extension Collection where Element: Custom { func indexed() {} }\n"));
+    assert!(!edges(&mut files));
+}
+
+#[test]
+fn swift_implicit_contracts_and_derived_names_are_not_free_to_change() {
+    let src = r#"@resultBuilder struct Text { static func buildBlock(_ value: Int) -> Int { value } }
+struct Card: Codable { var title: String }
+enum Mode: String { case fast, slow = "S" }
+struct Worker { func callAsFunction() {} }
+struct Iterator: Remote { func step() {} }
+class Base { func open() {} }
+class Child: Base { override func open() {} }
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let rename = |quote| rename_references(&now, declared_in(&now, "A.swift", src, quote), "changed", 1);
+    for quote in ["buildBlock", "title", "fast", "callAsFunction", "step"] {
+        let list = rename(quote);
+        assert!(!list.obstacles.is_empty() || !list.doubts.is_empty(), "{quote}");
+    }
+    let pair = rename("Base { func |open");
+    assert_eq!(pair.twins.len(), 1);
+    assert!(pair.obstacles.is_empty());
+}
+
+#[test]
+fn swift_tuple_and_pattern_labels_do_not_declare_or_use_an_ordinary_name() {
+    let src = r#"enum Mode { case active(next: Int) }
+func take(_ mode: Mode, _ width: Int) -> (width: Int, height: Int) {
+    switch mode {
+    case let .active(next: height): return (width: width, height: height)
+    }
+}
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let edits = rename_references(&now, declared_in(&now, "A.swift", src, "_ |width"), "count", 1);
+    assert_eq!(edits.sites.len(), 1);
+    assert!(edits.is_complete());
+    for quote in ["active(|next: height", "return (|width", "width, |height:"] {
+        assert!(!ask(&now, "A.swift", src, quote).iter().any(|where_| where_.starts_with("A.swift:")));
+    }
+}
+
+#[test]
+fn swift_inseparable_words_and_repeated_pattern_bindings_are_not_closed_lists() {
+    let src = r#"func product(_ a: Int, _ b: Int) -> Int { a*b }
+enum Choice { case left(Int), right(Int) }
+func read(_ c: Choice) -> Int {
+    switch c {
+    case .left(let value), .right(let value): return value
+    }
+}
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    for quote in ["_ |a:", "_ |b:", "left(let |value", "right(let |value"] {
+        let at = declared_in(&now, "A.swift", src, quote);
+        let list = references(&now, at, Purpose::Read, 1);
+        assert!(!list.is_complete() || !list.sites.is_empty(), "{quote}");
+    }
+}
 
 #[test]
 fn swift_results_and_argument_context_follow_the_matching_overload_after_edits() {
@@ -334,7 +573,7 @@ struct Record {
         roles.find_map(|id| now.likely(file, id)).map(|r| describe(&now, file, r))
     };
     for quote in ["|$size", "|_size."] {
-        assert_eq!(likely(quote).as_deref(), Some("A.swift:3:16 size"), "{quote}");
+        assert_eq!(ask(&now, "A.swift", src, quote), ["A.swift:3:16 size"], "{quote}");
     }
     assert_eq!(likely(".|wrappedValue").as_deref(), Some("A.swift:1:37 wrappedValue"));
     assert_eq!(likely("|_count"), None);
@@ -367,7 +606,7 @@ fn swift_parts_retarget_after_an_edit_delete_move_and_restore() {
             let target = declared_in(&now, path, part, "func |print");
             for purpose in [Purpose::Read, Purpose::Rename] {
                 let list = references(&now, target, purpose, 1);
-                assert!(!list.is_complete());
+                assert!(list.is_complete(), "{:?}", super::support::listed_as(&now, &list));
                 assert_eq!(list.sites.len(), 1);
             }
         } else {

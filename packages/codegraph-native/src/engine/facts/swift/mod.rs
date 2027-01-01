@@ -116,6 +116,8 @@ impl Swift<'_, '_> {
                 "public" | "open" | "package" => access = Flags::EXPORTED,
                 "internal" => access = Flags::INTERNAL,
                 "static" | "class" => flags |= Flags::STATIC,
+                "@usableFromInline" | "@inlinable" | "@escaping" | "@Sendable" | "@discardableResult" => {}
+                _ if part.kind() == "attribute" => flags |= marks::GENERATED,
                 _ => {}
             }
         }
@@ -123,11 +125,14 @@ impl Swift<'_, '_> {
     }
 
     fn declare(&mut self, node: Node, kind: DeclKind, flags: impl Into<Properties>) -> DeclId {
-        let mut flags = flags.into() | Flags::OPEN_USES;
+        let mut flags = flags.into();
         let at = self.b.span(node).start;
         if !self.b.facts.conditions.is_empty() && self.b.facts.condition_at(at).is_some() {
-            flags |= marks::IN_ARM;
+            flags |= Flags::OPEN_USES | marks::IN_ARM;
         }
+        // There need not be a name token at a construction, subscript,
+        // destruction or an application of an operator.
+        if kind == DeclKind::Function && !is_name(node) { flags |= Flags::OPEN_USES; }
         let id = self.b.declare(node, kind, flags);
         let decl = &mut self.b.facts.decls[id];
         if marks::in_arm(flags) && decl.flags.has(Flags::LOCAL) {
@@ -167,6 +172,15 @@ impl Swift<'_, '_> {
                 self.b.add_use(node, Place::Excluded(Exclusion::Blank), usage);
                 Builder::unknown()
             }
+            word if word.contains('*') => {
+                // The grammar can return a single identifier for `a*b`.
+                // The component words are doubts, never editable names.
+                for range in super::spelling::words(word) {
+                    let name = self.b.name(&word[range]);
+                    self.b.add_use_as(node, name, Place::Unplaced, Usage::Perhaps);
+                }
+                Builder::unknown()
+            }
             "error" | "`error`" if place == Place::Bare && usage != Usage::Type && self.implicit_error.is_some() => {
                 // A bare catch supplies a local with no declaration token.
                 let local = self.b.facts.scopes_from(self.b.scope())
@@ -180,6 +194,14 @@ impl Swift<'_, '_> {
             }
             "self" | "Self" if place == Place::Bare => {
                 let Some(owner) = self.owner else { return Builder::unknown() };
+                // An explicit capture declares the local `self`, without
+                // changing the type used for member lookup.
+                if self.b.text(node) == "self" {
+                    let name = self.b.name("self");
+                    if self.b.meant(self.b.scope(), name).0.is_some() {
+                        self.b.add_use(node, place, usage);
+                    }
+                }
                 if self.b.text(node) == "Self" && node.parent().is_some_and(|p| p.kind() == "call_expression") {
                     // Each Self(...) construction supplies its own argument context.
                     let value = self.b.term(Term::Cast(owner.receiver));
@@ -196,6 +218,9 @@ impl Swift<'_, '_> {
                     return self.callback_input(index);
                 }
                 let of = self.b.name_term(node, place, usage);
+                let full = self.b.name(word);
+                let stem = self.b.name(&word[1..]);
+                self.b.facts.use_names.push((full, stem));
                 // An ordinary `_helper(...)` remains a named callee even
                 // behind a dot. A receiver can be a wrapper's storage.
                 let expression = node.parent().filter(|n| n.kind() == "navigation_suffix")
@@ -284,6 +309,14 @@ impl<'s> Lowering<'s> for Swift<'_, 's> {
             "import_declaration" => self.import(node),
             "class_declaration" | "protocol_declaration" => self.nominal(node),
             "typealias_declaration" | "associatedtype_declaration" => self.alias(node),
+            "macro_declaration" | "operator_declaration" => {
+                // The implementation and generated uses need not have source in this module.
+                let name = parts(node).find(|part| matches!(part.kind(), "simple_identifier" | "custom_operator"));
+                if let Some(word) = name {
+                    self.declare(word, DeclKind::Function, self.flags(node) | Flags::OPEN_USES);
+                }
+                for part in parts(node).filter(|part| Some(*part) != name) { self.node(part); }
+            }
             "type_parameter" => self.generic(node),
             "function_declaration" | "protocol_function_declaration" | "init_declaration" | "deinit_declaration"
             | "subscript_declaration" => self.function(node),
@@ -308,7 +341,20 @@ impl<'s> Lowering<'s> for Swift<'_, 's> {
                 self.implicit_error = outer;
                 self.b.leave();
             }
-            "statements" | "switch_entry" | "catch_block" | "computed_getter" | "computed_setter"
+            "switch_entry" => {
+                let outer = self.b.scope();
+                let scope = self.scope(node, ScopeKind::Block);
+                let first = self.b.facts.decls.len();
+                self.children(node);
+                // Multiple alternatives bind the same names in one body.
+                if parts(node).filter(|p| p.kind() == "switch_pattern").nth(1).is_some() {
+                    for decl in &mut self.b.facts.decls.as_mut_slice()[first..] {
+                        if decl.scope == scope { decl.flags |= Flags::OPEN_USES; }
+                    }
+                }
+                self.b.stand_in(outer);
+            }
+            "statements" | "catch_block" | "computed_getter" | "computed_setter"
             | "willset_clause" | "didset_clause" | "do_statement" => {
                 let outer = self.b.scope();
                 self.scope(node, ScopeKind::Block);
@@ -320,6 +366,10 @@ impl<'s> Lowering<'s> for Swift<'_, 's> {
             "for_statement" => self.iteration(node),
             "guard_statement" | "if_statement" | "while_statement" => self.condition(node),
             "pattern" => self.pattern(node, false, self.subject, 0, Flags::default().into()),
+            "simple_identifier" if node.parent().is_some_and(|p| p.kind() == "tuple_type_item")
+                && calls::followed_by(node, ":") => {
+                self.b.add_use(node, Place::Excluded(Exclusion::Description), Usage::Read);
+            }
             "self_expression" | "simple_identifier" => return self.identifier(node, Place::Bare, Usage::Read),
             "super_expression" => return self.owner.map_or(Builder::unknown(), |owner| owner.parent),
             "type_identifier" => return self.identifier(node, Place::Bare, Usage::Type),
