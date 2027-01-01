@@ -527,7 +527,14 @@ it("keeps Zig method references complete for written receivers and single captur
     const unknown = await requestAt(root, { file: "rows.zig", line: 15, token: "len" });
     const lenRefs = await findReferences(index, length);
     if (lenRefs.status !== "ok") throw new Error("Missing len references");
-    expectReferenceDoubt(lenRefs.referenceCoverage, root, `rows.zig:${unknown.line}:${unknown.column}`);
+    if (ZIG_TRIAL) {
+      // text.len belongs to the slice, never the constant in Limits.
+      expect(lenRefs.referenceCoverage.state).toBe("complete");
+      expect(lenRefs.references.map(({ range }) => readPosition(range.start))).toEqual([
+        readPosition(length),
+        readPosition(await requestAt(root, { file: "rows.zig", line: 15, token: "len", occurrence: 2 })),
+      ]);
+    } else expectReferenceDoubt(lenRefs.referenceCoverage, root, `rows.zig:${unknown.line}:${unknown.column}`);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

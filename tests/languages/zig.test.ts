@@ -196,7 +196,8 @@ it("keeps Zig writes and destructuring targets on their declared names through i
           continue;
         }
         const locals = mod?.locals.map(({ localName }) => localName);
-        expect(locals).toEqual(["Row", "pair", "run", "total", "first", "second", "third", "fourth", "row"]);
+        const fields = ZIG_TRIAL ? ["value"] : [];
+        expect(locals).toEqual(["Row", ...fields, "pair", "run", "total", "first", "second", "third", "fourth", "row"]);
         for (const [line, column] of [
           [5, 5],
           [5, 13],
@@ -253,18 +254,44 @@ it("does not certify Zig rename edits that confuse fields, labels, or import ali
       [11, 7, 11],
     ] as const) {
       const refs = await findReferences(index, { file, line, column });
-      expect(refs).toMatchObject({
-        status: "ok",
-        referenceCoverage: { state: "partial", unaccountedOccurrence: { range: { start: { line: use } } } },
-      });
+      if (!ZIG_TRIAL) {
+        expect(refs).toMatchObject({
+          status: "ok",
+          referenceCoverage: { state: "partial", unaccountedOccurrence: { range: { start: { line: use } } } },
+        });
+      } else expect(refs).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
       const rename = await previewRenameInSnapshot(snapshot, {
         root,
         handle: `main.zig:${line}:${column}`,
         newName: "changed",
       });
-      expect(rename.safe).toBe(false);
+      expect(rename.safe).toBe(ZIG_TRIAL);
+      if (ZIG_TRIAL) {
+        // The label and the imported selector are not uses of the local binding.
+        const edits = new Map([
+          [
+            1,
+            [
+              [1, 7],
+              [2, 9],
+            ],
+          ],
+          [
+            7,
+            [
+              [7, 11],
+              [8, 32],
+            ],
+          ],
+          [11, [[11, 7]]],
+        ]);
+        expect(rename.edits.map(({ range }) => [range.start.line, range.start.column])).toEqual(edits.get(line));
+      }
     }
-    expect(await goToDefinition(index, { file, line: 8, column: 16 })).toMatchObject({ status: "not_found" });
+    const key = await goToDefinition(index, { file, line: 8, column: 16 });
+    if (ZIG_TRIAL)
+      expect(key).toMatchObject({ status: "ok", definition: { range: { start: { line: 3, column: 25 } } } });
+    else expect(key.status).toBe("not_found");
     expect(await goToDefinition(index, { file, line: 13, column: 28 })).toMatchObject({
       status: "ok",
       definition: { range: { start: { line: 12 } } },
@@ -345,7 +372,7 @@ it("keeps repeated and commented Zig import bindings and follows unbound import 
           refs.references
             .filter((ref) => fileIdentityKey(ref.file) === fileIdentityKey(main))
             .map(({ range }) => [range.start.line, range.start.column]),
-      ).toEqual([...uses.slice(0, 4), [10, 7], uses[4], [13, 21], ...uses.slice(5)]);
+      ).toEqual(ZIG_TRIAL ? uses : [...uses.slice(0, 4), [10, 7], uses[4], [13, 21], ...uses.slice(5)]);
       const snapshot = await snapshotOf(root, index);
       const graph = snapshot.symbolGraph;
       expect(
@@ -411,9 +438,14 @@ it("distinguishes Zig file names from selectors and refuses competing container 
         [6, "result."],
         [6, "item."],
       ] as const) {
-        expect(
-          await goToDefinition(index, { file, line, column: columnOf(lines, line, selector) + selector.length }),
-        ).toMatchObject({ status: "not_found" });
+        const field = await goToDefinition(index, {
+          file,
+          line,
+          column: columnOf(lines, line, selector) + selector.length,
+        });
+        if (ZIG_TRIAL)
+          expect(field).toMatchObject({ status: "ok", definition: { range: { start: { line: 2, column: 25 } } } });
+        else expect(field.status).toBe("not_found");
       }
       expect(await goToDefinition(index, { file, line: 6, column: lines[5]!.lastIndexOf("level") + 1 })).toMatchObject({
         status: "ok",
@@ -425,7 +457,7 @@ it("distinguishes Zig file names from selectors and refuses competing container 
       expect(tupleRefs.status === "ok" && tupleRefs.references.map(({ range }) => range.start.line)).toEqual([16, 17]);
 
       const snapshot = await snapshotOf(root, index);
-      for (const [line, name, state] of [
+      for (const [line, name, olderState] of [
         [1, "level", "partial"],
         [8, "shared", "partial"],
         [9, "shared", "partial"],
@@ -436,6 +468,7 @@ it("distinguishes Zig file names from selectors and refuses competing container 
         [18, '@"budget"', "partial"],
         [19, "balance", "partial"],
       ] as const) {
+        const state = ZIG_TRIAL ? "complete" : olderState;
         const column = columnOf(lines, line, name);
         const refs = await findReferences(index, { file, line, column });
         expect(

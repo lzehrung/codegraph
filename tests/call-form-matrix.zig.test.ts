@@ -9,8 +9,9 @@ import { ZIG_TRIAL } from "./helpers/engine.js";
 const suite = isNativeTreeSitterAvailable() ? describe : describe.skip;
 
 function trialCell(cell: MatrixCell): MatrixCell {
-  if (cell.callForm === "this-field" || cell.callForm === "member-read") {
-    const { knownGap: _gap, ...proven } = cell;
+  if (cell.targetOccurrence || cell.decoyOccurrence) {
+    // A written receiver separates both same-named declarations, including fields.
+    const { knownGap: _gap, targetOccurrence: _target, decoyOccurrence: _decoy, ...proven } = cell;
     return proven;
   }
   if (cell.callForm !== "imported-alias" || !cell.edge || cell.expected === "not_found") return cell;
