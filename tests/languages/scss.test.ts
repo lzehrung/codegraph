@@ -5413,10 +5413,10 @@ describe("SCSS module navigation: nested callables, legacy call, comments, and e
       async (project) => {
         const refs = await scssRefs(project, "a.module.scss", ".card", 0, 1);
         expect(refs.sites).toEqual(["a.module.scss:1", "loaded.js:2", "star.ts:2"]);
-        expect(refs.coverage?.state).toBe("complete");
+        expect(refs.coverage).toMatchObject({ state: "partial", reasons: ["untracked_selector_uses"] });
         const other = await scssRefs(project, "other.module.scss", ".card", 0, 1);
         expect(other.sites).toEqual(["other.module.scss:1"]);
-        expect(other.coverage?.state).toBe("complete");
+        expect(other.coverage).toMatchObject({ state: "partial", reasons: ["untracked_selector_uses"] });
       },
     );
     // What a default import of a stylesheet holds is up to the bundler.
@@ -5428,8 +5428,9 @@ describe("SCSS module navigation: nested callables, legacy call, comments, and e
     ] as const) {
       await withScssProject({ "a.module.scss": card, [name]: text }, async (project) => {
         const { coverage } = await scssRefs(project, "a.module.scss", ".card", 0, 1);
-        expect(coverage?.state).toBe("partial");
-        expect(coverage?.affectedFiles?.map(project.relative)).toEqual([name]);
+        expect(coverage.state).toBe("partial");
+        expect(coverage.reasons).toContain("untracked_selector_uses");
+        expect(coverage.affectedFiles?.map(project.relative)).toEqual([name]);
       });
     }
   });
