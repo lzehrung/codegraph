@@ -15,6 +15,7 @@ import "./definitions/less.js";
 import "./definitions/vue.js";
 import "./definitions/svelte.js";
 import "./definitions/ruby.js";
+import "./definitions/ruby-template.js";
 import "./definitions/go.js";
 import "./definitions/java.js";
 import "./definitions/csharp.js";

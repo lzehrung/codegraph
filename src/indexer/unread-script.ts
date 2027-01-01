@@ -1,7 +1,6 @@
 import { fileIdentityKey } from "../util/paths.js";
 import { bloomFilterMayContainName } from "../util/bloom-filter.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
-import { IMPLICIT_UNIT_LANGUAGES } from "./compilation-units.js";
 import { dependencyFamilyOfLanguage } from "../languages/families.js";
 import { referenceModuleTable, reverseReachableModules, type ReferenceModuleEntry } from "./reference-query-index.js";
 import type { FileId } from "../types.js";
@@ -38,11 +37,11 @@ export function findUnreadScriptUse(
   const language = supportForFileWithoutHeaderSample(definition.file, index.languageExtensions)?.id;
   const family = language && dependencyFamilyOfLanguage(language);
   if (!family) return undefined;
-  const isShared = IMPLICIT_UNIT_LANGUAGES[family];
-  // Nothing else inside a function has a name outside of it.
-  if (isShared ? definition.functionScoped && !isParameter : isHidden) return undefined;
   const scripts = referenceModuleTable(index).unreadScripts.get(family);
   if (!scripts) return undefined;
+  const isShared = scripts.some(({ support }) => support?.unreadScriptSharesNames);
+  // Nothing else inside a function has a name outside of it.
+  if (isShared ? definition.functionScoped && !isParameter : isHidden) return undefined;
   const reaches = isShared ? () => true : reachesDefinition(index, definition);
   // A clause can give it another name on the way, which a rename leaves alone. The loop also reaches what it adds.
   const names = new Set([definition.localName]);

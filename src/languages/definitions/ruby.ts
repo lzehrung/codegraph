@@ -14,9 +14,12 @@ import {
   rubyUseSiteMethodName,
 } from "../../util/ruby-tree.js";
 import { isNameFieldOnParent } from "./shared.js";
+import { engineChoice } from "../../engine/choice.js";
+import { RUBY_FILE_NAMES } from "./ruby-template.js";
 
 export const RUBY_DEF: LanguageDefinition = {
   id: "ruby",
+  ...(engineChoice().trials.has("ruby") ? { fileNames: RUBY_FILE_NAMES } : {}),
   usesQueryDrivenLocals: true,
   identifierValidation: {
     callablePattern: /^[_\p{ID_Start}][_\p{ID_Continue}]*[?!]?$/u,

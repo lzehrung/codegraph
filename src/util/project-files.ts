@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import { engineChoice } from "../engine/choice.js";
+import { RUBY_FILE_NAMES, RUBY_TEMPLATE_EXTENSIONS } from "../languages/definitions/ruby-template.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { findSymbolicLinks, globPaths, type DirentReaddir } from "./glob.js";
@@ -88,6 +90,12 @@ export const DEFAULT_PROJECT_FILE_IGNORES = [
 export const DEFAULT_PROJECT_PATTERNS = [
   "**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs,py,pyi,pyw,php,phtml,php4,php8,vue,svelte,astro,hbs,handlebars,md,mdx,rst,adoc,asciidoc,go,java,cs,csx,razor,cshtml,xaml,axaml,rb,rbw,rake,gemspec,rs,html,htm,xhtml,css,scss,less,kt,kts,ktm,swift,zig,c,h,i,cc,cpp,cxx,c++,hpp,hh,hxx,ipp,tpp,inl,cppm,ixx,mxx,sql,ddl,pgsql,mysql,tf}",
   ...DEFAULT_PROJECT_MANIFESTS.map((name) => `**/${name}`),
+  ...(engineChoice().trials.has("ruby")
+    ? [
+        ...RUBY_TEMPLATE_EXTENSIONS.map((extension) => `**/*${extension}`),
+        ...RUBY_FILE_NAMES.map((name) => `**/${name}`),
+      ]
+    : []),
 ];
 
 const REALPATH_FILTER_CONCURRENCY = 64;

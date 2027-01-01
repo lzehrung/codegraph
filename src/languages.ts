@@ -57,6 +57,8 @@ export type LanguageSupport = {
   referenceRange?: LanguageDefinition["referenceRange"];
   bloomProbeName?: (name: string) => string;
   unreadScriptFamily?: string;
+  unreadScriptSharesNames?: true;
+  matchNames?: readonly string[];
   rustEngineManifests?: LanguageDefinition["rustEngineManifests"];
   bloomUnprobeableIdentifiers?: boolean;
   alternateUseNames?: (declared: string) => readonly string[];
@@ -106,6 +108,8 @@ function adaptDefinition(def: LanguageDefinition): LanguageSupport {
     ...(def.referenceRange ? { referenceRange: def.referenceRange } : {}),
     ...(def.bloomProbeName ? { bloomProbeName: def.bloomProbeName } : {}),
     ...(def.unreadScriptFamily ? { unreadScriptFamily: def.unreadScriptFamily } : {}),
+    ...(def.unreadScriptSharesNames ? { unreadScriptSharesNames: true } : {}),
+    ...(def.fileNames ? { matchNames: def.fileNames } : {}),
     get rustEngineManifests() {
       return def.rustEngineManifests;
     },
@@ -202,6 +206,7 @@ export function supportForFileWithoutHeaderSample(
   const mapped = mappedSupportForFile(filename, extensionMap);
   if (mapped) return mapped;
   const ext = path.extname(filename).toLowerCase();
+  if (!ext) return LANGUAGE_SUPPORTS.find((s) => s.matchNames?.includes(path.basename(filename)));
   return LANGUAGE_SUPPORTS.find((s) => s.matchExts.includes(ext));
 }
 
