@@ -1,8 +1,9 @@
 //! What Terraform answers.
 
-use super::{At, Rules, Sharing};
+use super::{At, Rules, Sharing, Undeclared};
 use crate::engine::{answers, resolve};
 use crate::engine::facts::{terraform, Kind};
+use crate::engine::resolve::{Resolution, Resolver};
 
 pub(super) static RULES: Rules = Rules {
     lower: terraform::lower,
@@ -24,7 +25,10 @@ pub(super) static RULES: Rules = Rules {
         answers::terraform::new_name_obstacle(generation, target, sites, name)
     },
     taken_whole: Some(answers::terraform::taken_whole),
-    key: |resolver, _, name, _| resolver.terraform_key(name),
+    key: |resolver, _, name, of| resolver.terraform_key(name, of),
+    element: Some(|_, _, of, part| Resolver::terraform_part(of, part)),
+    // Terraform refuses a name that its module does not have.
+    undeclared: Undeclared { behind_dot: Resolution::External, ..Undeclared::UNKNOWN },
     // A name that its module does not have means nothing in another one. A key can stand for any module.
     reach: &[(At::Bare, &[])],
     ..Rules::OPEN

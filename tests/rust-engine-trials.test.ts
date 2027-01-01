@@ -170,8 +170,7 @@ describe("a language on trial in the Rust engine", () => {
     const uses = await findReferences(trial, { def: region });
     if (uses.status !== "ok") throw new Error(uses.reason);
     expect(uses.references.map(({ range }) => range.start.line)).toEqual([1, 3]);
-    // Not every way to a name has a rule yet.
-    expect(uses.referenceCoverage.state).toBe("partial");
+    expect(uses.referenceCoverage.state).toBe("complete");
     const { symbols } = await workspaceSymbols({ root, query: "region", buildOptions: BUILD });
     expect(symbols.map(({ name }) => name)).toEqual(["region", "region", "region"]);
   });

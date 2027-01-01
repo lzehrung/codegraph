@@ -8,7 +8,7 @@ use tree_sitter::Tree;
 
 use super::super::builder::{first_part, parts, Builder};
 use super::super::lower::MAX_BYTES;
-use super::{is_identifier, quoted, Language, Node, Place, Usage};
+use super::{is_identifier, quoted, Language, Node, Place, Usage, ANY_VARIABLE};
 use crate::engine::facts::JSON_GRAMMAR;
 use crate::engine::text::Span;
 use crate::languages::language_for_id;
@@ -16,9 +16,6 @@ use crate::parser_pool::parse_source;
 
 /// The package of these files, which stand beside a module and are no part of it. No module has a name.
 pub(crate) const VALUES: &str = "values";
-
-/// Any variable, in a text that nobody can read. No text can write such a name.
-pub(crate) const ANY: &str = "var.";
 
 pub(crate) fn lower(source: &str, builder: &mut Builder) {
     builder.facts.package = Some(builder.name(VALUES));
@@ -29,7 +26,7 @@ pub(crate) fn lower(source: &str, builder: &mut Builder) {
         _ => keys(source, path.ends_with(".hcl")),
     };
     let Some(mut keys) = read else {
-        let name = builder.name(ANY);
+        let name = builder.name(ANY_VARIABLE);
         builder.push_use(name, Span { start: 0, end: 0 }, Place::Key(Builder::unknown()), Usage::Write);
         return;
     };
