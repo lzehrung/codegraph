@@ -59,15 +59,20 @@ fn spread(g: &Generation, facts: &FileFacts, name: Name) -> bool {
     })
 }
 
-pub(crate) fn unlisted(g: &Generation, target: Declared, names: &mut HashedSet<Name>) -> Option<Doubt> {
+pub(crate) fn unlisted(g: &Generation, target: Declared, visible: &mut crate::engine::rules::Spellings) -> Option<Doubt> {
     let facts = g.facts(target.file)?;
     let decl = &facts.decls[target.decl];
     let own = |kind| Some(Doubt { kind, file: target.file, at: None });
     let word = facts.text(decl.name);
     let key = facts.name(decl.name);
     if decl.kind == DeclKind::Class && key != Name::new(&format!("%{word}")) {
+        // A module exports its local classes without the dot. Scripts import and alias those exports like their own.
+        if !decl.flags.has(Flags::INTERNAL) {
+            visible.imported_by = Some(crate::engine::facts::Family::Ecma);
+        }
         return own(DoubtKind::Selector);
     }
+    let names = &mut visible.names;
     // An unread token has only its written name, not the namespace or mixin key.
     names.insert(Name::new(word));
     if decl.kind == DeclKind::Namespace { return None; }

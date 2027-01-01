@@ -185,6 +185,40 @@ describe("a language on trial in the Rust engine", () => {
     const { symbols } = await workspaceSymbols({ root, query: "region", buildOptions: BUILD });
     expect(symbols.map(({ name }) => name)).toEqual(["region", "region", "region"]);
   });
+  it("lists the exact script and composition uses of an exported class but not guessed keys", async () => {
+    await fsp.writeFile(at("a.module.scss"), ".card {}\n.card-title {}\n");
+    await fsp.writeFile(at("b.module.css"), '.row { composes: card from "./a.module.scss"; }\n.card {}\n');
+    await fsp.writeFile(
+      at("use.ts"),
+      'import s, { card as named } from "./a.module.scss";\n' +
+        'import * as all from "./a.module.scss";\n' +
+        'import other from "./b.module.css";\n' +
+        's.card; s["card"]; named; all.card; s.cardTitle; other.card; all.default["card"];\n' +
+        'function shadow(s: { card: number }) { return s.card; }\n',
+    );
+    await fsp.writeFile(at("use.js"), 'const styles = require("./a.module.scss");\nstyles.card;\n');
+    const index = await build("SCSS");
+    const sites = async (line: number) => {
+      const answer = await findReferences(index, { file: at("a.module.scss"), line, column: 2 });
+      if (answer.status !== "ok") throw new Error(answer.reason);
+      expect(answer.referenceCoverage.state).toBe("partial");
+      return answer.references.map(({ file, range }) => [path.basename(file), range.start.line, range.start.column]);
+    };
+    expect(await sites(1)).toEqual([
+      ["a.module.scss", 1, 2],
+      ["b.module.css", 1, 18],
+      ["use.js", 2, 8],
+      ["use.ts", 1, 13],
+      ["use.ts", 1, 21],
+      ["use.ts", 4, 3],
+      ["use.ts", 4, 12],
+      ["use.ts", 4, 20],
+      ["use.ts", 4, 31],
+      ["use.ts", 4, 75],
+    ]);
+    expect(await sites(2)).toEqual([["a.module.scss", 2, 2]]);
+  });
+
   it("opens a literal CSS Module class, not a shadow, id, global or computed name", async () => {
     for (const ext of ["css", "scss", "less"]) {
       await fsp.writeFile(

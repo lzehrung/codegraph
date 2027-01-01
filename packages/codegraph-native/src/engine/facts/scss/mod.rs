@@ -222,7 +222,7 @@ impl Sheet<'_, '_> {
         }
         for word in classes {
             if let Some((term, ..)) = module {
-                self.b.add_use(word, Place::Member(term), Usage::Listed);
+                self.b.add_use(word, Place::Member(term), Usage::Read);
             } else {
                 let bare = self.b.text(word);
                 let name = self.b.name_as(&format!(".{bare}"), bare);

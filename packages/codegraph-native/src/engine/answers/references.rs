@@ -17,7 +17,7 @@ use crate::engine::generation::Generation;
 use crate::engine::mentions::{renames, About};
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::resolve::{self, FileResults, ImportTarget, Module, Reason, Resolution, Set};
-use crate::engine::rules::{At, DeclRole, Reach, Sharing};
+use crate::engine::rules::{At, DeclRole, Reach, Sharing, Spellings};
 use crate::engine::tables::{FileId, Given, Modules, ThingKey, UnitId};
 use crate::engine::text::Span;
 use crate::engine::work::{count, Work};
@@ -279,7 +279,7 @@ fn find(
     let new_name = new_name.filter(|proposed| Name::new(proposed) != name);
     let family = facts.language.family();
     let mut fixed = Vec::new();
-    let (mut targets, decls, one_file, known_as, public, way, ways) = {
+    let (mut targets, decls, one_file, known_as, public, imported_by, way, ways) = {
         let mut one = same(generation, target);
         let way = if purpose == Purpose::Read { keep_way(generation, target, &mut one.members) } else { None };
         // Whoever asks for one of them asks for all: `constructor(private store: Store)` is a parameter and a field.
@@ -289,8 +289,9 @@ fn find(
             let kind = DoubtKind::OpenUse(Reason::Unsupported);
             found.doubts.push(Doubt { kind, file: target.file, at: facts.declaring_use(target.decl) });
         }
-        let mut public = HashedSet::from_iter([name]);
-        found.doubts.extend(facts.rules().unlisted.and_then(|unlisted| unlisted(generation, target, &mut public)));
+        let mut visible = Spellings { names: HashedSet::from_iter([name]), imported_by: None };
+        found.doubts.extend(facts.rules().unlisted.and_then(|unlisted| unlisted(generation, target, &mut visible)));
+        let Spellings { names: mut public, imported_by } = visible;
         if purpose == Purpose::Rename {
             let others = together(generation, &targets, new_name.map(Name::new), threads);
             found.twins.extend(&others.members);
@@ -299,7 +300,8 @@ fn find(
             found.obstacles.extend(others.obstacles);
         }
         // The uses of `import { box as near }` lead to `box` by themselves, unlike those of `using Near = Kit.Box;`.
-        let has_others = purpose == Purpose::Read && !facts.rules().renames_imports;
+        let aliases = facts.rules().renames_imports || imported_by.is_some_and(|other| other.rules().renames_imports);
+        let has_others = purpose == Purpose::Read && !aliases;
         let others = if has_others { other_names(generation, &targets) } else { Vec::new() };
         let decls = named(generation, &targets, name);
         let one_file = decls.iter().all(|decl| facts.rules().confines(decl));
@@ -331,7 +333,7 @@ fn find(
                 fixed.push((source.language, source.name(view.name), view.spelling));
             }
         }
-        if facts.rules().renames_imports && !one_file {
+        if aliases && !one_file {
             let modules = targets.iter().map(|each| each.file).collect();
             spellings(generation, name, modules, &mut known_as, &mut public);
             let is_exported = decls.iter().any(|decl| decl.flags.has(Flags::EXPORTED));
@@ -341,7 +343,7 @@ fn find(
         }
         let whole = facts.rules().taken_whole.filter(|_| !one_file);
         found.doubts.extend(whole.and_then(|whole| whole(generation, target)));
-        (targets, decls, one_file, known_as, public, way, Ways)
+        (targets, decls, one_file, known_as, public, imported_by, way, Ways)
     };
     if purpose == Purpose::Rename {
         found.obstacles.extend(obstacles(generation, &targets, threads));
@@ -351,7 +353,10 @@ fn find(
     } else {
         let names = known_as.iter().copied().chain(fixed.iter().map(|&(_, word, _)| word));
         let mut files = generation.mentions().of(names.map(About::Name));
-        files.retain(|file| generation.facts(*file).is_some_and(|other| other.language.family() == family));
+        files.retain(|file| generation.facts(*file).is_some_and(|other| {
+            let author = other.language.family();
+            author == family || Some(author) == imported_by
+        }));
         // The index leaves out what a file keeps to itself, also a parameter that a call elsewhere can name.
         if !files.contains(&target.file) {
             files.insert(0, target.file);

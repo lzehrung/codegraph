@@ -25,6 +25,25 @@ function test(styles: any) { return styles.card; }
             assert!(!at(pos).contains(".scss:"), "{pos}");
         }
         let local = |q| ask(&now, "b.module.css", base, q).join(",");
+        if visible {
+            use super::support::{declared_in, file_id, offset_of};
+            use crate::engine::answers::{references, Purpose};
+            let target = declared_in(&now, "a.module.scss", sheet, ".|card {}");
+            let found = references(&now, target, Purpose::Read, 1);
+            assert!(!found.is_complete());
+            let has = |file, source, quote| {
+                let at = offset_of(file, source, quote);
+                let index = file_id(&now, file);
+                let facts = now.facts(index).unwrap();
+                found.sites.iter().any(|site| site.file == index && facts.uses[site.at].span.start == at)
+            };
+            assert!(has("a.module.scss", sheet, "{} .|card"));
+            assert!(has("b.module.css", base, "composes: |card"));
+            for pos in ["styles.|card", "styles['|card", "'], |named", "all.|card", "req.|card"] {
+                assert!(has("use.ts", app, pos), "{pos}: {:?}", found.sites);
+            }
+            assert!(!has("use.ts", app, "return styles.|card"));
+        }
         assert_eq!(local("composes: |row"), "b.module.css:1:2 row");
         assert_eq!(local("composes: |card") == "a.module.scss:1:2 card", visible);
         let want = everything(&project.fresh());

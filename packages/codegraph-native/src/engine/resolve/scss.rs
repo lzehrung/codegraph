@@ -110,10 +110,13 @@ impl<'g> Resolver<'g> {
     pub(crate) fn sass_member(&self, ask: &Ask, ty: &Ty<'g>) -> Said {
         let ty = if let Ty::TypeName(inner) = ty { inner.as_ref() } else { ty };
         let (Some(id), Ty::Module(Module::File(file))) = (ask.id, ty) else { return Said::No };
-        if ask.usage == Usage::Listed {
-            return Said::Here(self.ecma_member(ty, ask.name, Usage::Read));
-        }
         let site = &self.facts.uses[id];
+        // A composition reads a class directly from a loaded sheet. A Sass member goes through a namespace.
+        if let Place::Member(term) = site.place {
+            if ask.usage == Usage::Read && matches!(self.facts.terms[term], Term::Loaded(_)) {
+                return Said::Here(self.ecma_member(ty, ask.name, Usage::Read));
+            }
+        }
         let text = spelling(self.facts.text(site.name), ask.name);
         let see = |text: &str| self.surface(*file, text, false, &mut Vec::new());
         if ask.usage == Usage::Write {

@@ -176,6 +176,12 @@ impl Undeclared {
     };
 }
 
+/// The names that other files can use, and another family whose imports can take them.
+pub(crate) struct Spellings {
+    pub names: HashedSet<Name>,
+    pub imported_by: Option<Family>,
+}
+
 type NewNameObstacle = fn(&Generation, Declared, &HashSet<Declared>, &[Site], &str) -> Option<Doubt>;
 type GlobImports = for<'g> fn(&'g Generation, FileId, &'g FileFacts, &mut dyn FnMut(&'g str, Declared));
 
@@ -314,7 +320,7 @@ pub(crate) struct Rules {
     /// what stands against a new name for all of them?
     pub related: Option<fn(&Generation, &[Declared], Option<Name>, usize) -> Related>,
     /// Which other spellings take a new name too, and what uses have no spelling that a list could show?
-    pub unlisted: Option<fn(&Generation, Declared, &mut HashedSet<Name>) -> Option<Doubt>>,
+    pub unlisted: Option<fn(&Generation, Declared, &mut Spellings) -> Option<Doubt>>,
     /// Why does nothing prove that the uses are all that depends on the name of a declaration? Nothing if something does.
     pub unproven: fn(&Generation, &FileFacts, &Decl) -> Option<DoubtKind>,
     /// Is the proposed spelling one that a use cannot have, or that hides the declaration from a use?

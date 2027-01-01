@@ -152,6 +152,10 @@ impl<'g> Resolver<'g> {
         match target {
             EcmaTarget::File(file) | EcmaTarget::Styles(file) => {
                 if let Some(found) = self.exported(file, name, meaning, seen) { return found; }
+                // A namespace import and a re-export can both take the stylesheet's default object.
+                if name == Name::new("default") && crate::engine::facts::scss::module_sheet(self.reader.path_of(file)) {
+                    return Resolution::Module(Module::File(file));
+                }
                 // Only a likely answer may depend on the bundler's locals convention.
                 if self.reader.is_trusting && crate::engine::facts::scss::module_sheet(self.reader.path_of(file)) {
                     let key = crate::engine::facts::scss::camel_key(name);
