@@ -577,6 +577,7 @@ Set `CODEGRAPH_ENGINE=typescript` to use the previous behavior for Java and Kotl
 
 ## C++
 
+- `previewRename` refuses `begin` and `end` on C++ members and free functions because a range-based `for` can call them without spelling their names.
 - An overriding method with `override` or `final`, or an unmarked instance method that may override a virtual method of a written outside base, can make `previewRename` unsafe. Private unmarked members, static members, and constructor names are unaffected.
 - For a known project base, `previewRename` keeps an isolated C++ override rename unsafe, including when started at an out-of-line definition. A virtual method's rename is also unsafe if a project subtype declares that name or the subtype search is incomplete. In-class declarations count even without a body or an `override` keyword.
 - Exports use qualified names (`tools::run`); namespace-level `using` and inline namespaces add aliases, function-local `using` does not.
@@ -950,6 +951,8 @@ The following limits apply when the [TypeScript engine](#engines) reads Rust ins
 
 ## Swift
 
+- `previewRename` protects Swift's implicit builder, wrapper, and callable names and cases whose string value comes from their spelling; an extension header is not a separate rename target.
+- A Swift declaration's external argument labels do not refer to a same-named binding; internal parameter names and expressions in defaults still do. After a dot, a member name does not fall back to a same-named type or function in the file.
 - `previewRename` blocks renaming a method separately from its indexed base method or a same-named override. It also blocks `override` without a matching indexed superclass member and potential protocol witnesses where a written conformance is outside the index, including conformances in a visible extension. `Sendable`, `AnyObject`, and standard enum raw-value types such as `String` and `Int` do not require witnesses.
 - `init`, `deinit`, and `subscript` are chunks, not symbols; protocol `associatedtype`, `macro`, and `operator` are.
 - Enum shorthand (`.case`, `case let .case(x)`) resolves when its type is written or implied by `self`/`Self`: annotations, resolved call arguments, `return` and single-expression bodies with a written type (also `Type?`, except `.none`/`.some`), assignments to `self` or a typed local, switches over `self`, a typed value, or a tuple of them, and equality comparisons against a declared-type value.

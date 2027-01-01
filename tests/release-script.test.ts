@@ -776,7 +776,7 @@ describe("release script helpers", () => {
       name: "@lzehrung/codegraph",
       version: "1.8.44",
       dependencies: {
-        "@lzehrung/codegraph-native": "^1.8.48",
+        "@lzehrung/codegraph-native": "1.8.48",
       },
       workspaces: ["packages/*"],
       scripts: {
@@ -816,7 +816,7 @@ describe("release script helpers", () => {
       name: "@lzehrung/codegraph",
       version: "1.8.46",
       dependencies: {
-        "@lzehrung/codegraph-native": "^1.8.48",
+        "@lzehrung/codegraph-native": "1.8.48",
         "fast-glob": "^3.3.3",
       },
       scripts: {
