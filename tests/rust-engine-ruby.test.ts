@@ -1,8 +1,19 @@
 /** Ruby programs as a user of the library sees them. Ruby itself ran each one and said which definition answers. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { goToDefinition } from "../src/index.js";
+import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
+import { goToDefinition, symbolId } from "../src/index.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
-import { coldSnapshot, probeAnswers, requestAt, writeFiles, type Site } from "./helpers/warm-builds.js";
+import type { ProjectIndex } from "../src/index.js";
+import {
+  coldSnapshot,
+  probeAnswers,
+  REOPENED,
+  requestAt,
+  WARM_BUILDS,
+  writeFiles,
+  type Site,
+  type WarmBuild,
+} from "./helpers/warm-builds.js";
 
 const roots = createTempRootRegistry();
 
@@ -200,5 +211,49 @@ describe("names that a framework looks up", () => {
     expect(answers.lists[0]).toBe(`${list} core.rb:2:7 report.rb:4:14`);
     expect(answers.lists[1]).toMatch(/core\.rb:5:7$/u);
     expect(answers.calls).toEqual(["report.rb:show -> core.rb:authorize @report.rb:4:14"]);
+  });
+});
+
+describe("a new name that Ruby reads as a word of its own", () => {
+  it.each([
+    ["headline", false],
+    ["headline + 1", false],
+    ["self.headline", true],
+    ["Report.new.headline", true],
+    ["send(:headline)", true],
+  ])("is refused for a method that is called as `%s`", async (call, safe) => {
+    const root = await roots.create("cg-rust-engine-ruby-words-");
+    await writeFiles(root, { "report.rb": `class Report\n  def headline = 1\n  def show = ${call}\nend\n` });
+    const snapshot = await coldSnapshot(root);
+    const found = await goToDefinition(snapshot.index, { file: `${root}/report.rb`, line: 2, column: 7 });
+    if (found.status !== "ok") throw new Error(found.reason);
+    const rename = (newName: string) =>
+      previewRenameInSnapshot(snapshot, { root, handle: symbolId(found.definition), newName });
+    for (const word of ["class", "nil"]) expect((await rename(word)).safe, word).toBe(safe);
+    expect((await rename("title")).safe).toBe(true);
+  });
+});
+
+describe("the files that a Ruby file depends on", () => {
+  it("are those of a new index after it was opened again and after the next edit", async () => {
+    const root = await roots.create("cg-rust-engine-ruby-files-");
+    const edges = (index: ProjectIndex): string[] =>
+      index.graph.edges.map(({ from, to }) => JSON.stringify([from, to])).sort();
+    const expectSame = async (build: WarmBuild["build"], count: number): Promise<void> => {
+      const kept = edges(await build(root, { timings: {} }));
+      expect(kept).toEqual(edges((await coldSnapshot(root)).index));
+      expect(kept).toHaveLength(count);
+    };
+    await writeFiles(root, {
+      "base.rb": "class Base; end\n",
+      "other.rb": "class Other; end\n",
+      "user.rb": "class User < Base; end\n",
+      "late.rb": "class Late; end\n",
+    });
+    const disk = WARM_BUILDS.find(({ name }) => name.startsWith("disk"))!;
+    await expectSame(REOPENED.build, 1);
+    await expectSame(REOPENED.build, 1);
+    await writeFiles(root, { "late.rb": "class Late < Other; end\n" });
+    await expectSame(disk.build, 2);
   });
 });

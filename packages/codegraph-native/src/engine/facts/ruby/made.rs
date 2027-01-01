@@ -96,7 +96,7 @@ pub(super) fn is_name(argument: &Node) -> bool {
 impl Ruby<'_, '_, '_> {
     /// Declares what a word makes out of its arguments, and gives the last of it.
     pub(super) fn make(&mut self, arguments: Node, makes: Makes) -> Option<DeclId> {
-        let mut last = None;
+        let (mut last, mut call) = (None, None);
         let is_handed = matches!(makes.names, Names::Others | Names::Last);
         let to = if is_handed { first_part(arguments) } else { self.option(arguments, "to") };
         let target = to.map(|to| self.delegated_to(to, makes.is_of_class));
@@ -134,14 +134,14 @@ impl Ruby<'_, '_, '_> {
                 // `def_delegator :box, :size, :width`
                 _ if is_handed && at < 2 && !self.b.text(argument).contains('@') && self.named(argument).is_some() => {
                     match (self.named(argument), target) {
-                        (Some(token), Some(target)) if at == 1 => _ = self.called(token, target, Usage::Call(None)),
+                        (Some(token), Some(target)) if at == 1 => call = Some(self.forwards(token, target)),
                         (Some(token), _) => self.names_method(token, makes.is_of_class),
                         _ => {}
                     }
                 }
                 _ if at == 1 && makes.names == Names::New && self.named(argument).is_some() => {
                     let old = self.named(argument);
-                    old.into_iter().for_each(|old| self.names_method(old, self.around.is_meta));
+                    old.into_iter().for_each(|old| self.copies_method(old));
                 }
                 "pair" if makes.names == Names::Each => last = self.delegates(argument, makes, more).or(last),
                 _ if is_named(at) && !is_option(&argument) => self.works_out(argument),
@@ -150,7 +150,19 @@ impl Ruby<'_, '_, '_> {
                 }
             }
         }
+        if let Some(call) = call {
+            self.b.facts.scopes[call].decl = last;
+        }
         last
+    }
+
+    /// The call in a method that hands it on to `target`. It stands in a scope of its own, which belongs to that method.
+    fn forwards(&mut self, token: Node, target: TermId) -> ScopeId {
+        self.read_texts(token.start_byte());
+        let scope = self.b.enter(ScopeKind::Function, self.b.span(token));
+        self.called(token, target, Usage::Call(None));
+        self.b.leave();
+        scope
     }
 
     /// `attr_reader(*NAMES)`: the class can have a method of any name.
@@ -229,7 +241,7 @@ impl Ruby<'_, '_, '_> {
         let mut name = self.b.spelled(token).1;
         let plain = self.b.facts.text(name).to_owned();
         if !more.before.is_empty() {
-            name = self.b.name_as(&format!("{}_{plain}", more.before), &plain);
+            name = self.b.name(&format!("{}_{plain}", more.before));
         }
         let is_of_both = makes.gives == Gives::Shared;
         if is_of_both {
@@ -239,7 +251,8 @@ impl Ruby<'_, '_, '_> {
         let method = if makes.reads { reader } else { Name::new(&format!("{}=", self.b.facts.text(name))) };
         let decl = self.define_as(token, name, method, makes.is_of_class, true);
         if let Some(target) = more.target {
-            self.called(token, target, Usage::Call(None));
+            let call = self.forwards(token, target);
+            self.b.facts.scopes[call].decl = Some(decl);
         }
         let text = self.b.facts.text(name).to_owned();
         let value = match makes.gives {
@@ -276,7 +289,16 @@ impl Ruby<'_, '_, '_> {
     /// A symbol that stands for a method of the class around it.
     pub(super) fn names_method(&mut self, node: Node, is_of_class: bool) {
         let of = self.b.term(Term::This { class: self.around.class, instance: !is_of_class });
-        self.called(node, of, Usage::Call(None));
+        self.called(node, of, Usage::Named);
+    }
+
+    /// The same for the method that gets a second name. That is the one from before, whatever replaces it later.
+    pub(super) fn copies_method(&mut self, node: Node) {
+        self.names_method(node, self.around.is_meta);
+        let class = self.around.class;
+        let container = if self.around.is_meta { of_name(class) } else { class };
+        let (method, copy) = (Name::new(self.b.text(node).trim_start_matches(':')), UseId::new(self.b.facts.uses.len() - 1));
+        self.copies.entry(path_of(container, method) | container & 1).or_default().push(copy);
     }
 
     /// Declares a method of the class around the place.
@@ -312,8 +334,18 @@ impl Ruby<'_, '_, '_> {
         if self.is_loose {
             self.b.facts.decls[decl].flags |= Flags::LOOSE;
         }
-        if let Some(before) = self.methods.insert(path, decl).filter(|_| is_plain) {
+        let before = self.methods.insert(path, (decl, is_plain));
+        if let Some((before, _)) = before.filter(|_| is_plain) {
             self.b.facts.decls[before].flags |= marks::REPLACED;
+        }
+        for copy in self.copies.remove(&path).into_iter().flatten() {
+            let Place::Member(of) = self.b.facts.uses[copy].place else { continue };
+            let of = match before {
+                Some((before, true)) => self.b.term(Term::Item { of, index: before.index() as u32, count: 0 }),
+                // It comes from above, from another file or from a branch.
+                _ => Builder::unknown(),
+            };
+            self.b.facts.uses[copy].place = Place::Member(of);
         }
         decl
     }

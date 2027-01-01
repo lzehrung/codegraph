@@ -581,7 +581,7 @@ fn add_uses(facts: &mut FileFacts, open: Vec<Open>) {
             around(facts, Span { start: at, end: at }, before.map_or(ScopeId::new(0), |i| ScopeId::new(starts[i].1)))
         });
         let (lexical, opened) = (Lexical::Free, None);
-        facts.uses.push(Use { name, span, scope, place, usage, lexical, opened, is_spaced, tentative: false });
+        facts.uses.push(Use { name, span, scope, place, usage, lexical, opened, is_spaced, is_alone: false, tentative: false });
     };
     for each in old.into_iter() {
         while let Some(before) = open.next_if(|open| open.span.start < each.span.start) {

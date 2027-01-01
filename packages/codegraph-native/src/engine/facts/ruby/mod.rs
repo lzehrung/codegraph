@@ -106,6 +106,9 @@ const OF_INSTANCES: [&str; 3] = ["instance_method", "method_defined?", "public_i
 const SENDING: [&str; 8] =
     ["__send__", "method", "public_method", "public_send", "respond_to?", "send", "try", "try!"];
 
+/// Those of them that only ask about the method.
+const ASKING: [&str; 3] = ["method", "public_method", "respond_to?"];
+
 /// Calls by which a method can run its block for another object.
 const HANDING_ON: [&str; 7] =
     ["class_eval", "class_exec", "define_method", "instance_eval", "instance_exec", "module_eval", "module_exec"];
@@ -171,6 +174,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         is_torn: root.is_error(),
         read: HashSet::new(),
         methods: HashMap::new(),
+        copies: HashMap::new(),
         is_loose: false,
         hands_on: false,
         hands_to: Vec::new(),
@@ -354,7 +358,9 @@ struct Ruby<'b, 's, 't> {
     /// The names with `::` that the file has read, each once for the module around it.
     read: HashSet<(TypePath, &'s str)>,
     /// The last definition of each method so far, by the path of the name.
-    methods: HashMap<TypePath, DeclId>,
+    methods: HashMap<TypePath, (DeclId, bool)>,
+    /// The uses that give a method a second name, by the path of the method.
+    copies: HashMap<TypePath, Vec<UseId>>,
     /// Whether the place stands in a module without a name.
     is_loose: bool,
     /// Whether the method around the place hands its block on to what nobody follows.
@@ -546,6 +552,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             self.unknown(node);
         } else {
             let name = self.called(node, self.around.asked, Usage::Call(Some(0)));
+            self.b.facts.uses[name].is_alone = true;
             if let Some(mode) = Mode::of(text).filter(|_| self.around.is_body && self.around.itself == Itself::Class) {
                 self.mode = mode;
                 if mode.is_function {
@@ -577,7 +584,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             self.can_run(self.b.facts.uses[call].name, "initialize");
         }
         // Whoever calls it under another name or by a symbol gives it keys as well.
-        if usage == Usage::Call(None) {
+        if matches!(usage, Usage::Call(None) | Usage::Named) {
             self.takes_any(call);
         }
         call
@@ -631,8 +638,10 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         let field = |name| node.child_by_field_name(name);
         let (receiver, method, arguments, block) = (field("receiver"), field("method"), field("arguments"), field("block"));
         let name = method.map_or("call", |method| self.b.text(method));
+        let mut is_alone = false;
         if let (None, Some(method), Some(arguments), None) = (receiver, method, arguments, block) {
-            if self.is_operand(method, arguments) {
+            is_alone = self.is_operand(method, arguments);
+            if is_alone && self.b.declaring_scope(self.b.text(method)).is_some() {
                 self.name_term(method, Place::Bare, Usage::Read);
                 self.children(arguments);
                 return Builder::unknown();
@@ -650,6 +659,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         }
         method.filter(|method| method.kind() == "super").into_iter().for_each(|method| self.calls_above(method));
         let called = method.filter(|method| method.kind() != "super").map(|method| self.called(method, of, Usage::Call(count)));
+        called.into_iter().for_each(|called| self.b.facts.uses[called].is_alone = is_alone);
         let hands_keys = |list: Node| parts(list).any(|each| matches!(each.kind(), "forward_argument" | "hash_splat_argument"));
         if arguments.is_some_and(hands_keys) {
             match called {
@@ -784,14 +794,14 @@ impl<'s, 't> Ruby<'_, 's, 't> {
                     self.takes_any(call);
                 }
                 _ if at == 0 && SENDING.contains(&word) => {
-                    self.called(each, of, Usage::Call(None));
+                    self.called(each, of, if ASKING.contains(&word) { Usage::Named } else { Usage::Call(None) });
                 }
                 _ if at == 0 && OF_INSTANCES.contains(&word) => {
                     let object = match self.b.facts.terms[of] {
                         Term::This { class, .. } => self.b.term(Term::This { class, instance: true }),
                         _ => self.kind_of(of),
                     };
-                    self.called(each, object, Usage::Call(None));
+                    self.called(each, object, Usage::Named);
                 }
                 // Which module has it, and whether those above count, the call says in ways that nobody follows.
                 _ if at == 0 && matches!(word, "const_defined?" | "const_get" | "const_source_location" | "remove_const") => {
@@ -808,7 +818,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
                 _ if CALLING_BACK.contains(&word) => {
                     let own = self.b.term(Term::This { class: self.around.class, instance: true });
                     let likely = self.one_of(&[own, Builder::unknown()]);
-                    self.called(each, likely, Usage::Call(None));
+                    self.called(each, likely, Usage::Named);
                 }
                 _ if matches!(word, "private_class_method" | "public_class_method") => {
                     self.names_method(each, true);
@@ -842,7 +852,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
     fn sets_mode(&mut self, symbol: Node, mode: Mode, is_of_class: bool) {
         let name = Name::new(self.b.text(symbol).trim_start_matches(':'));
         let container = if is_of_class { of_name(self.around.class) } else { self.around.class };
-        let Some(decl) = self.methods.get(&(path_of(container, name) | container & 1)).copied() else {
+        let Some((decl, _)) = self.methods.get(&(path_of(container, name) | container & 1)).copied() else {
             return if mode.is_function { self.may_make(symbol) };
         };
         let flags = &mut self.b.facts.decls[decl].flags;
@@ -948,13 +958,12 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         if name.kind() != "identifier" || self.b.source[arguments.byte_range()].starts_with('(') {
             return false;
         }
-        let is_sign = first_part(arguments).is_some_and(|first| match first.kind() {
+        first_part(arguments).is_some_and(|first| match first.kind() {
             "unary" => !self.b.text(first).starts_with(['!', '~']),
             "splat_argument" | "hash_splat_argument" | "block_argument" | "array" => true,
             "integer" | "float" => self.b.text(first).starts_with(['+', '-']),
             _ => false,
-        });
-        is_sign && self.b.declaring_scope(self.b.text(name)).is_some()
+        })
     }
 
     /// What `self` is in the block that a method gets. Most methods run it as the code around it, and some do not.

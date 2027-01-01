@@ -192,13 +192,19 @@ impl<'g> Resolver<'g> {
         }
         let mut all = self.reader.givers(ask.name).map(|(_, symbol)| symbol);
         let first = all.next()?;
-        let is_method = |item: Item| item.flags.has(Flags::METHOD);
+        // A second name or one with keywords says nothing of its value, and is mostly that of a library.
+        let is_method = |item: Item| item.flags.has(Flags::METHOD) && item.typing != Typing::Unknown;
         (all.all(|other| other == first) && self.item_of(first).is_some_and(is_method)).then_some(Resolution::Target(first))
     }
 
     fn ruby_of(&self, ask: &Ask, of: &Ty<'g>) -> Said {
         if let Some(id) = ask.id.filter(|id| self.ruby_is_super(*id)) {
             return self.ruby_super(id);
+        }
+        if let Some(Place::Member(of)) = ask.id.map(|id| self.facts.uses[id].place) {
+            if let Term::Item { index, count: 0, .. } = self.facts.terms[of] {
+                return self.ruby_copied(ask, DeclId::new(index as usize));
+            }
         }
         let is_constant = ask.usage.meaning(self.rules) == Meaning::TYPE;
         // Nothing around a place gives a method or a variable its meaning except `self`.
@@ -495,7 +501,7 @@ impl<'g> Resolver<'g> {
     }
 
     fn ruby_is_variable(&self, ask: &Ask) -> bool {
-        !matches!(ask.usage, Usage::Call(_))
+        !matches!(ask.usage, Usage::Call(_) | Usage::Named)
     }
 
     /// One of several things, and only a run says which.
@@ -535,7 +541,16 @@ impl<'g> Resolver<'g> {
 
     /// Whether a call makes an object, which leads to `initialize`. `alias build new` means the method of Ruby itself.
     fn ruby_asks_new(&self, ask: &Ask, key: ThingKey) -> bool {
-        key == key.of_name() && ask.usage != Usage::Call(None) && ask.name == Name::new("new")
+        key == key.of_name() && !matches!(ask.usage, Usage::Call(None) | Usage::Named) && ask.name == Name::new("new")
+    }
+
+    /// The method that `alias_method` has found, which a later one in the same file replaces. One in another file can have done
+    /// that before.
+    fn ruby_copied(&self, ask: &Ask, method: DeclId) -> Said {
+        let key = ThingKey::new(self.unit, self.file, self.facts.decls[method].container);
+        let all = self.reader.members(key, Meaning::VALUE, ask.name).found;
+        let found = self.declared(method);
+        if all.iter().any(|each| each.symbol.file != self.file) { Said::Perhaps(found) } else { Said::Here(found) }
     }
 
     fn ruby_is_super(&self, id: UseId) -> bool {

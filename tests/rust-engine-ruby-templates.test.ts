@@ -2,7 +2,16 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { buildProjectIndex, findReferences, type ProjectIndex } from "../src/index.js";
+import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
+import { compileTestPatterns, isTestFilePath } from "../src/impact/test-patterns.js";
+import {
+  buildProjectIndex,
+  buildProjectIndexIncremental,
+  findReferences,
+  symbolId,
+  type ProjectIndex,
+} from "../src/index.js";
+import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { createTempProjectRoot, createTempRootRegistry } from "./helpers/filesystem.js";
 import {
@@ -179,5 +188,59 @@ describe("files of another language with the name of a Ruby file", () => {
       await roots.cleanup();
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe("templates beside what nothing else tells apart", () => {
+  const roots = createTempRootRegistry();
+
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    await roots.cleanup();
+  });
+
+  it("are read again after an edit that keeps their size and time", async () => {
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    const probe: ProbeSites = {
+      uses: [],
+      declarations: [{ file: "plan.rb", line: 2, token: "title" }],
+      rename: true,
+    };
+    for (const cacheVerify of [false, true]) {
+      const root = await roots.create("cg-ruby-templates-same-size-");
+      const template = path.join(root, "show.erb");
+      const time = new Date("2026-01-01T00:00:00Z");
+      const says = async (text: string) => {
+        await writeFiles(root, { "show.erb": text });
+        await fsp.utimes(template, time, time);
+        closeDiskCacheDatabase(root);
+        clearMemoryCache();
+        const options = { cache: "disk", cacheStrict: false, cacheVerify, logLevel: "silent" } as const;
+        const index = await buildProjectIndexIncremental(root, options);
+        const answers = await probeAnswers(root, await snapshotOf(root, index), probe);
+        expect(answers).toEqual(await probeAnswers(root, await coldSnapshot(root), probe));
+        return answers.renames;
+      };
+      await writeFiles(root, { "plan.rb": "class Plan\n  def title = 1\n  def owner = 2\nend\n" });
+      expect(await says("<%= Plan.new.owner %>\n")).toMatchObject([{ safe: true }]);
+      expect(await says("<%= Plan.new.title %>\n")).toMatchObject([{ safe: false }]);
+    }
+  });
+
+  it("are no tests, although they stand among them", async () => {
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    const root = await roots.create("cg-ruby-templates-tests-");
+    await writeFiles(root, {
+      "src/api.ts": "export function publish() {}\n",
+      "tests/api.test.ts": "test('publish', () => {});\n",
+      "tests/fixtures/window.builder": "<interface/>\n",
+      "tests/fixtures/page.html.erb": "<%= 1 %>\n",
+    });
+    const snapshot = await coldSnapshot(root);
+    const [publish] = snapshot.index.byFile.get(fileIdentityKey(path.join(root, "src/api.ts")))!.locals;
+    const preview = await previewRenameInSnapshot(snapshot, { root, handle: symbolId(publish!), newName: "send" });
+    expect(preview.candidateTests.map(({ file }) => file)).toEqual(["tests/api.test.ts"]);
+    const isTest = (patterns: string[]) => isTestFilePath("tests/page.erb", compileTestPatterns(patterns));
+    expect([isTest([]), isTest(["\\.erb$"])]).toEqual([false, true]);
   });
 });

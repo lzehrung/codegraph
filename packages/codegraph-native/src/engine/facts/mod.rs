@@ -500,6 +500,8 @@ pub(crate) enum Usage {
     Write,
     /// Called with this many arguments; nothing when a spread hides the number.
     Call(Option<u16>),
+    /// Named by a word that says something of the function and does not run it: `private :size`.
+    Named,
     Construct(Option<u16>),
     /// A record literal constructs a value but names a type.
     Literal,
@@ -584,6 +586,8 @@ pub(crate) struct Use {
     pub opened: Option<ScopeId>,
     /// Whether a space, a tab or a quote stands directly before the token. Its first role says so.
     pub is_spaced: bool,
+    /// Whether nothing but the word stands there, so that a variable of the name would take its place.
+    pub is_alone: bool,
     /// The syntax is plausible but may be interpreted by an unread construct.
     pub tentative: bool,
 }

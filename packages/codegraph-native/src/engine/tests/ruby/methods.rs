@@ -460,3 +460,48 @@ Lid.open
         ("Lid.|open", "External"),
     ]);
 }
+
+#[test]
+fn a_second_name_is_that_of_the_method_from_before() {
+    let main = "class Mail
+  def deliver = 1
+  alias_method :original, :deliver
+  alias second deliver
+  def deliver = original
+  alias_method :last, :deliver
+end
+Mail.new.original
+";
+    let before = "main.rb:2:7 deliver";
+    let forms = [("original, :|deliver", before), ("second |deliver", before), ("last, :|deliver", "main.rb:5:7 deliver")];
+    check(&[], main, &forms);
+    // Another file can have replaced it by then.
+    let other = ("other.rb", "class Mail; def deliver = 3; end\n");
+    check(&[other], main, &[("original, :|deliver", "one of main.rb:2:7 deliver")]);
+    // The one that is copied comes from a gem, from above or from another file, and only the later one is here.
+    let later = "class Mail < Base\n  alias_method :original, :deliver\n  def deliver = original\nend\n";
+    check(&[], later, &[("original, :|deliver", "Unresolved(UnknownReceiver)")]);
+    let list = used(&[("main.rb", later)], "main.rb", "def |deliver");
+    assert!(list.iter().any(|each| each.contains("main.rb:2:28")), "{list:?}");
+}
+
+/// Who declares the name decides which classes below are looked at, however it gets there.
+#[test]
+fn a_class_below_can_get_the_method_in_many_ways() {
+    let base = "class Base\n  def go = size\n  def size = 1\nend\nmodule Kit; def size = 2; end\n";
+    let both = |line: u32, column: u32| format!("one of main.rb:3:7 size + main.rb:{line}:{column} size");
+    let forms = [
+        ("class Low < Base; def size = 3; end", both(6, 23)),
+        ("class Low < Base; attr_reader :size; end", both(6, 32)),
+        ("class Low < Base; include Kit; end", both(5, 17)),
+        ("module Mid; include Kit; end\nclass Low < Base; include Mid; end", both(5, 17)),
+        ("class Low < Base; include(Module.new { def size = 3 }); end", both(6, 44)),
+        // It comes after the class, or belongs to another one.
+        ("class Base; include Kit; end", "main.rb:3:7 size".into()),
+        ("class Top; include Kit; end\nclass Lid; def size = 4; end\nclass Low < Base; def self.size = 5; end", "main.rb:3:7 size".into()),
+    ];
+    for (more, expected) in &forms {
+        let main = format!("{base}{more}\n");
+        assert_eq!(ask(&Fixture::new(&[("main.rb", &main)]).now(), "main.rb", &main, "go = |size").join(" and "), *expected, "{more}");
+    }
+}

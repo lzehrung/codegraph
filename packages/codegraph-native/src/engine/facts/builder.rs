@@ -424,7 +424,10 @@ impl<'s> Builder<'s> {
     /// Takes note of a later write of a variable, which a reader is shown for the uses behind it.
     pub(crate) fn write_again(&mut self, decl: DeclId, node: Node, flags: Properties) {
         let span = self.spelled_range(node);
-        let assignment = node.parent().filter(|parent| parent.child_by_field_name("left") == Some(node));
+        // `first, second = second, first` reads both before it writes either.
+        let is_list = |around: &Node| around.kind().ends_with("assignment_list") || matches!(around.kind(), "destructured_left_assignment" | "rest_assignment");
+        let target = std::iter::successors(Some(node), |part| part.parent().filter(is_list)).last();
+        let assignment = target.and_then(|target| target.parent().filter(|parent| parent.child_by_field_name("left") == Some(target)));
         let visible_from = assignment.map_or(span.start, |parent| self.span(parent).end);
         let again = Decl { doc: None, span, visible_from, flags, narrows: Some(decl), ..self.facts.decls[decl] };
         self.facts.decls.push(again);
@@ -543,7 +546,7 @@ impl<'s> Builder<'s> {
             self.flow.read(span.start, self.facts.name(name), scope, &self.facts);
         }
         self.facts.uses.push(Use {
-            name, span, scope, place, usage, lexical, opened, is_spaced: false, tentative: false,
+            name, span, scope, place, usage, lexical, opened, is_spaced: false, is_alone: false, tentative: false,
         })
     }
 

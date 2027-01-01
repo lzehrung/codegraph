@@ -23,6 +23,7 @@ export const RUBY_DEF: LanguageDefinition = {
     callablePattern: /^[_\p{ID_Start}][_\p{ID_Continue}]*[?!]?$/u,
     reservedNames:
       /^(?:__ENCODING__|__FILE__|__LINE__|BEGIN|END|alias|and|begin|break|case|class|def|defined\?|do|else|elsif|end|ensure|false|for|if|in|module|next|nil|not|or|redo|rescue|retry|return|self|super|then|true|undef|unless|until|when|while|yield)$/,
+    hasBareCalls: true,
     fixedCallableNames:
       /^\.?(?:initialize(?:_copy|_dup|_clone)?|inherited|included|extended|prepended|method_added|method_removed|const_missing|method_missing|respond_to_missing\?|to_s|to_str|to_proc|inspect|==|hash|eql\?|<=>|each|coerce)$/,
     // Minitest requires `test_`; test-unit also recognizes `test` followed by another character.

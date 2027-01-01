@@ -162,3 +162,46 @@ fn a_comment_documents_what_stands_below_it() {
     let expected = [&[("Box", Some("About it"))], &methods[..]].concat();
     assert_eq!(docs, expected);
 }
+
+/// The edges that stand for a name in a function: where from, what to and how.
+fn steps(main: &str) -> Vec<String> {
+    let now = Fixture::new(&[("main.rb", main)]).now();
+    let graph = graph(&now, now.listed(), Extent::All, 1);
+    let name = |at: Declared| now.facts(at.file).unwrap().text(at.get(&now).unwrap().name).to_string();
+    let edges = graph.edges.iter().filter(|edge| edge.label != EdgeLabel::MemberOf);
+    let mut found: Vec<_> = edges.map(|edge| format!("{} {:?} {}", name(edge.from), edge.label, name(edge.to))).collect();
+    found.extend(graph.outer_calls.iter().map(|call| format!("outside {}", name(call.to))));
+    found
+}
+
+#[test]
+fn a_word_that_names_a_method_does_not_run_it() {
+    let class = |body: &str| format!("class Price\n  def amount = 1\n  {body}\nend\n");
+    for body in ["private :amount", "module_function :amount", "alias_method :total, :amount", "alias total amount", "before_action :amount"] {
+        assert_eq!(steps(&class(body)), Vec::<String>::new(), "{body}");
+    }
+    for word in ["respond_to?", "method", "public_method"] {
+        assert_eq!(steps(&class(&format!("def check = {word}(:amount)"))), ["check Uses amount"], "{word}");
+    }
+    for word in ["send", "public_send"] {
+        assert_eq!(steps(&class(&format!("def check = {word}(:amount)"))), ["check Calls amount"], "{word}");
+    }
+}
+
+#[test]
+fn a_method_that_hands_calls_on_makes_the_call() {
+    let main = |words: &str| format!("class Box; def size = 1; end\nclass Lid\n  def box = Box.new\n  {words}\nend\n");
+    let made = |words: &str| steps(&main(words)).into_iter().filter(|step| step.ends_with(" size")).collect::<Vec<_>>();
+    assert_eq!(made("delegate :size, to: :box"), ["size Calls size"]);
+    assert_eq!(made("delegate :size, to: :box, prefix: true"), ["box_size Calls size"]);
+    assert_eq!(made("def_delegator :box, :size, :wide"), ["wide Calls size"]);
+}
+
+#[test]
+fn a_prefix_is_a_part_of_the_name_that_others_see() {
+    let main = "class Contact\n  delegate :phone, to: :office, prefix: true\n  delegate :phone, to: :home, prefix: :own\nend\n";
+    let now = Fixture::new(&[("main.rb", main)]).now();
+    let facts = now.facts(file_id(&now, "main.rb")).unwrap();
+    let names: Vec<_> = facts.decls.iter().map(|(_, decl)| facts.text(decl.name)).collect();
+    assert_eq!(names, ["Contact", "office_phone", "own_phone"]);
+}

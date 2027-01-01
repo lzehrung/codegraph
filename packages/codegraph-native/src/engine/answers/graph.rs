@@ -157,7 +157,9 @@ impl<'g> FileGraph<'g> {
             let is_type_here = policy == MemberEdges::InlineUnits && each.usage == Usage::Type;
             let is_every = policy == MemberEdges::Every;
             let is_shown = is_every && matches!(resolved, Resolution::Target(_)) && !matches!(each.place, Place::Declaration(_) | Place::Hint(_));
-            if is_from_here && !is_type_here && !is_shown && !chained && !is_call && !targets().next().is_some_and(is_alias) {
+            // A word such as `method(:size)` names the function and does not run it.
+            let is_named = each.usage == Usage::Named;
+            if is_from_here && !is_named && !is_type_here && !is_shown && !chained && !is_call && !targets().next().is_some_and(is_alias) {
                 continue;
             }
             // A pattern names a case of a type like a type: `Kind::Pair { id }`.
@@ -166,7 +168,7 @@ impl<'g> FileGraph<'g> {
             };
             for target in targets() {
                 let is_read = attribute && (each.usage == Usage::Read || is_every) || is_case(&target);
-                let member_access = chained || is_read && (target.file != self.file || is_every);
+                let member_access = chained || is_named || is_read && (target.file != self.file || is_every);
                 self.usage(facts, results, id, target, member_access);
             }
             let is_wanted = self.extent == Extent::All && each.place == Place::Bare;

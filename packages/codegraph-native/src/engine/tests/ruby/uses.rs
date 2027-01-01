@@ -80,6 +80,13 @@ fn of_several_writes_the_nearest_one_is_shown() {
     let own = Fixture::new(&[("own.rb", "def go(size)\n  size = size + 1\nend\n")]).now();
     let Answer::Found(before, ..) = definition(&own, FileId(0), 2, 10) else { panic!("no answer") };
     assert_eq!(own.facts(FileId(0)).unwrap().decls[before.decl].span.start, 7);
+    // So are all values of a list, before the first variable has its own.
+    let swap = Fixture::new(&[("swap.rb", "def go(first, second)\n  first, (second, *) = second, first\n  first\nend\n")]).now();
+    let start = |line, column| match definition(&swap, FileId(0), line, column) {
+        Answer::Found(to, ..) => swap.facts(FileId(0)).unwrap().decls[to.decl].span.start,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!([start(2, 24), start(2, 32), start(2, 3), start(2, 11), start(3, 3)], [14, 7, 24, 32, 24]);
     // Another method says nothing about the order.
     assert_eq!([shown(5, 9), shown(8, 3), shown(9, 3), shown(10, 3)], [8, 8, 9, 9]);
     // Whichever is asked for, the list is that of the variable.
@@ -358,6 +365,17 @@ fn a_constant_of_self_is_a_use_of_every_class_below() {
     let base = |more: &str| format!("class Root; SIZE = 2; def self.size = {more}SIZE; end\nclass Leaf < Root; |SIZE = 3; end\n");
     assert!(is_open(&listed(&base("self::"), "")));
     assert!(!is_open(&listed(&base(""), "")));
+}
+
+#[test]
+fn a_variable_only_takes_the_place_of_a_word_alone() {
+    let class = |call: &str| format!("class Page\n  def |title = 1\n  def show(label) = {call}\nend\n");
+    for call in ["self.title", "Page.new.title", "title()", "title(1)"] {
+        assert!(is_safe(&class(call), "label"), "{call}");
+    }
+    for call in ["title", "title -1", "[label, title]"] {
+        assert!(!is_safe(&class(call), "label"), "{call}");
+    }
 }
 
 #[test]

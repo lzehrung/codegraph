@@ -244,13 +244,13 @@ impl Ruby<'_, '_, '_> {
             if part.kind() == "global_variable" || !is_known && is_new {
                 self.unknown(part);
             } else if !is_known {
-                self.called(part, Builder::unknown(), Usage::Call(None));
+                self.called(part, Builder::unknown(), Usage::Named);
             } else if is_new {
                 let (token, name) = self.method_name(part);
                 let second = self.define(token, name, false, is_plain(node));
                 self.b.facts.decls[second].flags |= marks::SECOND;
             } else {
-                self.names_method(part, self.around.is_meta);
+                self.copies_method(part);
             }
         }
     }

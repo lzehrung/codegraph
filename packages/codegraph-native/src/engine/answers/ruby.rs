@@ -215,6 +215,9 @@ fn hiding(generation: &Generation, target: Declared, sites: &[Site], name: Name)
     }
     let is_hidden = |site: &&Site| {
         let Some(facts) = generation.facts(site.file) else { return true };
+        if !facts.uses[site.at].is_alone {
+            return false;
+        }
         let mut variables = facts.decls.iter().filter(|(_, other)| other.flags.has(Flags::LOCAL) && facts.name(other.name) == name);
         variables.any(|(_, other)| is_in(facts, other.scope, site.at))
     };
