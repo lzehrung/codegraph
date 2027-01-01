@@ -27,7 +27,7 @@ fn a_header_and_its_sources_change_together() {
     let main = "#include \"kit.h\"\nint use(Base& base) { Box box(1); return base.fill(2) + box.fill(3); }\n";
     let files = [("kit.h", KIT), ("kit.cpp", body), ("main.cpp", main)];
     assert_eq!(renamed(&files, "kit.h", "int |width", "height"), "kit.cpp:6:33 width, + kit.cpp:2:5 width");
-    let uses = "main.cpp:2:49 fill, main.cpp:2:63 fill";
+    let uses = "main.cpp:2:47 fill, main.cpp:2:61 fill";
     assert_eq!(renamed(&files, "kit.h", "virtual int |fill", "pour"), format!("{uses}, + kit.cpp:6:11 fill, + kit.h:2:60 fill, + kit.cpp:5:10 fill"));
     let class = "kit.h:2:49 Box, kit.cpp:3:1 Box, kit.cpp:4:1 Box, kit.cpp:4:7 Box, kit.cpp:5:5 Box, main.cpp:2:24 Box";
     assert_eq!(renamed(&files, "kit.h", "class |Box", "Lid"), format!("{class}, + kit.h:2:35 Box, + kit.cpp:3:6 Box"));
