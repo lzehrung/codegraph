@@ -201,6 +201,12 @@ const renameExportIndexCache = new WeakMap<ProjectIndex, ReadonlyMap<string, rea
 const strictUtf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 function incompleteReferenceCoverageReason(coverage: ReferenceCoverage): string | undefined {
   if (coverage.state === "complete") return undefined;
+  if (coverage.reasons?.includes("untracked_selector_uses")) {
+    return (
+      "HTML, templates, and scripts can use this class or ID, and Codegraph does not check those uses. " +
+      "Search those files and CSS Modules composition rules by hand."
+    );
+  }
   const reasons = (coverage.reasons ?? []).filter((reason) => reason !== "truncated");
   if (coverage.reasons?.length && !reasons.length) return undefined;
   return reasons.length ? `Reference coverage is partial (${reasons.join(", ")}).` : "Reference coverage is partial.";

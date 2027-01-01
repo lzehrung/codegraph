@@ -31,7 +31,7 @@ The tests/languages run also executed 123 tests in cross-language files that are
 | reStructuredText | passing | 4     | `tests/languages/rst.test.ts`        |
 | Ruby             | passing | 52    | `tests/languages/ruby.test.ts`       |
 | Rust             | passing | 107   | `tests/languages/rust.test.ts`       |
-| SCSS             | passing | 148   | `tests/languages/scss.test.ts`       |
+| SCSS             | passing | 149   | `tests/languages/scss.test.ts`       |
 | SQL              | passing | 89    | `tests/languages/sql.test.ts`        |
 | Svelte           | passing | 14    | `tests/languages/svelte.test.ts`     |
 | Swift            | passing | 42    | `tests/languages/swift.test.ts`      |
