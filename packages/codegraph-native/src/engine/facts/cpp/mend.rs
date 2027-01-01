@@ -48,8 +48,6 @@ fn token_of(kind: &str, text: &str, is_directive: bool) -> Token {
         "const" | "final" | "noexcept" | "override" | "volatile" => Const,
         "auto" | "long" | "short" | "signed" | "unsigned" => Plain,
         _ if kind == "primitive_type" => Plain,
-        // A word in a text is no name: `KIT_TRACE(row, "ok")`.
-        _ if kind.ends_with("_content") => Sign(b'"'),
         _ if FRONTS.split_whitespace().any(|word| word == text) => Front,
         _ if FLOW.split_whitespace().any(|word| word == text) => Sign(0),
         _ if !text.starts_with(|each: char| each.is_alphabetic() || each == '_') => Sign(text.as_bytes()[0]),
@@ -167,8 +165,9 @@ impl Mender<'_> {
 
     /// Takes out the tokens from one to another.
     fn blank(&mut self, from: usize, to: usize) {
-        let taken = &self.tokens[from..=to];
-        self.names.extend(taken.iter().filter(|each| matches!(each.token, Loud | Quiet)).map(|each| each.range.clone()));
+        let taken = (from..=to).filter(|at| matches!(self.tokens[*at].token, Loud | Quiet) && !self.is_text(*at));
+        let names: Vec<_> = taken.map(|at| self.tokens[at].range.clone()).collect();
+        self.names.extend(names);
         let range = self.tokens[from].range.start..self.tokens[to].range.end;
         self.mended[range].iter_mut().filter(|each| !each.is_ascii_control()).for_each(|each| *each = b' ');
         (self.skipped, self.is_changed) = (to + 1, true);
@@ -241,10 +240,15 @@ impl Mender<'_> {
         is_first && can_follow && behind.line > own.line && own.next > own.range.end
     }
 
+    /// Whether a word is what a text says: `KIT_TRACE(row, "ok")`.
+    fn is_text(&self, at: usize) -> bool {
+        [at - 1, at + 1].iter().all(|beside| self.tokens[*beside].token == Sign(b'"'))
+    }
+
     /// Whether these are no arguments that code can have: `KIT_PRAGMA(diagnostic ignored "-Wall")`.
     fn is_pragma(&self, from: usize, to: usize) -> bool {
         let is_odd = |at: usize| match self.tokens[at].token {
-            Quiet => self.tokens[at + 1].token == Sign(b'"'),
+            Quiet => self.tokens[at + 1].token == Sign(b'"') && !self.is_text(at),
             Sign(b':') => self.text_of(at) == ":",
             _ => false,
         };

@@ -282,3 +282,13 @@ fn a_class_that_is_only_announced_has_its_uses() {
         assert_eq!(listed(&files, path, quote), used, "{path}");
     }
 }
+
+#[test]
+fn another_name_beside_an_opened_namespace_leaves_a_doubt() {
+    let kit = "namespace kit { class Row { }; class Far { }; }\ntypedef kit::Row Row;\n";
+    let main = "#include \"kit.hpp\"\nusing namespace kit;\nint use(Row *by, Far *far);\n";
+    let used = |quote| listed(&[("kit.hpp", kit), ("main.cpp", main)], "kit.hpp", quote);
+    assert!(used("class |Row").contains("main.cpp:3:9 Row"), "{}", used("class |Row"));
+    assert!(used("class |Row").contains("OpenUse"), "{}", used("class |Row"));
+    assert_eq!(used("class |Far"), "main.cpp:3:18 Far");
+}

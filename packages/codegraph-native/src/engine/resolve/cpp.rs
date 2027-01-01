@@ -335,7 +335,8 @@ impl<'g> Resolver<'g> {
         if own != Said::No {
             let is_call = matches!(ask.usage, Usage::Call(_)) && matches!(own, Said::Here(_) | Said::Perhaps(_));
             let (more, is_open) = if is_call { self.cpp_more(ask, key, class) } else { (Vec::new(), false) };
-            return match if more.is_empty() { own } else { self.cpp_level(ask, key, class, &more) } {
+            let all = if more.is_empty() { self.cpp_beside_opened(ask, key, class, own) } else { self.cpp_level(ask, key, class, &more) };
+            return match all {
                 Said::Here(found) if is_open => Said::Perhaps(found),
                 said => said,
             };
@@ -379,6 +380,22 @@ impl<'g> Resolver<'g> {
             Said::No if sources.is_outside => Said::Outside(None),
             _ => above,
         }
+    }
+
+    /// What a namespace has itself, with what a `using namespace` in it opens. Neither hides the other, so both are one
+    /// thing: `typedef kit::Row Row;` behind `using namespace kit;`.
+    fn cpp_beside_opened(&self, ask: &Ask, key: ThingKey, class: Option<Symbol>, own: Said) -> Said {
+        let (Said::Here(found), None, false) = (own, class, self.reader.is_trusting) else { return own };
+        let sources = self.cpp_sources(ask, key);
+        let opened = sources.spaces.iter().filter(|(space, start)| *space != key && self.is_open_at(ask, *start));
+        let others = opened.filter_map(|(space, _)| if let Said::Here(other) = self.cpp_own(ask, *space, None, &[]) { Some(other) } else { None });
+        let others: Vec<_> = others.filter(|other| *other != found).collect();
+        if others.is_empty() {
+            return own;
+        }
+        let targets = self.parted(std::iter::once(found).chain(others).map(|each| self.as_shared(each))).0;
+        let rest = Some(Resolution::Ambiguous(Reason::SeveralMembers));
+        Said::Here(Resolution::OneOf(self.set(Set { targets: targets.into(), rest, is_one: false })))
     }
 
     /// The class or enum that a function declares before a `struct Row` in it.
