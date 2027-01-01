@@ -302,6 +302,16 @@ const JUDGES = {
     prepare: "",
     command: ["ruby", "judge.rb"],
   },
+  php: {
+    title: "PHP",
+    image: "codegraph-php-judge:8.3.38",
+    release: "codegraph-php-release:3.19.1",
+    sources: ["judge", "census", "model", "runner", "loader", "observe", "stan", "renames"].map(
+      (name) => `${name}.php`,
+    ),
+    prepare: "",
+    command: ["php", "-d", "memory_limit=1024M", "-d", "display_errors=stderr", "judge.php"],
+  },
   sql: {
     title: "SQL",
     image: "codegraph-sql-judge:17.12",
@@ -393,6 +403,8 @@ export const compileCppJudge = (input, judge, options) => runJudged("cpp", input
 export const scoreCppRelease = (input, judge, options) => runJudged("cpp", input, judge, { ...options, score: true });
 export const runRubyJudge = (input, judge, options) => runJudged("ruby", input, judge, options);
 export const scoreRubyRelease = (input, judge, options) => runJudged("ruby", input, judge, { ...options, score: true });
+export const runPhpJudge = (input, judge, options) => runJudged("php", input, judge, options);
+export const scorePhpRelease = (input, judge, options) => runJudged("php", input, judge, { ...options, score: true });
 export const runSqlJudge = (input, judge, options) => runJudged("sql", input, judge, options);
 export const scoreSqlRelease = (input, judge, options) => runJudged("sql", input, judge, { ...options, score: true });
 export const runScssJudge = (input, judge, options) => runJudged("scss", input, judge, options);
