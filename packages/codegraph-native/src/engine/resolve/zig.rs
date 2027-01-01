@@ -7,7 +7,7 @@ use crate::engine::facts::flags::zig as marks;
 use crate::engine::facts::{of_name, Family, Part, ROOT_PATH};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
-use crate::engine::tables::{directory_of, join};
+use crate::engine::tables::{directory_of, join, Standing};
 
 type Observations = HashedMap<ThingKey, (FileId, UseId)>;
 
@@ -97,9 +97,17 @@ impl<'g> Resolver<'g> {
             return ImportTarget::Outside;
         }
         let folder = directory_of(self.reader.path_of(file)).unwrap_or_default();
-        match self.reader.file_at(&join(folder, from)) {
-            Some((target, Some(_))) => ImportTarget::File(target),
-            _ => ImportTarget::Missing,
+        let path = join(folder, from);
+        match self.reader.standing(&path) {
+            Some(Standing::File(target, Some(_))) => ImportTarget::File(target),
+            Some(Standing::File(target, None) | Standing::Closed(target)) => {
+                self.reached.borrow_mut().push(target);
+                ImportTarget::File(target)
+            }
+            None => {
+                self.sought.borrow_mut().push((path.into(), "".into(), 0));
+                ImportTarget::Missing
+            }
         }
     }
 

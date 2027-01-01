@@ -140,8 +140,11 @@ impl<'g> FileGraph<'g> {
             };
             let targets = || Declared::all(self.generation, self.file, results, id);
             // An alias stands for something else, mostly from another file.
-            let is_alias =
-                |target: Declared| target.file == self.file && facts.stands_for(&facts.decls[target.decl]).is_some();
+            let is_alias = |target: Declared| {
+                if target.file != self.file { return false; }
+                let decl = &facts.decls[target.decl];
+                facts.stands_for(decl).is_some() || each.usage == Usage::Read && facts.has_decl_role(decl, DeclRole::CallAlias)
+            };
             let policy = facts.rules().member_edges;
             let attribute = matches!(policy, MemberEdges::Accesses | MemberEdges::InlineUnits | MemberEdges::Every)
                 && matches!(each.usage, Usage::Read | Usage::Write)
@@ -270,7 +273,7 @@ impl<'g> FileGraph<'g> {
                     facts.scopes[decl.scope].decl.filter(|_| facts.scopes[decl.scope].kind == ScopeKind::Type)?;
                 return Some(Declared { decl: around, ..*at });
             }
-            if matches!(usage, Usage::Call(_) | Usage::Literal) && facts.has_decl_role(decl, DeclRole::CallAlias) {
+            if matches!(usage, Usage::Call(_) | Usage::Literal | Usage::Read) && facts.has_decl_role(decl, DeclRole::CallAlias) {
                 let Typing::Value(term) = decl.typing else { return None };
                 let results = self.generation.results(at.file)?;
                 let mut targets = Declared::all(self.generation, at.file, results, name_in(facts, term)?);
@@ -278,7 +281,16 @@ impl<'g> FileGraph<'g> {
             }
             named_by(self.generation, *at)
         };
-        std::iter::successors(Some(target), next).take(16).last().unwrap_or(target)
+        let reached = std::iter::successors(Some(target), next).take(16).last().unwrap_or(target);
+        // Immutable aliases keep their own identity unless the value read is a type.
+        if usage == Usage::Read && reached != target && reached.get(self.generation).is_none_or(|d| !is_type(d.kind)) {
+            if let Some(facts) = self.generation.facts(target.file) {
+                if facts.has_decl_role(&facts.decls[target.decl], DeclRole::CallAlias) {
+                    return target;
+                }
+            }
+        }
+        reached
     }
 
     /// What a property only repeats that a module publishes. `module.exports = { run: go }` hands out the function `go`,
@@ -359,7 +371,8 @@ impl<'g> FileGraph<'g> {
         // inline module can be consumed from another module of the same file. There a bare name of another file always came
         // through an import, also through one of all names.
         let is_brought = facts.rules().member_edges == MemberEdges::InlineUnits || Through::of(facts, results, id).is_some();
-        let is_alias = each.place == Place::Bare && is_brought;
+        let through_type = is_type(decl.kind) && facts.has_decl_role(named, DeclRole::CallAlias);
+        let is_alias = each.place == Place::Bare && (is_brought || through_type);
         // Where files share their names, nobody writes where a type comes from.
         let shared = is_type(decl.kind)
             || decl.kind == DeclKind::Variable && decl.flags.has(Flags::MEMBER) && decl.flags.has(Flags::EXPORTED);

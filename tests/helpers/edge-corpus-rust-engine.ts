@@ -301,9 +301,4 @@ export const RUST_ENGINE_MARKERS: Readonly<Record<string, readonly string[]>> = 
     "zig/parameter-recovery/main.zig:3 @coverage recoveryInput: expected partial, observed complete",
     "zig/parameter-recovery/main.zig:3 @rename recoveryInput: expected unsafe, observed safe",
   ],
-  "The name in error{tag} is unaccounted for. Zig offers only a likely target for the later read, not a rename.": [
-    "zig/parameters/main.zig:51 @coverage tag: expected complete, observed partial",
-    "zig/parameters/main.zig:60 @ref tag: expected a reference, observed none",
-    "zig/parameters/main.zig:60 @rename tag: expected safe, observed unsafe",
-  ],
 };

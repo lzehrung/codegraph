@@ -165,7 +165,12 @@ impl<'s> Lowering<'s> for Zig<'_, 's> {
             | "for_statement" | "for_expression" | "while_statement" | "while_expression" | "switch_case" => {
                 return self.arms(node, None);
             }
-            "error_type" | "error_set_declaration" | "string" | "multiline_string" | "builtin_type" => {}
+            "error_type" | "error_set_declaration" => {
+                for error in parts(node).filter(|part| part.kind() == "identifier") {
+                    self.b.add_use(error, Place::Excluded(Exclusion::Description), Usage::Read);
+                }
+            }
+            "string" | "multiline_string" | "builtin_type" => {}
             _ => self.children(node),
         }
         Builder::unknown()
@@ -755,7 +760,8 @@ impl Zig<'_, '_> {
                     // Unlike a function-wide jump label, this is a navigable local. Only a jump
                     // can reach its scope, so the ordinary value in `break :x x` stays visible.
                     let scope = self.b.open(ScopeKind::Block, self.b.span(node));
-                    let label = self.b.declare_in(word, DeclKind::Variable, Flags::UNLISTED, scope, self.b.container());
+                    let flags = Flags::LOCAL | Flags::OUTLINE_HIDDEN | marks::LABEL;
+                    let label = self.b.declare_in(word, DeclKind::Variable, flags, scope, self.b.container());
                     self.labels.push((label, ty));
                 }
             } else {

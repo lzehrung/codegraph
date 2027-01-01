@@ -18,8 +18,8 @@ pub(crate) fn unlisted(generation: &Generation, target: Declared) -> Option<Doub
     let mentions = generation.mentions();
     if public {
         // A source we could not follow can refer back to any public name.
-        let missing = About::Misses(facts.language.family());
-        if let Some(file) = mentions.of([missing]).first() {
+        let family = facts.language.family();
+        if let Some(file) = mentions.of([About::Misses(family), About::Reaches(family)]).first() {
             return Some(Doubt { kind: DoubtKind::UnresolvedImport, file: *file, at: None });
         }
     }
@@ -59,6 +59,9 @@ fn fixed(decl: &Decl, name: &str) -> bool {
 }
 
 pub(crate) fn unproven(facts: &FileFacts, decl: &Decl) -> Option<DoubtKind> {
+    if marks::label(decl.flags) {
+        return Some(DoubtKind::Label);
+    }
     (marks::abi(decl.flags) || fixed(decl, facts.text(decl.name))).then_some(DoubtKind::Fixed)
 }
 

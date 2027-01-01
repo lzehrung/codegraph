@@ -13,7 +13,9 @@ pub(super) static RULES: Rules = Rules {
     }),
     kinds: &[
         // Ordinary text never binds a name. Reflective builtins account for their own keys.
-        (Kind::NO_NAME, &["builtin_type", "integer", "float", "boolean", "character", "multiline_string", "string_content"]),
+        (Kind::NO_NAME, &[
+            "builtin_type", "integer", "float", "boolean", "character", "character_content", "multiline_string", "string_content",
+        ]),
         // A quoted identifier is one token, not a string plus a second name inside it.
         (Kind::STRING, &["identifier"]),
         (Kind::OF_PARENT, &["identifier"]),
@@ -26,6 +28,7 @@ pub(super) static RULES: Rules = Rules {
         name
     }),
     import_target: |resolver, _, from| resolver.zig_import(from),
+    files_behind: |path, _, _| vec![path.to_string()],
     exported: Some(|resolver, id| resolver.zig_export(id)),
     loaded: |resolver, at, import| resolver.zig_loaded(at, import),
     has: |resolver, ask, of| resolver.zig_has(ask, of),

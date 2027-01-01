@@ -83,6 +83,12 @@ pub(crate) struct SourceFile {
 }
 
 impl SourceFile {
+    /// The same leads must be checked when carrying a mentions index over as when making it.
+    fn needs_leads(facts: &FileFacts) -> bool {
+        let rules = facts.rules();
+        rules.renames_imports || rules.takes_text || facts.imports.len() != 0
+    }
+
     /// About how many bytes a generation holds for the file when everything was asked: facts, rows and results.
     /// Measured on projects of 460 to 10,000 files.
     fn weight(&self) -> usize {
@@ -503,7 +509,7 @@ impl Generation {
                 continue;
             }
             let has_leads =
-                |facts: &FileFacts| !facts.rules().renames_imports || is_kept(&self.imports, &next.imports, index);
+                |facts: &FileFacts| !SourceFile::needs_leads(facts) || is_kept(&self.imports, &next.imports, index);
             let is_same = file.has_facts_of(old)
                 && old.is_some_and(|old| old.is_utf8 == file.is_utf8)
                 && file.facts.as_ref().is_some_and(|facts| has_leads(facts));
@@ -517,8 +523,7 @@ impl Generation {
     /// What decides about a file in [`Self::mentions`], or nothing for one that this engine does not read.
     fn source(&self, id: FileId) -> Option<Source> {
         let SourceFile { language, facts, said, is_utf8, .. } = self.files.get(id.index())?;
-        let has_clauses = facts.as_ref().map(|facts| facts.rules());
-        let has_clauses = has_clauses.is_some_and(|rules| rules.renames_imports || rules.takes_text);
+        let has_clauses = facts.as_deref().is_some_and(SourceFile::needs_leads);
         let leads = if has_clauses { self.imports(id).cloned() } else { None };
         let (facts, said) = (facts.clone(), said.clone());
         Some(Source { family: (*language)?.family(), facts, said, leads, is_utf8: *is_utf8 })

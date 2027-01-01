@@ -6,4 +6,5 @@ own_flags! {
     TYPE_VALUE = 3 => type_value,
     SOURCE = 4 => source,
     RECEIVER = 5 => receiver,
+    LABEL = 6 => label,
 }
