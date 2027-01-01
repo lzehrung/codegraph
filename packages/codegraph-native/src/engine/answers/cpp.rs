@@ -42,6 +42,11 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
     // Behind something that the parser could not read, nothing is sure to stand where it seems to.
     let is_lost = |facts: &FileFacts, decl: &Decl| facts.errors.iter().any(|error| error.start < decl.span.start);
     let (is_own_lost, mut homes, mut strays) = (is_lost(facts, own), HashSet::new(), Vec::new());
+    // The grammar can take the head of a function for a variable: `Row Box::fill(Shelf<Shelf<Row>> *by) {}`.
+    let is_misread = |each: &Decl| {
+        let is_apart = marks::outside(each.flags) || marks::outside(own.flags);
+        is_apart && each.container == own.container && [each, own].iter().all(|each| matches!(each.kind, DeclKind::Function | DeclKind::Variable))
+    };
     let mut all: Vec<(Declared, &Decl)> = Vec::new();
     for file in files.iter().copied().filter(|file| !is_macro || *file == target.file) {
         let Some(facts) = generation.facts(file) else { continue };
@@ -69,7 +74,7 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
             }
             if is_it(&(decl, each)) {
                 all.push((at, each));
-            } else if each.kind == own.kind && !each.flags.has(Flags::LOCAL) && !is_macro {
+            } else if (each.kind == own.kind || is_misread(each)) && !each.flags.has(Flags::LOCAL) && !is_macro {
                 strays.push((at, each, is_own_lost || is_lost(facts, each)));
             }
             if !marks::outside(each.flags) {

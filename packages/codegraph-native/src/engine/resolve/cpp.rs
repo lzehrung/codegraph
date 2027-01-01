@@ -650,8 +650,10 @@ impl<'g> Resolver<'g> {
         if is_tag && found.iter().any(|each| !each.flags.has(Flags::ALIAS)) {
             found.retain(|each| !each.flags.has(Flags::ALIAS));
         }
-        // `typedef struct row { } row;`, but not one of another arm of an `#if`, which only C++ code can have.
-        if found.iter().any(|each| each.flags.has(Flags::ALIAS) && (is_c || !marks::chosen(each.flags))) {
+        // `typedef struct row { } row;`, but not one of another arm of an `#if`, which only C++ code can have, and not one
+        // that the file does not see.
+        let is_near = |each: &Found| (is_c || !marks::chosen(each.flags)) && self.cpp_sees(each.symbol.file);
+        if found.iter().any(|each| each.flags.has(Flags::ALIAS) && is_near(each)) {
             found.retain(|each| each.flags.has(Flags::ALIAS) || !is_type(each.kind));
         }
         // What a module does not export, only its own files see.

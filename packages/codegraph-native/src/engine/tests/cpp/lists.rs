@@ -232,3 +232,21 @@ fn a_class_behind_a_macro_is_not_the_one_of_another_file() {
     assert!(listed(&files, "kit.h", "|put").contains("Linked"));
     assert!(listed(&files, "main.cpp", "|put").contains("Linked"));
 }
+
+#[test]
+fn another_name_that_a_file_does_not_see_takes_no_use_from_its_class() {
+    let main = "template <class T> struct text { T held; };\nint use() { text<int> own{}; return own.held; }\n";
+    let files = [("kit.h", "template <class T> struct basic { };\nusing text = basic<char>;\n"), ("main.cpp", main)];
+    assert_eq!(listed(&files, "main.cpp", "struct |text"), "main.cpp:2:13 text");
+}
+
+#[test]
+fn a_body_that_the_parser_takes_for_a_variable_can_be_the_function() {
+    let kit = "#include <vector>\nstruct Box { std::vector<int>\n  fill(std::vector<std::vector<std::vector<std::vector<int>>>> *rows); int size(); };\n";
+    let main = "#include \"kit.h\"\nstd::vector<int>\nBox::fill(\n    std::vector<std::vector<std::vector<std::vector<int>>>>\n        *rows) {\n  return {};\n}\nint Box::size() { return 1; }\n";
+    let files = [("kit.h", kit), ("kit.cpp", main)];
+    // Nobody knows what such a variable is, so neither list is complete. Another member has nothing to do with it.
+    assert_eq!(listed(&files, "kit.h", "|fill"), "Linked kit.cpp:3:6 fill");
+    assert_eq!(listed(&files, "kit.cpp", "Box::|fill"), "Linked kit.h:3:3 fill");
+    assert_eq!(listed(&files, "kit.h", "|size"), "");
+}
