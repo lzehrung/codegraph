@@ -150,6 +150,10 @@ export const zigCells: MatrixCell[] = [
         "    return b.run();",
         "}",
         "",
+        "pub fn callThroughType(b: box.Box) i32 {",
+        "    return box.Box.run(b);",
+        "}",
+        "",
       ].join("\n"),
     },
     use: { file: "use.zig", line: 5, token: "run" },
@@ -157,6 +161,17 @@ export const zigCells: MatrixCell[] = [
     decoy: { file: "widget2.zig", line: 2, token: "run" },
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "use.zig", fromName: "callWithLocal" },
+    extraEdges: [
+      { label: "calls", fromFile: "use.zig", fromName: "callThroughType" },
+      {
+        label: "calls",
+        fromFile: "use.zig",
+        fromName: "callThroughType",
+        toFile: "widget2.zig",
+        toName: "run",
+        absent: true,
+      },
+    ],
   },
   {
     id: "zig/unproven-member-call",

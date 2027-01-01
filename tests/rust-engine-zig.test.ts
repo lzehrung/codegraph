@@ -1,9 +1,12 @@
+import fsp from "node:fs/promises";
+import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AgentProjectSnapshot } from "../src/agent/session.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 import { markedSource } from "./helpers/marked-source.js";
 import {
   coldSnapshot,
+  edges,
   moveFile,
   probeAnswers,
   REOPENED,
@@ -94,6 +97,256 @@ async function check(lines: string[], uses: Site[], other: Record<string, string
   return result.gotos;
 }
 
+it.each(["struct {}", '@import("model.zig")'])(
+  "connects a read through a constant to its imported type %s, not a namesake",
+  async (type) => {
+    const root = await createTempProjectRoot("cg-zig-", [
+      { path: file, contents: 'const Repo = @import("repo.zig").Repo;\nfn read(row: Repo) void { _ = row; }' },
+      { path: "repo.zig", contents: `pub const Repo = ${type};` },
+      { path: "model.zig", contents: "count: u32," },
+      { path: "other.zig", contents: "pub const Repo = struct {};" },
+    ]);
+    const answer = await probeAnswers(root, await coldSnapshot(root), {
+      uses: [at(2, "Repo")],
+      declarations: [],
+      rename: false,
+      detail: true,
+    });
+    expect(answer.gotos).toEqual(["main.zig:1:7"]);
+    expect(answer.uses).toEqual(["main.zig:read -> repo.zig:Repo @"]);
+  },
+);
+
+it("does not read a receiver in a character literal or a type in an error name", async () => {
+  const main = markedSource(file, [
+    "const Limit = struct { fn read(_: Limit) u8 { return 'r'; } };",
+    "fn f(r: Limit) error{Limit}!u8 {",
+    "    if (r.read() == 'r') return error.Limit;",
+    "    return r.read();",
+    "}",
+  ]);
+  const root = await createTempProjectRoot("cg-zig-", [{ path: file, contents: main.text }]);
+  const snapshot = await coldSnapshot(root);
+  await checkBinding(root, snapshot, at(2, "r"), at(3, "r"), main.site("r", "return r.read"));
+  await checkBinding(root, snapshot, at(1, "Limit"), at(1, "Limit", 2), at(2, "Limit"));
+  const result = await probeAnswers(root, snapshot, {
+    uses: [at(3, "Limit"), at(2, "Limit", 2), main.site("r", "if (r", 2)],
+    declarations: [],
+    rename: false,
+  });
+  expect(result.gotos).toEqual(["not_found", "not_found", "not_found"]);
+  expect(result.calls).toHaveLength(2);
+});
+
+it("refuses to rename a block label without taking the value of the same name", async () => {
+  const root = await createTempProjectRoot("cg-zig-", [
+    { path: file, contents: "fn f(x: u8) u8 { return x: { break :x x; }; }" },
+  ]);
+  const probe = { uses: [at(1, "x", 3), at(1, "x", 4)], declarations: [at(1, "x", 2), at(1, "x")], rename: true };
+  const answer = await probeAnswers(root, await coldSnapshot(root), probe);
+  expect(answer.gotos).toEqual(["main.zig:1:25", "main.zig:1:6"]);
+  expect(answer.renames).toMatchObject([{ safe: false }, { safe: true, sites: ["main.zig:1:39", "main.zig:1:6"] }]);
+});
+
+it.each([
+  '@fieldParentPtr("key", ptr)',
+  '@offsetOf(Row, "key")',
+  '@bitOffsetOf(Row, "key")',
+  '@unionInit(Row, "key", 1)',
+  'std.meta.fieldIndex(Row, "key")',
+])("warns about just the field named by %s", async (call) => {
+  const root = await createTempProjectRoot("cg-zig-", [
+    {
+      path: file,
+      contents: ["const Row = union { key: u8, other: u8 };", `fn f(ptr: *u8) void { _ = ${call}; }`].join("\n"),
+    },
+  ]);
+  const result = await probeAnswers(root, await coldSnapshot(root), {
+    uses: [],
+    declarations: [at(1, "key"), at(1, "other")],
+    rename: true,
+  });
+  expect(result.references).toMatchObject([{ coverage: "partial" }, { coverage: "complete" }]);
+  expect(result.renames).toMatchObject([{ safe: false }, { safe: true }]);
+});
+
+it.each(["std.enums.tagName(Mode, mode)", 'std.fmt.bufPrint(buf, "{d} then {t}", .{1, mode})'])(
+  "protects the enum tag printed by %s",
+  async (call) => {
+    const root = await createTempProjectRoot("cg-zig-", [
+      {
+        path: file,
+        contents: [
+          "const Mode = enum { fast, slow };",
+          "const Other = enum { left };",
+          "fn show(mode: Mode) void { _ = " + call + "; }",
+        ].join("\n"),
+      },
+    ]);
+    const answer = await probeAnswers(root, await coldSnapshot(root), {
+      uses: [],
+      declarations: [at(1, "slow"), at(2, "left")],
+      rename: true,
+    });
+    expect(answer.references).toMatchObject([{ coverage: "complete" }, { coverage: "complete" }]);
+    expect(answer.renames).toMatchObject([{ safe: false }, { safe: true }]);
+  },
+);
+
+it.each([
+  ["std.json.Stringify", "jw.write(row)", false],
+  ["*std.json.Stringify", "jw.write(row)", false],
+  ["*std.Io.Writer", "jw.write(row)", true],
+  ["*std.Io.Writer", "Stringify.value(row, .{}, jw)", false],
+  ["*std.json.Stringify", "std.json.Stringify.write(jw, row)", false],
+])("checks the receiver of %s for %s", async (writer, call, safe) => {
+  const root = await createTempProjectRoot("cg-zig-", [
+    {
+      path: file,
+      contents: [
+        "const Row = struct { weight: u8 };",
+        "const Other = struct { count: u8 };",
+        'const Stringify = @import("std").json.Stringify;',
+        `fn send(jw: ${writer}, row: Row) void { _ = ${call}; }`,
+      ].join("\n"),
+    },
+  ]);
+  const answer = await probeAnswers(root, await coldSnapshot(root), {
+    uses: [],
+    declarations: [at(1, "weight"), at(2, "count")],
+    rename: true,
+  });
+  expect(answer.references).toMatchObject([{ coverage: "complete" }, { coverage: "complete" }]);
+  expect(answer.renames).toMatchObject([{ safe }, { safe: true }]);
+});
+
+it.each(["hasFn", "hasMethod"])("protects the function named by std.meta.%s", async (lookup) => {
+  const root = await createTempProjectRoot("cg-zig-", [
+    {
+      path: file,
+      contents: [
+        "const Plugin = struct { pub fn stop() void {} pub fn start() void {} };",
+        `const ok = std.meta.${lookup}(Plugin, "stop");`,
+      ].join("\n"),
+    },
+  ]);
+  const answer = await probeAnswers(root, await coldSnapshot(root), {
+    uses: [],
+    declarations: [at(1, "stop"), at(1, "start")],
+    rename: true,
+  });
+  expect(answer.references).toMatchObject([{ coverage: "partial" }, { coverage: "complete" }]);
+  expect(answer.renames).toMatchObject([{ safe: false }, { safe: true }]);
+});
+
+it("keeps unresolved serialization to local and public types", async () => {
+  const root = await createTempProjectRoot("cg-zig-", [
+    {
+      path: file,
+      contents:
+        "const Local = struct { aField: u8 };\nfn dump(value: anytype) void { std.json.Stringify.value(value, .{}, writer); }",
+    },
+    {
+      path: "other.zig",
+      contents: "pub const Public = struct { bField: u8 };\nconst Private = struct { cField: u8 };",
+    },
+  ]);
+  const answer = await probeAnswers(root, await coldSnapshot(root), {
+    uses: [],
+    declarations: [
+      at(1, "aField"),
+      { file: "other.zig", line: 1, token: "bField" },
+      { file: "other.zig", line: 2, token: "cField" },
+    ],
+    rename: true,
+  });
+  expect(answer.references).toMatchObject([
+    { coverage: "complete" },
+    { coverage: "complete" },
+    { coverage: "complete" },
+  ]);
+  expect(answer.renames).toMatchObject([{ safe: false }, { safe: false }, { safe: true }]);
+});
+
+it("forgets runtime name reads after a writer changes, moves or disappears", async () => {
+  const types = "pub const Color = enum { red, blue };\npub const Row = struct { size: u8 };";
+  const writer = [
+    'const api = @import("api.zig");',
+    "fn show(c: api.Color, r: api.Row) void {",
+    "    _ = @tagName(c);",
+    "    _ = std.json.fmt(r, .{});",
+    "}",
+  ].join("\n");
+  const root = await createTempProjectRoot("cg-zig-", [{ path: "api.zig", contents: types }]);
+  const declarations = [
+    { file: "api.zig", line: 1, token: "red" },
+    { file: "api.zig", line: 2, token: "size" },
+  ];
+  const probe = { uses: [], declarations, rename: true, detail: true };
+  const checkWriter = async (source?: string) => {
+    const expected = await probeAnswers(root, await coldSnapshot(root), probe);
+    expect(expected.references).toMatchObject([{ coverage: "complete" }, { coverage: "complete" }]);
+    expect(expected.renames).toMatchObject(
+      source
+        ? [
+            { safe: false, warnings: ["dynamic_access:" + source + ":3:9"] },
+            { safe: false, warnings: ["dynamic_access:" + source + ":4:18"] },
+          ]
+        : [{ safe: true }, { safe: true }],
+    );
+    for (const build of [...warmBuildsWith(), REOPENED]) {
+      const snapshot = await snapshotOf(root, await build.build(root, { timings: {} }));
+      expect(await probeAnswers(root, snapshot, probe), build.name).toEqual(expected);
+    }
+  };
+  await checkWriter();
+  await writeFiles(root, { [file]: writer });
+  await checkWriter(file);
+  await moveFile(root, file, "show.zig");
+  await checkWriter("show.zig");
+  await writeFiles(root, { "show.zig": "fn empty() void {}" });
+  await checkWriter();
+  await writeFiles(root, { "show.zig": writer });
+  await checkWriter("show.zig");
+  await fsp.unlink(path.join(root, "show.zig"));
+  await checkWriter();
+});
+
+it("keeps an ignored dependency and refuses to edit a public name it can read", async () => {
+  const read =
+    'const lib = @import("lib.zig");\nconst hidden = @import("gen/show.zig");\nfn f() u8 { return lib.make(); }';
+  const root = await createTempProjectRoot("cg-zig-", [
+    { path: file, contents: read },
+    { path: ".gitignore", contents: "gen/\n" },
+    { path: "lib.zig", contents: "pub fn make() u8 { return 1; }\nfn local() void {}" },
+    { path: "gen/show.zig", contents: 'pub fn run() u8 { return @import("../lib.zig").make(); }' },
+  ]);
+  const declarations = [
+    { file: "lib.zig", line: 1, token: "make" },
+    { file: "lib.zig", line: 2, token: "local" },
+  ];
+  const probe = { uses: [], declarations, rename: true };
+  async function assess(ignored: boolean, missing: boolean) {
+    const snapshot = await coldSnapshot(root);
+    const links = edges(snapshot.index, root);
+    expect(links.includes("main.zig -> gen/show.zig")).toBe(ignored);
+    const expected = await probeAnswers(root, snapshot, probe);
+    const open = ignored || missing;
+    expect(expected.references).toMatchObject([{ coverage: open ? "partial" : "complete" }, { coverage: "complete" }]);
+    expect(expected.renames).toMatchObject([{ safe: !open }, { safe: true }]);
+    for (const build of [...warmBuildsWith(), REOPENED]) {
+      const warm = await snapshotOf(root, await build.build(root, { timings: {} }));
+      expect(edges(warm.index, root)).toEqual(links);
+      expect(await probeAnswers(root, warm, probe), build.name).toEqual(expected);
+    }
+  }
+  await assess(true, false);
+  await fsp.unlink(path.join(root, "gen/show.zig"));
+  await assess(false, true);
+  await writeFiles(root, { [file]: read.replace('const hidden = @import("gen/show.zig");', "") });
+  await assess(false, false);
+});
+
 it("keeps imports local to their function or test, including repeated imports and discarded selectors", async () => {
   const main = markedSource(file, [
     "fn one() u32 {",
@@ -139,6 +392,9 @@ it("keeps imports local to their function or test, including repeated imports an
   await checkBinding(root, snapshot, a.site("Row", "pub const"), main.site("Row", 'a.zig").Row'));
   await checkBinding(root, snapshot, b.site("Row", "pub const"), main.site("Row", "discard"));
   await checkBinding(root, snapshot, a.site("key", "struct"), main.site("key", "fn read"));
+  const graph = await probeAnswers(root, snapshot, { uses: [], declarations: [], rename: false, detail: true });
+  expect(graph.uses).toContain("main.zig:read -> a.zig:Row @");
+  expect(graph.uses).not.toContain("main.zig:read -> b.zig:Row @");
 });
 
 it("distinguishes sibling and file names, instance fields, and the length of a slice", async () => {
@@ -330,6 +586,11 @@ it.each([
   "std.json.parseFromValue(Row, alloc, input, .{})",
   "std.json.stringify(row, .{}, writer)",
   "std.json.fmt(row, .{})",
+  "std.zon.parse.fromSlice(Row, opts)",
+  "std.zon.stringify.serialize(row, .{}, writer)",
+  "std.json.stringifyAlloc(alloc, row, .{})",
+  "std.json.Stringify.valueAlloc(alloc, .{ .item = row }, .{})",
+  "std.json.parseFromSlice(std.json.ArrayHashMap(Row), alloc, text, .{})",
 ])("protects file struct fields read by %s but not unrelated fields", async (call) => {
   const root = await createTempProjectRoot("cg-zig-", [
     {
