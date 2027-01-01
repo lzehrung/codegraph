@@ -175,6 +175,26 @@ export function byEngine<T, R = T>(_difference: EngineDifference | DifferenceAft
   return PREFERS_RUST ? rust : typescript;
 }
 
+/** Public stylesheet decisions not represented by the definition/list/rename-safety table. */
+type StylesheetDecision =
+  | "the spelling of an explicit Sass extension"
+  | "an isolated Sass load cannot contribute references"
+  | "a forwarding prefix included in the rename span"
+  | "the diagnostic file for a Sass defaulted variable"
+  | "recovery of a Sass function named url"
+  | "a private Sass configuration key"
+  | "a Sass block variable rename blocked by a same-scope binding"
+  | "a Sass callable rename blocked by a nearer binding";
+
+/** The stylesheet tests use Rust only while its trial switch is enabled. */
+export function byStylesheetEngine<T, R = T>(
+  _difference: EngineDifference | StylesheetDecision,
+  typescript: T,
+  rust: R,
+): T | R {
+  return engineChoice().trials.has("scss") ? rust : typescript;
+}
+
 export const ZIG_TRIAL = byEngine(
   "a Zig declaration, including a field or a local import alias",
   false,

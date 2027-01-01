@@ -7,7 +7,7 @@ import {
   expectMemberSelectorReferences,
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { byStylesheetEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { expectRustSuperReferences, RUST_PARENT_PATHS, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
 import {
   RUST_BLOCK_PARENT_GLOB_SOURCES,
@@ -9868,7 +9868,7 @@ describe("Find References: SCSS Sass modules", () => {
     }
   });
 
-  it("reports partial coverage when a file assigns a variable that its `as *` module declares", async () => {
+  it("accounts for a written assignment to an imported Sass variable", async () => {
     // dart-sass compiles this to `.a { width: 2 }`: the assignment assigns the variable of the module.
     const files = {
       "_vars.scss": "$x: 1;\n",
@@ -9877,17 +9877,30 @@ describe("Find References: SCSS Sass modules", () => {
     const { root, paths, index } = await scssProject(files);
     try {
       const result = await indexer.findReferences(index, { file: paths["_vars.scss"]!, line: 1, column: 1 });
-      expect(result.status).toBe("ok");
-      if (result.status !== "ok") return;
-      expect(result.referenceCoverage?.state).toBe("partial");
-      expect(result.referenceCoverage?.affectedFiles).toEqual([paths["main.scss"]]);
+      if (result.status !== "ok") throw new Error(result.reason);
+      const difference = "a Sass assignment to a star import";
+      expect(result.references.map(({ file, range }) => [file, range.start.line, range.start.column])).toEqual(
+        byStylesheetEngine(
+          difference,
+          [[paths["_vars.scss"], 1, 1]],
+          [
+            [paths["_vars.scss"], 1, 1],
+            [paths["main.scss"], 2, 1],
+            [paths["main.scss"], 3, 13],
+          ],
+        ),
+      );
+      expect(result.referenceCoverage.state).toBe(byStylesheetEngine(difference, "partial", "complete"));
+      expect(result.referenceCoverage.affectedFiles).toEqual(
+        byStylesheetEngine(difference, [paths["main.scss"]], undefined),
+      );
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
   });
 
   it("finds the with key that configures a private variable of the module", async () => {
-    // dart-sass accepts `with ($-accent: blue)` for a private `!default` variable.
+    // Dart Sass 2.3.0 rejects private configuration keys. Navigation still reports what the existing key names.
     const files = {
       "_c.scss": "$-accent: red !default;\n.x { w: $-accent; }\n",
       "main.scss": '@use "c" with ($-accent: blue);\n',
@@ -9906,17 +9919,29 @@ describe("Find References: SCSS Sass modules", () => {
     }
   });
 
-  it("reports partial coverage when an @import nested in a rule may declare the name in its own block", async () => {
-    // dart-sass declares what `.a { @import "vars"; }` imports inside `.a` only, and this scan does
-    // not follow blocks, so the use in `.a` is not proved.
+  it("accounts for a read inside the same rule as a nested @import", async () => {
+    // Dart Sass declares what `.a { @import "vars"; }` imports inside `.a` only.
     const files = { "_vars.scss": "$x: 1;\n", "main.scss": '.a { @import "vars"; w: $x; }\n' };
     const { root, paths, index } = await scssProject(files);
     try {
       const result = await indexer.findReferences(index, { file: paths["_vars.scss"]!, line: 1, column: 1 });
       expect(result.status).toBe("ok");
       if (result.status !== "ok") return;
-      expect(result.referenceCoverage?.state).toBe("partial");
-      expect(result.referenceCoverage?.affectedFiles).toEqual([paths["main.scss"]]);
+      const difference = "an import inside a Sass rule";
+      expect(result.references.map(({ file, range }) => [file, range.start.column])).toEqual(
+        byStylesheetEngine(
+          difference,
+          [[paths["_vars.scss"], 1]],
+          [
+            [paths["_vars.scss"], 1],
+            [paths["main.scss"], tokenColumn(files["main.scss"], "$x")],
+          ],
+        ),
+      );
+      expect(result.referenceCoverage.state).toBe(byStylesheetEngine(difference, "partial", "complete"));
+      expect(result.referenceCoverage.affectedFiles).toEqual(
+        byStylesheetEngine(difference, [paths["main.scss"]], undefined),
+      );
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }

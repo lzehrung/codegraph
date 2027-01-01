@@ -15,6 +15,7 @@ import {
 } from "../../src/index.js";
 import { supportById } from "../../src/languages.js";
 import { resolveModuleSpecifierEdges } from "../../src/graphs/edge-resolution.js";
+import { normalizePath } from "../../src/util/paths.js";
 import { resolveSpecifierTargets } from "../../src/util/resolution/specifier-targets.js";
 import { getNativeQueryExecution, isNativeTreeSitterAvailable } from "../../src/native/tree-sitter-native.js";
 import { extractScssFacts } from "../../src/languages/scss/syntax.js";
@@ -22,6 +23,7 @@ import { previewRenameInSnapshot, previewRenameWithSession } from "../../src/age
 import { createAgentSession } from "../../src/agent/session.js";
 import { workspaceSymbolsWithSession } from "../../src/agent/workspace-symbols.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../../src/indexer/build-cache.js";
+import { byStylesheetEngine, useTypeScriptEngine } from "../helpers/engine.js";
 import { siteOf, snapshotOf } from "../helpers/warm-builds.js";
 import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
@@ -88,7 +90,11 @@ const definition: LanguageTestDefinition = {
         },
         {
           from: "uppercase-extension-import.scss",
-          to: { type: "file", path: "_tokens.scss" },
+          to: byStylesheetEngine(
+            "the spelling of an explicit Sass extension",
+            { type: "file", path: "_tokens.scss" } as const,
+            { type: "external", name: "./tokens.SCSS" } as const,
+          ),
         },
         {
           from: "use-partials.scss",
@@ -434,11 +440,11 @@ describe("SCSS same-file navigation", () => {
     },
   );
 
-  it.runIf(isNativeTreeSitterAvailable())("does not resolve namespaced @use members", async () => {
+  it.runIf(isNativeTreeSitterAvailable())("separates a Sass namespace alias from its member", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-scss-ns-"));
     const themeFile = path.join(root, "theme.scss").replace(/\\/g, "/");
     const tokensFile = path.join(root, "_tokens.scss").replace(/\\/g, "/");
-    const themeSource = ["$brand: blue;", '@use "./tokens" as b;', ".ns {", "  color: b.$brand;", "}", ""].join("\n");
+    const themeSource = ['@use "./tokens" as b;', "$brand: blue;", ".ns {", "  color: b.$brand;", "}", ""].join("\n");
     await Promise.all([
       fsp.writeFile(themeFile, themeSource, "utf8"),
       fsp.writeFile(tokensFile, "$brand: red;\n", "utf8"),
@@ -446,8 +452,19 @@ describe("SCSS same-file navigation", () => {
     try {
       const index = await buildProjectIndex(root, { cache: "off" });
       const namespaced = positionOf(themeSource, "b.$brand");
-      const result = await goToDefinition(index, { file: themeFile, ...namespaced });
-      expect(result.status).toBe("not_found");
+      const alias = await goToDefinition(index, { file: themeFile, ...namespaced });
+      expect(alias).toMatchObject(
+        byStylesheetEngine(
+          "a Sass namespace alias beside a variable of the same name as its member",
+          { status: "not_found" },
+          { status: "ok", definition: { file: themeFile, localName: "b", range: { start: { line: 1 } } } },
+        ),
+      );
+      const member = await goToDefinition(index, { file: themeFile, ...namespaced, column: namespaced.column + 2 });
+      expect(member).toMatchObject({
+        status: "ok",
+        definition: { file: tokensFile, localName: "$brand", range: { start: { line: 1 } } },
+      });
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -688,31 +705,31 @@ describe("SCSS module navigation", () => {
     if (fromInk.status === "ok") expect(fromInk.definition.localName).toBe("$ink");
   });
 
-  it.runIf(isNativeTreeSitterAvailable())(
-    "reports partial coverage for an unresolved URL and meta.load-css",
-    async () => {
-      const urlRoot = path.resolve("tests/samples/scss-modules/partial-url");
-      const urlIndex = await buildProjectIndex(urlRoot, { cache: "off" });
-      const urlFile = path.join(urlRoot, "_colors.scss");
-      const urlSource = await fsp.readFile(urlFile, "utf8");
-      const urlPrimary = await findReferences(urlIndex, { file: urlFile, ...modulePosition(urlSource, "$primary") });
-      expect(urlPrimary.status).toBe("ok");
-      if (urlPrimary.status === "ok") {
-        expect(urlPrimary.referenceCoverage?.state).toBe("partial");
-        expect(urlPrimary.referenceCoverage?.reasons).toContain("strategy_unavailable");
-        expect(urlPrimary.references.some((reference) => path.basename(reference.file) === "user.scss")).toBe(true);
-      }
-
-      const metaRoot = path.resolve("tests/samples/scss-modules/partial-meta");
-      const metaIndex = await buildProjectIndex(metaRoot, { cache: "off" });
-      const metaFile = path.join(metaRoot, "_colors.scss");
-      const metaSource = await fsp.readFile(metaFile, "utf8");
-      const metaRefs = await findReferences(metaIndex, { file: metaFile, ...modulePosition(metaSource, "$primary") });
-      expect(metaRefs.status).toBe("ok");
-      if (metaRefs.status === "ok") {
-        expect(metaRefs.referenceCoverage?.state).toBe("partial");
-        expect(metaRefs.referenceCoverage?.reasons).toContain("strategy_unavailable");
-      }
+  it.runIf(isNativeTreeSitterAvailable()).each(["partial-url", "partial-meta"])(
+    "keeps a module member's references separate from the isolated %s load",
+    async (fixture) => {
+      const root = path.resolve("tests/samples/scss-modules", fixture);
+      const index = await buildProjectIndex(root, { cache: "off" });
+      const file = path.join(root, "_colors.scss");
+      const source = await fsp.readFile(file, "utf8");
+      const result = await findReferences(index, { file, ...modulePosition(source, "$primary") });
+      if (result.status !== "ok") throw new Error(result.reason);
+      expect(result.referenceCoverage).toEqual(
+        byStylesheetEngine(
+          "an isolated Sass load cannot contribute references",
+          {
+            scope: "indexed_candidates",
+            state: "partial",
+            reasons: ["strategy_unavailable"],
+            affectedFiles: [normalizePath(path.join(root, "user.scss"))],
+          },
+          { scope: "indexed_candidates", state: "complete" },
+        ),
+      );
+      expect(result.references.map(({ file, range }) => siteOf(root, file, range))).toEqual([
+        "_colors.scss:1:1",
+        "user.scss:5:17",
+      ]);
     },
   );
 
@@ -772,21 +789,29 @@ describe("SCSS module navigation", () => {
         newName: "inset",
       });
       expect(mixinRename.safe).toBe(true);
-      expect(mixinRename.edits.every((edit) => edit.oldText === "pad" && edit.newText === "inset")).toBe(true);
-      const userEdit = mixinRename.edits.find((edit) => edit.file.endsWith("user.scss"));
-      const userSource = await fsp.readFile(path.join(forward, "user.scss"), "utf8");
-      const userLine = userSource.split("\n")[userEdit!.range.start.line - 1] ?? "";
-      expect(userLine.slice(userEdit!.range.start.column - 1 - "theme-".length, userEdit!.range.start.column - 1)).toBe(
-        "theme-",
-      );
-      expect(mixinRename.edits.some((edit) => edit.file.endsWith("hide-user.scss"))).toBe(false);
       // The `show` entry (`theme-pad`) and the `hide` entry (`pad`) name the mixin too.
-      expect(mixinRename.edits.map((edit) => path.basename(edit.file)).sort()).toEqual([
-        "_source.scss",
-        "agg.scss",
-        "hider.scss",
-        "user.scss",
+      const bare = ["pad", "inset"];
+      const prefixed = byStylesheetEngine("a forwarding prefix included in the rename span", bare, [
+        "theme-pad",
+        "theme-inset",
       ]);
+      expect(
+        mixinRename.edits.map(({ file, oldText, newText }) => [path.basename(file), oldText, newText]).sort(),
+      ).toEqual([
+        ["_source.scss", ...bare],
+        ["agg.scss", ...prefixed],
+        ["hider.scss", ...bare],
+        ["user.scss", ...prefixed],
+      ]);
+      const userEdit = mixinRename.edits.find((edit) => path.basename(edit.file) === "user.scss");
+      if (!userEdit) throw new Error("Expected a rename edit for the forwarding module's consumer");
+      const userSource = await fsp.readFile(path.join(forward, "user.scss"), "utf8");
+      const userLine = userSource.split("\n")[userEdit.range.start.line - 1] ?? "";
+      const start = userEdit.range.start.column - 1;
+      expect(userLine.slice(start, start + userEdit.oldText.length)).toBe(userEdit.oldText);
+      expect(userLine.slice(0, start) + userEdit.newText + userLine.slice(start + userEdit.oldText.length)).toBe(
+        userLine.replace("agg.theme-pad", "agg.theme-inset"),
+      );
     },
   );
 });
@@ -890,7 +915,14 @@ it("keeps CSS selectors partial and Sass-only names complete after reopening the
       const verify = async (index: ProjectIndex) => {
         const snapshot = await snapshotOf(root, index);
         for (const [needle, offset, name, newName, partial, lines] of [
-          [".card", 1, "card", "tile", true, [1]],
+          [
+            ".card",
+            1,
+            "card",
+            "tile",
+            true,
+            byStylesheetEngine("a Sass extension of a CSS class beside a same-named placeholder", [1], [1, 7]),
+          ],
           ["#panel", 1, "panel", "banner", true, [2]],
           ["$tone", 0, "$tone", "$shade", false, [3, 4, 5]],
           ["%card", 1, "card", "tile", false, [4, 7]],
@@ -1408,7 +1440,13 @@ describe("SCSS module navigation: lexing, scopes, forwards, imports, and coverag
       // A block-level variable is no module member, so the generic scope check still applies.
       const collides = await previewScssRename(project, "$x", "m.scss", "$y");
       expect(collides.safe).toBe(false);
-      expect(collides.conflicts.map((conflict) => conflict.reason)).toEqual(["name_collision"]);
+      expect(collides.conflicts.map((conflict) => conflict.reason)).toEqual(
+        byStylesheetEngine(
+          "a Sass block variable rename blocked by a same-scope binding",
+          ["name_collision"],
+          ["shadowing"],
+        ),
+      );
       expect((await previewScssRename(project, "$x", "m.scss", "$z")).safe).toBe(true);
     });
   });
@@ -1509,7 +1547,7 @@ describe("SCSS module navigation: review follow-ups", () => {
         ).toEqual(["invalid_identifier:main.scss"]);
       });
     }
-    // The declaring file, `@import` (which has no privacy), and a `with` key keep access.
+    // The declaring file and legacy `@import` keep access; Sass forbids private `with` keys.
     const accepted: Array<[string, Record<string, string>]> = [
       ["same file", { "_colors.scss": "$primary: red;\n.a { color: $primary; }\n" }],
       ["legacy import", { "_colors.scss": colors, "main.scss": '@import "colors";\n.a { color: $primary; }\n' }],
@@ -1521,13 +1559,6 @@ describe("SCSS module navigation: review follow-ups", () => {
           "main.scss": '@import "i";\n.a { color: $primary; }\n',
         },
       ],
-      [
-        "configuration",
-        {
-          "_colors.scss": "$primary: red !default;\n.x { w: $primary; }\n",
-          "main.scss": '@use "colors" with ($primary: blue);\n',
-        },
-      ],
     ];
     for (const [label, files] of accepted) {
       await withScssProject(files, async (project) => {
@@ -1536,6 +1567,23 @@ describe("SCSS module navigation: review follow-ups", () => {
         expect(renamed.safe, label).toBe(true);
       });
     }
+  });
+
+  it.runIf(native)("refuses a rename that makes a configuration key private in Dart Sass", async () => {
+    await withScssProject(
+      {
+        "_colors.scss": "$primary: red !default;\n.x { w: $primary; }\n",
+        "main.scss": '@use "colors" with ($primary: blue);\n',
+      },
+      async (project) => {
+        const renamed = await previewScssRename(project, "$primary", "_colors.scss", "$-accent");
+        const difference = "a private Sass configuration key";
+        expect(renamed.conflicts.map((conflict) => `${conflict.reason}:${conflict.file}`)).toEqual(
+          byStylesheetEngine(difference, [], ["invalid_identifier:main.scss"]),
+        );
+        expect(renamed.safe).toBe(byStylesheetEngine(difference, true, false));
+      },
+    );
   });
 
   it.runIf(native)("applies the privacy rule to placeholders too", async () => {
@@ -1771,8 +1819,10 @@ describe("SCSS module navigation: review follow-ups", () => {
   it.runIf(native)("resolves the block variable after an escaped custom-property closer", async () => {
     const source = "$local: 0;\n.a { --close: \\}; $local: 1; width: $local; }\n";
     await withScssProject({ "main.scss": source }, async (project) => {
-      // The block binding is real, but this grammar does not index it, so the file variable must not win.
-      expect(await scssGoto(project, "main.scss", "$local", 2)).toBe("not_found");
+      expect(await scssGoto(project, "main.scss", "$local", 2)).toBe(
+        byStylesheetEngine("a Sass local after an escaped closing brace", "not_found", "main.scss:2"),
+      );
+      expect((await scssRefs(project, "main.scss", "$local")).sites).toEqual(["main.scss:1"]);
     });
   });
 
@@ -1790,10 +1840,8 @@ describe("SCSS module navigation: review follow-ups", () => {
   it.runIf(native)(
     "keeps go-to-definition and references in agreement for a variable that a nested block assigns",
     async () => {
-      // dart-sass compiles this to `.outer .inner { width: 2 } .outer { height: 2 }`: the assignment in
-      // `.inner` changes the variable of `.outer`. Go-to-definition names the nearest assignment (the
-      // one in the same block as `width`), and the references of that definition list the use. Naming
-      // the first assignment instead would leave the references of that assignment without the use.
+      // Dart Sass compiles this to `.outer .inner { width: 2 } .outer { height: 2 }` because
+      // `.inner` writes the existing variable of `.outer`.
       const source = [
         ".outer {",
         "  $x: 1;",
@@ -1806,19 +1854,20 @@ describe("SCSS module navigation: review follow-ups", () => {
         "",
       ].join("\n");
       await withScssProject({ "m.scss": source }, async (project) => {
+        const difference = "a Sass assignment to a variable in an enclosing rule";
+        const sites = ["m.scss:4:5", "m.scss:5:12", "m.scss:7:11"];
         for (const needle of ["width: $x", "height: $x"]) {
           const position = project.position("m.scss", needle, 0, needle.indexOf("$"));
           const definition = await goToDefinition(project.index, position);
-          expect(definition.status, needle).toBe("ok");
-          if (definition.status !== "ok") continue;
-          expect(definition.definition.range.start.line, needle).toBe(4);
+          if (definition.status !== "ok") throw new Error(definition.reason);
+          expect(definition.definition.range.start.line, needle).toBe(byStylesheetEngine(difference, 4, 2));
           const refs = await findReferences(project.index, { def: definition.definition });
-          expect(refs.status, needle).toBe("ok");
-          if (refs.status !== "ok") continue;
+          if (refs.status !== "ok") throw new Error(refs.reason);
           expect(
-            refs.references.map((reference) => `${reference.range.start.line}:${reference.range.start.column}`),
+            refs.references.map(({ file, range }) => siteOf(project.root, file, range)),
             needle,
-          ).toContain(`${position.line}:${position.column}`);
+          ).toEqual(byStylesheetEngine(difference, sites, ["m.scss:2:3", ...sites]));
+          expect(refs.referenceCoverage.state, needle).toBe("complete");
         }
       });
     },
@@ -1939,7 +1988,13 @@ describe("SCSS module navigation: review follow-ups", () => {
         async (project) => {
           const refs = await scssRefs(project, "_vars.scss", "$primary");
           expect(refs.coverage?.state).toBe("partial");
-          expect(refs.coverage?.affectedFiles?.map((file) => project.relative(file))).toEqual(["_overrides.scss"]);
+          expect(refs.coverage.affectedFiles?.map(project.relative)).toEqual(
+            byStylesheetEngine(
+              "the diagnostic file for a Sass defaulted variable",
+              ["_overrides.scss"],
+              ["_vars.scss"],
+            ),
+          );
         },
       );
       // `@use` keeps the scopes apart: dart-sass compiles this to `color: red; w: blue`.
@@ -1974,7 +2029,13 @@ describe("SCSS module navigation: second review follow-ups", () => {
         expect(
           renamed.conflicts.map((conflict) => conflict.reason),
           newName,
-        ).toEqual(["name_collision"]);
+        ).toEqual(
+          byStylesheetEngine(
+            "a Sass block variable rename blocked by a same-scope binding",
+            ["name_collision"],
+            ["shadowing"],
+          ),
+        );
         expect(renamed.safe, newName).toBe(false);
       }
       // A free name is safe, and the comment edit takes the same spelling as the code edits.
@@ -1985,57 +2046,62 @@ describe("SCSS module navigation: second review follow-ups", () => {
     });
   });
 
-  it.runIf(native)(
-    "reports partial coverage when a file assigns a variable that its `as *` module declares",
-    async () => {
-      // dart-sass compiles this to `.a { width: 2; v: 2 }`: the assignment assigns the variable of the
-      // module (`get()` reads 2), so the two declarations name one variable.
-      await withScssProject(
-        {
-          "_vars.scss": "$x: 1;\n@function get() { @return $x; }\n",
-          "main.scss": '@use "vars" as *;\n$x: 2;\n.a { width: $x; v: get(); }\n',
-        },
-        async (project) => {
-          for (const [file, needle] of [
-            ["_vars.scss", "$x"],
-            ["main.scss", "$x:"],
-          ] as const) {
-            const refs = await scssRefs(project, file, needle);
-            expect(refs.coverage?.state, file).toBe("partial");
-            expect(
-              refs.coverage?.affectedFiles?.map((affected) => project.relative(affected)),
-              file,
-            ).toEqual(["main.scss"]);
-            expect((await previewScssRename(project, "$x", file, "$y")).safe, file).toBe(false);
-          }
-        },
-      );
-      // A block variable assigns nothing (dart-sass: `.a { width: 2 } .b { width: 1 }`).
-      await withScssProject(
-        {
-          "_vars.scss": "$x: 1;\n",
-          "main.scss": '@use "vars" as *;\n.a { $x: 2; width: $x; }\n.b { width: $x; }\n',
-        },
-        async (project) => {
-          const refs = await scssRefs(project, "_vars.scss", "$x");
-          expect(refs.sites).toEqual(["_vars.scss:1", "main.scss:3"]);
-          expect(refs.coverage?.state).toBe("complete");
-        },
-      );
-      // A mixin of the same name hides the loaded one (dart-sass: `.a { margin: 2px }`).
-      await withScssProject(
-        {
-          "_lib.scss": "@mixin pad { padding: 1px; }\n",
-          "main.scss": '@use "lib" as *;\n@mixin pad { margin: 2px; }\n.a { @include pad; }\n',
-        },
-        async (project) => {
-          const refs = await scssRefs(project, "_lib.scss", "pad");
-          expect(refs.sites).toEqual(["_lib.scss:1"]);
-          expect(refs.coverage?.state).toBe("complete");
-        },
-      );
-    },
-  );
+  it.runIf(native)("keeps a Sass star import's assignment and reads on the same variable", async () => {
+    // dart-sass compiles this to `.a { width: 2; v: 2 }`: the assignment assigns the variable of the
+    // module (`get()` reads 2), so the two declarations name one variable.
+    await withScssProject(
+      {
+        "_vars.scss": "$x: 1;\n@function get() { @return $x; }\n",
+        "main.scss": '@use "vars" as *;\n$x: 2;\n.a { width: $x; v: get(); }\n',
+      },
+      async (project) => {
+        const difference = "a Sass assignment to a star import";
+        const moduleSites = ["_vars.scss:1", "_vars.scss:2"];
+        const consumerSites = ["main.scss:2", "main.scss:3"];
+        const allSites = [...moduleSites, ...consumerSites];
+        for (const [file, needle, separateSites] of [
+          ["_vars.scss", "$x", moduleSites],
+          ["main.scss", "$x:", consumerSites],
+        ] as const) {
+          const refs = await scssRefs(project, file, needle);
+          expect(refs.sites, file).toEqual(byStylesheetEngine(difference, separateSites, allSites));
+          expect(refs.coverage.state, file).toBe(byStylesheetEngine(difference, "partial", "complete"));
+          expect(refs.coverage.affectedFiles?.map(project.relative), file).toEqual(
+            byStylesheetEngine(difference, ["main.scss"], undefined),
+          );
+          const renamed = await previewScssRename(project, "$x", file, "$y");
+          expect(renamed.safe, file).toBe(byStylesheetEngine(difference, false, true));
+          expect(renamed.edits.map(({ file, range }) => `${file}:${range.start.line}`).sort(), file).toEqual(
+            byStylesheetEngine(difference, separateSites, allSites),
+          );
+        }
+      },
+    );
+    // A block variable assigns nothing (dart-sass: `.a { width: 2 } .b { width: 1 }`).
+    await withScssProject(
+      {
+        "_vars.scss": "$x: 1;\n",
+        "main.scss": '@use "vars" as *;\n.a { $x: 2; width: $x; }\n.b { width: $x; }\n',
+      },
+      async (project) => {
+        const refs = await scssRefs(project, "_vars.scss", "$x");
+        expect(refs.sites).toEqual(["_vars.scss:1", "main.scss:3"]);
+        expect(refs.coverage?.state).toBe("complete");
+      },
+    );
+    // A mixin of the same name hides the loaded one (dart-sass: `.a { margin: 2px }`).
+    await withScssProject(
+      {
+        "_lib.scss": "@mixin pad { padding: 1px; }\n",
+        "main.scss": '@use "lib" as *;\n@mixin pad { margin: 2px; }\n.a { @include pad; }\n',
+      },
+      async (project) => {
+        const refs = await scssRefs(project, "_lib.scss", "pad");
+        expect(refs.sites).toEqual(["_lib.scss:1"]);
+        expect(refs.coverage?.state).toBe("complete");
+      },
+    );
+  });
 
   const PSEUDO_CLASS_SOURCE = [
     "@function is($x) { @return 1; }",
@@ -2064,6 +2130,7 @@ describe("SCSS module navigation: second review follow-ups", () => {
   });
 
   it.runIf(native)("keeps a consumer whose text cannot be read as a candidate that is never proved", async () => {
+    useTypeScriptEngine("the text of the build");
     await withScssProject(
       {
         "_c.scss": "$primary: red;\n",
@@ -2081,9 +2148,8 @@ describe("SCSS module navigation: second review follow-ups", () => {
     );
   });
 
-  it.runIf(native)("resolves a private variable that a with key configures", async () => {
-    // dart-sass accepts `with ($-accent: blue)` for a private `!default` variable of the module,
-    // though a read of `c.$-accent` is an error.
+  it.runIf(native)("recovers the reference in a private configuration key", async () => {
+    // Dart Sass 2.3.0 rejects a private configuration key, even when the variable is `!default`.
     await withScssProject(
       {
         "_c.scss": "$-accent: red !default;\n.x { w: $-accent; }\n",
@@ -2094,7 +2160,11 @@ describe("SCSS module navigation: second review follow-ups", () => {
         expect(refs.sites).toEqual(["_c.scss:1", "_c.scss:2", "main.scss:1"]);
         expect(refs.coverage?.state).toBe("complete");
         const renamed = await previewScssRename(project, "$-accent", "_c.scss", "$-tone");
-        expect(renamed.safe).toBe(true);
+        const difference = "a private Sass configuration key";
+        expect(renamed.safe).toBe(byStylesheetEngine(difference, true, false));
+        expect(renamed.conflicts.map((conflict) => `${conflict.reason}:${conflict.file}`)).toEqual(
+          byStylesheetEngine(difference, [], ["invalid_identifier:main.scss"]),
+        );
         expect(renamed.edits.map((edit) => edit.file).sort()).toEqual(["_c.scss", "_c.scss", "main.scss"]);
       },
     );
@@ -2145,16 +2215,21 @@ describe("SCSS module navigation: second review follow-ups", () => {
     expect(facts.loads.map((load) => `${load.url}:${load.nested}`)).toEqual(["top:false", "inner:true", "media:true"]);
   });
 
-  it.runIf(native)("leaves the names a nested @import brings in unproven, and out of the file scope", async () => {
-    // dart-sass declares what `.a { @import "vars"; }` imports inside `.a` only (`$x` is an error
-    // outside the block), and this scan does not follow blocks, so no use of it is proved.
+  it.runIf(native)("keeps a nested Sass import's variable inside its rule", async () => {
+    // Dart Sass declares what `.a { @import "vars"; }` imports inside `.a` only.
     await withScssProject(
       { "_vars.scss": "$x: 1;\n", "main.scss": '.a { @import "vars"; w: $x; }\n' },
       async (project) => {
-        expect(await scssGoto(project, "main.scss", "w: $x", 0, 3)).toBe("not_found");
+        const difference = "an import inside a Sass rule";
+        expect(await scssGoto(project, "main.scss", "w: $x", 0, 3)).toBe(
+          byStylesheetEngine(difference, "not_found", "_vars.scss:1"),
+        );
         const refs = await scssRefs(project, "_vars.scss", "$x");
-        expect(refs.coverage?.state).toBe("partial");
-        expect(refs.coverage?.affectedFiles?.map((file) => project.relative(file))).toEqual(["main.scss"]);
+        expect(refs.sites).toEqual(byStylesheetEngine(difference, ["_vars.scss:1"], ["_vars.scss:1", "main.scss:1"]));
+        expect(refs.coverage.state).toBe(byStylesheetEngine(difference, "partial", "complete"));
+        expect(refs.coverage.affectedFiles?.map(project.relative)).toEqual(
+          byStylesheetEngine(difference, ["main.scss"], undefined),
+        );
       },
     );
     // The `$x` that `_lib.scss` imports inside `.a` is not a global of main.scss: `.b` reads the
@@ -2200,9 +2275,14 @@ describe("SCSS module navigation: final review follow-ups", () => {
       expect(await scssGoto(project, "m.scss", "true, $size", 0, 6)).toBe("m.scss:1");
       expect(await scssGoto(project, "m.scss", "$a: $b", 0, 5)).toBe("m.scss:3");
       expect(await scssGoto(project, "m.scss", "$a: $a", 0, 4)).toBe("m.scss:2");
-      // The body and a later default read the parameter, which has no definition to go to.
-      expect(await scssGoto(project, "m.scss", "width: $size", 0, 7)).toBe("not_found");
-      expect(await scssGoto(project, "m.scss", "$b: $a", 0, 5)).toBe("not_found");
+      // The body and a later default read the parameter, not the same-named file variable.
+      const difference = "a Sass parameter with the module variable's name";
+      expect(await scssGoto(project, "m.scss", "width: $size", 0, 7)).toBe(
+        byStylesheetEngine(difference, "not_found", "m.scss:4"),
+      );
+      expect(await scssGoto(project, "m.scss", "$b: $a", 0, 5)).toBe(
+        byStylesheetEngine(difference, "not_found", "m.scss:5"),
+      );
       expect((await scssRefs(project, "m.scss", "$size:")).sites).toEqual(["m.scss:1", "m.scss:4", "m.scss:7"]);
       expect((await scssRefs(project, "m.scss", "$a: 9")).sites).toEqual(["m.scss:2", "m.scss:8"]);
       expect((await scssRefs(project, "m.scss", "$b: 8")).sites).toEqual(["m.scss:3", "m.scss:6"]);
@@ -2262,10 +2342,17 @@ describe("SCSS module navigation: final review follow-ups", () => {
     // collides with the variable of the same block.
     const source = ".a { $foo-bar: 1; $x: 2; w: $x; }\n.b { $foo_baz: 1; $y: 2; w: $y; }\n";
     await withScssProject({ "m.scss": source }, async (project) => {
+      const expected = byStylesheetEngine(
+        "a Sass block variable rename blocked by a same-scope binding",
+        ["name_collision"],
+        ["shadowing"],
+      );
       const underscore = await previewScssRename(project, "$x", "m.scss", "$foo_bar");
-      expect(underscore.conflicts.map((conflict) => conflict.reason)).toEqual(["name_collision"]);
+      expect(underscore.conflicts.map((conflict) => conflict.reason)).toEqual(expected);
+      expect(underscore.safe).toBe(false);
       const hyphen = await previewScssRename(project, "$y", "m.scss", "$foo-baz");
-      expect(hyphen.conflicts.map((conflict) => conflict.reason)).toEqual(["name_collision"]);
+      expect(hyphen.conflicts.map((conflict) => conflict.reason)).toEqual(expected);
+      expect(hyphen.safe).toBe(false);
       // A name that no scope uses is free.
       expect((await previewScssRename(project, "$x", "m.scss", "$other")).safe).toBe(true);
     });
@@ -2408,17 +2495,22 @@ describe("SCSS module navigation: final review follow-ups", () => {
     ).toEqual([]);
   });
 
-  it.runIf(native)("keeps every read of a nested @import unproven, in the block and outside it", async () => {
-    // dart-sass declares what `.a { @import "vars"; }` imports in `.a` only, and this scan does not
-    // follow blocks: neither read of `$x` below goes to the module, and the references are partial.
+  it.runIf(native)("excludes an outside read from the references of a nested @import", async () => {
+    // Dart Sass reads the import in `.a` but reports an undefined variable in `.b`.
     const main = '.a { @import "vars"; width: $x; } .b { width: $x; }\n';
     await withScssProject({ "_vars.scss": "$x: 1;\n", "main.scss": main }, async (project) => {
-      expect(await scssGoto(project, "main.scss", "width: $x", 0, 7)).toBe("not_found");
+      const difference = "a Sass rule import and a name outside it";
+      expect(await scssGoto(project, "main.scss", "width: $x", 0, 7)).toBe(
+        byStylesheetEngine(difference, "not_found", "_vars.scss:1"),
+      );
       expect(await scssGoto(project, "main.scss", "width: $x", 1, 7)).toBe("not_found");
-      const refs = await scssRefs(project, "_vars.scss", "$x");
-      expect(refs.sites).toEqual(["_vars.scss:1"]);
-      expect(refs.coverage?.state).toBe("partial");
-      expect(refs.coverage?.affectedFiles?.map((file) => project.relative(file))).toEqual(["main.scss"]);
+      const result = await findReferences(project.index, project.position("_vars.scss", "$x"));
+      if (result.status !== "ok") throw new Error(result.reason);
+      expect(result.references.map(({ file, range }) => siteOf(project.root, file, range))).toEqual(
+        byStylesheetEngine(difference, ["_vars.scss:1:1"], ["_vars.scss:1:1", "main.scss:1:29"]),
+      );
+      expect(result.referenceCoverage.state).toBe("partial");
+      expect(result.referenceCoverage.affectedFiles?.map(project.relative)).toEqual(["main.scss"]);
     });
     // A placeholder is global: dart-sass compiles `.b { @extend %ph; }` to `.a .b { color: red }`.
     await withScssProject(
@@ -2643,7 +2735,7 @@ describe("SCSS module navigation: late review follow-ups", () => {
     expect(bare.uses.filter((use) => use.syntax === "call").map((use) => use.text)).toEqual(["get_function"]);
   });
 
-  it.runIf(native)("reports partial coverage for a file that looks a name up with an underscore spelling", async () => {
+  it.runIf(native)("checks coverage by callable kind for lookups spelled with underscores", async () => {
     const lib = "@function pad() { @return 1px; }\n@mixin box { padding: 1px; }\n";
     for (const lookup of ['meta.get_function("pad")', 'meta.get_mixin("box")', 'meta.module_functions("lib")']) {
       await withScssProject(
@@ -2654,11 +2746,14 @@ describe("SCSS module navigation: late review follow-ups", () => {
         async (project) => {
           const refs = await scssRefs(project, "_lib.scss", "@function pad", 0, "@function ".length);
           expect(refs.sites, lookup).toEqual(["_lib.scss:1", "main.scss:3"]);
-          expect(refs.coverage?.state, lookup).toBe("partial");
-          expect(
-            refs.coverage?.affectedFiles?.map((file) => project.relative(file)),
-            lookup,
-          ).toEqual(["main.scss"]);
+          const difference = "a Sass dynamic lookup of a different callable kind";
+          const state = lookup.includes("get_mixin")
+            ? byStylesheetEngine(difference, "partial", "complete")
+            : "partial";
+          expect(refs.coverage.state, lookup).toBe(state);
+          expect(refs.coverage.affectedFiles?.map(project.relative), lookup).toEqual(
+            state === "partial" ? ["main.scss"] : undefined,
+          );
         },
       );
     }
@@ -3338,7 +3433,13 @@ describe("SCSS module navigation: semantic review regressions", () => {
           ].join("\n"),
         },
         async (project) => {
-          expect(await scssGoto(project, "main.scss", "width: " + moduleName, 0, 7)).toBe("not_found");
+          expect(await scssGoto(project, "main.scss", "width: " + moduleName, 0, 7)).toBe(
+            byStylesheetEngine(
+              "a Sass module variable shadowed by an equivalent local spelling",
+              "not_found",
+              "main.scss:2",
+            ),
+          );
           expect(await scssGoto(project, "main.scss", "width: " + moduleName, 1, 7)).toBe("_colors.scss:1");
           const refs = await scssRefs(project, "_colors.scss", moduleName);
           expect(refs.sites).toEqual(["_colors.scss:1", "main.scss:3"]);
@@ -3360,7 +3461,13 @@ describe("SCSS module navigation: semantic review regressions", () => {
           ].join("\n"),
         },
         async (project) => {
-          expect(await scssGoto(project, "same.scss", "width: " + moduleName, 0, 7)).toBe("not_found");
+          expect(await scssGoto(project, "same.scss", "width: " + moduleName, 0, 7)).toBe(
+            byStylesheetEngine(
+              "a Sass file variable shadowed by an equivalent local spelling",
+              "not_found",
+              "same.scss:2",
+            ),
+          );
           expect(await scssGoto(project, "same.scss", "width: " + moduleName, 1, 7)).toBe("same.scss:1");
           expect((await scssRefs(project, "same.scss", moduleName)).sites).toEqual(["same.scss:1", "same.scss:3"]);
         },
@@ -3542,7 +3649,7 @@ describe("SCSS module navigation: import order, call timing, flow, and placehold
     expect(placeholderFacts.interpolatedPlaceholder).toBe(true);
   });
 
-  it.runIf(native)("marks a differently spelled block local partial and leaves the module rename safe", async () => {
+  it.runIf(native)("keeps a differently spelled block local out of the module rename", async () => {
     for (const [moduleName, localName] of [
       ["$foo_bar", "$foo-bar"],
       ["$foo-bar", "$foo_bar"],
@@ -3559,16 +3666,27 @@ describe("SCSS module navigation: import order, call timing, flow, and placehold
         "",
       ].join("\n");
       await withScssProject({ "same.scss": source }, async (project) => {
-        expect(await scssGoto(project, "same.scss", "width: " + moduleName, 0, 7)).toBe("not_found");
+        const difference = "a Sass file variable shadowed by an equivalent local spelling";
+        expect(await scssGoto(project, "same.scss", "width: " + moduleName, 0, 7)).toBe(
+          byStylesheetEngine(difference, "not_found", "same.scss:3"),
+        );
         expect(await scssGoto(project, "same.scss", "width: " + moduleName, 1, 7)).toBe("same.scss:1");
         const moduleRefs = await scssRefs(project, "same.scss", moduleName);
         expect(moduleRefs.sites).toEqual(["same.scss:1", "same.scss:7"]);
         expect(moduleRefs.coverage?.state).toBe("complete");
         const localRefs = await scssRefs(project, "same.scss", localName);
-        expect(localRefs.sites).toEqual(["same.scss:3"]);
-        expect(localRefs.coverage?.state).toBe("partial");
-        expect(localRefs.coverage?.reasons).toContain("name_equivalence_unavailable");
-        expect((await previewScssRename(project, localName, "same.scss", "$gap")).safe).toBe(false);
+        expect(localRefs.sites).toEqual(
+          byStylesheetEngine(difference, ["same.scss:3"], ["same.scss:3", "same.scss:4"]),
+        );
+        expect(localRefs.coverage.state).toBe(byStylesheetEngine(difference, "partial", "complete"));
+        expect(localRefs.coverage.reasons).toEqual(
+          byStylesheetEngine(difference, ["name_equivalence_unavailable"], undefined),
+        );
+        const localRename = await previewScssRename(project, localName, "same.scss", "$gap");
+        expect(localRename.safe).toBe(byStylesheetEngine(difference, false, true));
+        expect(localRename.edits.map((edit) => edit.range.start.line)).toEqual(
+          byStylesheetEngine(difference, [3], [3, 4]),
+        );
         const renamed = await previewScssRename(project, moduleName, "same.scss", "$kept");
         expect(renamed.safe).toBe(true);
         expect(renamed.edits.map((edit) => edit.file + ":" + edit.range.start.line).sort()).toEqual([
@@ -4373,9 +4491,12 @@ describe("SCSS module navigation: nested callables, legacy call, comments, and e
       },
       async (project) => {
         const refs = await scssRefs(project, "_lib.scss", "url");
+        const difference = "recovery of a Sass function named url";
         expect(refs.sites).toEqual(["_lib.scss:1", "main.scss:3", "main.scss:4"]);
-        expect(refs.coverage?.state).toBe("complete");
-        expect((await previewScssRename(project, "url", "_lib.scss", "asset")).safe).toBe(true);
+        expect(refs.coverage.state).toBe(byStylesheetEngine(difference, "complete", "partial"));
+        expect((await previewScssRename(project, "url", "_lib.scss", "asset")).safe).toBe(
+          byStylesheetEngine(difference, true, false),
+        );
       },
     );
   });
@@ -4459,7 +4580,13 @@ describe("SCSS module navigation: nested callables, legacy call, comments, and e
       async (project) => {
         expect(await scssGoto(project, "main.scss", "$target")).toBe("_vars.scss:2");
         const x = await scssRefs(project, "_vars.scss", "$x");
-        expect(x.sites).toEqual(["_vars.scss:1", "_vars.scss:4"]);
+        expect(x.sites).toEqual(
+          byStylesheetEngine(
+            "Sass interpolation in a comment inside a call",
+            ["_vars.scss:1", "_vars.scss:4"],
+            ["_vars.scss:1"],
+          ),
+        );
         const target = await scssRefs(project, "_vars.scss", "$target");
         expect(target.sites).toEqual(["_vars.scss:2", "_vars.scss:4", "main.scss:2"]);
         expect(target.coverage?.state).toBe("complete");
@@ -4474,7 +4601,7 @@ describe("SCSS module navigation: nested callables, legacy call, comments, and e
     );
   });
 
-  it("keeps rename unsafe when SCSS recovery misreads a keyword label or misses its value", async () => {
+  it("keeps a Sass keyword label and its value separate across cache builds", async () => {
     await withScssProject(
       {
         "local.scss": [
@@ -4513,24 +4640,34 @@ describe("SCSS module navigation: nested callables, legacy call, comments, and e
       },
       async (cold) => {
         const check = async (project: ScssProject): Promise<void> => {
-          expect(await scssGoto(project, "local.scss", "$dest: $dest")).toBe("not_found");
-          expect(await scssGoto(project, "declaration.scss", "$dest: $dest")).toBe("not_found");
+          const difference = "a Sass keyword argument with a same-named local value";
+          for (const file of ["local.scss", "declaration.scss"]) {
+            expect(await scssGoto(project, file, "$dest: $dest")).toBe(
+              byStylesheetEngine(difference, "not_found", `${file}:1`),
+            );
+          }
           const snapshot = await snapshotOf(project.root, project.index);
-          for (const file of ["local.scss", "value.scss", "declaration.scss"]) {
+          for (const file of ["local.scss", "value.scss", "declaration.scss"] as const) {
             expect(await scssGoto(project, file, "g($dest);", 0, 2)).toBe(`${file}:3`);
             const local = await scssRefs(project, file, "$dest: $rows");
-            expect(local.sites).toEqual([`${file}:3`, `${file}:4`]);
-            expect(local.coverage.state).toBe("partial");
+            expect(local.sites).toEqual(
+              byStylesheetEngine(difference, [`${file}:3`, `${file}:4`], [`${file}:3`, `${file}:4`, `${file}:5`]),
+            );
+            expect(local.coverage.state).toBe(byStylesheetEngine(difference, "partial", "complete"));
             const preview = await previewRenameInSnapshot(snapshot, {
               root: project.root,
               handle: `${file}:3:3`,
               newName: "distance",
             });
-            expect(preview.safe).toBe(false);
-            expect(preview.edits.map((edit) => [edit.file, edit.range.start.line, edit.range.start.column])).toEqual([
+            expect(preview.safe).toBe(byStylesheetEngine(difference, false, true));
+            const proven = [
               [file, 3, 3],
               [file, 4, 18],
-            ]);
+            ];
+            const valueColumns = { "declaration.scss": 19, "local.scss": 20, "value.scss": 21 };
+            expect(preview.edits.map((edit) => [edit.file, edit.range.start.line, edit.range.start.column])).toEqual(
+              byStylesheetEngine(difference, proven, [...proven, [file, 5, valueColumns[file]]]),
+            );
           }
           const module = await findReferences(project.index, project.position("module.scss", "$target: 7"));
           expect(module.status).toBe("ok");
@@ -5120,7 +5257,13 @@ describe("SCSS module navigation: nested callables, legacy call, comments, and e
         expect(
           renamed.conflicts.map((conflict) => [conflict.file, conflict.reason, conflict.location?.range.start.line]),
           kind,
-        ).toEqual([["main.scss", "shadowing", 6]]);
+        ).toEqual(
+          byStylesheetEngine(
+            "a Sass callable rename blocked by a nearer binding",
+            [["main.scss", "shadowing", 6]],
+            [["main.scss", "shadowing", 5]],
+          ),
+        );
         expect(
           renamed.edits.map((edit) => [edit.kind, edit.range.start.line, edit.oldText, edit.newText]),
           kind,
@@ -5157,7 +5300,13 @@ describe("SCSS module navigation: nested callables, legacy call, comments, and e
           expect(
             renamed.conflicts.map((conflict) => [conflict.reason, conflict.location?.range.start.line]),
             label,
-          ).toEqual([["shadowing", 6]]);
+          ).toEqual(
+            byStylesheetEngine(
+              "a Sass callable rename blocked by a nearer binding",
+              [["shadowing", 6]],
+              [["shadowing", 5]],
+            ),
+          );
           expect(
             renamed.edits.map((edit) => [edit.range.start.line, edit.oldText, edit.newText]),
             label,
@@ -5300,7 +5449,7 @@ describe("SCSS module navigation: nested callables, legacy call, comments, and e
   );
 
   it.runIf(isNativeTreeSitterAvailable())(
-    "omits an outer variable read covered by a nearer Sass-equivalent spelling",
+    "keeps a Sass-equivalent nested write on the enclosing variable",
     async () => {
       for (const [outer, inner] of [
         ["$foo-bar", "$foo_bar"],
@@ -5318,10 +5467,19 @@ describe("SCSS module navigation: nested callables, legacy call, comments, and e
           "",
         ].join("\n");
         await withScssProject({ "main.scss": source }, async (project) => {
+          const difference = "a Sass assignment to a variable in an enclosing rule";
           const refs = await scssRefs(project, "main.scss", outer);
-          expect(refs.sites, outer).toEqual(["main.scss:2", "main.scss:7"]);
-          expect(refs.coverage?.state, outer).toBe("partial");
-          expect(refs.coverage?.reasons, outer).toContain("name_equivalence_unavailable");
+          expect(refs.sites, outer).toEqual(
+            byStylesheetEngine(
+              difference,
+              ["main.scss:2", "main.scss:7"],
+              ["main.scss:2", "main.scss:4", "main.scss:5", "main.scss:7"],
+            ),
+          );
+          expect(refs.coverage.state, outer).toBe(byStylesheetEngine(difference, "partial", "complete"));
+          expect(refs.coverage.reasons, outer).toEqual(
+            byStylesheetEngine(difference, ["name_equivalence_unavailable"], undefined),
+          );
         });
       }
     },
@@ -5419,7 +5577,7 @@ describe("SCSS module navigation: nested callables, legacy call, comments, and e
         expect(other.coverage).toMatchObject({ state: "partial", reasons: ["untracked_selector_uses"] });
       },
     );
-    // What a default import of a stylesheet holds is up to the bundler.
+    // PostCSS Modules supplies the written class to the default importer, including an embedded script.
     const read = 'import styles from "./a.module.scss";\nexport const c = styles.card;\n';
     const component = `<script setup lang="ts">\n${read.replace("export ", "")}</script>\n<template><p :class="c" /></template>\n`;
     for (const [name, text] of [
@@ -5427,10 +5585,15 @@ describe("SCSS module navigation: nested callables, legacy call, comments, and e
       ["Use.vue", component],
     ] as const) {
       await withScssProject({ "a.module.scss": card, [name]: text }, async (project) => {
-        const { coverage } = await scssRefs(project, "a.module.scss", ".card", 0, 1);
+        const { coverage, sites } = await scssRefs(project, "a.module.scss", ".card", 0, 1);
+        const difference = "a default import of a CSS Module class";
+        const reads = `${name}:${name === "use.ts" ? 2 : 3}`;
+        expect(sites).toEqual(byStylesheetEngine(difference, ["a.module.scss:1"], [reads, "a.module.scss:1"].sort()));
         expect(coverage.state).toBe("partial");
         expect(coverage.reasons).toContain("untracked_selector_uses");
-        expect(coverage.affectedFiles?.map(project.relative)).toEqual([name]);
+        expect(coverage.affectedFiles?.map(project.relative)).toEqual(
+          byStylesheetEngine(difference, [name], undefined),
+        );
       });
     }
   });

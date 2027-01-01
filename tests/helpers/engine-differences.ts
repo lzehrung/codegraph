@@ -11,6 +11,7 @@ export type EngineAnswer = { gotos: string[]; kinds: string[]; references: strin
 export type EngineDifferenceProgram = {
   why: string;
   files: Record<string, string>;
+  trial?: "CODEGRAPH_RUST_SCSS";
   uses: Site[];
   declarations: Site[];
   /** What the TypeScript engine says of a language that it still reads. */
@@ -21,6 +22,462 @@ export type EngineDifferenceProgram = {
 const table = <Id extends string>(programs: Record<Id, EngineDifferenceProgram>) => programs;
 
 export const ENGINE_DIFFERENCES = table({
+  "a CSS selector declaration": {
+    why: "The Rust reader opens the written selector and lists its declaration, without claiming to have found external uses.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: { "base.css": ".button { padding: 8px; }\n#app { color: blue; }\n" },
+    uses: [{ file: "base.css", line: 1, token: "button" }],
+    declarations: [{ file: "base.css", line: 1, token: "button" }],
+    typescript: { gotos: ["not_found"], kinds: ["not_found"], references: ["not_found"], safe: [false], calls: [] },
+    rust: {
+      gotos: ["base.css:1:2"],
+      kinds: ["variable"],
+      references: ["partial base.css:1:2"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "a Less selector declaration": {
+    why: "The Rust reader opens the written selector and lists its declaration, without claiming to have found external uses.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: { "variables.less": "@primary-color: #444;\n\n.button { color: @primary-color; }\n" },
+    uses: [{ file: "variables.less", line: 3, token: "button" }],
+    declarations: [{ file: "variables.less", line: 3, token: "button" }],
+    typescript: { gotos: ["not_found"], kinds: ["not_found"], references: ["not_found"], safe: [false], calls: [] },
+    rust: {
+      gotos: ["variables.less:3:2"],
+      kinds: ["variable"],
+      references: ["partial variables.less:3:2"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "a Sass assignment to a star import": {
+    why: "Dart Sass evaluates the assignment and both reads against the variable exported by the module.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: {
+      "_vars.scss": "$x: 1;\n@function get() { @return $x; }\n",
+      "main.scss": "@use 'vars' as *;\n$x: 2;\n.a { width: $x; v: get(); }\n",
+    },
+    uses: [
+      { file: "main.scss", line: 2, token: "$x" },
+      { file: "main.scss", line: 3, token: "$x" },
+    ],
+    declarations: [
+      { file: "_vars.scss", line: 1, token: "$x" },
+      { file: "main.scss", line: 2, token: "$x" },
+    ],
+    typescript: {
+      gotos: ["main.scss:2:1", "main.scss:2:1"],
+      kinds: ["variable", "variable"],
+      references: ["partial _vars.scss:1:1 _vars.scss:2:27", "partial main.scss:2:1 main.scss:3:13"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["_vars.scss:1:1", "_vars.scss:1:1"],
+      kinds: ["variable", "variable"],
+      references: [
+        "complete _vars.scss:1:1 _vars.scss:2:27 main.scss:2:1 main.scss:3:13",
+        "complete _vars.scss:1:1 _vars.scss:2:27 main.scss:2:1 main.scss:3:13",
+      ],
+      safe: [true, true],
+      calls: [],
+    },
+  },
+  "a Sass assignment to a variable in an enclosing rule": {
+    why: "Dart Sass updates the enclosing slot instead of creating a second variable, including when the write spells the name with an underscore.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: {
+      "main.scss": ".a {\n  $foo-bar: 1;\n  .b {\n    $foo_bar: 2;\n    width: $foo-bar;\n  }\n  width: $foo-bar;\n}\n",
+    },
+    uses: [
+      { file: "main.scss", line: 5, token: "$foo-bar" },
+      { file: "main.scss", line: 7, token: "$foo-bar" },
+    ],
+    declarations: [
+      { file: "main.scss", line: 2, token: "$foo-bar" },
+      { file: "main.scss", line: 4, token: "$foo_bar" },
+    ],
+    typescript: {
+      gotos: ["not_found", "main.scss:2:3"],
+      kinds: ["not_found", "variable"],
+      references: ["partial main.scss:2:3 main.scss:7:10", "partial main.scss:4:5"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["main.scss:2:3", "main.scss:2:3"],
+      kinds: ["variable", "variable"],
+      references: [
+        "complete main.scss:2:3 main.scss:4:5 main.scss:5:12 main.scss:7:10",
+        "complete main.scss:2:3 main.scss:4:5 main.scss:5:12 main.scss:7:10",
+      ],
+      safe: [true, true],
+      calls: [],
+    },
+  },
+  "an import inside a Sass rule": {
+    why: "Dart Sass binds the read inside the rule to the imported variable. The import does not introduce a global.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: { "_vars.scss": "$x: 1;\n", "main.scss": ".a { @import 'vars'; width: $x; }\n" },
+    uses: [{ file: "main.scss", line: 1, token: "$x" }],
+    declarations: [{ file: "_vars.scss", line: 1, token: "$x" }],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial _vars.scss:1:1"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["_vars.scss:1:1"],
+      kinds: ["variable"],
+      references: ["complete _vars.scss:1:1 main.scss:1:29"],
+      safe: [true],
+      calls: [],
+    },
+  },
+  "a Sass rule import and a name outside it": {
+    why: "Dart Sass can read the imported variable in the rule, but reports an undefined variable in the other rule.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: { "_vars.scss": "$x: 1;\n", "main.scss": ".a { @import 'vars'; width: $x; } .b { width: $x; }\n" },
+    uses: [
+      { file: "main.scss", line: 1, token: "$x" },
+      { file: "main.scss", line: 1, token: "$x", occurrence: 2 },
+    ],
+    declarations: [{ file: "_vars.scss", line: 1, token: "$x" }],
+    typescript: {
+      gotos: ["not_found", "not_found"],
+      kinds: ["not_found", "not_found"],
+      references: ["partial _vars.scss:1:1"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["_vars.scss:1:1", "not_found"],
+      kinds: ["variable", "not_found"],
+      references: ["partial _vars.scss:1:1 main.scss:1:29"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "a Sass parameter with the module variable's name": {
+    why: "Dart Sass binds the default to the imported slot and the body to the parameter; the two can be renamed independently.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: {
+      "_vars.scss": "$size: 17px;\n",
+      "main.scss": "@use 'vars' as *;\n@mixin box($size: $size) { width: $size; }\n.a { @include box; }\n",
+    },
+    uses: [
+      { file: "main.scss", line: 2, token: "$size", occurrence: 2 },
+      { file: "main.scss", line: 2, token: "$size", occurrence: 3 },
+    ],
+    declarations: [
+      { file: "_vars.scss", line: 1, token: "$size" },
+      { file: "main.scss", line: 2, token: "$size" },
+    ],
+    typescript: {
+      gotos: ["_vars.scss:1:1", "not_found"],
+      kinds: ["variable", "not_found"],
+      references: ["complete _vars.scss:1:1 main.scss:2:19", "not_found"],
+      safe: [true, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["_vars.scss:1:1", "main.scss:2:12"],
+      kinds: ["variable", "variable"],
+      references: ["complete _vars.scss:1:1 main.scss:2:19", "complete main.scss:2:12 main.scss:2:35"],
+      safe: [true, true],
+      calls: [],
+    },
+  },
+  "a Sass namespace alias beside a variable of the same name as its member": {
+    why: "Dart Sass resolves the qualifier to the written alias and the member after the dot to the imported module.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: {
+      "_tokens.scss": "$brand: red;\n",
+      "main.scss": "@use './tokens' as b;\n$brand: blue;\n.ns { color: b.$brand; }\n",
+    },
+    uses: [
+      { file: "main.scss", line: 3, token: "b." },
+      { file: "main.scss", line: 3, token: "$brand" },
+    ],
+    declarations: [
+      { file: "_tokens.scss", line: 1, token: "$brand" },
+      { file: "main.scss", line: 2, token: "$brand" },
+      { file: "main.scss", line: 1, token: "b;" },
+    ],
+    typescript: {
+      gotos: ["not_found", "_tokens.scss:1:1"],
+      kinds: ["not_found", "variable"],
+      references: ["complete _tokens.scss:1:1 main.scss:3:16", "complete main.scss:2:1", "not_found"],
+      safe: [true, true, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["main.scss:1:20", "_tokens.scss:1:1"],
+      kinds: ["type", "variable"],
+      references: [
+        "complete _tokens.scss:1:1 main.scss:3:16",
+        "complete main.scss:2:1",
+        "complete main.scss:1:20 main.scss:3:14",
+      ],
+      safe: [true, true, true],
+      calls: [],
+    },
+  },
+  "a Sass local after an escaped closing brace": {
+    why: "Dart Sass reads the escape as literal CSS and keeps the next variable local to the rule.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: { "main.scss": "$local: 0;\n.a { --close: \\}; $local: 1; width: $local; }\n" },
+    uses: [{ file: "main.scss", line: 2, token: "$local", occurrence: 2 }],
+    declarations: [
+      { file: "main.scss", line: 1, token: "$local" },
+      { file: "main.scss", line: 2, token: "$local" },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["complete main.scss:1:1", "not_found"],
+      safe: [true, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["main.scss:2:19"],
+      kinds: ["variable"],
+      references: ["complete main.scss:1:1", "complete main.scss:2:19 main.scss:2:37"],
+      safe: [true, true],
+      calls: [],
+    },
+  },
+  "a Sass module variable shadowed by an equivalent local spelling": {
+    why: "Dart Sass folds hyphens and underscores; the rule's local shadows the module only inside that rule.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: {
+      "_vars.scss": "$foo-bar: 1;\n",
+      "main.scss": "@use 'vars' as *;\n.a { $foo_bar: 2; width: $foo-bar; }\n.b { width: $foo-bar; }\n",
+    },
+    uses: [
+      { file: "main.scss", line: 2, token: "$foo-bar" },
+      { file: "main.scss", line: 3, token: "$foo-bar" },
+    ],
+    declarations: [
+      { file: "_vars.scss", line: 1, token: "$foo-bar" },
+      { file: "main.scss", line: 2, token: "$foo_bar" },
+    ],
+    typescript: {
+      gotos: ["not_found", "_vars.scss:1:1"],
+      kinds: ["not_found", "variable"],
+      references: ["complete _vars.scss:1:1 main.scss:3:13", "partial main.scss:2:6"],
+      safe: [true, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["main.scss:2:6", "_vars.scss:1:1"],
+      kinds: ["variable", "variable"],
+      references: ["complete _vars.scss:1:1 main.scss:3:13", "complete main.scss:2:26 main.scss:2:6"],
+      safe: [true, true],
+      calls: [],
+    },
+  },
+  "a Sass file variable shadowed by an equivalent local spelling": {
+    why: "Dart Sass keeps a variable introduced in a rule distinct from the file variable of the equivalent spelling.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: { "main.scss": "$foo-bar: 1;\n.a {\n  $foo_bar: 2;\n  width: $foo-bar;\n}\n.b { width: $foo-bar; }\n" },
+    uses: [
+      { file: "main.scss", line: 4, token: "$foo-bar" },
+      { file: "main.scss", line: 6, token: "$foo-bar" },
+    ],
+    declarations: [
+      { file: "main.scss", line: 1, token: "$foo-bar" },
+      { file: "main.scss", line: 3, token: "$foo_bar" },
+    ],
+    typescript: {
+      gotos: ["not_found", "main.scss:1:1"],
+      kinds: ["not_found", "variable"],
+      references: ["complete main.scss:1:1 main.scss:6:13", "partial main.scss:3:3"],
+      safe: [true, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["main.scss:3:3", "main.scss:1:1"],
+      kinds: ["variable", "variable"],
+      references: ["complete main.scss:1:1 main.scss:6:13", "complete main.scss:3:3 main.scss:4:10"],
+      safe: [true, true],
+      calls: [],
+    },
+  },
+  "a Sass parser error at a mixin name": {
+    why: "Dart Sass rejects a quoted name in @include. A valid use after it remains listed but cannot prove a complete list.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: {
+      "_definition.scss": "@mixin name { color: red; }\n",
+      "main.scss": "@import './definition';\n.box { @include \"name\"; }\n.clean { @include name; }\n",
+    },
+    uses: [
+      { file: "main.scss", line: 2, token: "name" },
+      { file: "main.scss", line: 3, token: "name" },
+    ],
+    declarations: [{ file: "_definition.scss", line: 1, token: "name" }],
+    typescript: {
+      gotos: ["not_found", "_definition.scss:1:8"],
+      kinds: ["not_found", "function"],
+      references: ["complete _definition.scss:1:8 main.scss:3:19"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["not_found", "_definition.scss:1:8"],
+      kinds: ["not_found", "function"],
+      references: ["partial _definition.scss:1:8 main.scss:3:19"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "Sass interpolation in a comment inside a call": {
+    why: "Dart Sass discards the call's comment rather than evaluating the interpolation, and resolves the keyword to its parameter.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: { "main.scss": "$x: 1;\n@function f($target) { @return $target; }\n.a { w: f(/* #{$x} */ $target: 2); }\n" },
+    uses: [
+      { file: "main.scss", line: 3, token: "$x" },
+      { file: "main.scss", line: 3, token: "$target" },
+    ],
+    declarations: [
+      { file: "main.scss", line: 1, token: "$x" },
+      { file: "main.scss", line: 2, token: "$target" },
+    ],
+    typescript: {
+      gotos: ["main.scss:1:1", "not_found"],
+      kinds: ["variable", "not_found"],
+      references: ["complete main.scss:1:1 main.scss:3:16", "not_found"],
+      safe: [true, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["not_found", "main.scss:2:13"],
+      kinds: ["not_found", "variable"],
+      references: ["complete main.scss:1:1", "complete main.scss:2:13 main.scss:2:32 main.scss:3:23"],
+      safe: [true, true],
+      calls: [],
+    },
+  },
+  "a default import of a CSS Module class": {
+    why: "PostCSS Modules exports the local class to its actual default importer, not a same-spelled class in another module. Markup outside the index still prevents a complete list.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: {
+      "a.module.scss": ".card { color: red; }\n",
+      "other.module.scss": ".card { color: blue; }\n",
+      "use.ts": "import styles from './a.module.scss';\nexport const c = styles.card;\n",
+    },
+    uses: [{ file: "use.ts", line: 2, token: "card" }],
+    declarations: [
+      { file: "a.module.scss", line: 1, token: "card" },
+      { file: "other.module.scss", line: 1, token: "card" },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial a.module.scss:1:2", "partial other.module.scss:1:2"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["a.module.scss:1:2"],
+      kinds: ["variable"],
+      references: ["partial a.module.scss:1:2 use.ts:2:25", "partial other.module.scss:1:2"],
+      safe: [false, false],
+      calls: [],
+    },
+  },
+  "a Sass extension of a CSS class beside a same-named placeholder": {
+    why: "Dart Sass extends the class and the placeholder independently. Finding a written extension cannot prove the list of class uses complete.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: { "main.scss": ".card { color: red; }\n%card { width: 1px; }\naside { @extend .card; @extend %card; }\n" },
+    uses: [
+      { file: "main.scss", line: 3, token: "card" },
+      { file: "main.scss", line: 3, token: "card", occurrence: 2 },
+    ],
+    declarations: [
+      { file: "main.scss", line: 1, token: "card" },
+      { file: "main.scss", line: 2, token: "card" },
+    ],
+    typescript: {
+      gotos: ["main.scss:3:18", "main.scss:2:2"],
+      kinds: ["variable", "variable"],
+      references: ["partial main.scss:1:2", "complete main.scss:2:2 main.scss:3:33"],
+      safe: [false, true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["main.scss:1:2", "main.scss:2:2"],
+      kinds: ["variable", "variable"],
+      references: ["partial main.scss:1:2 main.scss:3:18", "complete main.scss:2:2 main.scss:3:33"],
+      safe: [false, true],
+      calls: [],
+    },
+  },
+  "a Sass keyword argument with a same-named local value": {
+    why: "Dart Sass binds a keyword label to the called function's parameter and its value to the caller's local. Either rename leaves the other binding intact.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: {
+      "main.scss":
+        "@function g($dest: 0) { @return $dest; }\n@function f($rows) {\n  $dest: $rows;\n  $positional: g($dest);\n  @return g($dest: $dest);\n}\n.a { width: f(3); }\n",
+    },
+    uses: [
+      { file: "main.scss", line: 5, token: "$dest" },
+      { file: "main.scss", line: 5, token: "$dest", occurrence: 2 },
+    ],
+    declarations: [
+      { file: "main.scss", line: 1, token: "$dest" },
+      { file: "main.scss", line: 3, token: "$dest" },
+    ],
+    typescript: {
+      gotos: ["not_found", "not_found"],
+      kinds: ["not_found", "not_found"],
+      references: ["not_found", "partial main.scss:3:3 main.scss:4:18"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["main.scss:1:13", "main.scss:3:3"],
+      kinds: ["variable", "variable"],
+      references: [
+        "complete main.scss:1:13 main.scss:1:33 main.scss:5:13",
+        "complete main.scss:3:3 main.scss:4:18 main.scss:5:20",
+      ],
+      safe: [true, true],
+      calls: ["main.scss:f -> main.scss:g @main.scss:4:16", "main.scss:f -> main.scss:g @main.scss:5:11"],
+    },
+  },
+  "a Sass dynamic lookup of a different callable kind": {
+    why: "Dart Sass looks up the mixin and applies it, without changing the meaning of the separately named function.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: {
+      "_lib.scss": "@function pad() { @return 1px; }\n@mixin box { padding: 1px; }\n",
+      "main.scss":
+        "@use 'sass:meta';\n@use 'lib';\n$box: meta.get_mixin('box', 'lib');\n.a { @include meta.apply($box); w: lib.pad(); }\n",
+    },
+    uses: [{ file: "main.scss", line: 4, token: "pad" }],
+    declarations: [
+      { file: "_lib.scss", line: 1, token: "pad" },
+      { file: "_lib.scss", line: 2, token: "box" },
+    ],
+    typescript: {
+      gotos: ["_lib.scss:1:11"],
+      kinds: ["function"],
+      references: ["partial _lib.scss:1:11 main.scss:4:40", "partial _lib.scss:2:8"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["_lib.scss:1:11"],
+      kinds: ["function"],
+      references: ["complete _lib.scss:1:11 main.scss:4:40", "partial _lib.scss:2:8"],
+      safe: [true, false],
+      calls: [],
+    },
+  },
   "a call with too many arguments": {
     why: "The compiler reports the number of arguments and still finds the function, so the call is one of it.",
     files: {
