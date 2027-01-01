@@ -194,7 +194,13 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         }
     }
     drop(names);
-    let hidden = passed_over(root, builder);
+    let mut hidden = passed_over(root, builder);
+    // `extern int size;` in a function names what other files have.
+    let facts = &builder.facts;
+    let inner = facts.decls.iter().filter(|(_, decl)| {
+        matches!(decl.kind, DeclKind::Function | DeclKind::Variable) && decl.flags.has(Flags::LOCAL) && marks::bodiless(decl.flags)
+    });
+    hidden.extend(inner.map(|(_, decl)| Beside { is_bare: true, ..Beside::new(facts.text(decl.name), decl.span) }));
     builder.beside(&hidden);
 }
 

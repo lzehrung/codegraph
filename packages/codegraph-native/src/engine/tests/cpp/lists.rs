@@ -13,6 +13,16 @@ fn listed(files: &[(&str, &str)], path: &str, quote: &str) -> String {
 const KIT: (&str, &str) = ("kit.h", "int size(int by);\nclass Box { public: int fill(int by); int size; };\n");
 
 #[test]
+fn a_function_can_name_what_other_files_have() {
+    let files = [("a.c", "int size = 0;\nint wide(void) { return 1; }\n"), ("main.c", "int use(void) { extern int size; int wide(void); return size + wide(); }\n")];
+    let now = Fixture::new(&files).now();
+    for quote in ["|size", "|wide"] {
+        let found = uses_of(&now, "a.c", files[0].1, quote, Purpose::Read).join(", ");
+        assert!(found.contains("main.c"), "{quote}: {found}");
+    }
+}
+
+#[test]
 fn a_declaration_and_its_body_have_one_list() {
     let body = "#include \"kit.h\"\nint size(int by) { return by; }\nint Box::fill(int by) { return size + by; }\n";
     let main = "#include \"kit.h\"\nint use(Box& box) { return size(1) + box.fill(2); }\n";
@@ -106,5 +116,5 @@ fn a_name_from_outside_is_no_proof_where_the_text_is_odd() {
     assert_eq!(doubt("plain.cpp", plain, "|fill"), "");
     // A declaration in a function is the one that other files have.
     let inner = "int use(void) { int size(void); return size(); }\n";
-    assert_eq!(doubt("inner.c", inner, "int |size"), "Linked inner.c:1:21 size");
+    assert_eq!(doubt("inner.c", inner, "int |size"), "Linked inner.c:1:21 size, OpenUse(Unsupported) inner.c:1:21 size");
 }
