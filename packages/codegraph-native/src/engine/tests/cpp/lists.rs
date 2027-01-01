@@ -172,6 +172,11 @@ fn a_module_of_two_files_leaves_each_list_open() {
     let files = [("one.cppm", &*one), ("two.cppm", &*two), ("main.cpp", "import twice;\n")];
     assert_eq!(listed(&files, "one.cppm", "|both()"), "UnresolvedImport main.cpp");
     assert_eq!(listed(&files, "one.cppm", "|own()"), "");
+    // The body does not repeat the `export`.
+    let apart = "export module twice;\nexport int both();\nexport namespace kit { int wide(); }\nint both() { return 1; }\nint kit::wide() { return 2; }\n";
+    let files = [("one.cppm", apart), ("two.cppm", &*two), ("main.cpp", "import twice;\n")];
+    assert!(listed(&files, "one.cppm", "\nint |both() {").contains("UnresolvedImport main.cpp"));
+    assert!(listed(&files, "one.cppm", "int kit::|wide").contains("UnresolvedImport main.cpp"));
 }
 
 #[test]

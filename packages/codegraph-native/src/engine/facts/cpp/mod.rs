@@ -78,10 +78,11 @@ pub(crate) const NOT_NAMES: &[&str] = &[
 const WORDS: [&str; 7] = ["class", "constexpr", "import", "namespace", "template", "typename", "using"];
 
 /// What only C++ has. A text full of macros can look better to that grammar by chance.
-const ONLY_CPP: [&str; 10] = [
+const ONLY_CPP: [&str; 11] = [
     "access_specifier",
     "alias_declaration",
     "class_specifier",
+    "import_declaration",
     "namespace_alias_definition",
     "namespace_definition",
     "operator_name",
@@ -184,7 +185,12 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         }
     }
     let names = facts.names.clone();
+    // `export int size();` also exports the body behind it, which does not say so.
+    let shown: HashSet<_> = facts.decls.iter().filter(|(_, decl)| !decl.flags.has(Flags::PRIVATE)).map(|(_, decl)| decl.path).collect();
     for decl in facts.decls.as_mut_slice() {
+        if decl.flags.has(Flags::PRIVATE) && shown.contains(&decl.path) {
+            decl.flags.remove(Flags::PRIVATE);
+        }
         // `Row row;` runs a constructor without its name, and `a + b` an operator.
         let is_inner = odd.contains(&decl.scope) || matches!(decl.kind, DeclKind::Function | DeclKind::Variable) && decl.flags.has(Flags::LOCAL) && marks::bodiless(decl.flags);
         // Nobody knows where a namespace ends that a macro opens.
