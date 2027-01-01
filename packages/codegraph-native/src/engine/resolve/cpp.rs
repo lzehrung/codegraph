@@ -44,6 +44,8 @@ pub(crate) struct Memory {
     pub(super) calls: OnceCell<std::collections::HashMap<UseId, List>>,
     /// See [`Resolver::cpp_joined`].
     joined: OnceCell<HashedSet<UseId>>,
+    /// See [`Resolver::cpp_moved`].
+    moved: OnceCell<HashedSet<FileId>>,
     /// See [`Resolver::is_joining`].
     joining: RefCell<HashedMap<(Name, usize), bool>>,
     /// From where on in the text of this file another one is a part of it.
@@ -55,16 +57,21 @@ pub(crate) struct Memory {
 type Opened = (Option<Symbol>, Option<Symbol>, bool);
 
 /// Where a class or a namespace has names from that it does not declare itself.
+/// The file of a directive, and where it stands there.
+type Start = (FileId, u32);
+
 #[derive(Clone, Default)]
 pub(super) struct Sources {
     /// The namespaces that a `using namespace` opens, and those that are open anyway: `inline namespace v1 {}`.
-    spaces: Vec<ThingKey>,
+    spaces: Vec<(ThingKey, Start)>,
     /// The names that a `using kit::size;` takes, with what has them, and if that is a class, which one.
-    given: Vec<(Name, ThingKey, Option<Symbol>)>,
+    given: Vec<(Name, ThingKey, Option<Symbol>, Start)>,
     /// The names that a `using std::size;` takes from outside.
     taken: Vec<Name>,
     /// The classes directly above.
     pub above: Vec<(ThingKey, Symbol)>,
+    /// Those of them that follow from a parameter of a template. A bare name never means what they have.
+    dependent: Vec<ThingKey>,
     pub is_outside: bool,
     pub is_unknown: bool,
     /// Whether one of them follows from a parameter of a template.
@@ -199,6 +206,13 @@ impl<'g> Resolver<'g> {
         starts.get(&file).copied()
     }
 
+    /// The files that an `#include` in a namespace or a class brings.
+    fn cpp_moved(&self) -> HashedSet<FileId> {
+        let moved = self.facts.imports.iter().filter(|(_, import)| matches!(self.facts.scopes[import.scope].kind, ScopeKind::Namespace | ScopeKind::Type));
+        let files = moved.filter_map(|(id, _)| if let ImportTarget::File(file) = self.cpp_include(Some(id), "") { Some(file) } else { None });
+        files.flat_map(|file| self.cpp_included(file, <[FileId]>::to_vec)).collect()
+    }
+
     fn cpp_top(&self) -> ThingKey {
         ThingKey::new(self.unit, self.file, ROOT_PATH)
     }
@@ -247,19 +261,22 @@ impl<'g> Resolver<'g> {
         if is_it(TAGS) {
             let mut known = self.reader.names(self.unit, Meaning::TYPE, ask.name);
             known.found.retain(|each| !each.flags.has(Flags::ALIAS));
-            return self.cpp_choice(ask, known, None);
+            return self.cpp_choice(ask, known, None, &[]);
         }
-        let own = self.cpp_level(ask, key, class);
+        let own = self.cpp_level(ask, key, class, &[]);
         if own != Said::No {
-            return own;
+            let is_call = matches!(ask.usage, Usage::Call(_)) && matches!(own, Said::Here(_) | Said::Perhaps(_));
+            let more = if is_call { self.cpp_more(ask, key, class) } else { Vec::new() };
+            return if more.is_empty() { own } else { self.cpp_level(ask, key, class, &more) };
         }
         // The names of an enum without `class` belong to what is around it.
         if let Some(of) = class.and_then(|class| self.item_of(class)).filter(|item| item.kind == DeclKind::Enum) {
             let around = self.type_key(of.symbol.file, of.container);
-            return around.map_or(Said::No, |around| self.cpp_own(ask, values(around), class));
+            return around.map_or(Said::No, |around| self.cpp_own(ask, values(around), class, &[]));
         }
         let sources = self.cpp_sources(ask, key);
-        let spaces = sources.spaces.iter().map(|space| self.cpp_own(ask, *space, None));
+        let opened = sources.spaces.iter().filter(|(_, start)| class.is_some() || self.is_open_at(ask, *start));
+        let spaces = opened.map(|(space, _)| self.cpp_own(ask, *space, None, &[]));
         let brought = self.equals(spaces.chain(self.cpp_given(ask, &sources)));
         if sources.taken.contains(&ask.name) && brought == Said::No {
             return if matches!(ask.usage, Usage::Call(_)) { Said::Outside(None) } else { Said::Given };
@@ -273,7 +290,8 @@ impl<'g> Resolver<'g> {
                 _ => brought,
             };
         }
-        let above = self.equals(sources.above.iter().map(|(key, class)| self.cpp_above(ask, *key, *class)));
+        let bare = |key: &ThingKey| self.is_bare(ask) && sources.dependent.contains(key);
+        let above = self.equals(sources.above.iter().filter(|(key, _)| !bare(key)).map(|(key, class)| self.cpp_above(ask, *key, *class)));
         match above {
             Said::Here(_) | Said::Perhaps(_) | Said::Given => above,
             _ if sources.is_unknown || sources.is_dependent && !self.is_bare(ask) => {
@@ -284,8 +302,30 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    /// Whether a function opens a namespace here and stands in a class that has the name. What the `using namespace` brings
-    /// stands outside of the class.
+    /// The functions of a name that a `using` puts beside those that a namespace or a class has itself.
+    fn cpp_more(&self, ask: &Ask, key: ThingKey, class: Option<Symbol>) -> Vec<Found> {
+        let sources = self.cpp_sources(ask, key);
+        let given = sources.given.iter().filter(|(name, ..)| *name == ask.name).map(|(_, holder, _, start)| (holder, start));
+        let spaces = sources.spaces.iter().map(|(space, start)| (space, start));
+        let all = given.chain(spaces).filter(|(_, start)| class.is_some() || self.is_open_at(ask, **start));
+        let found = all.flat_map(|(holder, _)| self.reader.members(*holder, Meaning::VALUE, ask.name).found);
+        found.filter(|each| is_function(each) && self.cpp_sees(each.symbol.file)).collect()
+    }
+
+    /// Where a `using` stands that a file writes.
+    fn start_of(&self, written: Written<'g>) -> Start {
+        let mut own = self.facts.bases.iter().filter(|base| written.is_own() && base.term == written.id().2);
+        (written.file(), own.next().and_then(|base| base.at).map_or(0, |at| at.start))
+    }
+
+    /// Whether a `using` stands before the name that is asked for, in this file or in one that it includes.
+    fn is_open_at(&self, ask: &Ask, (file, start): Start) -> bool {
+        let start = if file == self.file { Some(start) } else { self.cpp_start(file) };
+        ask.id.is_none_or(|id| start.is_none_or(|start| start <= self.facts.uses[id].span.start))
+    }
+
+    /// Whether a function opens a namespace here and stands in a class or another namespace that has the name. What the
+    /// `using namespace` brings stands outside of both.
     fn is_in_class(&self, ask: &Ask, key: ThingKey) -> bool {
         let scopes = ask.id.into_iter().flat_map(|id| self.facts.scopes_from(self.facts.uses[id].scope));
         let mut around = scopes.filter_map(|(_, scope)| match scope.opening {
@@ -295,8 +335,9 @@ impl<'g> Resolver<'g> {
         let is_here = |(kind, ty): &(ScopeKind, Ty<'g>)| {
             matches!(kind, ScopeKind::Block | ScopeKind::Function) && matches!(ty, Ty::Inline(own, None) if values(*own) == key)
         };
-        around.any(|each| is_here(&each)) && around.any(|(_, ty)| {
-            !matches!(ty, Ty::Inline(_, None) | Ty::Named { kind: DeclKind::Namespace, .. }) && self.cpp_has(ask, &ty) != Said::No
+        around.any(|each| is_here(&each)) && around.any(|(kind, ty)| {
+            let is_space = matches!(ty, Ty::Inline(_, None) | Ty::Named { kind: DeclKind::Namespace, .. });
+            (!is_space || kind == ScopeKind::Namespace) && self.cpp_has(ask, &ty) != Said::No
         })
     }
 
@@ -315,18 +356,18 @@ impl<'g> Resolver<'g> {
     }
 
     fn cpp_given<'a>(&'a self, ask: &'a Ask, sources: &'a Sources) -> impl Iterator<Item = Said> + use<'a, 'g> {
-        let own = sources.given.iter().filter(|(name, ..)| *name == ask.name);
-        own.map(|(_, holder, class)| self.bounded(Said::Unread(Reason::TooFar), || self.cpp_space(ask, *holder, *class)))
+        let own = sources.given.iter().filter(|(name, _, class, start)| *name == ask.name && (class.is_some() || self.is_open_at(ask, *start)));
+        own.map(|(_, holder, class, _)| self.bounded(Said::Unread(Reason::TooFar), || self.cpp_space(ask, *holder, *class)))
     }
 
     /// What one namespace or class has itself. The own name of a class is one of them, which also stands for its constructors.
-    fn cpp_level(&self, ask: &Ask, key: ThingKey, class: Option<Symbol>) -> Said {
+    fn cpp_level(&self, ask: &Ask, key: ThingKey, class: Option<Symbol>, more: &[Found]) -> Said {
         match class.and_then(|class| self.item_of(class)) {
             Some(item) if is_type(item.kind) && item.name == ask.name => {
                 let symbol = self.class_around(ask, |own| own.path == item.path).unwrap_or(item.symbol);
                 Said::Here(self.found(&Found { symbol, kind: item.kind, flags: item.flags, ty: key }))
             }
-            _ => self.cpp_own(ask, key, class),
+            _ => self.cpp_own(ask, key, class, more),
         }
     }
 
@@ -338,7 +379,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// What a namespace or a class declares itself.
-    fn cpp_own(&self, ask: &Ask, key: ThingKey, class: Option<Symbol>) -> Said {
+    pub(super) fn cpp_own(&self, ask: &Ask, key: ThingKey, class: Option<Symbol>, more: &[Found]) -> Said {
         let is_before = ask.usage == Usage::Qualifier;
         if is_before && class.is_none() {
             if ask.name == Name::new("std") {
@@ -356,7 +397,16 @@ impl<'g> Resolver<'g> {
         };
         // What nobody has read in a file that this one does not see says nothing here.
         known.is_open = known.is_open && self.is_left_open(place);
-        self.cpp_choice(ask, known, class)
+        if known.found.iter().any(is_function) {
+            known.found.extend(more);
+        }
+        // What an `#include` in a namespace brings stands in there.
+        let moved = self.memory.cpp.moved.get_or_init(|| self.cpp_moved());
+        if !moved.is_empty() && known.found.iter().any(|each| moved.contains(&each.symbol.file)) {
+            known.found.retain(|each| !moved.contains(&each.symbol.file));
+            known.is_open = true;
+        }
+        self.cpp_choice(ask, known, class, more)
     }
 
     /// Whether a file that this one sees has a name there that no rule took.
@@ -426,7 +476,7 @@ impl<'g> Resolver<'g> {
 
     /// What the declarations of a name in one place mean here. Those of a class count if they stand in it, and the others of
     /// it wherever they are.
-    fn cpp_choice(&self, ask: &Ask, known: Candidates, class: Option<Symbol>) -> Said {
+    fn cpp_choice(&self, ask: &Ask, known: Candidates, class: Option<Symbol>, more: &[Found]) -> Said {
         let Candidates { mut found, is_open } = known;
         found.retain(|each| !marks::constructor(each.flags));
         if found.is_empty() {
@@ -439,7 +489,8 @@ impl<'g> Resolver<'g> {
         let is_special = |each: &Found| marks::special(each.flags);
         let (has_special, is_all) = (found.iter().any(is_special), found.iter().all(is_special));
         // In the body of one its name alone means that one.
-        if found.len() > 1 && found.iter().all(|each| is_type(each.kind)) && (!has_special || ask.id.and_then(|id| self.given_to(id)).is_none()) {
+        let is_c = self.facts.language == Language::C;
+        if !is_c && found.len() > 1 && found.iter().all(|each| is_type(each.kind)) && (!has_special || ask.id.and_then(|id| self.given_to(id)).is_none()) {
             let own = self.class_around(ask, |own| found.iter().any(|each| each.symbol.file == self.file && each.symbol.stable == own.stable));
             if let Some(own) = own.and_then(|own| found.iter().find(|each| each.symbol == own)) {
                 return Said::Here(self.found(own));
@@ -463,7 +514,6 @@ impl<'g> Resolver<'g> {
             }
         }
         // `typedef struct row { } row;`, but not one of another arm of an `#if`, which only C++ code can have.
-        let is_c = self.facts.language == Language::C;
         if found.iter().any(|each| each.flags.has(Flags::ALIAS) && (is_c || !marks::chosen(each.flags))) {
             found.retain(|each| each.flags.has(Flags::ALIAS) || !is_type(each.kind));
         }
@@ -474,7 +524,9 @@ impl<'g> Resolver<'g> {
         };
         found.retain(|each| !is_kept(each));
         let is_seen = |each: &Found| match class {
-            Some(class) if !marks::outside(each.flags) => each.symbol.file == class.file,
+            Some(class) if !marks::outside(each.flags) => {
+                each.symbol.file == class.file || more.iter().any(|other| other.symbol == each.symbol)
+            }
             _ => self.cpp_sees(each.symbol.file),
         };
         let (mut seen, unseen): (Vec<_>, Vec<_>) = found.into_iter().partition(is_seen);
@@ -523,7 +575,8 @@ impl<'g> Resolver<'g> {
             }
         }
         // The arguments say which one it is.
-        if let (Some(id), Usage::Call(_), 2..MAX_NAMESAKES) = (ask.id, ask.usage, things.len()) {
+        // How many of them `args...` are nobody knows.
+        if let (Some(id), Usage::Call(Some(_)), 2..MAX_NAMESAKES) = (ask.id, ask.usage, things.len()) {
             let items: Vec<_> = things.iter().filter_map(|thing| self.item_of(thing[0].symbol)).collect();
             let is_call = items.len() == things.len() && items.iter().all(|item| item.kind == DeclKind::Function);
             match self.cpp_chosen(id, &items) {
@@ -656,13 +709,15 @@ impl<'g> Resolver<'g> {
         let keep = |found: &Sources| self.memory.cpp.sources.borrow_mut().insert(key, Rc::new(found.clone()));
         let (mut found, mut known, mut is_whole) = (Sources::default(), HashedSet::from_iter([key]), true);
         keep(&found);
-        let mut open = VecDeque::from([key]);
-        while let Some(at) = open.pop_front() {
+        let mut open = VecDeque::from([(key, None)]);
+        while let Some((at, around)) = open.pop_front() {
             for base in self.bases(at).into_iter().filter(|base| self.cpp_sees(base.written.file())) {
                 if self.starts_with(ask, base.written) {
                     is_whole = false;
                     continue;
                 }
+                // What one opens that is opened itself counts from there on.
+                let start = around.unwrap_or_else(|| self.start_of(base.written));
                 if base.kind == BaseKind::Forwards {
                     let Term::Name(id) = base.written.term() else { continue };
                     let NameShape { name, of: Some(of), .. } = base.written.name(id) else { continue };
@@ -672,19 +727,24 @@ impl<'g> Resolver<'g> {
                         found.taken.push(name);
                     }
                     if let Some((holder, class)) = holder.thing() {
-                        found.given.push((name, values(holder), class.filter(|_| !is_space)));
+                        found.given.push((name, values(holder), class.filter(|_| !is_space), start));
                     }
                     continue;
                 }
                 match self.eval_value(base.written).unapplied() {
                     Ty::Named { key, kind: DeclKind::Namespace, .. } | Ty::Inline(key, None) => {
                         if known.insert(values(key)) {
-                            found.spaces.push(values(key));
-                            open.push_back(values(key));
+                            found.spaces.push((values(key), start));
+                            open.push_back((values(key), Some(start)));
                             keep(&found);
                         }
                     }
-                    Ty::Named { key, symbol, .. } | Ty::Inline(key, Some(symbol)) => found.above.push((values(key), symbol)),
+                    Ty::Named { key, symbol, .. } | Ty::Inline(key, Some(symbol)) => {
+                        let is_given = |arg: Written<'g>| matches!(self.eval_value(arg), Ty::Parameter { .. });
+                        let is_open = matches!(base.written.term(), Term::Applied { args, .. } if base.written.list(args).any(is_given));
+                        found.above.push((values(key), symbol));
+                        found.dependent.extend(is_open.then_some(values(key)));
+                    }
                     // `using namespace std;` in a block hides nothing that stands outside of it.
                     Ty::Outside(_) => found.is_outside |= base.kind != BaseKind::Embeds,
                     Ty::Parameter { .. } => found.is_dependent = true,
@@ -815,6 +875,7 @@ impl<'g> Resolver<'g> {
             return Resolution::Unresolved(Reason::Unsupported);
         }
         let ask = Ask { file: self.file, id: Some(id), name: self.name_of(id), usage: self.facts.uses[id].usage, scope: None };
+        let found = if self.is_bare(&ask) { self.cpp_beside(&ask, found) } else { found };
         match self.cpp_macro(&ask, false) {
             // Nothing else has the name, so it is the macro in a place where the grammar has lost the brackets.
             None if found == Resolution::External && ask.usage == Usage::Type => {

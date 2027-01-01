@@ -169,7 +169,10 @@ impl Cpp<'_, '_> {
             return self.b.term(Term::Cast(ty));
         }
         let named = if let Term::Applied { base, .. } = self.b.facts.terms[callee] { base } else { callee };
-        self.b.set_usage(named, Usage::Call(count(args.len()).filter(|_| !is_open)));
+        // `(size)(by)` is never the call of a macro.
+        if function.kind() != "parenthesized_expression" {
+            self.b.set_usage(named, Usage::Call(count(args.len()).filter(|_| !is_open)));
+        }
         let args = self.b.list(&args);
         self.b.term(Term::Call { callee, args })
     }

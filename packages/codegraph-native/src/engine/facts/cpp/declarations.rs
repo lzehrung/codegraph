@@ -28,7 +28,8 @@ impl Cpp<'_, '_> {
             "friend_declaration" => self.friend(node),
             "concept_definition" => {
                 if let Some(name) = node.child_by_field_name("name") {
-                    self.b.declare_in(name, DeclKind::Variable, self.marks(), Builder::module_scope(), of_values(self.b.container()));
+                    let decl = self.b.declare_in(name, DeclKind::Variable, self.marks(), Builder::module_scope(), of_values(self.b.container()));
+                    self.b.facts.decls[decl].meaning = Meaning::VALUE | Meaning::TYPE;
                 }
                 for part in parts(node).skip(1) {
                     self.node(part);
@@ -66,6 +67,18 @@ impl Cpp<'_, '_> {
     }
 
     /// Reads a declaration of variables, functions without a body, or other names for a type.
+    /// Whether `count * size;` stands where `count` is a variable of the function.
+    fn is_product(&self, node: Node) -> bool {
+        let field = |name| node.child_by_field_name(name);
+        let (Some(ty), Some("pointer_declarator" | "reference_declarator")) = (field("type"), field("declarator").map(|by| by.kind())) else { return false };
+        let scopes = || self.b.facts.scopes_from(self.b.scope());
+        let Some((function, _)) = scopes().find(|(_, scope)| scope.kind == ScopeKind::Function).filter(|_| ty.kind() == "type_identifier") else { return false };
+        let (start, around): (_, Vec<_>) = (self.b.facts.scopes[function].span.start, scopes().map(|(id, _)| id).collect());
+        let mut known = self.b.facts.decls.as_slice().iter().rev().take_while(|decl| decl.span.start >= start);
+        let own = known.find(|decl| self.b.facts.text(decl.name) == self.b.text(ty) && around.contains(&decl.scope));
+        own.is_some_and(|own| own.kind == DeclKind::Variable && !own.flags.has(Flags::ALIAS))
+    }
+
     fn names(&mut self, node: Node, form: Form) {
         // `friend class kit::Box;` in broken text.
         let mut first = self.b.text(node).split_whitespace();
@@ -93,6 +106,14 @@ impl Cpp<'_, '_> {
             return;
         }
         if self.is_behind_macro(node, form) {
+            return;
+        }
+        if self.is_product(node) {
+            let mut names = Vec::new();
+            each_node(node, |part| names.extend(Some(part).filter(|part| part.kind().ends_with("identifier"))));
+            for name in names {
+                self.b.add_use(name, Place::Bare, Usage::Read);
+            }
             return;
         }
         let mut flags = self.front(node);
@@ -202,6 +223,12 @@ impl Cpp<'_, '_> {
                 (_, "field_initializer_list") => self.children(part),
                 // Its names stand beside the parameters.
                 ("body", "compound_statement") => self.children(part),
+                // `int add(first, second) int first; int second; {}` writes each name once more in the brackets.
+                (_, "declaration") => {
+                    let first = self.b.facts.decls.len();
+                    self.node(part);
+                    self.b.facts.decls.as_mut_slice()[first..].iter_mut().for_each(|own| own.flags |= Flags::OPEN_USES);
+                }
                 _ => drop(self.node(part)),
             }
         }

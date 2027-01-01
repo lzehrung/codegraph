@@ -19,7 +19,7 @@ use super::things::same;
 use super::{is_type, Declared};
 use crate::engine::facts::cpp::MACROS;
 use crate::engine::facts::flags::cpp as marks;
-use crate::engine::facts::{of_values, Decl, DeclKind, FileFacts, Flags, Place, UseId};
+use crate::engine::facts::{of_values, Decl, DeclId, DeclKind, FileFacts, Flags, Lexical, Place, Usage, UseId};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
@@ -76,6 +76,18 @@ pub(crate) fn related(generation: &Generation, targets: &[Declared], new_name: O
     }
     found.members.extend(bodies.members);
     found.doubts.extend(bodies.doubts);
+    // `template <> struct Box<int> {};` and the template that it belongs to have one name.
+    let places: HashSet<_> = targets.iter().filter_map(known).map(|(_, decl)| (is_type(decl.kind), decl.container)).collect();
+    let is_one = |(_, decl): &(DeclId, &Decl)| places.contains(&(is_type(decl.kind), decl.container)) && !decl.flags.has(Flags::LOCAL);
+    let mut alike = Vec::new();
+    for file in generation.mentions().of([About::Name(name)]) {
+        let Some(facts) = generation.facts(file) else { continue };
+        let named = facts.decls.iter().filter(|(_, decl)| facts.name(decl.name) == name).filter(&is_one);
+        alike.extend(named.map(|(decl, own)| (Declared { file, decl }, marks::special(own.flags))));
+    }
+    if alike.iter().any(|(_, is_special)| *is_special) {
+        found.members.extend(alike.into_iter().map(|(each, _)| each));
+    }
     let classes: HashSet<_> = targets.iter().filter_map(known).filter(|(_, decl)| decl.kind == DeclKind::Class).map(|(_, decl)| of_values(decl.path)).collect();
     if !classes.is_empty() {
         for file in generation.mentions().of([About::Name(name)]) {
@@ -93,11 +105,28 @@ pub(crate) fn new_name_obstacle(
     generation: &Generation,
     target: Declared,
     _: &HashSet<Declared>,
-    _: &[Site],
+    sites: &[Site],
     name: &str,
 ) -> Option<Doubt> {
     let (name, own) = (Name::new(name), target.get(generation)?);
-    let family = generation.facts(target.file)?.language.family();
+    let facts = generation.facts(target.file)?;
+    let (family, old) = (facts.language.family(), facts.text(own.name));
+    let exposed = |file, at| Some(Doubt { kind: DoubtKind::Generated, file, at: Some(at) });
+    // A macro that gets the name outside of a call can make another one of it.
+    let given = sites.iter().find(|site| generation.facts(site.file).is_some_and(|facts| facts.uses[site.at].usage == Usage::Perhaps));
+    if let Some(given) = given {
+        return exposed(given.file, given.at);
+    }
+    // `do_##name` makes `do_run`, and the body of a macro can read the variable of a function that uses it.
+    let ends = old.char_indices().skip(1).flat_map(|(at, _)| [&old[..at], &old[at..]]);
+    let parts: Vec<_> = ends.map(|part| Name::new(&format!("##{part}"))).chain(own.flags.has(Flags::LOCAL).then(|| Name::new(old))).collect();
+    for file in generation.mentions().of(parts.iter().map(|part| About::Name(*part))) {
+        let Some(facts) = generation.facts(file).filter(|facts| facts.language.family() == family) else { continue };
+        let is_read = |id: &UseId| matches!(facts.uses[*id].place, Place::Hint(_)) && matches!(facts.uses[*id].lexical, Lexical::Free | Lexical::Unsure);
+        if let Some(at) = parts.iter().find_map(|part| uses_of(facts, *part).find(is_read)) {
+            return exposed(file, at);
+        }
+    }
     let is_met = |facts: &FileFacts, results: &crate::engine::resolve::FileResults, at: UseId| match facts.uses[at].place {
         // The body of a macro can read whatever stands where somebody uses it.
         Place::Hint(_) => true,

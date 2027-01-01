@@ -216,7 +216,8 @@ impl Cpp<'_, '_> {
         let before = name.prev_named_sibling().filter(|before| front.form == Form::Parameter && self.is_before_macro(*before));
         let own = before.and_then(first_part);
         let behind = own.map(|_| name);
-        let (at, name) = self.stand_at(own.unwrap_or(name), of_values(self.b.container()));
+        let whole = own.unwrap_or(name);
+        let (at, name) = self.stand_at(whole, of_values(self.b.container()));
         let name = name.filter(|name| name.kind().ends_with("identifier"))?;
         let is_alias = front.form == Form::Alias;
         let mut flags = front.flags;
@@ -231,6 +232,9 @@ impl Cpp<'_, '_> {
         }
         let kind = if is_alias { DeclKind::Type } else { DeclKind::Variable };
         let decl = self.b.declare_in(name, kind, flags, scope, container);
+        if let Some((path, scope, flags)) = at.and_then(|_| self.opened_place(whole, decl)) {
+            self.b.declare_in(name, kind, flags, scope, path);
+        }
         if let Some(behind) = behind {
             self.path(behind, None, Usage::Read);
         }
@@ -363,24 +367,28 @@ impl Cpp<'_, '_> {
     }
 
     /// Declares `int Box::fill() {}` behind `using namespace kit;` once more as what it is if the class stands in there.
-    fn in_opened_space(&mut self, mut whole: Node, name: Node, decl: DeclId, own: Option<Name>) {
-        let facts = &self.b.facts;
-        let Decl { container, flags, scope, .. } = facts.decls[decl];
-        let is_known = self.b.has_declared(container);
-        let ([space], false) = (&self.spaces[..], is_known) else { return };
-        let (mut path, signature) = (*space, facts.decls[decl].signature);
-        while let (Some(around), "qualified_identifier") = (whole.child_by_field_name("scope"), whole.kind()) {
-            path = path_of(path, self.name_of(around));
-            let Some(next) = whole.child_by_field_name("name") else { return };
-            whole = next;
-        }
-        let flags = flags | Flags::UNLISTED | Flags::OUTLINE_HIDDEN;
+    fn in_opened_space(&mut self, whole: Node, name: Node, decl: DeclId, own: Option<Name>) {
+        let Some((path, scope, flags)) = self.opened_place(whole, decl) else { return };
+        let signature = self.b.facts.decls[decl].signature;
         let Some(other) = self.declare_function(name, flags, (scope, path)) else { return };
         let other = &mut self.b.facts.decls[other];
         other.signature = signature;
         if let Some(own) = own {
             other.path = of_name(path_of(other.path, own));
         }
+    }
+
+    fn opened_place(&mut self, mut whole: Node, decl: DeclId) -> Option<(TypePath, ScopeId, Properties)> {
+        let facts = &self.b.facts;
+        let Decl { container, flags, scope, .. } = facts.decls[decl];
+        let is_known = self.b.has_declared(container);
+        let ([space], false) = (&self.spaces[..], is_known) else { return None };
+        let mut path = *space;
+        while let (Some(around), "qualified_identifier") = (whole.child_by_field_name("scope"), whole.kind()) {
+            path = path_of(path, self.name_of(around));
+            whole = whole.child_by_field_name("name")?;
+        }
+        Some((path, scope, flags | Flags::UNLISTED | Flags::OUTLINE_HIDDEN))
     }
 
     /// Whether what looks like a function without a type is the call of a macro: `KIT_TEST(first, second) {}`.
@@ -483,6 +491,10 @@ impl Cpp<'_, '_> {
         });
         if class.is_some_and(|class| self.b.facts.text(class) == self.b.text(own)) {
             flags |= marks::CONSTRUCTOR;
+        }
+        // `template <> int of<int>(int)`
+        if name.kind().starts_with("template_") {
+            flags |= marks::SPECIAL;
         }
         let known: String = self.b.text(name).split_whitespace().collect();
         let known = self.b.name_as(&known, self.b.text(own));

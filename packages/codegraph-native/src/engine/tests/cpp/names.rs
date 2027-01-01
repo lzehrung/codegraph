@@ -626,3 +626,78 @@ class Box : public Core { public: int fill(); };
         ("main.cpp", "core.|by()", "~int |by() { return size + 1"),
     ]);
 }
+
+#[test]
+fn a_call_finds_the_functions_beside_its_arguments() {
+    let kit = "namespace kit { struct Row { int by; }; int size(Row row) { return row.by; } template <class T> struct Box { T held; }; }
+namespace odd { int size(kit::Row row) { return 9; } struct Cell {}; int wide(kit::Box<Cell> box); }
+int size(int by) { return by; }
+struct Line : kit::Row {};
+";
+    let main = "#include \"kit.h\"
+int one(kit::Row row) { return size(row) + size(1); }
+int two(Line line, kit::Box<odd::Cell> box) { return size(line) + wide(box); }
+int three(kit::Row row) { auto size = [](kit::Row) { return 1; }; return size(row); }
+";
+    check(&[("kit.h", kit), ("main.cpp", main)], &[
+        ("main.cpp", "return |size(row) +", "|size(Row row)"),
+        ("main.cpp", "|size(1)", "|size(int by)"),
+        ("main.cpp", "|size(line)", "|size(Row row)"),
+        ("main.cpp", "|wide(box)", "|wide(kit::Box"),
+        ("main.cpp", "return |size(row); }", "auto |size"),
+    ]);
+}
+
+#[test]
+fn a_using_counts_from_its_line_on_and_beside_what_is_there() {
+    let main = "int size(long by);
+namespace kit { int size(int by); enum class Kind { A, B }; }
+int before() { return size(1); }
+using kit::size;
+int behind() { return size(2) + size(3L); }
+namespace app { int wide(); namespace odd { int wide(); } int use() { using namespace odd; return wide(); } }
+namespace two { int high(); }
+namespace app { int high(); int call() { using namespace two; return high(); } }
+struct Base { int fill(int by); };
+struct Box : Base { using Base::fill; int fill(const char *text); };
+int boxes(Box box) { using enum kit::Kind; return box.fill(1) + box.fill(\"\") + int(B); }
+template <class T> struct Shelf : Base2<T> {};
+template <class T> struct Rack { int size2(); };
+int size2();
+template <class T> struct Room : Rack<T> { int use() { return size2(); } };
+";
+    check(&[("main.cpp", main)], &[
+        ("main.cpp", "|size(1)", "|size(long"),
+        ("main.cpp", "|size(2)", "|size(int by); enum"),
+        ("main.cpp", "|size(3L)", "open"),
+        ("main.cpp", "return |high()", "namespace app { int |high()"),
+        ("main.cpp", "|fill(1)", "struct Base { int |fill(int"),
+        ("main.cpp", "|fill(\"\")", "|fill(const"),
+        ("main.cpp", "int(|B)", "{ A, |B }"),
+        ("main.cpp", "return |size2()", "\nint |size2()"),
+    ]);
+}
+
+#[test]
+fn a_struct_in_a_function_counts_from_its_name_on() {
+    let main = "struct row { int size; };
+typedef struct node node;
+struct node { node *next; };
+int use(int count, int by) {
+  struct row first;
+  struct row { int by; };
+  struct row second;
+  count * by;
+  return first.size + second.by + (use)(1, 2);
+}
+";
+    check(&[("main.c", main)], &[
+        ("main.c", "struct |row first", "struct |row { int size"),
+        ("main.c", "struct |row second", "struct |row { int by"),
+        ("main.c", "first.|size", "int |size"),
+        ("main.c", "second.|by", "{ int |by"),
+        ("main.c", "{ |node *next", "struct node |node;"),
+        ("main.c", "* |by;", "int |by) {"),
+        ("main.c", "(|use)(1", "int |use(int count"),
+    ]);
+}

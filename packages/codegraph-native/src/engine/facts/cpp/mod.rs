@@ -172,10 +172,18 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let inside: Vec<_> = facts.imports.as_slice().iter().filter_map(|import| import.imported_span).collect();
     let is_around = |scope: &Scope| scope.kind != ScopeKind::Module && inside.iter().any(|import| scope.span.contains(*import));
     let around: HashSet<_> = facts.scopes.iter().filter(|(_, scope)| is_around(scope)).map(|(id, _)| id).collect();
+    // A block that stands in no function is the body of something that nobody could read.
+    let mut odd = HashSet::new();
+    for (id, scope) in facts.scopes.iter() {
+        let is_odd = scope.kind == ScopeKind::Block && scope.parent.is_none_or(|around| odd.contains(&around) || matches!(facts.scopes[around].kind, ScopeKind::Module | ScopeKind::Namespace));
+        if is_odd {
+            odd.insert(id);
+        }
+    }
     let names = facts.names.clone();
     for decl in facts.decls.as_mut_slice() {
         // `Row row;` runs a constructor without its name, and `a + b` an operator.
-        let is_inner = decl.kind == DeclKind::Function && decl.flags.has(Flags::LOCAL) && marks::bodiless(decl.flags);
+        let is_inner = odd.contains(&decl.scope) || matches!(decl.kind, DeclKind::Function | DeclKind::Variable) && decl.flags.has(Flags::LOCAL) && marks::bodiless(decl.flags);
         let is_silent = is_inner || marks::constructor(decl.flags) || names.text(decl.name).starts_with("operator");
         if is_silent || around.contains(&decl.scope) && decl.flags.has(Flags::LOCAL) {
             decl.flags |= Flags::OPEN_USES;
@@ -568,6 +576,14 @@ impl Cpp<'_, '_> {
             let (own, span) = (self.b.name(MADE), self.b.span(name));
             self.b.push_use(own, span, Place::Hint(None), Usage::Perhaps);
         }
+        // `do_##name`: the fixed part of the names that it makes.
+        for word in words(&body).filter(|word| !taken.iter().any(|own| own == &body[word.clone()])) {
+            let (front, behind) = (body[..word.start].trim_end(), body[word.end..].trim_start());
+            if front.ends_with("##") || behind.starts_with("##") {
+                let (own, span) = (self.b.name(&format!("##{}", &body[word])), self.b.span(name));
+                self.b.push_use(own, span, Place::Hint(None), Usage::Perhaps);
+            }
+        }
         let inside = self.b.enter(ScopeKind::Function, self.b.span(node));
         self.b.facts.scopes[inside].opening = None;
         for parameter in parameters.into_iter().flat_map(parts).filter(|part| part.kind() == "identifier") {
@@ -868,7 +884,8 @@ impl Cpp<'_, '_> {
     /// `using namespace kit;` and `using kit::size;`. In a block they only count there.
     fn using(&mut self, node: Node) {
         let Some(path) = first_part(node) else { return };
-        let is_space = has_word(node, "namespace");
+        // `using enum Kind;` opens one like a namespace.
+        let is_space = has_word(node, "namespace") || has_word(node, "enum");
         let usage = match is_space {
             true => Usage::Qualifier,
             // Another template can stand in for the class: `using Shelf<Row>::size;`.

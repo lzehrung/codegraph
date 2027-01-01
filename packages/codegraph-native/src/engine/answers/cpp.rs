@@ -123,16 +123,25 @@ fn overlooked(generation: &Generation, file: FileId, target: Declared, is_macro:
     let is_header = !is_here && !is_source(&generation.file(file).path);
     let is_moved = || facts.imports.iter().any(|(_, import)| facts.scopes[import.scope].kind != ScopeKind::Module);
     let makes_classes = || !generation.mentions().of([About::Name(Name::new(MADE))]).is_empty();
+    // What a template is given decides where else a call looks: `show(value)` for a `kit::Row` finds `kit::show`.
+    let is_beside = own.kind == DeclKind::Function && !is_member && own.signature.is_some_and(|own| !there.list(there.signatures[own].params).is_empty());
+    let is_passed = |id: UseId, each: &Use| {
+        is_beside && each.place == Place::Bare && matches!(each.usage, Usage::Call(count) if count != Some(0))
+            && (results.of(id) == Resolution::External || facts.scopes_from(each.scope).any(|(_, scope)| scope.kind == ScopeKind::Head))
+    };
     let can_mean = |id: UseId, each: &Use| {
+        if is_passed(id, each) {
+            return true;
+        }
         if is_macro {
-            return (is_header || is_here && each.span.start < start) && !matches!(each.place, Place::Declaration(_));
+            return results.of(id) == Resolution::External && each.place == Place::Bare || (is_header || is_here && each.span.start < start) && !matches!(each.place, Place::Declaration(_));
         }
         // Behind something that the parser could not read, nothing is sure to stand where it seems to.
         let is_lost = || each.usage == Usage::Perhaps || facts.errors.iter().any(|error| error.start < each.span.start);
         results.of(id) == Resolution::External
             && match each.place {
                 Place::Bare => !is_member && (is_header || is_moved()) || is_lost(),
-                Place::Member(_) => is_lost() || is_member && makes_classes(),
+                Place::Member(_) => is_lost() || is_member && makes_classes() || !is_member && is_moved(),
                 _ => false,
             }
     };

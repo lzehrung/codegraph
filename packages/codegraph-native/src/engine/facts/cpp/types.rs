@@ -285,6 +285,10 @@ impl Cpp<'_, '_> {
         if own != name {
             facts.flags |= marks::SPECIAL;
         }
+        // In a function another one of the name counts up to here.
+        if is_local {
+            facts.visible_from = facts.span.end;
+        }
         if let Some(arguments) = name.child_by_field_name("arguments") {
             self.children(arguments);
         }
