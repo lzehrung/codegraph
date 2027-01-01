@@ -29,7 +29,6 @@ import { loadBinding } from "../src/native/runtime.js";
 import { CodeReviewSession } from "../src/session.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { runGit } from "./helpers/git.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 type Site = { file: string; line: number; column: number };
 

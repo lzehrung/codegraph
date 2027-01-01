@@ -1,6 +1,6 @@
 /** Ruby templates, which nobody reads, and Ruby files that are known by their names. */
 import path from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildProjectIndex, findReferences, type ProjectIndex } from "../src/index.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
@@ -19,6 +19,7 @@ describe("Ruby files without a parser or an extension", () => {
   let index: ProjectIndex;
 
   beforeAll(async () => {
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
     root = await createTempProjectRoot(
       "cg-ruby-templates-",
       Object.entries(FILES).map(([file, contents]) => ({ path: file, contents })),
@@ -36,6 +37,10 @@ describe("Ruby files without a parser or an extension", () => {
     const files = found.references.map((each) => normalizePath(path.relative(root, each.file)));
     return [found.referenceCoverage.state, ...new Set(files)];
   }
+
+  afterAll(() => {
+    vi.unstubAllEnvs();
+  });
 
   it("leaves a list open for a name that a template spells", async () => {
     expect(await usesOf("title")).toEqual(["partial", "app/plan.rb", "app/use.rb"]);
