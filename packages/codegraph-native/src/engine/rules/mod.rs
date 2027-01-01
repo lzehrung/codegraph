@@ -19,6 +19,7 @@ mod ruby;
 mod scss;
 mod rust;
 mod sql;
+mod swift;
 mod terraform;
 mod zig;
 
@@ -56,6 +57,7 @@ impl Family {
             Self::Ruby => &ruby::RULES,
             Self::Terraform => &terraform::RULES,
             Self::Sql => &sql::RULES,
+            Self::Swift => &swift::RULES,
             Self::Zig => &zig::RULES,
             Self::Scss => &scss::RULES,
         }
@@ -159,6 +161,7 @@ pub(crate) struct Memory {
     pub jvm: resolve::jvm_members::Memory,
     pub ruby: resolve::ruby::Memory,
     pub scss: resolve::scss::Memory,
+    pub swift: resolve::swift::Memory,
 }
 
 /// What a name is that nobody has.
@@ -195,6 +198,8 @@ pub(crate) enum DeclRole {
     Rebinds,
     /// Calling an immutable alias runs its initializer's target. Reading and renaming it still use its own name.
     CallAlias,
+    /// Additional spellings in `also` are generated from this declaration, not independent names.
+    DerivedNames,
 }
 
 /// A declaration's listing can differ from how its name is resolved.

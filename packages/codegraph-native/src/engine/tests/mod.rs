@@ -31,6 +31,7 @@ mod support;
 mod sql;
 mod sql_bodies;
 mod sql_lists;
+mod swift;
 mod terraform;
 mod things;
 mod trial;

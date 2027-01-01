@@ -155,8 +155,7 @@ impl<'g> Strings<'g> {
             ImportTarget::File(file) => [1, file.0],
             ImportTarget::Outside => [2, 0],
             ImportTarget::Directory(key) => {
-                let path = self.reader.space_path(key).expect("a resolved namespace directory is listed");
-                [3, self.add(path)]
+                self.reader.space_path(key).map_or([0, 0], |path| [3, self.add(path)])
             }
         }
     }

@@ -111,7 +111,7 @@ impl<'g> Resolver<'g> {
             Term::Applied { base, args } => self.applied(at, base, args),
             Term::ConstraintOf { base, index } => self.constraint_of(part(base), index),
             Term::TypeOf(value) => self.eval(at.at(value)).as_written(),
-            Term::WithTarget { value, .. } => self.eval(at.at(value)),
+            Term::WithTarget { value, .. } | Term::Optional(value) => self.eval(at.at(value)),
             Term::Loaded(import) => (self.rules.loaded)(self, at, import),
             Term::Exports => Ty::Module(Module::File(at.file())),
             Term::BuiltIn(name) => Ty::Outside(Origin::Named(at.spelling(name))).type_name(),

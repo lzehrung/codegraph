@@ -101,7 +101,9 @@ export function elsewhereDecoyFiles(language: Language, name: string, kind: Deco
         kind === "type"
           ? `class ${name} {\n    func run() -> Int {\n        return ${RETURN_VALUE}\n    }\n}\n`
           : `func ${name}() -> Int {\n    return ${RETURN_VALUE}\n}\n`;
-      return { "zz-elsewhere/Decoy.swift": source };
+      // Loose files share a Swift module regardless of subdirectory. Give
+      // the decoy its own SwiftPM target so it really is unrelated.
+      return { "Sources/ZzElsewhere/Decoy.swift": source };
     }
     case "zig": {
       const source =

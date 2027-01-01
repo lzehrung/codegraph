@@ -38,6 +38,7 @@ pub(crate) mod rust;
 mod search;
 pub(crate) mod scss;
 pub(crate) mod sql;
+pub(crate) mod swift;
 pub(crate) mod terraform;
 pub(crate) mod zig;
 /// It reads what only the resolver sees, like the rules of a language.

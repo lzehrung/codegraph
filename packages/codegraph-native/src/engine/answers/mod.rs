@@ -23,6 +23,7 @@ pub(crate) mod ruby;
 pub(crate) mod scss;
 pub(crate) mod terraform;
 pub(crate) mod sql;
+pub(crate) mod swift;
 mod things;
 pub(crate) mod zig;
 

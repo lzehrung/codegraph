@@ -13,6 +13,7 @@ const TRIALS: Readonly<Record<string, string>> = {
   ruby: "CODEGRAPH_RUST_RUBY",
   sql: "CODEGRAPH_RUST_SQL",
   scss: "CODEGRAPH_RUST_SCSS",
+  swift: "CODEGRAPH_RUST_SWIFT",
 };
 
 /**

@@ -1,5 +1,5 @@
 use super::{qualifier, Declared, How, ModuleName, Through};
-use crate::engine::facts::{DeclId, ExportTarget, FileFacts, Flags, ImportKind, Lexical, Place, UseId};
+use crate::engine::facts::{DeclId, ExportTarget, FileFacts, Flags, ImportKind, Lexical, Opening, Place, UseId};
 use crate::engine::generation::{Generation, Outcome};
 use crate::engine::resolve::{self, FileResults, ImportTarget, Module, Reason, Resolution, Target};
 use crate::engine::rules::{DeclRole, Sharing};
@@ -14,6 +14,8 @@ pub(crate) enum Answer<'g> {
     Data(FileId),
     Directory,
     External,
+    /// A local name given by the language with no declaration to open.
+    Implicit,
     /// There is no identifier, or one that never names anything.
     Nothing,
     /// The declaration that it most likely means, which nobody can prove.
@@ -112,7 +114,10 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
         Resolution::External | Resolution::Module(_) => {
             data_behind(generation, file, facts, id).map_or(Answer::External, |data| Answer::Data(data.file))
         }
-        Resolution::NotAReference => Answer::Nothing,
+        Resolution::NotAReference => {
+            let implicit = |(_, opening)| matches!(opening, Opening::Implicit(name) if name == facts.uses[id].name);
+            if facts.openings(id).any(implicit) { Answer::Implicit } else { Answer::Nothing }
+        }
         _ if facts.uses[id].is_unplaced_use() => {
             if facts.rules().symbols.is_some() { Answer::LeftOut } else { Answer::Open(Reason::Unsupported) }
         }

@@ -43,6 +43,7 @@ pub(super) fn language_of(path: &str) -> Option<Language> {
         "h" => Some(Language::CHeader),
         "rb" | "rake" | "gemspec" => Some(Language::Ruby),
         "sql" => Some(Language::Sql),
+        "swift" => Some(Language::Swift),
         "zig" => Some(Language::Zig),
         "scss" => Some(Language::Scss),
         "css" => Some(Language::Css),
