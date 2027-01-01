@@ -20,6 +20,8 @@ class Verdicts
                     public_instance_method method_defined? public_method_defined? private_method_defined?].freeze
   OF_CONSTANTS = %i[private_constant public_constant deprecate_constant const_get const_defined? remove_const autoload].freeze
   OF_CLASS = %i[private_class_method public_class_method].freeze
+  # Words that make a method which calls the one of the same name on another object.
+  DELEGATING = %i[delegate def_delegators def_instance_delegators def_single_delegators def_delegator def_instance_delegator].freeze
   # An object has these writes, and a block that nobody can place can write the same variable.
   SHARED = "a block can write it"
 
@@ -172,7 +174,7 @@ class Verdicts
       @keywords[site.name] << site if site.role == "parameter" && site.variable.keyword
     end
     @made = @world.made_symbols
-    @made.each_key { |site| @methods_named[site.name] |= [site] }
+    @made.each_key { |site| @methods_named[@world.made_name(site)] |= [site] }
     makers = Census::MAKERS | @made.keys.filter_map { |site| site.outer.name if site.outer.is_a?(Prism::CallNode) }
     @perhaps = @all.map(&:last).select { |site| site.symbol == :argument && !@made.key?(site) && may_make?(site, makers) }
       .to_h { |site| [site.name, true] }
@@ -301,13 +303,17 @@ class Verdicts
   end
 
   # `f(size:)` names the variable, and the parameter as well. If nobody can prove the call, a list of any parameter of the
-  # name can have the place or leave it out.
+  # name can have the place or leave it out. `delegate :size, to: :box` also names the method of another object, whose
+  # class the text does not say.
   def besides(site)
+    return [[], @methods_named[site.name] - [site]] if @made.key?(site) && delegates?(site.outer)
     return [[], []] unless site.symbol == :shorthand
 
     keyword = label(site)
     keyword.unknown && keyword.targets.empty? ? [[], @keywords[site.name]] : [keyword.targets, []]
   end
+
+  def delegates?(call) = call.is_a?(Prism::CallNode) && DELEGATING.include?(call.name)
 
   def callee_of(site)
     call = census(site.context).by_node[site.outer.node_id] or return
