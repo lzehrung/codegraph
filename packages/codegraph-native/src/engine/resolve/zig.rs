@@ -30,7 +30,9 @@ impl<'g> Resolver<'g> {
     }
 
     pub(crate) fn zig_loaded(&self, at: Written<'g>, import: ImportId) -> Ty<'g> {
-        match self.zig_file(at.file(), at.import(import).0) {
+        let from = at.import(import).0;
+        match self.zig_file(at.file(), from) {
+            ImportTarget::Outside if matches!(from, "std" | "builtin") => Ty::Outside(Origin::Unread),
             ImportTarget::File(file) => Ty::Module(Module::File(file)).type_name(),
             _ => Ty::Unknown,
         }

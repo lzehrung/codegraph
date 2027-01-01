@@ -60,6 +60,13 @@ export const ZIG_DEF: LanguageDefinition = {
   usesQueryDrivenLocals: true,
   // `@"name"` is the escaped form of an identifier.
   identifierValidation: {
+    engineSourceName(text) {
+      return text.startsWith('@"') && text.endsWith('"') ? text.slice(2, -1) : text;
+    },
+    engineSpelling(name) {
+      if (/^[a-zA-Z_]\w*$/.test(name) || /^@"[^"\\\p{Cc}]+"$/u.test(name)) return name;
+      return undefined;
+    },
     writtenPattern: /^(?:[_\p{ID_Start}][_\p{ID_Continue}]*|@"(?:[^"\\]|\\.)*")$/u,
     reservedNames:
       /^\.?(?:_|addrspace|align|allowzero|and|anyerror|anyframe|anytype|asm|async|await|bool|break|callconv|catch|comptime|const|continue|defer|else|enum|errdefer|error|export|extern|[iu]\d+|f16|f32|f64|f128|false|fn|for|if|inline|[iu]size|linksection|noalias|noinline|noreturn|nosuspend|null|opaque|or|orelse|packed|pub|resume|return|struct|suspend|switch|test|threadlocal|true|try|type|undefined|union|unreachable|usingnamespace|var|void|volatile|while)$/,

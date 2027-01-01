@@ -1,13 +1,16 @@
 //! Zig uses one room for types and values. Labels live only on the block they name.
 use super::{At, MemberEdges, Reach, Rules};
 use crate::engine::answers;
-use crate::engine::facts::{zig, Kind};
+use crate::engine::facts::{flags::zig as marks, zig, DeclKind, Kind};
 
 pub(super) static RULES: Rules = Rules {
     lower: zig::lower,
-    declaration: |flags, role| {
-        matches!(role, super::DeclRole::CallAlias) && crate::engine::facts::flags::zig::call_alias(flags)
-    },
+    declaration: |flags, role| matches!(role, super::DeclRole::CallAlias) && marks::call_alias(flags),
+    presentation: Some(|decl| super::DeclPresentation {
+        kind: if marks::type_value(decl.flags) { DeclKind::Type } else { decl.kind },
+        expression_local: false,
+        own: 0,
+    }),
     kinds: &[
         (Kind::NO_NAME, &["builtin_type", "integer", "float", "boolean", "character", "multiline_string"]),
         // A quoted identifier is one token, not a string plus a second name inside it.
@@ -32,6 +35,6 @@ pub(super) static RULES: Rules = Rules {
     reach: &[(At::Bare, &[Reach::Member, Reach::Shown]), (At::Label, &[])],
     taken_whole: Some(answers::zig::taken_whole),
     unproven: |_, facts, decl| answers::zig::unproven(facts, decl),
-    new_name_obstacle: |generation, target, _, _, name| answers::zig::new_name(generation, target, name),
+    new_name_obstacle: |generation, target, _, sites, name| answers::zig::new_name(generation, target, sites, name),
     ..Rules::OPEN
 };

@@ -271,6 +271,30 @@ it("keeps uncertain member, string and namespace reads open, without tainting in
   expect(result.renames.map((r) => typeof r !== "string" && r.safe)).toEqual([false, false, false, false, true]);
 });
 
+it("edits both spellings of a name, and requires quotes around a primitive", async () => {
+  const root = await createTempProjectRoot("cg-zig-", [
+    {
+      path: file,
+      contents: ["fn load() void {}", 'fn run() void { load(); @"load"(); }', 'fn @"a b"() void {}'].join("\n"),
+    },
+  ]);
+  const snapshot = await coldSnapshot(root);
+  const rename = async (newName: string) => {
+    const answer = await probeAnswers(root, snapshot, {
+      uses: [],
+      declarations: [at(1, "load")],
+      rename: true,
+      newName,
+    });
+    return answer.renames[0];
+  };
+  const sites = ["main.zig:1:4", "main.zig:2:17", "main.zig:2:25"];
+  expect(await rename("next")).toEqual({ safe: true, sites });
+  expect(await rename('@"u8"')).toEqual({ safe: true, sites });
+  expect(await rename("u8")).toMatchObject({ safe: false });
+  expect(await rename('@"a b"')).toMatchObject({ safe: false });
+});
+
 it("separates list completeness from compiler and shadowing restrictions", async () => {
   const root = await createTempProjectRoot("cg-zig-", [
     {
@@ -300,6 +324,9 @@ it("separates list completeness from compiler and shadowing restrictions", async
   for (const name of ["limit", "step", "u8", "comptime_int", "return", "c_int"]) {
     expect((await ask([at(5, "input")], name)).renames, name).toMatchObject([{ safe: false }]);
   }
+  const named = await ask([at(5, "count")], "total");
+  expect(named.references).toEqual([{ coverage: "complete", sites: ["main.zig:5:4", "main.zig:6:6"] }]);
+  expect(named.renames).toMatchObject([{ safe: false }]);
   expect((await ask([at(4, "limit")], "step")).renames).toMatchObject([{ safe: false }]);
   expect((await ask([at(5, "input")], "length")).renames).toMatchObject([{ safe: true }]);
 });

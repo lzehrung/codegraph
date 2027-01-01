@@ -1,9 +1,9 @@
 //! Zig reads some names without writing them. Reflection never looks into a function's locals.
 
 use super::new_names::uses_of;
-use super::{Declared, Doubt, DoubtKind};
+use super::{Declared, Doubt, DoubtKind, Site};
 use crate::engine::facts::flags::zig as marks;
-use crate::engine::facts::{is_inner, zig, Decl, FileFacts, Flags, Place};
+use crate::engine::facts::{is_inner, zig, Decl, FileFacts, Flags, Place, Unnamed};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
@@ -59,7 +59,15 @@ pub(crate) fn unproven(facts: &FileFacts, decl: &Decl) -> Option<DoubtKind> {
     (marks::abi(decl.flags) || fixed(decl, facts.text(decl.name))).then_some(DoubtKind::Fixed)
 }
 
-pub(crate) fn new_name(generation: &Generation, target: Declared, proposed: &str) -> Option<Doubt> {
+pub(crate) fn new_name(generation: &Generation, target: Declared, sites: &[Site], proposed: &str) -> Option<Doubt> {
+    // In test name {} the header refers to a declaration and also selects the test.
+    // The body has a separate lexical scope, so ordinary references in it are editable.
+    for site in sites {
+        let facts = generation.facts(site.file)?;
+        if facts.scopes[facts.uses[site.at].scope].unnamed == Unnamed::Block {
+            return Some(Doubt { kind: DoubtKind::Fixed, file: site.file, at: Some(site.at) });
+        }
+    }
     let file = target.file;
     let facts = generation.facts(file)?;
     let decl = &facts.decls[target.decl];

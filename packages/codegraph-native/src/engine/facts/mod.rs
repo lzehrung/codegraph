@@ -289,6 +289,7 @@ pub(crate) enum Unnamed {
     Arrow,
     Lambda,
     Closure,
+    Block,
 }
 
 #[derive(Debug)]
