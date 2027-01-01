@@ -39,8 +39,7 @@ fn a_file_knows_what_it_has_done_above() {
         ("a.|y", "1.sql:5:17 y"),
         ("t.|x", "1.sql:1:25 x"),
         ("|t.x", "1.sql:6:30 t"),
-        ("from |a;\n\u{0}", ""),
-    ][..7]);
+    ]);
 }
 
 #[test]
@@ -68,6 +67,57 @@ fn what_takes_back_counts_only_for_what_takes_back() {
     check(&files(("1_a.down.sql", "drop table bills;\n")), &[("|bills", "2_a.down.sql:2:14 bills")]);
     let both = "-- +goose Up\ncreate table a (id int);\n-- +goose Down\ndrop table a;\n";
     check(&[("1_a.sql", both), ("2_a.sql", "select id from a;\n")], &[("|id", "1_a.sql:2:17 id"), ("|a;", "1_a.sql:2:14 a")]);
+}
+
+#[test]
+fn only_the_end_of_a_file_name_says_that_it_takes_back() {
+    let (first, last) = ("create table a (id int);\n", "select b.id from b;\n");
+    for (name, found) in [
+        ("2_rollback_names.sql", "2_rollback_names.sql:1:25 b"), ("2_down_payments.up.sql", "2_down_payments.up.sql:1:25 b"),
+        ("2_a.down.sql", "External"), ("2-a-down.sql", "External"), ("2_a/down.sql", "External"), ("U2__a.sql", "External"),
+    ] {
+        check(&[("1_a.sql", first), (name, "alter table a rename to b;\n"), ("3_a.sql", last)], &[("from |b", found)]);
+    }
+}
+
+#[test]
+fn what_belongs_to_a_likely_table_is_likely() {
+    let change = "do $$ begin alter table s.a rename to c; end $$;\ncreate trigger t before insert on s.a execute function f();\n\
+                  alter table s.a add constraint k check (id > 0) not valid;\n";
+    let last = "drop trigger if exists t on s.a;\nalter table s.a validate constraint k;\ndrop index concurrently if exists s.i;\n";
+    let first = "create table s.a (id int);\ncreate index concurrently i on s.a (id);\n";
+    check(&[("1_a.sql", first), ("2_a.sql", change), ("3_a.sql", last)], &[
+        ("on s.|a", "one of 1_a.sql:1:16 a"),
+        ("exists |t", "one of 2_a.sql:2:16 t"),
+        ("constraint |k", "one of 2_a.sql:3:32 k"),
+        ("s.|i", "one of 1_a.sql:2:27 i"),
+    ]);
+    // Each of two tables can be meant, and a column that neither has is not one from further out.
+    let (one, two) = (("one.sql", "create table a (id int);\n"), ("two.sql", "create table a (id int);\ncreate table b (x int);\n"));
+    check(&[one, two, ("use.sql", "select (select a.id from a), (select x from a) from b;\n")], &[
+        ("a.|id", "one of one.sql:1:17 id + two.sql:1:17 id"),
+        ("select |x", "Unresolved(UnknownReceiver)"),
+    ]);
+    // A folder of its own is another database, and a file without a number can add a column at any time.
+    let (one, two) = (("a/1.sql", "create table a (id int);\n"), ("b/1.sql", "create table a (id int, y int);\n"));
+    let more = ("more.sql", "alter table a add column z int;\n");
+    check(&[one, two, more, ("a/2.sql", "select id, z, y from a;\n")], &[
+        ("select |id", "a/1.sql:1:17 id"),
+        ("|y from", "one of b/1.sql:1:25 y"),
+    ]);
+    check(&[one, more, ("use.sql", "select id, z from a;\n")], &[("|id", "a/1.sql:1:17 id"), ("|z", "more.sql:1:26 z")]);
+}
+
+/// Whoever imports it gets a text, whether or not the engine reads the language of the text.
+#[test]
+fn a_script_imports_sql_as_data() {
+    let script = |end: &str| format!("import text from './q.{end}';\nimport {{ a }} from './q.{end}';\nexport const both = [text, a];\n");
+    let found = |end: &str| {
+        let (path, script) = (format!("q.{end}"), script(end));
+        let now = Fixture::new(&[(&path, "create table a (id int);\n"), ("app.ts", &script)]).now();
+        ["|text from", "|a }", "[|text", ", |a]"].map(|quote| ask(&now, "app.ts", &script, quote))
+    };
+    assert_eq!(found("sql"), found("txt"));
 }
 
 #[test]
@@ -115,4 +165,30 @@ fn a_long_list_is_not_deep() {
         let now = Fixture::new(&[("1.sql", &text)]).now();
         assert!(ask(&now, "1.sql", &text, "select |c2998").join("").ends_with(" c2998"));
     });
+}
+
+#[test]
+fn a_function_is_found_by_what_it_takes() {
+    let first = "create function f(a int) returns int language sql as $$ select 1 $$;\n\
+                 create function f(a int, b text default '') returns int language sql as $$ select 2 $$;\n\
+                 create function g(a int, out b int) language sql as $$ select 3 $$;\n\
+                 create function h() returns trigger language plpgsql as $$ begin return new; end $$;\ncreate table t (id int);\n";
+    let second = "create or replace function g(x integer, out y int) language sql as $$ select 4 $$;\n\
+                  select f(1, 'x'), g(1);\nselect f(1);\ndrop function f(integer);\nselect f(1);\n\
+                  alter function g(a int, out b int) owner to me;\ncreate trigger u before insert on t execute function h();\n";
+    check(&[("1_a.sql", first), ("2_a.sql", second)], &[
+        ("|f(1, 'x')", "1_a.sql:2:17 f"),
+        ("|g(1)", "2_a.sql:1:28 g"),
+        // Both take one argument, and only its type says which one it is.
+        ("|f(1);\ndrop", "one of 1_a.sql:1:17 f + 1_a.sql:2:17 f"),
+        ("drop function |f", "1_a.sql:1:17 f"),
+        ("alter function |g", "2_a.sql:1:28 g"),
+        ("function |h", "1_a.sql:4:17 h"),
+    ]);
+    // Versions of files without an order stay in doubt together, also beside one of the file itself.
+    let version = |types: &str| format!("create function f({types}) returns int language sql as $$ select 1 $$;\n");
+    let own = format!("{}select f(1);\n", version("a uuid"));
+    check(&[("one.sql", &version("a int")), ("two.sql", &version("a int")), ("use.sql", &own)], &[
+        ("select |f", "one of one.sql:1:17 f + two.sql:1:17 f + use.sql:1:17 f"),
+    ]);
 }

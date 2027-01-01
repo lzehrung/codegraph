@@ -46,10 +46,12 @@ impl<'p> Moment<'p> {
         if !has_number(name) && has_number(above.1) {
             (folder, name) = (above.0, &path[path.len() - name.len() - 1 - above.1.len()..]);
         }
-        let parts = || name.split(['.', '_', '-', '/']).skip(1);
+        // `2_orders.down.sql` and `2-orders-down.sql`, but not `2_rollback_orders.sql`.
+        let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+        let last = stem.rsplit(['.', '_', '-', '/']).next();
         let phase = match () {
             () if !has_number(name) => Phase::Rest,
-            () if parts().any(|part| matches!(part, "down" | "undo" | "rollback")) || name.starts_with(['U', 'u']) => Phase::Down,
+            () if matches!(last, Some("down" | "undo" | "rollback")) || name.starts_with(['U', 'u']) => Phase::Down,
             () => Phase::Up,
         };
         Self { folder, name, phase }
@@ -135,7 +137,7 @@ impl<'g> Resolver<'g> {
                 let arity = if let Usage::Call(count) = each.usage { count } else { None };
                 let said = self.sql_object(self.own(of), name, arity, at, self.file);
                 // A word that no rule has read can be one more version of a function.
-                match self.beside_own(said, own) {
+                match self.beside_own(said, own, arity.is_some()) {
                     found if arity.is_some() && self.has_word(id) => self.perhaps(found),
                     found => found,
                 }
@@ -150,14 +152,16 @@ impl<'g> Resolver<'g> {
         self.reader.names(UnitId::program(self.facts.language.family()), Meaning::VALUE, word).is_open
     }
 
-    /// What other files have under a name comes before what this one only makes if there is nothing yet.
-    fn beside_own(&self, said: Said, own: Option<Resolution>) -> Resolution {
+    /// What other files have under a name comes before what this one only makes if there is nothing yet. A version of a
+    /// function stands beside those of other files.
+    fn beside_own(&self, said: Said, own: Option<Resolution>, is_function: bool) -> Resolution {
+        let said = match said {
+            Said::Here(found) if is_function && own.is_some() => Said::Perhaps(found),
+            said => said,
+        };
         match (said, own) {
             (Said::Here(found), _) => found,
-            (Said::Perhaps(found), Some(own)) => {
-                let both = [found, own].map(|one| self.first_target(one));
-                self.at_most(both.into_iter().flatten(), Reason::SeveralMembers)
-            }
+            (Said::Perhaps(found), Some(own)) => self.one_of_these(&[found, own], Reason::SeveralMembers),
             (Said::Perhaps(_), None) => self.answer(said, Resolution::External),
             (_, Some(own)) => own,
             (Said::Unread(why), None) => Resolution::Unresolved(why),
@@ -168,7 +172,7 @@ impl<'g> Resolver<'g> {
     /// The object that has a name at a moment. `of` says where it is looked for.
     fn sql_object(&self, of: Written<'g>, name: Name, arity: Option<u16>, at: Moment, from: FileId) -> Said {
         let (of, types) = match of.term() {
-            Term::Either(of_places, types) => (of.at(of_places), Some(of.at(types))),
+            Term::Either(places, types) | Term::Map(places, types) => (of.at(places), Some(of.at(types))),
             _ => (of, None),
         };
         let places: Vec<TypePath> = match of.term() {
@@ -213,10 +217,14 @@ impl<'g> Resolver<'g> {
         for row in rows {
             let Some(item) = self.reader.item(row.symbol) else { continue };
             let written = self.sql_types(&item);
-            if let Some(Term::BuiltIn(wanted)) = types.map(|types| types.term()) {
-                if types.map(|types| types.spelling(wanted)) != written {
-                    continue;
-                }
+            let is_it = |types: Written| if let Term::BuiltIn(name) = types.term() { Some(types.spelling(name)) == written } else { true };
+            let is_asked = types.is_none_or(|types| match types.term() {
+                // A call means none of these, because its own file has said what has become of them.
+                Term::OneOf(list) => !types.list(list).any(is_it),
+                _ => is_it(types),
+            });
+            if !is_asked {
+                continue;
             }
             let fits = arity.is_none_or(|count| {
                 item.signature.is_none_or(|id| item.place.signature(id).takes(count))
@@ -231,7 +239,7 @@ impl<'g> Resolver<'g> {
             ([], _) => Said::No,
             (_, [only]) => *only,
             ([only], _) if said.iter().all(|said| !matches!(said, Said::Perhaps(_))) => Said::Here(*only),
-            _ => Said::Perhaps(self.at_most(found.iter().filter_map(|one| self.first_target(*one)), Reason::SeveralMembers)),
+            _ => Said::Perhaps(self.one_of_these(&found, Reason::SeveralMembers)),
         }
     }
 
@@ -349,13 +357,14 @@ impl<'g> Resolver<'g> {
     fn sql_member_of(&self, table: Resolution, name: Name, at: Moment, names: usize) -> Said {
         let table = match table {
             Resolution::Target(table) => table,
-            // A likely table has likely columns.
-            Resolution::OneOf(_) => {
-                let Some(first) = self.first_target(table) else { return Said::Unread(Reason::UnknownReceiver) };
-                return match self.sql_member_of(Resolution::Target(first), name, at, names) {
-                    Said::Here(found) => Said::Perhaps(found),
-                    said => said,
-                };
+            // A likely table has likely columns. If it has none, another one can still be meant.
+            Resolution::OneOf(set) => {
+                let tables = self.sets.borrow()[set as usize].targets.to_vec();
+                let said = tables.into_iter().map(|table| self.sql_member_of(table.into(), name, at, names));
+                let found = said.filter_map(|said| if let Said::Here(found) | Said::Perhaps(found) = said { Some(found) } else { None });
+                let found: Vec<_> = found.collect();
+                let is_found = !found.is_empty();
+                return if is_found { Said::Perhaps(self.one_of_these(&found, Reason::SeveralMembers)) } else { Said::Unread(Reason::UnknownReceiver) };
             }
             _ => return Said::Unread(Reason::UnknownReceiver),
         };
@@ -376,11 +385,19 @@ impl<'g> Resolver<'g> {
             let [one, other] = [left, right].map(|row| self.reader.path_of(row.symbol.file));
             Moment::of(one).compare(&Moment::of(other)).unwrap_or(Ordering::Equal).then(one.cmp(other))
         });
+        // A file that runs at some other time can make a table of its own with this name.
+        let is_apart = |row: &Row| {
+            let moment = Moment::of(self.reader.path_of(row.symbol.file));
+            row.symbol.file != table.file && (moment.phase == Phase::Rest || made.compare(&moment).is_none())
+        };
+        let (apart, ordered): (Vec<_>, Vec<_>) = rows.into_iter().partition(is_apart);
+        let (states, apart): (Vec<_>, Vec<_>) = apart.into_iter().partition(|row| marks::gone(row.flags) || marks::doubted(row.flags));
         let mut left = Left::default();
-        rows.into_iter().for_each(|row| left.take(row));
+        apart.into_iter().chain(ordered).for_each(|row| left.take(row));
         if let [only] = &left.each[..] {
+            let is_doubted = left.is_doubted || !states.is_empty() || is_apart(only) && !marks::soft(only.flags);
             let found = Resolution::Target(only.symbol);
-            return if left.is_doubted { Said::Perhaps(found) } else { Said::Here(found) };
+            return if is_doubted { Said::Perhaps(found) } else { Said::Here(found) };
         }
         if left.is_gone {
             return Said::No;

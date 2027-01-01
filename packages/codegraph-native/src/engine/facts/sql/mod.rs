@@ -83,6 +83,8 @@ pub(super) struct Sql<'b, 's> {
     objects: Vec<Object>,
     /// The object that has a name now. Nothing if the file has ended the last one.
     world: HashMap<Key, Option<usize>>,
+    /// Terms that stand for the types of a function's parameters.
+    types: HashMap<Name, TermId>,
     /// The schemas where a name without one is looked for.
     search_path: Vec<TypePath>,
     /// The statements from here on take back what the file has done, and no other file sees their work.
@@ -91,7 +93,7 @@ pub(super) struct Sql<'b, 's> {
 
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let down = unread::start_of_down(builder.source);
-    let mut sql = Sql { b: builder, objects: Vec::new(), world: HashMap::new(), search_path: vec![ROOT_PATH], is_undoing: false };
+    let mut sql = Sql { b: builder, types: HashMap::new(), objects: Vec::new(), world: HashMap::new(), search_path: vec![ROOT_PATH], is_undoing: false };
     let mut cursor = root.walk();
     let statements: Vec<_> = root.named_children(&mut cursor).collect();
     for statement in statements {
@@ -729,7 +731,7 @@ impl<'s> Sql<'_, 's> {
         let env = Env::of_rows(vec![row.called("new"), row.called("old")]);
         self.walk_all(parts(node).filter(|part| part.kind() == "TriggerWhen"), &env);
         if let Some(function) = child(node, &["func_name"]) {
-            self.object("function", &words(function), Usage::Call(Some(0)));
+            self.called(&words(function), 0);
         }
     }
 
@@ -844,8 +846,14 @@ impl<'s> Sql<'_, 's> {
     /// The types of the parameters as a caller can tell them apart.
     fn types(&self, node: Node) -> String {
         let written = |of: Node| self.b.source[of.byte_range()].to_lowercase();
-        let types = all(node, &["func_type"]).into_iter().map(|each| unread::usual_type(&written(each)));
+        let given = all(node, &["func_arg"]).into_iter().filter(|each| !self.is_result(*each));
+        let types = given.filter_map(|each| child(each, &["func_type"])).map(|each| unread::usual_type(&written(each)));
         types.collect::<Vec<_>>().join(",")
+    }
+
+    /// Whether a parameter only gives something back, so that no caller says it.
+    fn is_result(&self, parameter: Node) -> bool {
+        child(parameter, &["arg_class"]).is_some_and(|class| self.text(class) == "out")
     }
 
     fn make_function(&mut self, path: &[Node], types: String, least: u16, most: Option<u16>) -> Option<DeclId> {
@@ -860,12 +868,18 @@ impl<'s> Sql<'_, 's> {
         Some(decl)
     }
 
+    /// Stands for a version of a function, which the types of its parameters tell from the others.
+    fn version(&mut self, types: &str) -> TermId {
+        let name = self.b.name_as(types, types);
+        let term = self.b.term(Term::BuiltIn(name));
+        *self.types.entry(Name::new(types)).or_insert(term)
+    }
+
     /// Keeps what tells a function from others of its name.
     fn sign(&mut self, decl: DeclId, types: &str, least: u16, most: Option<u16>) {
         let none = self.b.list(&[]);
         let signature = Signature { receiver: None, params: none, results: none, min_args: least, construct_only: false, max_args: most };
-        let types = self.b.name_as(types, types);
-        let typing = Typing::Value(self.b.term(Term::BuiltIn(types)));
+        let typing = Typing::Value(self.version(types));
         let signature = self.b.facts.signatures.push(signature);
         let decl = &mut self.b.facts.decls[decl];
         (decl.signature, decl.typing) = (Some(signature), typing);
@@ -873,19 +887,18 @@ impl<'s> Sql<'_, 's> {
 
     fn create_function(&mut self, node: Node) {
         let Some(name) = child(node, &["func_name"]) else { return };
-        let (mut least, mut most, mut is_endless, mut types) = (0, 0, false, Vec::new());
+        let (mut least, mut most, mut is_endless) = (0, 0, false);
         for argument in all(node, &["func_arg_with_default"]) {
             let Some(inner) = child(argument, &["func_arg"]) else { continue };
-            let class = child(inner, &["arg_class"]).map(|class| self.text(class)).unwrap_or_default();
-            if class == "out" {
+            if self.is_result(inner) {
                 continue;
             }
-            is_endless |= class == "variadic";
+            is_endless |= child(inner, &["arg_class"]).is_some_and(|class| self.text(class) == "variadic");
             most += 1;
             least += u16::from(parts(argument).count() == 1);
-            types.push(self.types(inner));
         }
-        self.make_function(&words(name), types.join(","), least, (!is_endless).then_some(most));
+        let types = self.types(node);
+        self.make_function(&words(name), types, least, (!is_endless).then_some(most));
         for part in parts(node).filter(|part| !matches!(part.kind(), "func_name" | "createfunc_opt_list")) {
             self.walk(part, &Env::default());
         }
@@ -914,8 +927,7 @@ impl<'s> Sql<'_, 's> {
         let term = match found {
             Some((_, decl)) => self.mean(last, name, decl, Usage::Read),
             None => {
-                let types = types.map(|types| self.b.name_as(&types, &types));
-                let types = types.map_or(Builder::unknown(), |types| self.b.term(Term::BuiltIn(types)));
+                let types = types.map_or(Builder::unknown(), |types| self.version(&types));
                 let of = self.b.term(Term::Either(of, types));
                 self.ask(last, name, of, None, Usage::Read)
             }

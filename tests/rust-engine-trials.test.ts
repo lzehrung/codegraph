@@ -35,6 +35,9 @@ const FILES = {
     'output "id" {\n  value = module.net.id\n}\n',
   "net/main.tf": 'variable "region" {}\nresource "box_net" "main" {\n  region = var.region\n}\n',
   "net/outputs.tf": 'output "id" {\n  value = box_net.main.id\n}\n',
+  "db/1_orders.sql": "create table orders (id int, total int);\ncreate view big as select id from orders;\n",
+  "db/2_orders.sql": "alter table orders rename column total to amount;\nalter table orders rename to bills;\n",
+  "db/10_orders.sql": 'select b."amount", id from bills b;\n',
 };
 
 let root = "";
@@ -53,7 +56,7 @@ afterEach(() => {
 /** The index of the project with some of the families on trial. */
 async function build(trials: string, opts: BuildOptions = {}, engine = "rust"): Promise<ProjectIndex> {
   vi.stubEnv("CODEGRAPH_ENGINE", engine);
-  for (const name of ["CPP", "RUBY", "TERRAFORM"])
+  for (const name of ["CPP", "RUBY", "TERRAFORM", "SQL"])
     vi.stubEnv(`CODEGRAPH_RUST_${name}`, trials.includes(name) ? "1" : "");
   return await buildProjectIndex(root, { ...BUILD, ...opts });
 }
@@ -77,15 +80,17 @@ async function targetOf(index: ProjectIndex, file: string, line: number, name: s
 
 describe("a language on trial in the Rust engine", () => {
   it("is read there only behind its own switch", async () => {
-    const [ruby, cpp, go, terraform] = ["ruby", "cfamily", "go", "terraform"];
+    const [ruby, cpp, go, terraform, sql] = ["ruby", "cfamily", "go", "terraform", "sql"];
     const engines = async (trials: string, engine?: string): Promise<unknown> =>
       enginesOf(await build(trials, {}, engine));
-    const today = { [ruby]: "typescript", [cpp]: "typescript", [terraform]: "typescript", [go]: "rust" };
+    const old = "typescript";
+    const today = { [ruby]: old, [cpp]: old, [terraform]: old, [sql]: old, [go]: "rust" };
     expect(await engines("")).toEqual(today);
     expect(await engines("RUBY")).toEqual({ ...today, [ruby]: "rust" });
     expect(await engines("CPP")).toEqual({ ...today, [cpp]: "rust" });
     expect(await engines("TERRAFORM")).toEqual({ ...today, [terraform]: "rust" });
-    expect(await engines("CPP RUBY TERRAFORM", "typescript")).toMatchObject({ ...today, [go]: "rust" });
+    expect(await engines("SQL")).toEqual({ ...today, [sql]: "rust" });
+    expect(await engines("CPP RUBY TERRAFORM SQL", "typescript")).toMatchObject({ ...today, [go]: "rust" });
   });
 
   it("answers what its rules can prove, and changes no answer of the other languages", async () => {
@@ -173,6 +178,29 @@ describe("a language on trial in the Rust engine", () => {
     expect(uses.referenceCoverage.state).toBe("complete");
     const { symbols } = await workspaceSymbols({ root, query: "region", buildOptions: BUILD });
     expect(symbols.map(({ name }) => name)).toEqual(["region", "region", "region"]);
+  });
+
+  it("knows which SQL object had a name when a file ran", async () => {
+    const trial = await build("SQL");
+    const asked = [
+      ["db/10_orders.sql", "bills", "db/2_orders.sql:2"],
+      ["db/10_orders.sql", "amount", "db/2_orders.sql:1"],
+      ["db/10_orders.sql", "id", "db/1_orders.sql:1"],
+      ["db/10_orders.sql", "b", "db/10_orders.sql:1"],
+    ] as const;
+    for (const [file, name, found] of asked) expect(await targetOf(trial, file, 1, name), name).toBe(found);
+    const symbols = listSymbols(trial, { file: at("db/1_orders.sql") });
+    expect(symbols.map(({ name, kind }) => [name, kind])).toEqual([
+      ["orders", "table"],
+      ["id", "variable"],
+      ["total", "variable"],
+      ["big", "view"],
+    ]);
+    const orders = trial.byFile.get(fileIdentityKey(at("db/1_orders.sql")))!.locals[0]!;
+    const uses = await findReferences(trial, { def: orders });
+    if (uses.status !== "ok") throw new Error(uses.reason);
+    // Nobody reads the bodies of functions yet.
+    expect(uses.referenceCoverage.state).toBe("partial");
   });
 
   it("neither takes nor leaves a stored index of the usual rules", async () => {

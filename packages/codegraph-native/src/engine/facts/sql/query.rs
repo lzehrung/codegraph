@@ -336,7 +336,7 @@ impl Sql<'_, '_> {
     }
 
     /// Takes note of the call of a function. The versions of it that take as many arguments can be meant.
-    fn called(&mut self, path: &[Node], count: u16) {
+    pub(super) fn called(&mut self, path: &[Node], count: u16) {
         let Some((last, before)) = path.split_last() else { return };
         let name = self.named("function", *last);
         let (places, of) = self.places(before.last().copied());
@@ -350,6 +350,13 @@ impl Sql<'_, '_> {
         fitting.sort_unstable_by_key(|decl| decl.index());
         // Of several, only the types of the arguments say which one it is.
         let usage = if fitting.len() > 1 { Usage::Perhaps } else { Usage::Call(Some(count)) };
+        // What the file has said about a version counts more than what another file has.
+        let said = at.map_or(Vec::new(), |at| self.objects[at].parts.keys().filter_map(|version| self.types.get(version)).copied().collect());
+        let mut said: Vec<TermId> = said;
+        said.sort_unstable_by_key(|term| term.index());
+        let said = self.b.list(&said);
+        let said = self.b.term(Term::OneOf(said));
+        let of = self.b.term(Term::Map(of, said));
         self.ask(*last, name, of, fitting.last().copied(), usage);
     }
 
