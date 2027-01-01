@@ -213,7 +213,7 @@ Situations that once went wrong in one language, asked of every language. Each c
 | 13. Declarations for different builds            | right      | right   | right      | miss\*  | WRONG   | right   | right\* | WRONG   | right   | right   | right\* | WRONG   | WRONG   | right\* | right\* |
 | 14. One token with two meanings                  | right      | right   | right      | miss    | miss    | right   | right   | n/a     | miss    | WRONG   | right\* | miss    | right   | miss\*  | n/a     |
 | 15. One name written two ways                    | miss       | miss    | miss       | n/a     | miss    | n/a     | miss    | n/a     | n/a     | miss    | right\* | n/a     | right   | miss\*  | WRONG\* |
-| 16. Use in text the engine does not read         | right\*    | right   | right\*    | right   | miss    | right\* | right   | WRONG   | WRONG   | right   | right\* | miss    | miss    | right\* | miss\*  |
+| 16. Use in text the engine does not read         | right\*    | right   | right\*    | right   | miss    | right\* | right   | WRONG   | WRONG   | right   | right\* | miss    | miss    | right\* | right\* |
 | 17. Broken line next to a use                    | right\*    | right\* | right\*    | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* |
 | 18. Rename to a taken, reserved or captured name | right      | right   | right      | right   | WRONG   | right   | right   | right   | right   | miss    | WRONG\* | right   | right   | right\* | WRONG\* |
 | 19. Static through a value, extension or mixin   | miss       | miss    | miss       | right   | miss    | miss    | right   | n/a     | WRONG   | right   | right\* | miss    | right   | miss\*  | n/a     |
@@ -239,8 +239,8 @@ Situations that once went wrong in one language, asked of every language. Each c
 | Ruby       | 9     | 8    | 4     | 1   |
 | Rust       | 18    | 1    | 1     | 2   |
 | Swift      | 11    | 10   | 1     | 0   |
-| Zig        | 7     | 5    | 2     | 8   |
-| Total      | 194   | 77   | 29    | 30  |
+| Zig        | 8     | 4    | 2     | 8   |
+| Total      | 195   | 76   | 29    | 30  |
 
 ### Why each situation matters
 
@@ -359,7 +359,6 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `swift/gained-member` (usual): A method that an extension gives to the second protocol of a type is not found, and the rename of such a method is refused.
 - `zig/neighbour-import` (usual): A declaration that a same-named standard library import cannot reach is reported partial and unsafe to rename.
 - `zig/nesting` (usual): A nested struct's function called from outside is not found.
-- `zig/unread-text` (usual): A value receiver does not prove that the selector names the containing type's method.
 - `ts/two-spellings` (rare): The preview refuses an edit where the source spells the name with an escape.
 - `ts/split-body` (rare): Nothing says which scripts run in one program, so the part in another file is only the likely meaning of a bare name.
 - `tsx/two-spellings` (rare): The preview refuses an edit where the source spells the name with an escape.
