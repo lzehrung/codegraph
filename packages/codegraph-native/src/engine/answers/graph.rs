@@ -281,16 +281,7 @@ impl<'g> FileGraph<'g> {
             }
             named_by(self.generation, *at)
         };
-        let reached = std::iter::successors(Some(target), next).take(16).last().unwrap_or(target);
-        // Immutable aliases keep their own identity unless the value read is a type.
-        if usage == Usage::Read && reached != target && reached.get(self.generation).is_none_or(|d| !is_type(d.kind)) {
-            if let Some(facts) = self.generation.facts(target.file) {
-                if facts.has_decl_role(&facts.decls[target.decl], DeclRole::CallAlias) {
-                    return target;
-                }
-            }
-        }
-        reached
+        std::iter::successors(Some(target), next).take(16).last().unwrap_or(target)
     }
 
     /// What a property only repeats that a module publishes. `module.exports = { run: go }` hands out the function `go`,
@@ -371,8 +362,9 @@ impl<'g> FileGraph<'g> {
         // inline module can be consumed from another module of the same file. There a bare name of another file always came
         // through an import, also through one of all names.
         let is_brought = facts.rules().member_edges == MemberEdges::InlineUnits || Through::of(facts, results, id).is_some();
-        let through_type = is_type(decl.kind) && facts.has_decl_role(named, DeclRole::CallAlias);
-        let is_alias = each.place == Place::Bare && (is_brought || through_type);
+        // A constant can name an imported type even when the export is itself a file alias.
+        let through_alias = each.usage == Usage::Read && facts.has_decl_role(named, DeclRole::CallAlias);
+        let is_alias = each.place == Place::Bare && (is_brought || through_alias);
         // Where files share their names, nobody writes where a type comes from.
         let shared = is_type(decl.kind)
             || decl.kind == DeclKind::Variable && decl.flags.has(Flags::MEMBER) && decl.flags.has(Flags::EXPORTED);
