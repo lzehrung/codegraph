@@ -9,20 +9,20 @@ file arity-receiver/Box.swift language=swift identifiers=15 declarations=5 synta
 file arity-receiver/box.hpp language=cpp identifiers=8 declarations=5 syntax=available
 file arity-receiver/box.ts language=ts identifiers=8 declarations=5 syntax=available
 file arity-receiver/box.tsx language=tsx identifiers=8 declarations=5 syntax=available
-file cpp-function-pointer/ops.c language=c identifiers=8 declarations=6 syntax=available
+file cpp-function-pointer/ops.c language=c identifiers=8 declarations=5 syntax=available
 file cpp-header-call-c/add.c language=c identifiers=5 declarations=3 syntax=available
 file cpp-header-call-c/api.h language=c identifiers=3 declarations=3 syntax=available
 file cpp-header-call-c/decoy.c language=c identifiers=3 declarations=2 syntax=available
 file cpp-header-call-c/internal.h language=c identifiers=3 declarations=3 syntax=available
 file cpp-header-call-c/main.c language=c identifiers=2 declarations=1 syntax=available
 file cpp-header-call/decoy.cpp language=cpp identifiers=3 declarations=2 syntax=available
-file cpp-header-call/tools.hpp language=cpp identifiers=8 declarations=5 syntax=available
+file cpp-header-call/tools.hpp language=cpp identifiers=8 declarations=6 syntax=available
 file cpp-header-call/use.hpp language=cpp identifiers=1 declarations=0 syntax=available
 file cpp-header-call/wrapped.cpp language=cpp identifiers=2 declarations=1 syntax=available
 file cpp-namespace-bare/probe.cpp language=cpp identifiers=7 declarations=4 syntax=available
 file cpp-namespace-receiver/a.hpp language=cpp identifiers=3 declarations=3 syntax=available
 file cpp-namespace-receiver/b.hpp language=cpp identifiers=3 declarations=3 syntax=available
-file cpp-namespace-receiver/use.cpp language=cpp identifiers=12 declarations=2 syntax=available
+file cpp-namespace-receiver/use.cpp language=cpp identifiers=12 declarations=4 syntax=available
 file cpp-namespaced-out-of-line/c.cpp language=cpp identifiers=20 declarations=13 syntax=available
 file cpp-out-of-line-member-arity/c.cpp language=cpp identifiers=15 declarations=9 syntax=available
 file cpp-out-of-line/box.cpp language=cpp identifiers=9 declarations=4 syntax=available
@@ -163,12 +163,12 @@ goto arity-receiver/Box.swift:1:7 "BoxS" -> ok arity-receiver/Box.swift:1:7-1:11
 goto arity-receiver/Box.swift:1:75 "self" -> not_found "Swift self has no explicit binding"
 goto arity-receiver/Box.swift:1:80 "target" -> ok arity-receiver/Box.swift:1:19-1:25 function "target" via={"exportedName":"target"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto arity-receiver/Box.swift:1:98 "rejected" -> ok arity-receiver/Box.swift:1:98-1:106 function "rejected" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto arity-receiver/box.hpp:1:120 "target" -> ok arity-receiver/box.hpp:1:19-1:25 function "target" via={"exportedName":"target"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto arity-receiver/box.hpp:1:120 "target" -> ok arity-receiver/box.hpp:1:19-1:25 function "target" prov={"backend":"native","confidence":"low","resolution":"member-access"}
 goto arity-receiver/box.hpp:1:19 "target" -> ok arity-receiver/box.hpp:1:19-1:25 function "target" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto arity-receiver/box.hpp:1:30 "x" -> ok arity-receiver/box.hpp:1:30-1:31 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto arity-receiver/box.hpp:1:42 "x" -> ok arity-receiver/box.hpp:1:30-1:31 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto arity-receiver/box.hpp:1:51 "accepted" -> ok arity-receiver/box.hpp:1:51-1:59 function "accepted" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto arity-receiver/box.hpp:1:77 "target" -> ok arity-receiver/box.hpp:1:19-1:25 function "target" via={"exportedName":"target"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto arity-receiver/box.hpp:1:77 "target" -> ok arity-receiver/box.hpp:1:19-1:25 function "target" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto arity-receiver/box.hpp:1:8 "BoxH" -> ok arity-receiver/box.hpp:1:8-1:12 class "BoxH" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto arity-receiver/box.hpp:1:94 "rejected" -> ok arity-receiver/box.hpp:1:94-1:102 function "rejected" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto arity-receiver/box.ts:1:108 "target" -> ok arity-receiver/box.ts:1:13-1:19 function "target" prov={"backend":"native","confidence":"high","resolution":"member-access"}
@@ -209,7 +209,7 @@ goto cpp-header-call-c/decoy.c:1:5 "add" -> ok cpp-header-call-c/decoy.c:1:5-1:8
 goto cpp-header-call-c/internal.h:1:13 "a" -> ok cpp-header-call-c/internal.h:1:13-1:14 variable "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-header-call-c/internal.h:1:20 "b" -> ok cpp-header-call-c/internal.h:1:20-1:21 variable "b" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-header-call-c/internal.h:1:5 "add" -> ok cpp-header-call-c/internal.h:1:5-1:8 function "add" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-header-call-c/main.c:3:24 "add" -> ok cpp-header-call-c/api.h:1:5-1:8 function "add" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cpp-header-call-c/main.c:3:24 "add" -> ok cpp-header-call-c/add.c:2:5-2:8 function "add" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-header-call-c/main.c:3:5 "run" -> ok cpp-header-call-c/main.c:3:5-3:8 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-header-call/decoy.cpp:1:13 "a" -> ok cpp-header-call/decoy.cpp:1:13-1:14 variable "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-header-call/decoy.cpp:1:25 "a" -> ok cpp-header-call/decoy.cpp:1:13-1:14 variable "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -222,15 +222,15 @@ goto cpp-header-call/tools.hpp:2:48 "right" -> ok cpp-header-call/tools.hpp:2:25
 goto cpp-header-call/tools.hpp:2:7 "add" -> ok cpp-header-call/tools.hpp:2:7-2:10 function "add" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-header-call/tools.hpp:3:23 "text" -> ok cpp-header-call/tools.hpp:3:23-3:27 variable "text" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-header-call/tools.hpp:3:7 "add" -> ok cpp-header-call/tools.hpp:3:7-3:10 function "add" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-header-call/use.hpp:2:17 "tools" -> ok cpp-header-call/tools.hpp:1:11-1:16 class "tools" via={"exportedName":"tools","importedFrom":"cpp-header-call/tools.hpp"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-goto cpp-header-call/wrapped.cpp:2:20 "add" -> ok cpp-header-call/tools.hpp:2:7-2:10 function "add" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto cpp-header-call/use.hpp:2:17 "tools" -> ok cpp-header-call/tools.hpp:1:11-1:16 class "tools" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cpp-header-call/wrapped.cpp:2:20 "add" -> ok cpp-header-call/tools.hpp:2:7-2:10 function "add" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-header-call/wrapped.cpp:2:5 "run" -> ok cpp-header-call/wrapped.cpp:2:5-2:8 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-namespace-bare/probe.cpp:1:11 "named" -> ok cpp-namespace-bare/probe.cpp:1:11-1:16 class "named" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-namespace-bare/probe.cpp:1:23 "isolated" -> ok cpp-namespace-bare/probe.cpp:1:23-1:31 function "isolated" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-namespace-bare/probe.cpp:2:29 "isolated" -> not_found "No matching local or imported definition"
+goto cpp-namespace-bare/probe.cpp:2:29 "isolated" -> not_found "Declared outside the project"
 goto cpp-namespace-bare/probe.cpp:2:5 "invalid_bare" -> ok cpp-namespace-bare/probe.cpp:2:5-2:17 function "invalid_bare" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-namespace-bare/probe.cpp:3:32 "named" -> not_found "No matching local or imported definition"
-goto cpp-namespace-bare/probe.cpp:3:39 "isolated" -> ok cpp-namespace-bare/probe.cpp:1:23-1:31 function "isolated" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cpp-namespace-bare/probe.cpp:3:32 "named" -> ok cpp-namespace-bare/probe.cpp:1:11-1:16 class "named" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cpp-namespace-bare/probe.cpp:3:39 "isolated" -> ok cpp-namespace-bare/probe.cpp:1:23-1:31 function "isolated" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto cpp-namespace-bare/probe.cpp:3:5 "valid_qualified" -> ok cpp-namespace-bare/probe.cpp:3:5-3:20 function "valid_qualified" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-namespace-receiver/a.hpp:1:11 "a" -> ok cpp-namespace-receiver/a.hpp:1:11-1:12 class "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-namespace-receiver/a.hpp:1:22 "Box" -> ok cpp-namespace-receiver/a.hpp:1:22-1:25 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -238,17 +238,17 @@ goto cpp-namespace-receiver/a.hpp:1:32 "run" -> ok cpp-namespace-receiver/a.hpp:
 goto cpp-namespace-receiver/b.hpp:1:11 "b" -> ok cpp-namespace-receiver/b.hpp:1:11-1:12 class "b" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-namespace-receiver/b.hpp:1:22 "Box" -> ok cpp-namespace-receiver/b.hpp:1:22-1:25 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-namespace-receiver/b.hpp:1:32 "run" -> ok cpp-namespace-receiver/b.hpp:1:32-1:35 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-namespace-receiver/use.cpp:3:11 "a" -> ok cpp-namespace-receiver/a.hpp:1:11-1:12 class "a" via={"exportedName":"a","importedFrom":"cpp-namespace-receiver/a.hpp"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-goto cpp-namespace-receiver/use.cpp:3:14 "Box" -> ok cpp-namespace-receiver/a.hpp:1:22-1:25 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cpp-namespace-receiver/use.cpp:3:11 "a" -> ok cpp-namespace-receiver/a.hpp:1:11-1:12 class "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cpp-namespace-receiver/use.cpp:3:14 "Box" -> ok cpp-namespace-receiver/a.hpp:1:22-1:25 class "Box" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto cpp-namespace-receiver/use.cpp:3:19 "box" -> ok cpp-namespace-receiver/use.cpp:3:19-3:22 variable "box" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-namespace-receiver/use.cpp:3:33 "box" -> ok cpp-namespace-receiver/use.cpp:3:19-3:22 variable "box" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-namespace-receiver/use.cpp:3:37 "run" -> ok cpp-namespace-receiver/a.hpp:1:32-1:35 function "run" via={"exportedName":"run"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto cpp-namespace-receiver/use.cpp:3:37 "run" -> ok cpp-namespace-receiver/a.hpp:1:32-1:35 function "run" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto cpp-namespace-receiver/use.cpp:3:5 "use_a" -> ok cpp-namespace-receiver/use.cpp:3:5-3:10 function "use_a" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-namespace-receiver/use.cpp:4:11 "b" -> ok cpp-namespace-receiver/b.hpp:1:11-1:12 class "b" via={"exportedName":"b","importedFrom":"cpp-namespace-receiver/b.hpp"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-goto cpp-namespace-receiver/use.cpp:4:14 "Box" -> ok cpp-namespace-receiver/b.hpp:1:22-1:25 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cpp-namespace-receiver/use.cpp:4:11 "b" -> ok cpp-namespace-receiver/b.hpp:1:11-1:12 class "b" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cpp-namespace-receiver/use.cpp:4:14 "Box" -> ok cpp-namespace-receiver/b.hpp:1:22-1:25 class "Box" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto cpp-namespace-receiver/use.cpp:4:19 "box" -> ok cpp-namespace-receiver/use.cpp:4:19-4:22 variable "box" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-namespace-receiver/use.cpp:4:33 "box" -> ok cpp-namespace-receiver/use.cpp:4:19-4:22 variable "box" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-namespace-receiver/use.cpp:4:37 "run" -> ok cpp-namespace-receiver/b.hpp:1:32-1:35 function "run" via={"exportedName":"run"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto cpp-namespace-receiver/use.cpp:4:37 "run" -> ok cpp-namespace-receiver/b.hpp:1:32-1:35 function "run" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto cpp-namespace-receiver/use.cpp:4:5 "use_b" -> ok cpp-namespace-receiver/use.cpp:4:5-4:10 function "use_b" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-namespaced-out-of-line/c.cpp:1:5 "helper" -> ok cpp-namespaced-out-of-line/c.cpp:1:5-1:11 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-namespaced-out-of-line/c.cpp:2:11 "a" -> ok cpp-namespaced-out-of-line/c.cpp:2:11-2:12 class "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -259,11 +259,11 @@ goto cpp-namespaced-out-of-line/c.cpp:3:22 "C" -> ok cpp-namespaced-out-of-line/
 goto cpp-namespaced-out-of-line/c.cpp:3:30 "run" -> ok cpp-namespaced-out-of-line/c.cpp:3:30-3:33 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-namespaced-out-of-line/c.cpp:4:11 "run" -> ok cpp-namespaced-out-of-line/c.cpp:4:11-4:14 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-namespaced-out-of-line/c.cpp:4:26 "helper" -> ok cpp-namespaced-out-of-line/c.cpp:1:5-1:11 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-namespaced-out-of-line/c.cpp:4:5 "a" -> not_found "No matching local or imported definition"
-goto cpp-namespaced-out-of-line/c.cpp:4:8 "C" -> ok cpp-namespaced-out-of-line/c.cpp:2:22-2:23 class "C" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cpp-namespaced-out-of-line/c.cpp:4:5 "a" -> ok cpp-namespaced-out-of-line/c.cpp:2:11-2:12 class "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cpp-namespaced-out-of-line/c.cpp:4:8 "C" -> ok cpp-namespaced-out-of-line/c.cpp:2:22-2:23 class "C" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto cpp-namespaced-out-of-line/c.cpp:5:11 "run" -> ok cpp-namespaced-out-of-line/c.cpp:5:11-5:14 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-namespaced-out-of-line/c.cpp:5:5 "b" -> not_found "No matching local or imported definition"
-goto cpp-namespaced-out-of-line/c.cpp:5:8 "C" -> ok cpp-namespaced-out-of-line/c.cpp:3:22-3:23 class "C" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cpp-namespaced-out-of-line/c.cpp:5:5 "b" -> ok cpp-namespaced-out-of-line/c.cpp:3:11-3:12 class "b" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cpp-namespaced-out-of-line/c.cpp:5:8 "C" -> ok cpp-qualified-owner-path/q.cpp:2:25-2:26 class "C" prov={"backend":"native","confidence":"low","resolution":"member-access"}
 goto cpp-namespaced-out-of-line/c.cpp:6:11 "outer" -> ok cpp-namespaced-out-of-line/c.cpp:6:11-6:16 class "outer" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-namespaced-out-of-line/c.cpp:7:18 "go" -> ok cpp-namespaced-out-of-line/c.cpp:7:18-7:20 function "go" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-namespaced-out-of-line/c.cpp:7:8 "Box" -> ok cpp-namespaced-out-of-line/c.cpp:7:8-7:11 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -280,20 +280,20 @@ goto cpp-out-of-line-member-arity/c.cpp:5:7 "ok" -> ok cpp-out-of-line-member-ar
 goto cpp-out-of-line-member-arity/c.cpp:7:10 "helper" -> ok cpp-out-of-line-member-arity/c.cpp:7:10-7:16 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-out-of-line-member-arity/c.cpp:7:5 "Box" -> ok cpp-out-of-line-member-arity/c.cpp:2:8-2:11 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-out-of-line-member-arity/c.cpp:8:10 "run" -> ok cpp-out-of-line-member-arity/c.cpp:8:10-8:13 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-out-of-line-member-arity/c.cpp:8:25 "helper" -> ok cpp-out-of-line-member-arity/c.cpp:3:7-3:13 function "helper" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto cpp-out-of-line-member-arity/c.cpp:8:25 "helper" -> ok cpp-out-of-line-member-arity/c.cpp:7:10-7:16 function "helper" prov={"backend":"native","confidence":"low","resolution":"exact"}
 goto cpp-out-of-line-member-arity/c.cpp:8:5 "Box" -> ok cpp-out-of-line-member-arity/c.cpp:2:8-2:11 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-out-of-line-member-arity/c.cpp:9:10 "ok" -> ok cpp-out-of-line-member-arity/c.cpp:9:10-9:12 function "ok" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-out-of-line-member-arity/c.cpp:9:24 "helper" -> ok cpp-out-of-line-member-arity/c.cpp:3:7-3:13 function "helper" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto cpp-out-of-line-member-arity/c.cpp:9:24 "helper" -> ok cpp-out-of-line-member-arity/c.cpp:7:10-7:16 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-out-of-line-member-arity/c.cpp:9:5 "Box" -> ok cpp-out-of-line-member-arity/c.cpp:2:8-2:11 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-out-of-line/box.cpp:2:10 "make" -> ok cpp-out-of-line/box.cpp:2:10-2:14 function "make" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-out-of-line/box.cpp:2:19 "value" -> ok cpp-out-of-line/box.cpp:2:19-2:24 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-out-of-line/box.cpp:2:35 "value" -> ok cpp-out-of-line/box.cpp:2:19-2:24 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-out-of-line/box.cpp:2:5 "Box" -> ok cpp-out-of-line/box.hpp:1:7-1:10 class "Box" via={"exportedName":"Box","importedFrom":"cpp-out-of-line/box.hpp"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+goto cpp-out-of-line/box.cpp:2:5 "Box" -> ok cpp-out-of-line/box.hpp:1:7-1:10 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-out-of-line/box.cpp:3:10 "run" -> ok cpp-out-of-line/box.cpp:3:10-3:13 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-out-of-line/box.cpp:3:18 "value" -> ok cpp-out-of-line/box.cpp:3:18-3:23 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-out-of-line/box.cpp:3:34 "make" -> ok cpp-out-of-line/box.hpp:1:32-1:36 function "make" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto cpp-out-of-line/box.cpp:3:34 "make" -> ok cpp-out-of-line/box.cpp:2:10-2:14 function "make" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-out-of-line/box.cpp:3:39 "value" -> ok cpp-out-of-line/box.cpp:3:18-3:23 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-out-of-line/box.cpp:3:5 "Box" -> ok cpp-out-of-line/box.hpp:1:7-1:10 class "Box" via={"exportedName":"Box","importedFrom":"cpp-out-of-line/box.hpp"} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+goto cpp-out-of-line/box.cpp:3:5 "Box" -> ok cpp-out-of-line/box.hpp:1:7-1:10 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-out-of-line/box.hpp:1:32 "make" -> ok cpp-out-of-line/box.hpp:1:32-1:36 function "make" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-out-of-line/box.hpp:1:41 "value" -> ok cpp-out-of-line/box.hpp:1:41-1:46 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-out-of-line/box.hpp:1:53 "run" -> ok cpp-out-of-line/box.hpp:1:53-1:56 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -308,10 +308,10 @@ goto cpp-own-qualified-member/box.cpp:12:12 "helper" -> ok cpp-own-qualified-mem
 goto cpp-own-qualified-member/box.cpp:12:5 "Decoy" -> ok cpp-own-qualified-member/box.cpp:5:8-5:13 class "Decoy" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-own-qualified-member/box.cpp:13:10 "run" -> ok cpp-own-qualified-member/box.cpp:13:10-13:13 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-own-qualified-member/box.cpp:13:25 "Box" -> ok cpp-own-qualified-member/box.cpp:1:8-1:11 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-own-qualified-member/box.cpp:13:30 "helper" -> ok cpp-own-qualified-member/box.cpp:2:7-2:13 function "helper" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto cpp-own-qualified-member/box.cpp:13:30 "helper" -> ok cpp-own-qualified-member/box.cpp:11:10-11:16 function "helper" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto cpp-own-qualified-member/box.cpp:13:5 "Box" -> ok cpp-own-qualified-member/box.cpp:1:8-1:11 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-own-qualified-member/box.cpp:14:24 "Box" -> ok cpp-own-qualified-member/box.cpp:1:8-1:11 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-own-qualified-member/box.cpp:14:29 "helper" -> not_found "No matching C++ static member definition"
+goto cpp-own-qualified-member/box.cpp:14:29 "helper" -> ok cpp-own-qualified-member/box.cpp:11:10-11:16 function "helper" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto cpp-own-qualified-member/box.cpp:14:5 "outside" -> ok cpp-own-qualified-member/box.cpp:14:5-14:12 function "outside" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-own-qualified-member/box.cpp:1:8 "Box" -> ok cpp-own-qualified-member/box.cpp:1:8-1:11 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-own-qualified-member/box.cpp:2:7 "helper" -> ok cpp-own-qualified-member/box.cpp:2:7-2:13 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -321,34 +321,34 @@ goto cpp-own-qualified-member/box.cpp:6:7 "helper" -> ok cpp-own-qualified-membe
 goto cpp-own-qualified-member/box.cpp:8:18 "Box" -> ok cpp-own-qualified-member/box.cpp:1:8-1:11 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-own-qualified-member/box.cpp:8:8 "Derived" -> ok cpp-own-qualified-member/box.cpp:8:8-8:15 class "Derived" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-own-qualified-member/box.cpp:9:24 "Box" -> ok cpp-own-qualified-member/box.cpp:1:8-1:11 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-own-qualified-member/box.cpp:9:29 "helper" -> ok cpp-own-qualified-member/box.cpp:2:7-2:13 function "helper" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto cpp-own-qualified-member/box.cpp:9:29 "helper" -> ok cpp-own-qualified-member/box.cpp:11:10-11:16 function "helper" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto cpp-own-qualified-member/box.cpp:9:7 "again" -> ok cpp-own-qualified-member/box.cpp:9:7-9:12 function "again" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-qualified-owner-path/q.cpp:10:5 "D" -> ok cpp-qualified-owner-path/q.cpp:9:8-9:9 class "D" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-qualified-owner-path/q.cpp:10:8 "instance" -> ok cpp-qualified-owner-path/q.cpp:10:8-10:16 function "instance" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-qualified-owner-path/q.cpp:11:14 "run" -> ok cpp-qualified-owner-path/q.cpp:11:14-11:17 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-qualified-owner-path/q.cpp:11:29 "Base" -> ok cpp-qualified-owner-path/q.cpp:6:8-6:12 class "Base" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-qualified-owner-path/q.cpp:11:35 "helper" -> ok cpp-qualified-owner-path/q.cpp:6:19-6:25 function "helper" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto cpp-qualified-owner-path/q.cpp:11:35 "helper" -> ok cpp-qualified-owner-path/q.cpp:7:11-7:17 function "helper" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto cpp-qualified-owner-path/q.cpp:11:46 "D" -> ok cpp-qualified-owner-path/q.cpp:9:8-9:9 class "D" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-qualified-owner-path/q.cpp:11:49 "instance" -> not_found "No matching C++ static member definition"
+goto cpp-qualified-owner-path/q.cpp:11:49 "instance" -> ok cpp-qualified-owner-path/q.cpp:10:8-10:16 function "instance" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto cpp-qualified-owner-path/q.cpp:11:5 "Derived" -> ok cpp-qualified-owner-path/q.cpp:8:8-8:15 class "Derived" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-qualified-owner-path/q.cpp:1:11 "a" -> ok cpp-qualified-owner-path/q.cpp:1:11-1:12 class "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-qualified-owner-path/q.cpp:1:22 "C" -> ok cpp-qualified-owner-path/q.cpp:1:22-1:23 class "C" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-qualified-owner-path/q.cpp:1:37 "f" -> ok cpp-qualified-owner-path/q.cpp:1:37-1:38 function "f" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-qualified-owner-path/q.cpp:2:11 "b" -> ok cpp-qualified-owner-path/q.cpp:2:11-2:12 class "b" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-qualified-owner-path/q.cpp:2:25 "C" -> ok cpp-qualified-owner-path/q.cpp:2:25-2:26 class "C" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-qualified-owner-path/q.cpp:2:33 "f" -> ok cpp-qualified-owner-path/q.cpp:4:11-4:12 function "f" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cpp-qualified-owner-path/q.cpp:2:33 "f" -> ok cpp-qualified-owner-path/q.cpp:2:33-2:34 function "f" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-qualified-owner-path/q.cpp:3:11 "f" -> ok cpp-qualified-owner-path/q.cpp:3:11-3:12 function "f" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-qualified-owner-path/q.cpp:3:5 "a" -> not_found "No matching local or imported definition"
-goto cpp-qualified-owner-path/q.cpp:3:8 "C" -> ok cpp-qualified-owner-path/q.cpp:1:22-1:23 class "C" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cpp-qualified-owner-path/q.cpp:3:5 "a" -> ok cpp-qualified-owner-path/q.cpp:1:11-1:12 class "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cpp-qualified-owner-path/q.cpp:3:8 "C" -> ok cpp-qualified-owner-path/q.cpp:1:22-1:23 class "C" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto cpp-qualified-owner-path/q.cpp:4:11 "f" -> ok cpp-qualified-owner-path/q.cpp:4:11-4:12 function "f" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-qualified-owner-path/q.cpp:4:5 "b" -> not_found "No matching local or imported definition"
-goto cpp-qualified-owner-path/q.cpp:4:8 "C" -> ok cpp-qualified-owner-path/q.cpp:2:25-2:26 class "C" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-qualified-owner-path/q.cpp:5:26 "b" -> not_found "No matching local or imported definition"
-goto cpp-qualified-owner-path/q.cpp:5:29 "C" -> ok cpp-qualified-owner-path/q.cpp:2:25-2:26 class "C" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-qualified-owner-path/q.cpp:5:32 "f" -> ok cpp-qualified-owner-path/q.cpp:4:11-4:12 function "f" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-qualified-owner-path/q.cpp:5:38 "a" -> not_found "No matching local or imported definition"
-goto cpp-qualified-owner-path/q.cpp:5:41 "C" -> ok cpp-qualified-owner-path/q.cpp:1:22-1:23 class "C" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-qualified-owner-path/q.cpp:5:44 "f" -> ok cpp-qualified-owner-path/q.cpp:1:37-1:38 function "f" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto cpp-qualified-owner-path/q.cpp:4:5 "b" -> ok cpp-qualified-owner-path/q.cpp:2:11-2:12 class "b" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cpp-qualified-owner-path/q.cpp:4:8 "C" -> ok cpp-qualified-owner-path/q.cpp:2:25-2:26 class "C" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto cpp-qualified-owner-path/q.cpp:5:26 "b" -> ok cpp-qualified-owner-path/q.cpp:2:11-2:12 class "b" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cpp-qualified-owner-path/q.cpp:5:29 "C" -> ok cpp-qualified-owner-path/q.cpp:2:25-2:26 class "C" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto cpp-qualified-owner-path/q.cpp:5:32 "f" -> ok cpp-qualified-owner-path/q.cpp:4:11-4:12 function "f" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto cpp-qualified-owner-path/q.cpp:5:38 "a" -> ok cpp-qualified-owner-path/q.cpp:1:11-1:12 class "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cpp-qualified-owner-path/q.cpp:5:41 "C" -> ok cpp-qualified-owner-path/q.cpp:1:22-1:23 class "C" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto cpp-qualified-owner-path/q.cpp:5:44 "f" -> ok cpp-qualified-owner-path/q.cpp:3:11-3:12 function "f" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto cpp-qualified-owner-path/q.cpp:5:5 "free_call" -> ok cpp-qualified-owner-path/q.cpp:5:5-5:14 function "free_call" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-qualified-owner-path/q.cpp:6:19 "helper" -> ok cpp-qualified-owner-path/q.cpp:6:19-6:25 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-qualified-owner-path/q.cpp:6:8 "Base" -> ok cpp-qualified-owner-path/q.cpp:6:8-6:12 class "Base" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -367,20 +367,20 @@ goto cpp-qualified-static/boot.cpp:2:5 "boot" -> ok cpp-qualified-static/boot.cp
 goto cpp-qualified-static/decoy.cpp:1:11 "unrelated" -> ok cpp-qualified-static/decoy.cpp:1:11-1:20 class "unrelated" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-qualified-static/decoy.cpp:1:27 "load" -> ok cpp-qualified-static/decoy.cpp:1:27-1:31 function "load" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-static-member-context/c.cpp:10:21 "C" -> ok cpp-static-member-context/c.cpp:1:8-1:9 class "C" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-static-member-context/c.cpp:10:24 "instance" -> ok cpp-static-member-context/c.cpp:2:7-2:15 function "instance" prov={"backend":"native","confidence":"high","resolution":"member-access"}
-goto cpp-static-member-context/c.cpp:10:37 "instance" -> ok cpp-static-member-context/c.cpp:2:7-2:15 function "instance" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto cpp-static-member-context/c.cpp:10:24 "instance" -> ok cpp-static-member-context/c.cpp:7:8-7:16 function "instance" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto cpp-static-member-context/c.cpp:10:37 "instance" -> ok cpp-static-member-context/c.cpp:7:8-7:16 function "instance" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-static-member-context/c.cpp:10:5 "C" -> ok cpp-static-member-context/c.cpp:1:8-1:9 class "C" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-static-member-context/c.cpp:10:50 "shared" -> ok cpp-static-member-context/c.cpp:3:14-3:20 function "shared" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto cpp-static-member-context/c.cpp:10:50 "shared" -> ok cpp-static-member-context/c.cpp:8:8-8:14 function "shared" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-static-member-context/c.cpp:10:8 "m" -> ok cpp-static-member-context/c.cpp:10:8-10:9 function "m" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-static-member-context/c.cpp:11:8 "D" -> ok cpp-static-member-context/c.cpp:11:8-11:9 class "D" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-static-member-context/c.cpp:12:14 "t" -> ok cpp-static-member-context/c.cpp:12:14-12:15 function "t" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-static-member-context/c.cpp:12:27 "helper" -> ok cpp-static-member-context/c.cpp:13:7-13:13 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-static-member-context/c.cpp:13:7 "helper" -> ok cpp-static-member-context/c.cpp:13:7-13:13 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-static-member-context/c.cpp:15:11 "ns" -> ok cpp-static-member-context/c.cpp:15:11-15:13 class "ns" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-static-member-context/c.cpp:15:20 "f" -> ok cpp-static-member-context/c.cpp:16:9-16:10 function "f" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cpp-static-member-context/c.cpp:15:20 "f" -> ok cpp-static-member-context/c.cpp:15:20-15:21 function "f" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-static-member-context/c.cpp:16:22 "C" -> ok cpp-static-member-context/c.cpp:1:8-1:9 class "C" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-static-member-context/c.cpp:16:25 "instance" -> not_found "No matching C++ static member definition"
-goto cpp-static-member-context/c.cpp:16:5 "ns" -> not_found "No matching local or imported definition"
+goto cpp-static-member-context/c.cpp:16:25 "instance" -> ok cpp-static-member-context/c.cpp:7:8-7:16 function "instance" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto cpp-static-member-context/c.cpp:16:5 "ns" -> ok cpp-static-member-context/c.cpp:15:11-15:13 class "ns" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-static-member-context/c.cpp:16:9 "f" -> ok cpp-static-member-context/c.cpp:16:9-16:10 function "f" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-static-member-context/c.cpp:1:8 "C" -> ok cpp-static-member-context/c.cpp:1:8-1:9 class "C" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-static-member-context/c.cpp:2:7 "instance" -> ok cpp-static-member-context/c.cpp:2:7-2:15 function "instance" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -392,10 +392,10 @@ goto cpp-static-member-context/c.cpp:7:8 "instance" -> ok cpp-static-member-cont
 goto cpp-static-member-context/c.cpp:8:5 "C" -> ok cpp-static-member-context/c.cpp:1:8-1:9 class "C" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-static-member-context/c.cpp:8:8 "shared" -> ok cpp-static-member-context/c.cpp:8:8-8:14 function "shared" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-static-member-context/c.cpp:9:21 "C" -> ok cpp-static-member-context/c.cpp:1:8-1:9 class "C" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-static-member-context/c.cpp:9:24 "instance" -> not_found "No matching C++ static member definition"
-goto cpp-static-member-context/c.cpp:9:37 "instance" -> not_found "No matching C++ static member definition"
+goto cpp-static-member-context/c.cpp:9:24 "instance" -> ok cpp-static-member-context/c.cpp:7:8-7:16 function "instance" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto cpp-static-member-context/c.cpp:9:37 "instance" -> ok cpp-static-member-context/c.cpp:7:8-7:16 function "instance" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-static-member-context/c.cpp:9:5 "C" -> ok cpp-static-member-context/c.cpp:1:8-1:9 class "C" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-static-member-context/c.cpp:9:50 "shared" -> ok cpp-static-member-context/c.cpp:3:14-3:20 function "shared" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto cpp-static-member-context/c.cpp:9:50 "shared" -> ok cpp-static-member-context/c.cpp:8:8-8:14 function "shared" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-static-member-context/c.cpp:9:8 "s" -> ok cpp-static-member-context/c.cpp:9:8-9:9 function "s" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-transitive-header-owner/owner.hpp:2:5 "helper" -> ok cpp-transitive-header-owner/owner.hpp:2:5-2:11 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-transitive-header-owner/owner.hpp:3:8 "Box" -> ok cpp-transitive-header-owner/owner.hpp:3:8-3:11 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -403,12 +403,12 @@ goto cpp-transitive-header-owner/owner.hpp:4:7 "run" -> ok cpp-transitive-header
 goto cpp-transitive-header-owner/owner.hpp:5:7 "twice" -> ok cpp-transitive-header-owner/owner.hpp:5:7-5:12 function "twice" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-transitive-header-owner/source.cpp:2:5 "helper" -> ok cpp-transitive-header-owner/source.cpp:2:5-2:11 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-transitive-header-owner/source.cpp:3:10 "run" -> ok cpp-transitive-header-owner/source.cpp:3:10-3:13 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-transitive-header-owner/source.cpp:3:25 "helper" -> ok cpp-transitive-header-owner/source.cpp:2:5-2:11 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-transitive-header-owner/source.cpp:3:5 "Box" -> not_found "No matching local or imported definition"
+goto cpp-transitive-header-owner/source.cpp:3:25 "helper" -> ok cpp-out-of-line-member-arity/c.cpp:7:10-7:16 function "helper" prov={"backend":"native","confidence":"low","resolution":"exact"}
+goto cpp-transitive-header-owner/source.cpp:3:5 "Box" -> ok cpp-transitive-header-owner/owner.hpp:3:8-3:11 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-transitive-header-owner/source.cpp:4:10 "twice" -> ok cpp-transitive-header-owner/source.cpp:4:10-4:15 function "twice" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-transitive-header-owner/source.cpp:4:27 "run" -> ok cpp-transitive-header-owner/owner.hpp:4:7-4:10 function "run" prov={"backend":"native","confidence":"high","resolution":"member-access"}
-goto cpp-transitive-header-owner/source.cpp:4:35 "helper" -> ok cpp-transitive-header-owner/source.cpp:2:5-2:11 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-transitive-header-owner/source.cpp:4:5 "Box" -> not_found "No matching local or imported definition"
+goto cpp-transitive-header-owner/source.cpp:4:27 "run" -> ok cpp-transitive-header-owner/source.cpp:3:10-3:13 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto cpp-transitive-header-owner/source.cpp:4:35 "helper" -> ok cpp-out-of-line-member-arity/c.cpp:7:10-7:16 function "helper" prov={"backend":"native","confidence":"low","resolution":"exact"}
+goto cpp-transitive-header-owner/source.cpp:4:5 "Box" -> ok cpp-transitive-header-owner/owner.hpp:3:8-3:11 class "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-union-member/decoy.cpp:1:14 "value" -> ok cpp-union-member/decoy.cpp:1:14-1:19 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-union-member/decoy.cpp:1:30 "value" -> ok cpp-union-member/decoy.cpp:1:14-1:19 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-union-member/decoy.cpp:1:5 "read" -> ok cpp-union-member/decoy.cpp:1:5-1:9 function "read" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -418,7 +418,7 @@ goto cpp-union-member/union.cpp:1:46 "offset" -> ok cpp-union-member/union.cpp:1
 goto cpp-union-member/union.cpp:1:7 "Packet" -> ok cpp-union-member/union.cpp:1:7-1:13 class "Packet" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-union-member/union.cpp:2:16 "p" -> ok cpp-union-member/union.cpp:2:16-2:17 variable "p" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-union-member/union.cpp:2:28 "p" -> ok cpp-union-member/union.cpp:2:16-2:17 variable "p" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cpp-union-member/union.cpp:2:30 "read" -> ok cpp-union-member/union.cpp:1:20-1:24 function "read" via={"exportedName":"read"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+goto cpp-union-member/union.cpp:2:30 "read" -> ok cpp-union-member/union.cpp:1:20-1:24 function "read" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto cpp-union-member/union.cpp:2:5 "use" -> ok cpp-union-member/union.cpp:2:5-2:8 function "use" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cpp-union-member/union.cpp:2:9 "Packet" -> ok cpp-union-member/union.cpp:1:7-1:13 class "Packet" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cs-qualified-construction/Consumer.cs:10:13 "X" -> ok cs-qualified-construction/Types.cs:11:11-11:21 type "AliasSpace" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -1208,7 +1208,7 @@ goto zig-bare-member/self.zig:1:7 "Self" -> ok zig-bare-member/self.zig:1:7-1:11
 goto zig-bare-member/self.zig:2:12 "helper" -> ok zig-bare-member/self.zig:2:12-2:18 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto zig-bare-member/self.zig:3:12 "caller" -> ok zig-bare-member/self.zig:3:12-3:18 function "caller" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto zig-bare-member/self.zig:3:28 "helper" -> not_found "No matching local or imported definition"
-project tests/samples/graph-navigation-parity files=118 goto=1088 declarations=511 referenceTargets=540
+project tests/samples/graph-navigation-parity files=118 goto=1088 declarations=513 referenceTargets=539
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:18-1:24 order=0
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:61-1:67 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:95-1:101 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
@@ -1239,9 +1239,8 @@ ref arity-receiver/Box.swift:1:28-1:29 variable "x" -> arity-receiver/Box.swift:
 ref arity-receiver/Box.swift:1:55-1:63 function "accepted" -> arity-receiver/Box.swift:1:55-1:63 order=0
 ref arity-receiver/Box.swift:1:7-1:11 class "BoxS" -> arity-receiver/Box.swift:1:7-1:11 order=0
 ref arity-receiver/Box.swift:1:98-1:106 function "rejected" -> arity-receiver/Box.swift:1:98-1:106 order=0
-ref arity-receiver/box.hpp:1:19-1:25 function "target" -> arity-receiver/box.hpp:1:120-1:126 order=2 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 ref arity-receiver/box.hpp:1:19-1:25 function "target" -> arity-receiver/box.hpp:1:19-1:25 order=0
-ref arity-receiver/box.hpp:1:19-1:25 function "target" -> arity-receiver/box.hpp:1:77-1:83 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref arity-receiver/box.hpp:1:19-1:25 function "target" -> arity-receiver/box.hpp:1:77-1:83 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref arity-receiver/box.hpp:1:30-1:31 variable "x" -> arity-receiver/box.hpp:1:30-1:31 order=0
 ref arity-receiver/box.hpp:1:30-1:31 variable "x" -> arity-receiver/box.hpp:1:42-1:43 order=1
 ref arity-receiver/box.hpp:1:51-1:59 function "accepted" -> arity-receiver/box.hpp:1:51-1:59 order=0
@@ -1268,8 +1267,6 @@ ref cpp-function-pointer/ops.c:2:21-2:24 variable "run" -> cpp-function-pointer/
 ref cpp-function-pointer/ops.c:2:21-2:24 variable "run" -> cpp-function-pointer/ops.c:3:31-3:34 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref cpp-function-pointer/ops.c:2:8-2:11 class "Ops" -> cpp-function-pointer/ops.c:2:8-2:11 order=0
 ref cpp-function-pointer/ops.c:2:8-2:11 class "Ops" -> cpp-function-pointer/ops.c:3:16-3:19 order=1
-ref cpp-function-pointer/ops.c:3:16-3:19 class "Ops" -> cpp-function-pointer/ops.c:2:8-2:11 order=0
-ref cpp-function-pointer/ops.c:3:16-3:19 class "Ops" -> cpp-function-pointer/ops.c:3:16-3:19 order=1
 ref cpp-function-pointer/ops.c:3:20-3:23 variable "ops" -> cpp-function-pointer/ops.c:3:20-3:23 order=0
 ref cpp-function-pointer/ops.c:3:20-3:23 variable "ops" -> cpp-function-pointer/ops.c:3:27-3:30 order=1
 ref cpp-function-pointer/ops.c:3:6-3:8 function "go" -> cpp-function-pointer/ops.c:3:6-3:8 order=0
@@ -1279,49 +1276,66 @@ ref cpp-header-call-c/add.c:2:20-2:21 variable "b" -> cpp-header-call-c/add.c:2:
 ref cpp-header-call-c/add.c:2:20-2:21 variable "b" -> cpp-header-call-c/add.c:2:36-2:37 order=1
 ref cpp-header-call-c/add.c:2:5-2:8 function "add" -> cpp-header-call-c/add.c:2:5-2:8 order=0
 ref cpp-header-call-c/add.c:2:5-2:8 function "add" -> cpp-header-call-c/api.h:1:5-1:8 order=1
-ref cpp-header-call-c/add.c:2:5-2:8 function "add" -> cpp-header-call-c/main.c:3:24-3:27 order=2 via={"import":{"from":"api.h","imported":"add","includeForm":"literal","kind":"named","local":"add","resolved":"cpp-header-call-c/api.h","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-header-call-c/add.c:2:5-2:8 function "add" -> cpp-header-call-c/internal.h:1:5-1:8 order=2
+ref cpp-header-call-c/add.c:2:5-2:8 function "add" -> cpp-header-call-c/main.c:3:24-3:27 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref cpp-header-call-c/api.h:1:13-1:14 variable "a" -> cpp-header-call-c/api.h:1:13-1:14 order=0
 ref cpp-header-call-c/api.h:1:20-1:21 variable "b" -> cpp-header-call-c/api.h:1:20-1:21 order=0
 ref cpp-header-call-c/api.h:1:5-1:8 function "add" -> cpp-header-call-c/add.c:2:5-2:8 order=0
 ref cpp-header-call-c/api.h:1:5-1:8 function "add" -> cpp-header-call-c/api.h:1:5-1:8 order=1
-ref cpp-header-call-c/api.h:1:5-1:8 function "add" -> cpp-header-call-c/main.c:3:24-3:27 order=2 via={"import":{"from":"api.h","imported":"add","includeForm":"literal","kind":"named","local":"add","resolved":"cpp-header-call-c/api.h","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-header-call-c/api.h:1:5-1:8 function "add" -> cpp-header-call-c/internal.h:1:5-1:8 order=2
+ref cpp-header-call-c/api.h:1:5-1:8 function "add" -> cpp-header-call-c/main.c:3:24-3:27 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref cpp-header-call-c/decoy.c:1:13-1:14 variable "a" -> cpp-header-call-c/decoy.c:1:13-1:14 order=0
 ref cpp-header-call-c/decoy.c:1:13-1:14 variable "a" -> cpp-header-call-c/decoy.c:1:25-1:26 order=1
 ref cpp-header-call-c/decoy.c:1:5-1:8 function "add" -> cpp-header-call-c/decoy.c:1:5-1:8 order=0
 ref cpp-header-call-c/internal.h:1:13-1:14 variable "a" -> cpp-header-call-c/internal.h:1:13-1:14 order=0
 ref cpp-header-call-c/internal.h:1:20-1:21 variable "b" -> cpp-header-call-c/internal.h:1:20-1:21 order=0
-ref cpp-header-call-c/internal.h:1:5-1:8 function "add" -> cpp-header-call-c/internal.h:1:5-1:8 order=0
+ref cpp-header-call-c/internal.h:1:5-1:8 function "add" -> cpp-header-call-c/add.c:2:5-2:8 order=0
+ref cpp-header-call-c/internal.h:1:5-1:8 function "add" -> cpp-header-call-c/api.h:1:5-1:8 order=1
+ref cpp-header-call-c/internal.h:1:5-1:8 function "add" -> cpp-header-call-c/internal.h:1:5-1:8 order=2
+ref cpp-header-call-c/internal.h:1:5-1:8 function "add" -> cpp-header-call-c/main.c:3:24-3:27 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref cpp-header-call-c/main.c:3:5-3:8 function "run" -> cpp-header-call-c/main.c:3:5-3:8 order=0
 ref cpp-header-call/decoy.cpp:1:13-1:14 variable "a" -> cpp-header-call/decoy.cpp:1:13-1:14 order=0
 ref cpp-header-call/decoy.cpp:1:13-1:14 variable "a" -> cpp-header-call/decoy.cpp:1:25-1:26 order=1
 ref cpp-header-call/decoy.cpp:1:5-1:8 function "add" -> cpp-header-call/decoy.cpp:1:5-1:8 order=0
 ref cpp-header-call/tools.hpp:1:11-1:16 class "tools" -> cpp-header-call/tools.hpp:1:11-1:16 order=0
-ref cpp-header-call/tools.hpp:1:11-1:16 class "tools" -> cpp-header-call/use.hpp:2:17-2:22 order=1 via={"import":{"from":"tools.hpp","imported":"tools","includeForm":"literal","kind":"named","local":"tools","resolved":"cpp-header-call/tools.hpp","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref cpp-header-call/tools.hpp:1:11-1:16 class "tools" -> cpp-header-call/use.hpp:2:17-2:22 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref cpp-header-call/tools.hpp:2:15-2:19 variable "left" -> cpp-header-call/tools.hpp:2:15-2:19 order=0
 ref cpp-header-call/tools.hpp:2:15-2:19 variable "left" -> cpp-header-call/tools.hpp:2:41-2:45 order=1
 ref cpp-header-call/tools.hpp:2:25-2:30 variable "right" -> cpp-header-call/tools.hpp:2:25-2:30 order=0
 ref cpp-header-call/tools.hpp:2:25-2:30 variable "right" -> cpp-header-call/tools.hpp:2:48-2:53 order=1
 ref cpp-header-call/tools.hpp:2:7-2:10 function "add" -> cpp-header-call/tools.hpp:2:7-2:10 order=0
+ref cpp-header-call/tools.hpp:2:7-2:10 function "add" -> cpp-header-call/wrapped.cpp:2:20-2:23 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref cpp-header-call/tools.hpp:3:23-3:27 variable "text" -> cpp-header-call/tools.hpp:3:23-3:27 order=0
 ref cpp-header-call/tools.hpp:3:7-3:10 function "add" -> cpp-header-call/tools.hpp:3:7-3:10 order=0
 ref cpp-header-call/wrapped.cpp:2:5-2:8 function "run" -> cpp-header-call/wrapped.cpp:2:5-2:8 order=0
 ref cpp-namespace-bare/probe.cpp:1:11-1:16 class "named" -> cpp-namespace-bare/probe.cpp:1:11-1:16 order=0
+ref cpp-namespace-bare/probe.cpp:1:11-1:16 class "named" -> cpp-namespace-bare/probe.cpp:3:32-3:37 order=1
 ref cpp-namespace-bare/probe.cpp:1:23-1:31 function "isolated" -> cpp-namespace-bare/probe.cpp:1:23-1:31 order=0
-ref cpp-namespace-bare/probe.cpp:1:23-1:31 function "isolated" -> cpp-namespace-bare/probe.cpp:3:39-3:47 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-namespace-bare/probe.cpp:1:23-1:31 function "isolated" -> cpp-namespace-bare/probe.cpp:3:39-3:47 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref cpp-namespace-bare/probe.cpp:2:5-2:17 function "invalid_bare" -> cpp-namespace-bare/probe.cpp:2:5-2:17 order=0
 ref cpp-namespace-bare/probe.cpp:3:5-3:20 function "valid_qualified" -> cpp-namespace-bare/probe.cpp:3:5-3:20 order=0
 ref cpp-namespace-receiver/a.hpp:1:11-1:12 class "a" -> cpp-namespace-receiver/a.hpp:1:11-1:12 order=0
-ref cpp-namespace-receiver/a.hpp:1:11-1:12 class "a" -> cpp-namespace-receiver/use.cpp:3:11-3:12 order=1 via={"import":{"from":"a.hpp","imported":"a","includeForm":"literal","kind":"named","local":"a","resolved":"cpp-namespace-receiver/a.hpp","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref cpp-namespace-receiver/a.hpp:1:11-1:12 class "a" -> cpp-namespace-receiver/use.cpp:3:11-3:12 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-namespace-receiver/a.hpp:1:11-1:12 class "a" -> cpp-namespaced-out-of-line/c.cpp:2:11-2:12 order=2
+ref cpp-namespace-receiver/a.hpp:1:11-1:12 class "a" -> cpp-namespaced-out-of-line/c.cpp:4:5-4:6 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-namespace-receiver/a.hpp:1:11-1:12 class "a" -> cpp-qualified-owner-path/q.cpp:1:11-1:12 order=4
+ref cpp-namespace-receiver/a.hpp:1:11-1:12 class "a" -> cpp-qualified-owner-path/q.cpp:3:5-3:6 order=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-namespace-receiver/a.hpp:1:11-1:12 class "a" -> cpp-qualified-owner-path/q.cpp:5:38-5:39 order=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref cpp-namespace-receiver/a.hpp:1:22-1:25 class "Box" -> cpp-namespace-receiver/a.hpp:1:22-1:25 order=0
-ref cpp-namespace-receiver/a.hpp:1:22-1:25 class "Box" -> cpp-namespace-receiver/use.cpp:3:14-3:17 order=1 via={"import":{"from":"a.hpp","imported":"a::Box","includeForm":"literal","kind":"named","local":"a::Box","resolved":"cpp-namespace-receiver/a.hpp","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-namespace-receiver/a.hpp:1:22-1:25 class "Box" -> cpp-namespace-receiver/use.cpp:3:14-3:17 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref cpp-namespace-receiver/a.hpp:1:32-1:35 function "run" -> cpp-namespace-receiver/a.hpp:1:32-1:35 order=0
-ref cpp-namespace-receiver/a.hpp:1:32-1:35 function "run" -> cpp-namespace-receiver/use.cpp:3:37-3:40 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cpp-namespace-receiver/a.hpp:1:32-1:35 function "run" -> cpp-namespace-receiver/use.cpp:3:37-3:40 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref cpp-namespace-receiver/b.hpp:1:11-1:12 class "b" -> cpp-namespace-receiver/b.hpp:1:11-1:12 order=0
-ref cpp-namespace-receiver/b.hpp:1:11-1:12 class "b" -> cpp-namespace-receiver/use.cpp:4:11-4:12 order=1 via={"import":{"from":"b.hpp","imported":"b","includeForm":"literal","kind":"named","local":"b","resolved":"cpp-namespace-receiver/b.hpp","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref cpp-namespace-receiver/b.hpp:1:11-1:12 class "b" -> cpp-namespace-receiver/use.cpp:4:11-4:12 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-namespace-receiver/b.hpp:1:11-1:12 class "b" -> cpp-namespaced-out-of-line/c.cpp:3:11-3:12 order=2
+ref cpp-namespace-receiver/b.hpp:1:11-1:12 class "b" -> cpp-namespaced-out-of-line/c.cpp:5:5-5:6 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-namespace-receiver/b.hpp:1:11-1:12 class "b" -> cpp-qualified-owner-path/q.cpp:2:11-2:12 order=4
+ref cpp-namespace-receiver/b.hpp:1:11-1:12 class "b" -> cpp-qualified-owner-path/q.cpp:4:5-4:6 order=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-namespace-receiver/b.hpp:1:11-1:12 class "b" -> cpp-qualified-owner-path/q.cpp:5:26-5:27 order=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref cpp-namespace-receiver/b.hpp:1:22-1:25 class "Box" -> cpp-namespace-receiver/b.hpp:1:22-1:25 order=0
-ref cpp-namespace-receiver/b.hpp:1:22-1:25 class "Box" -> cpp-namespace-receiver/use.cpp:4:14-4:17 order=1 via={"import":{"from":"b.hpp","imported":"b::Box","includeForm":"literal","kind":"named","local":"b::Box","resolved":"cpp-namespace-receiver/b.hpp","typeOnly":false}} prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-namespace-receiver/b.hpp:1:22-1:25 class "Box" -> cpp-namespace-receiver/use.cpp:4:14-4:17 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref cpp-namespace-receiver/b.hpp:1:32-1:35 function "run" -> cpp-namespace-receiver/b.hpp:1:32-1:35 order=0
-ref cpp-namespace-receiver/b.hpp:1:32-1:35 function "run" -> cpp-namespace-receiver/use.cpp:4:37-4:40 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cpp-namespace-receiver/b.hpp:1:32-1:35 function "run" -> cpp-namespace-receiver/use.cpp:4:37-4:40 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref cpp-namespace-receiver/use.cpp:3:19-3:22 variable "box" -> cpp-namespace-receiver/use.cpp:3:19-3:22 order=0
 ref cpp-namespace-receiver/use.cpp:3:19-3:22 variable "box" -> cpp-namespace-receiver/use.cpp:3:33-3:36 order=1
 ref cpp-namespace-receiver/use.cpp:3:5-3:10 function "use_a" -> cpp-namespace-receiver/use.cpp:3:5-3:10 order=0
@@ -1329,16 +1343,27 @@ ref cpp-namespace-receiver/use.cpp:4:19-4:22 variable "box" -> cpp-namespace-rec
 ref cpp-namespace-receiver/use.cpp:4:19-4:22 variable "box" -> cpp-namespace-receiver/use.cpp:4:33-4:36 order=1
 ref cpp-namespace-receiver/use.cpp:4:5-4:10 function "use_b" -> cpp-namespace-receiver/use.cpp:4:5-4:10 order=0
 ref cpp-namespaced-out-of-line/c.cpp:1:5-1:11 function "helper" -> cpp-namespaced-out-of-line/c.cpp:1:5-1:11 order=0
-ref cpp-namespaced-out-of-line/c.cpp:1:5-1:11 function "helper" -> cpp-namespaced-out-of-line/c.cpp:4:26-4:32 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-ref cpp-namespaced-out-of-line/c.cpp:1:5-1:11 function "helper" -> cpp-namespaced-out-of-line/c.cpp:8:24-8:30 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-ref cpp-namespaced-out-of-line/c.cpp:2:11-2:12 class "a" -> cpp-namespaced-out-of-line/c.cpp:2:11-2:12 order=0
+ref cpp-namespaced-out-of-line/c.cpp:1:5-1:11 function "helper" -> cpp-namespaced-out-of-line/c.cpp:4:26-4:32 order=1
+ref cpp-namespaced-out-of-line/c.cpp:1:5-1:11 function "helper" -> cpp-namespaced-out-of-line/c.cpp:8:24-8:30 order=2
+ref cpp-namespaced-out-of-line/c.cpp:2:11-2:12 class "a" -> cpp-namespace-receiver/a.hpp:1:11-1:12 order=0
+ref cpp-namespaced-out-of-line/c.cpp:2:11-2:12 class "a" -> cpp-namespace-receiver/use.cpp:3:11-3:12 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-namespaced-out-of-line/c.cpp:2:11-2:12 class "a" -> cpp-namespaced-out-of-line/c.cpp:2:11-2:12 order=2
+ref cpp-namespaced-out-of-line/c.cpp:2:11-2:12 class "a" -> cpp-namespaced-out-of-line/c.cpp:4:5-4:6 order=3
+ref cpp-namespaced-out-of-line/c.cpp:2:11-2:12 class "a" -> cpp-qualified-owner-path/q.cpp:1:11-1:12 order=4
+ref cpp-namespaced-out-of-line/c.cpp:2:11-2:12 class "a" -> cpp-qualified-owner-path/q.cpp:3:5-3:6 order=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-namespaced-out-of-line/c.cpp:2:11-2:12 class "a" -> cpp-qualified-owner-path/q.cpp:5:38-5:39 order=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref cpp-namespaced-out-of-line/c.cpp:2:22-2:23 class "C" -> cpp-namespaced-out-of-line/c.cpp:2:22-2:23 order=0
-ref cpp-namespaced-out-of-line/c.cpp:2:22-2:23 class "C" -> cpp-namespaced-out-of-line/c.cpp:4:8-4:9 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-namespaced-out-of-line/c.cpp:2:22-2:23 class "C" -> cpp-namespaced-out-of-line/c.cpp:4:8-4:9 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref cpp-namespaced-out-of-line/c.cpp:2:30-2:33 function "run" -> cpp-namespaced-out-of-line/c.cpp:2:30-2:33 order=0
 ref cpp-namespaced-out-of-line/c.cpp:2:30-2:33 function "run" -> cpp-namespaced-out-of-line/c.cpp:4:11-4:14 order=1
-ref cpp-namespaced-out-of-line/c.cpp:3:11-3:12 class "b" -> cpp-namespaced-out-of-line/c.cpp:3:11-3:12 order=0
+ref cpp-namespaced-out-of-line/c.cpp:3:11-3:12 class "b" -> cpp-namespace-receiver/b.hpp:1:11-1:12 order=0
+ref cpp-namespaced-out-of-line/c.cpp:3:11-3:12 class "b" -> cpp-namespace-receiver/use.cpp:4:11-4:12 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-namespaced-out-of-line/c.cpp:3:11-3:12 class "b" -> cpp-namespaced-out-of-line/c.cpp:3:11-3:12 order=2
+ref cpp-namespaced-out-of-line/c.cpp:3:11-3:12 class "b" -> cpp-namespaced-out-of-line/c.cpp:5:5-5:6 order=3
+ref cpp-namespaced-out-of-line/c.cpp:3:11-3:12 class "b" -> cpp-qualified-owner-path/q.cpp:2:11-2:12 order=4
+ref cpp-namespaced-out-of-line/c.cpp:3:11-3:12 class "b" -> cpp-qualified-owner-path/q.cpp:4:5-4:6 order=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-namespaced-out-of-line/c.cpp:3:11-3:12 class "b" -> cpp-qualified-owner-path/q.cpp:5:26-5:27 order=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref cpp-namespaced-out-of-line/c.cpp:3:22-3:23 class "C" -> cpp-namespaced-out-of-line/c.cpp:3:22-3:23 order=0
-ref cpp-namespaced-out-of-line/c.cpp:3:22-3:23 class "C" -> cpp-namespaced-out-of-line/c.cpp:5:8-5:9 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref cpp-namespaced-out-of-line/c.cpp:3:30-3:33 function "run" -> cpp-namespaced-out-of-line/c.cpp:3:30-3:33 order=0
 ref cpp-namespaced-out-of-line/c.cpp:3:30-3:33 function "run" -> cpp-namespaced-out-of-line/c.cpp:5:11-5:14 order=1
 ref cpp-namespaced-out-of-line/c.cpp:4:11-4:14 function "run" -> cpp-namespaced-out-of-line/c.cpp:2:30-2:33 order=0
@@ -1361,25 +1386,20 @@ ref cpp-out-of-line-member-arity/c.cpp:2:8-2:11 class "Box" -> cpp-out-of-line-m
 ref cpp-out-of-line-member-arity/c.cpp:2:8-2:11 class "Box" -> cpp-out-of-line-member-arity/c.cpp:9:5-9:8 order=3
 ref cpp-out-of-line-member-arity/c.cpp:3:7-3:13 function "helper" -> cpp-out-of-line-member-arity/c.cpp:3:7-3:13 order=0
 ref cpp-out-of-line-member-arity/c.cpp:3:7-3:13 function "helper" -> cpp-out-of-line-member-arity/c.cpp:7:10-7:16 order=1
-ref cpp-out-of-line-member-arity/c.cpp:3:7-3:13 function "helper" -> cpp-out-of-line-member-arity/c.cpp:8:25-8:31 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
-ref cpp-out-of-line-member-arity/c.cpp:3:7-3:13 function "helper" -> cpp-out-of-line-member-arity/c.cpp:9:24-9:30 order=3 prov={"backend":"native","confidence":"high","resolution":"member-access"}
-ref cpp-out-of-line-member-arity/c.cpp:3:7-3:13 function "helper" -> cpp-own-qualified-member/box.cpp:11:10-11:16 order=4
+ref cpp-out-of-line-member-arity/c.cpp:3:7-3:13 function "helper" -> cpp-out-of-line-member-arity/c.cpp:9:24-9:30 order=2
 ref cpp-out-of-line-member-arity/c.cpp:4:7-4:10 function "run" -> cpp-out-of-line-member-arity/c.cpp:4:7-4:10 order=0
 ref cpp-out-of-line-member-arity/c.cpp:4:7-4:10 function "run" -> cpp-out-of-line-member-arity/c.cpp:8:10-8:13 order=1
-ref cpp-out-of-line-member-arity/c.cpp:4:7-4:10 function "run" -> cpp-own-qualified-member/box.cpp:13:10-13:13 order=2
-ref cpp-out-of-line-member-arity/c.cpp:4:7-4:10 function "run" -> cpp-transitive-header-owner/source.cpp:3:10-3:13 order=3
 ref cpp-out-of-line-member-arity/c.cpp:5:7-5:9 function "ok" -> cpp-out-of-line-member-arity/c.cpp:5:7-5:9 order=0
 ref cpp-out-of-line-member-arity/c.cpp:5:7-5:9 function "ok" -> cpp-out-of-line-member-arity/c.cpp:9:10-9:12 order=1
 ref cpp-out-of-line-member-arity/c.cpp:7:10-7:16 function "helper" -> cpp-out-of-line-member-arity/c.cpp:3:7-3:13 order=0
 ref cpp-out-of-line-member-arity/c.cpp:7:10-7:16 function "helper" -> cpp-out-of-line-member-arity/c.cpp:7:10-7:16 order=1
-ref cpp-out-of-line-member-arity/c.cpp:7:10-7:16 function "helper" -> cpp-out-of-line-member-arity/c.cpp:8:25-8:31 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
-ref cpp-out-of-line-member-arity/c.cpp:7:10-7:16 function "helper" -> cpp-out-of-line-member-arity/c.cpp:9:24-9:30 order=3 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref cpp-out-of-line-member-arity/c.cpp:7:10-7:16 function "helper" -> cpp-out-of-line-member-arity/c.cpp:9:24-9:30 order=2
 ref cpp-out-of-line-member-arity/c.cpp:8:10-8:13 function "run" -> cpp-out-of-line-member-arity/c.cpp:4:7-4:10 order=0
 ref cpp-out-of-line-member-arity/c.cpp:8:10-8:13 function "run" -> cpp-out-of-line-member-arity/c.cpp:8:10-8:13 order=1
 ref cpp-out-of-line-member-arity/c.cpp:9:10-9:12 function "ok" -> cpp-out-of-line-member-arity/c.cpp:5:7-5:9 order=0
 ref cpp-out-of-line-member-arity/c.cpp:9:10-9:12 function "ok" -> cpp-out-of-line-member-arity/c.cpp:9:10-9:12 order=1
 ref cpp-out-of-line/box.cpp:2:10-2:14 function "make" -> cpp-out-of-line/box.cpp:2:10-2:14 order=0
-ref cpp-out-of-line/box.cpp:2:10-2:14 function "make" -> cpp-out-of-line/box.cpp:3:34-3:38 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref cpp-out-of-line/box.cpp:2:10-2:14 function "make" -> cpp-out-of-line/box.cpp:3:34-3:38 order=1
 ref cpp-out-of-line/box.cpp:2:10-2:14 function "make" -> cpp-out-of-line/box.hpp:1:32-1:36 order=2
 ref cpp-out-of-line/box.cpp:2:19-2:24 variable "value" -> cpp-out-of-line/box.cpp:2:19-2:24 order=0
 ref cpp-out-of-line/box.cpp:2:19-2:24 variable "value" -> cpp-out-of-line/box.cpp:2:35-2:40 order=1
@@ -1388,20 +1408,21 @@ ref cpp-out-of-line/box.cpp:3:10-3:13 function "run" -> cpp-out-of-line/box.hpp:
 ref cpp-out-of-line/box.cpp:3:18-3:23 variable "value" -> cpp-out-of-line/box.cpp:3:18-3:23 order=0
 ref cpp-out-of-line/box.cpp:3:18-3:23 variable "value" -> cpp-out-of-line/box.cpp:3:39-3:44 order=1
 ref cpp-out-of-line/box.hpp:1:32-1:36 function "make" -> cpp-out-of-line/box.cpp:2:10-2:14 order=0
-ref cpp-out-of-line/box.hpp:1:32-1:36 function "make" -> cpp-out-of-line/box.cpp:3:34-3:38 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref cpp-out-of-line/box.hpp:1:32-1:36 function "make" -> cpp-out-of-line/box.cpp:3:34-3:38 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref cpp-out-of-line/box.hpp:1:32-1:36 function "make" -> cpp-out-of-line/box.hpp:1:32-1:36 order=2
 ref cpp-out-of-line/box.hpp:1:41-1:46 variable "value" -> cpp-out-of-line/box.hpp:1:41-1:46 order=0
 ref cpp-out-of-line/box.hpp:1:53-1:56 function "run" -> cpp-out-of-line/box.cpp:3:10-3:13 order=0
 ref cpp-out-of-line/box.hpp:1:53-1:56 function "run" -> cpp-out-of-line/box.hpp:1:53-1:56 order=1
 ref cpp-out-of-line/box.hpp:1:61-1:66 variable "value" -> cpp-out-of-line/box.hpp:1:61-1:66 order=0
-ref cpp-out-of-line/box.hpp:1:7-1:10 class "Box" -> cpp-out-of-line/box.cpp:2:5-2:8 order=0 via={"import":{"from":"box.hpp","imported":"Box","includeForm":"literal","kind":"named","local":"Box","resolved":"cpp-out-of-line/box.hpp","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
-ref cpp-out-of-line/box.hpp:1:7-1:10 class "Box" -> cpp-out-of-line/box.cpp:3:5-3:8 order=1 via={"import":{"from":"box.hpp","imported":"Box","includeForm":"literal","kind":"named","local":"Box","resolved":"cpp-out-of-line/box.hpp","typeOnly":false}} prov={"backend":"native","confidence":"medium","resolution":"import-star"}
+ref cpp-out-of-line/box.hpp:1:7-1:10 class "Box" -> cpp-out-of-line/box.cpp:2:5-2:8 order=0 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-out-of-line/box.hpp:1:7-1:10 class "Box" -> cpp-out-of-line/box.cpp:3:5-3:8 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref cpp-out-of-line/box.hpp:1:7-1:10 class "Box" -> cpp-out-of-line/box.hpp:1:7-1:10 order=2
 ref cpp-out-of-line/decoy.cpp:1:14-1:19 variable "value" -> cpp-out-of-line/decoy.cpp:1:14-1:19 order=0
 ref cpp-out-of-line/decoy.cpp:1:14-1:19 variable "value" -> cpp-out-of-line/decoy.cpp:1:30-1:35 order=1
 ref cpp-out-of-line/decoy.cpp:1:5-1:9 function "make" -> cpp-out-of-line/decoy.cpp:1:5-1:9 order=0
 ref cpp-own-qualified-member/box.cpp:11:10-11:16 function "helper" -> cpp-own-qualified-member/box.cpp:11:10-11:16 order=2
 ref cpp-own-qualified-member/box.cpp:11:10-11:16 function "helper" -> cpp-own-qualified-member/box.cpp:13:30-13:36 order=3 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref cpp-own-qualified-member/box.cpp:11:10-11:16 function "helper" -> cpp-own-qualified-member/box.cpp:14:29-14:35 order=4 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref cpp-own-qualified-member/box.cpp:11:10-11:16 function "helper" -> cpp-own-qualified-member/box.cpp:2:7-2:13 order=0
 ref cpp-own-qualified-member/box.cpp:11:10-11:16 function "helper" -> cpp-own-qualified-member/box.cpp:9:29-9:35 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref cpp-own-qualified-member/box.cpp:12:12-12:18 function "helper" -> cpp-own-qualified-member/box.cpp:12:12-12:18 order=1
@@ -1416,15 +1437,13 @@ ref cpp-own-qualified-member/box.cpp:1:8-1:11 class "Box" -> cpp-own-qualified-m
 ref cpp-own-qualified-member/box.cpp:1:8-1:11 class "Box" -> cpp-own-qualified-member/box.cpp:1:8-1:11 order=0
 ref cpp-own-qualified-member/box.cpp:1:8-1:11 class "Box" -> cpp-own-qualified-member/box.cpp:8:18-8:21 order=1
 ref cpp-own-qualified-member/box.cpp:1:8-1:11 class "Box" -> cpp-own-qualified-member/box.cpp:9:24-9:27 order=2
-ref cpp-own-qualified-member/box.cpp:2:7-2:13 function "helper" -> cpp-out-of-line-member-arity/c.cpp:7:10-7:16 order=0
-ref cpp-own-qualified-member/box.cpp:2:7-2:13 function "helper" -> cpp-own-qualified-member/box.cpp:11:10-11:16 order=3
-ref cpp-own-qualified-member/box.cpp:2:7-2:13 function "helper" -> cpp-own-qualified-member/box.cpp:13:30-13:36 order=4 prov={"backend":"native","confidence":"high","resolution":"member-access"}
-ref cpp-own-qualified-member/box.cpp:2:7-2:13 function "helper" -> cpp-own-qualified-member/box.cpp:2:7-2:13 order=1
-ref cpp-own-qualified-member/box.cpp:2:7-2:13 function "helper" -> cpp-own-qualified-member/box.cpp:9:29-9:35 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
-ref cpp-own-qualified-member/box.cpp:3:7-3:10 function "run" -> cpp-out-of-line-member-arity/c.cpp:8:10-8:13 order=0
-ref cpp-own-qualified-member/box.cpp:3:7-3:10 function "run" -> cpp-own-qualified-member/box.cpp:13:10-13:13 order=2
-ref cpp-own-qualified-member/box.cpp:3:7-3:10 function "run" -> cpp-own-qualified-member/box.cpp:3:7-3:10 order=1
-ref cpp-own-qualified-member/box.cpp:3:7-3:10 function "run" -> cpp-transitive-header-owner/source.cpp:3:10-3:13 order=3
+ref cpp-own-qualified-member/box.cpp:2:7-2:13 function "helper" -> cpp-own-qualified-member/box.cpp:11:10-11:16 order=2
+ref cpp-own-qualified-member/box.cpp:2:7-2:13 function "helper" -> cpp-own-qualified-member/box.cpp:13:30-13:36 order=3 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref cpp-own-qualified-member/box.cpp:2:7-2:13 function "helper" -> cpp-own-qualified-member/box.cpp:14:29-14:35 order=4 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref cpp-own-qualified-member/box.cpp:2:7-2:13 function "helper" -> cpp-own-qualified-member/box.cpp:2:7-2:13 order=0
+ref cpp-own-qualified-member/box.cpp:2:7-2:13 function "helper" -> cpp-own-qualified-member/box.cpp:9:29-9:35 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref cpp-own-qualified-member/box.cpp:3:7-3:10 function "run" -> cpp-own-qualified-member/box.cpp:13:10-13:13 order=1
+ref cpp-own-qualified-member/box.cpp:3:7-3:10 function "run" -> cpp-own-qualified-member/box.cpp:3:7-3:10 order=0
 ref cpp-own-qualified-member/box.cpp:5:8-5:13 class "Decoy" -> cpp-own-qualified-member/box.cpp:12:5-12:10 order=1
 ref cpp-own-qualified-member/box.cpp:5:8-5:13 class "Decoy" -> cpp-own-qualified-member/box.cpp:5:8-5:13 order=0
 ref cpp-own-qualified-member/box.cpp:6:7-6:13 function "helper" -> cpp-own-qualified-member/box.cpp:12:12-12:18 order=1
@@ -1432,29 +1451,42 @@ ref cpp-own-qualified-member/box.cpp:6:7-6:13 function "helper" -> cpp-own-quali
 ref cpp-own-qualified-member/box.cpp:8:8-8:15 class "Derived" -> cpp-own-qualified-member/box.cpp:8:8-8:15 order=0
 ref cpp-own-qualified-member/box.cpp:9:7-9:12 function "again" -> cpp-own-qualified-member/box.cpp:9:7-9:12 order=0
 ref cpp-qualified-owner-path/q.cpp:10:8-10:16 function "instance" -> cpp-qualified-owner-path/q.cpp:10:8-10:16 order=1
+ref cpp-qualified-owner-path/q.cpp:10:8-10:16 function "instance" -> cpp-qualified-owner-path/q.cpp:11:49-11:57 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref cpp-qualified-owner-path/q.cpp:10:8-10:16 function "instance" -> cpp-qualified-owner-path/q.cpp:9:16-9:24 order=0
 ref cpp-qualified-owner-path/q.cpp:11:14-11:17 function "run" -> cpp-qualified-owner-path/q.cpp:11:14-11:17 order=1
 ref cpp-qualified-owner-path/q.cpp:11:14-11:17 function "run" -> cpp-qualified-owner-path/q.cpp:8:29-8:32 order=0
-ref cpp-qualified-owner-path/q.cpp:1:11-1:12 class "a" -> cpp-qualified-owner-path/q.cpp:1:11-1:12 order=0
+ref cpp-qualified-owner-path/q.cpp:1:11-1:12 class "a" -> cpp-namespace-receiver/a.hpp:1:11-1:12 order=0
+ref cpp-qualified-owner-path/q.cpp:1:11-1:12 class "a" -> cpp-namespace-receiver/use.cpp:3:11-3:12 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-qualified-owner-path/q.cpp:1:11-1:12 class "a" -> cpp-namespaced-out-of-line/c.cpp:2:11-2:12 order=2
+ref cpp-qualified-owner-path/q.cpp:1:11-1:12 class "a" -> cpp-namespaced-out-of-line/c.cpp:4:5-4:6 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-qualified-owner-path/q.cpp:1:11-1:12 class "a" -> cpp-qualified-owner-path/q.cpp:1:11-1:12 order=4
+ref cpp-qualified-owner-path/q.cpp:1:11-1:12 class "a" -> cpp-qualified-owner-path/q.cpp:3:5-3:6 order=5
+ref cpp-qualified-owner-path/q.cpp:1:11-1:12 class "a" -> cpp-qualified-owner-path/q.cpp:5:38-5:39 order=6
 ref cpp-qualified-owner-path/q.cpp:1:22-1:23 class "C" -> cpp-qualified-owner-path/q.cpp:1:22-1:23 order=0
-ref cpp-qualified-owner-path/q.cpp:1:22-1:23 class "C" -> cpp-qualified-owner-path/q.cpp:3:8-3:9 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-ref cpp-qualified-owner-path/q.cpp:1:22-1:23 class "C" -> cpp-qualified-owner-path/q.cpp:5:41-5:42 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-qualified-owner-path/q.cpp:1:22-1:23 class "C" -> cpp-qualified-owner-path/q.cpp:3:8-3:9 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref cpp-qualified-owner-path/q.cpp:1:22-1:23 class "C" -> cpp-qualified-owner-path/q.cpp:5:41-5:42 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref cpp-qualified-owner-path/q.cpp:1:37-1:38 function "f" -> cpp-qualified-owner-path/q.cpp:1:37-1:38 order=0
 ref cpp-qualified-owner-path/q.cpp:1:37-1:38 function "f" -> cpp-qualified-owner-path/q.cpp:3:11-3:12 order=1
 ref cpp-qualified-owner-path/q.cpp:1:37-1:38 function "f" -> cpp-qualified-owner-path/q.cpp:5:44-5:45 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
-ref cpp-qualified-owner-path/q.cpp:2:11-2:12 class "b" -> cpp-qualified-owner-path/q.cpp:2:11-2:12 order=0
+ref cpp-qualified-owner-path/q.cpp:2:11-2:12 class "b" -> cpp-namespace-receiver/b.hpp:1:11-1:12 order=0
+ref cpp-qualified-owner-path/q.cpp:2:11-2:12 class "b" -> cpp-namespace-receiver/use.cpp:4:11-4:12 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-qualified-owner-path/q.cpp:2:11-2:12 class "b" -> cpp-namespaced-out-of-line/c.cpp:3:11-3:12 order=2
+ref cpp-qualified-owner-path/q.cpp:2:11-2:12 class "b" -> cpp-namespaced-out-of-line/c.cpp:5:5-5:6 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-qualified-owner-path/q.cpp:2:11-2:12 class "b" -> cpp-qualified-owner-path/q.cpp:2:11-2:12 order=4
+ref cpp-qualified-owner-path/q.cpp:2:11-2:12 class "b" -> cpp-qualified-owner-path/q.cpp:4:5-4:6 order=5
+ref cpp-qualified-owner-path/q.cpp:2:11-2:12 class "b" -> cpp-qualified-owner-path/q.cpp:5:26-5:27 order=6
 ref cpp-qualified-owner-path/q.cpp:2:25-2:26 class "C" -> cpp-qualified-owner-path/q.cpp:2:25-2:26 order=0
-ref cpp-qualified-owner-path/q.cpp:2:25-2:26 class "C" -> cpp-qualified-owner-path/q.cpp:4:8-4:9 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-ref cpp-qualified-owner-path/q.cpp:2:25-2:26 class "C" -> cpp-qualified-owner-path/q.cpp:5:29-5:30 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-qualified-owner-path/q.cpp:2:25-2:26 class "C" -> cpp-qualified-owner-path/q.cpp:4:8-4:9 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref cpp-qualified-owner-path/q.cpp:2:25-2:26 class "C" -> cpp-qualified-owner-path/q.cpp:5:29-5:30 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref cpp-qualified-owner-path/q.cpp:2:33-2:34 function "f" -> cpp-qualified-owner-path/q.cpp:2:33-2:34 order=0
 ref cpp-qualified-owner-path/q.cpp:2:33-2:34 function "f" -> cpp-qualified-owner-path/q.cpp:4:11-4:12 order=1
-ref cpp-qualified-owner-path/q.cpp:2:33-2:34 function "f" -> cpp-qualified-owner-path/q.cpp:5:32-5:33 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-qualified-owner-path/q.cpp:2:33-2:34 function "f" -> cpp-qualified-owner-path/q.cpp:5:32-5:33 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref cpp-qualified-owner-path/q.cpp:3:11-3:12 function "f" -> cpp-qualified-owner-path/q.cpp:1:37-1:38 order=0
 ref cpp-qualified-owner-path/q.cpp:3:11-3:12 function "f" -> cpp-qualified-owner-path/q.cpp:3:11-3:12 order=1
 ref cpp-qualified-owner-path/q.cpp:3:11-3:12 function "f" -> cpp-qualified-owner-path/q.cpp:5:44-5:45 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref cpp-qualified-owner-path/q.cpp:4:11-4:12 function "f" -> cpp-qualified-owner-path/q.cpp:2:33-2:34 order=0
 ref cpp-qualified-owner-path/q.cpp:4:11-4:12 function "f" -> cpp-qualified-owner-path/q.cpp:4:11-4:12 order=1
-ref cpp-qualified-owner-path/q.cpp:4:11-4:12 function "f" -> cpp-qualified-owner-path/q.cpp:5:32-5:33 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-qualified-owner-path/q.cpp:4:11-4:12 function "f" -> cpp-qualified-owner-path/q.cpp:5:32-5:33 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref cpp-qualified-owner-path/q.cpp:5:5-5:14 function "free_call" -> cpp-qualified-owner-path/q.cpp:5:5-5:14 order=0
 ref cpp-qualified-owner-path/q.cpp:6:19-6:25 function "helper" -> cpp-qualified-owner-path/q.cpp:11:35-11:41 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref cpp-qualified-owner-path/q.cpp:6:19-6:25 function "helper" -> cpp-qualified-owner-path/q.cpp:6:19-6:25 order=0
@@ -1471,6 +1503,7 @@ ref cpp-qualified-owner-path/q.cpp:8:29-8:32 function "run" -> cpp-qualified-own
 ref cpp-qualified-owner-path/q.cpp:8:8-8:15 class "Derived" -> cpp-qualified-owner-path/q.cpp:11:5-11:12 order=1
 ref cpp-qualified-owner-path/q.cpp:8:8-8:15 class "Derived" -> cpp-qualified-owner-path/q.cpp:8:8-8:15 order=0
 ref cpp-qualified-owner-path/q.cpp:9:16-9:24 function "instance" -> cpp-qualified-owner-path/q.cpp:10:8-10:16 order=1
+ref cpp-qualified-owner-path/q.cpp:9:16-9:24 function "instance" -> cpp-qualified-owner-path/q.cpp:11:49-11:57 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref cpp-qualified-owner-path/q.cpp:9:16-9:24 function "instance" -> cpp-qualified-owner-path/q.cpp:9:16-9:24 order=0
 ref cpp-qualified-owner-path/q.cpp:9:8-9:9 class "D" -> cpp-qualified-owner-path/q.cpp:10:5-10:6 order=1
 ref cpp-qualified-owner-path/q.cpp:9:8-9:9 class "D" -> cpp-qualified-owner-path/q.cpp:11:46-11:47 order=2
@@ -1486,9 +1519,10 @@ ref cpp-static-member-context/c.cpp:10:8-10:9 function "m" -> cpp-static-member-
 ref cpp-static-member-context/c.cpp:10:8-10:9 function "m" -> cpp-static-member-context/c.cpp:5:7-5:8 order=0
 ref cpp-static-member-context/c.cpp:11:8-11:9 class "D" -> cpp-static-member-context/c.cpp:11:8-11:9 order=0
 ref cpp-static-member-context/c.cpp:12:14-12:15 function "t" -> cpp-static-member-context/c.cpp:12:14-12:15 order=0
-ref cpp-static-member-context/c.cpp:13:7-13:13 function "helper" -> cpp-static-member-context/c.cpp:12:27-12:33 order=0 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-static-member-context/c.cpp:13:7-13:13 function "helper" -> cpp-static-member-context/c.cpp:12:27-12:33 order=0
 ref cpp-static-member-context/c.cpp:13:7-13:13 function "helper" -> cpp-static-member-context/c.cpp:13:7-13:13 order=1
 ref cpp-static-member-context/c.cpp:15:11-15:13 class "ns" -> cpp-static-member-context/c.cpp:15:11-15:13 order=0
+ref cpp-static-member-context/c.cpp:15:11-15:13 class "ns" -> cpp-static-member-context/c.cpp:16:5-16:7 order=1
 ref cpp-static-member-context/c.cpp:15:20-15:21 function "f" -> cpp-static-member-context/c.cpp:15:20-15:21 order=0
 ref cpp-static-member-context/c.cpp:15:20-15:21 function "f" -> cpp-static-member-context/c.cpp:16:9-16:10 order=1
 ref cpp-static-member-context/c.cpp:16:9-16:10 function "f" -> cpp-static-member-context/c.cpp:15:20-15:21 order=0
@@ -1501,54 +1535,56 @@ ref cpp-static-member-context/c.cpp:1:8-1:9 class "C" -> cpp-static-member-conte
 ref cpp-static-member-context/c.cpp:1:8-1:9 class "C" -> cpp-static-member-context/c.cpp:8:5-8:6 order=2
 ref cpp-static-member-context/c.cpp:1:8-1:9 class "C" -> cpp-static-member-context/c.cpp:9:21-9:22 order=4
 ref cpp-static-member-context/c.cpp:1:8-1:9 class "C" -> cpp-static-member-context/c.cpp:9:5-9:6 order=3
-ref cpp-static-member-context/c.cpp:2:7-2:15 function "instance" -> cpp-static-member-context/c.cpp:10:24-10:32 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
-ref cpp-static-member-context/c.cpp:2:7-2:15 function "instance" -> cpp-static-member-context/c.cpp:10:37-10:45 order=3 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref cpp-static-member-context/c.cpp:2:7-2:15 function "instance" -> cpp-static-member-context/c.cpp:10:24-10:32 order=4 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref cpp-static-member-context/c.cpp:2:7-2:15 function "instance" -> cpp-static-member-context/c.cpp:10:37-10:45 order=5
+ref cpp-static-member-context/c.cpp:2:7-2:15 function "instance" -> cpp-static-member-context/c.cpp:16:25-16:33 order=6 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref cpp-static-member-context/c.cpp:2:7-2:15 function "instance" -> cpp-static-member-context/c.cpp:2:7-2:15 order=0
 ref cpp-static-member-context/c.cpp:2:7-2:15 function "instance" -> cpp-static-member-context/c.cpp:7:8-7:16 order=1
-ref cpp-static-member-context/c.cpp:3:14-3:20 function "shared" -> cpp-static-member-context/c.cpp:10:50-10:56 order=3 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref cpp-static-member-context/c.cpp:2:7-2:15 function "instance" -> cpp-static-member-context/c.cpp:9:24-9:32 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref cpp-static-member-context/c.cpp:2:7-2:15 function "instance" -> cpp-static-member-context/c.cpp:9:37-9:45 order=3
+ref cpp-static-member-context/c.cpp:3:14-3:20 function "shared" -> cpp-static-member-context/c.cpp:10:50-10:56 order=3
 ref cpp-static-member-context/c.cpp:3:14-3:20 function "shared" -> cpp-static-member-context/c.cpp:3:14-3:20 order=0
 ref cpp-static-member-context/c.cpp:3:14-3:20 function "shared" -> cpp-static-member-context/c.cpp:8:8-8:14 order=1
-ref cpp-static-member-context/c.cpp:3:14-3:20 function "shared" -> cpp-static-member-context/c.cpp:9:50-9:56 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref cpp-static-member-context/c.cpp:3:14-3:20 function "shared" -> cpp-static-member-context/c.cpp:9:50-9:56 order=2
 ref cpp-static-member-context/c.cpp:4:14-4:15 function "s" -> cpp-static-member-context/c.cpp:4:14-4:15 order=0
 ref cpp-static-member-context/c.cpp:4:14-4:15 function "s" -> cpp-static-member-context/c.cpp:9:8-9:9 order=1
 ref cpp-static-member-context/c.cpp:5:7-5:8 function "m" -> cpp-static-member-context/c.cpp:10:8-10:9 order=1
 ref cpp-static-member-context/c.cpp:5:7-5:8 function "m" -> cpp-static-member-context/c.cpp:5:7-5:8 order=0
-ref cpp-static-member-context/c.cpp:7:8-7:16 function "instance" -> cpp-static-member-context/c.cpp:10:24-10:32 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
-ref cpp-static-member-context/c.cpp:7:8-7:16 function "instance" -> cpp-static-member-context/c.cpp:10:37-10:45 order=3 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref cpp-static-member-context/c.cpp:7:8-7:16 function "instance" -> cpp-static-member-context/c.cpp:10:24-10:32 order=4 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref cpp-static-member-context/c.cpp:7:8-7:16 function "instance" -> cpp-static-member-context/c.cpp:10:37-10:45 order=5
+ref cpp-static-member-context/c.cpp:7:8-7:16 function "instance" -> cpp-static-member-context/c.cpp:16:25-16:33 order=6 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref cpp-static-member-context/c.cpp:7:8-7:16 function "instance" -> cpp-static-member-context/c.cpp:2:7-2:15 order=0
 ref cpp-static-member-context/c.cpp:7:8-7:16 function "instance" -> cpp-static-member-context/c.cpp:7:8-7:16 order=1
-ref cpp-static-member-context/c.cpp:8:8-8:14 function "shared" -> cpp-static-member-context/c.cpp:10:50-10:56 order=3 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref cpp-static-member-context/c.cpp:7:8-7:16 function "instance" -> cpp-static-member-context/c.cpp:9:24-9:32 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref cpp-static-member-context/c.cpp:7:8-7:16 function "instance" -> cpp-static-member-context/c.cpp:9:37-9:45 order=3
+ref cpp-static-member-context/c.cpp:8:8-8:14 function "shared" -> cpp-static-member-context/c.cpp:10:50-10:56 order=3
 ref cpp-static-member-context/c.cpp:8:8-8:14 function "shared" -> cpp-static-member-context/c.cpp:3:14-3:20 order=0
 ref cpp-static-member-context/c.cpp:8:8-8:14 function "shared" -> cpp-static-member-context/c.cpp:8:8-8:14 order=1
-ref cpp-static-member-context/c.cpp:8:8-8:14 function "shared" -> cpp-static-member-context/c.cpp:9:50-9:56 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref cpp-static-member-context/c.cpp:8:8-8:14 function "shared" -> cpp-static-member-context/c.cpp:9:50-9:56 order=2
 ref cpp-static-member-context/c.cpp:9:8-9:9 function "s" -> cpp-static-member-context/c.cpp:4:14-4:15 order=0
 ref cpp-static-member-context/c.cpp:9:8-9:9 function "s" -> cpp-static-member-context/c.cpp:9:8-9:9 order=1
 ref cpp-transitive-header-owner/owner.hpp:2:5-2:11 function "helper" -> cpp-transitive-header-owner/owner.hpp:2:5-2:11 order=0
 ref cpp-transitive-header-owner/owner.hpp:2:5-2:11 function "helper" -> cpp-transitive-header-owner/source.cpp:2:5-2:11 order=1
-ref cpp-transitive-header-owner/owner.hpp:2:5-2:11 function "helper" -> cpp-transitive-header-owner/source.cpp:3:25-3:31 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-ref cpp-transitive-header-owner/owner.hpp:2:5-2:11 function "helper" -> cpp-transitive-header-owner/source.cpp:4:35-4:41 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref cpp-transitive-header-owner/owner.hpp:3:8-3:11 class "Box" -> cpp-transitive-header-owner/owner.hpp:3:8-3:11 order=0
-ref cpp-transitive-header-owner/owner.hpp:4:7-4:10 function "run" -> cpp-out-of-line-member-arity/c.cpp:8:10-8:13 order=0
-ref cpp-transitive-header-owner/owner.hpp:4:7-4:10 function "run" -> cpp-own-qualified-member/box.cpp:13:10-13:13 order=1
-ref cpp-transitive-header-owner/owner.hpp:4:7-4:10 function "run" -> cpp-transitive-header-owner/owner.hpp:4:7-4:10 order=2
-ref cpp-transitive-header-owner/owner.hpp:4:7-4:10 function "run" -> cpp-transitive-header-owner/source.cpp:3:10-3:13 order=3
-ref cpp-transitive-header-owner/owner.hpp:4:7-4:10 function "run" -> cpp-transitive-header-owner/source.cpp:4:27-4:30 order=4 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref cpp-transitive-header-owner/owner.hpp:3:8-3:11 class "Box" -> cpp-transitive-header-owner/source.cpp:3:5-3:8 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-transitive-header-owner/owner.hpp:3:8-3:11 class "Box" -> cpp-transitive-header-owner/source.cpp:4:5-4:8 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref cpp-transitive-header-owner/owner.hpp:4:7-4:10 function "run" -> cpp-transitive-header-owner/owner.hpp:4:7-4:10 order=0
+ref cpp-transitive-header-owner/owner.hpp:4:7-4:10 function "run" -> cpp-transitive-header-owner/source.cpp:3:10-3:13 order=1
+ref cpp-transitive-header-owner/owner.hpp:4:7-4:10 function "run" -> cpp-transitive-header-owner/source.cpp:4:27-4:30 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref cpp-transitive-header-owner/owner.hpp:5:7-5:12 function "twice" -> cpp-transitive-header-owner/owner.hpp:5:7-5:12 order=0
 ref cpp-transitive-header-owner/owner.hpp:5:7-5:12 function "twice" -> cpp-transitive-header-owner/source.cpp:4:10-4:15 order=1
 ref cpp-transitive-header-owner/source.cpp:2:5-2:11 function "helper" -> cpp-transitive-header-owner/owner.hpp:2:5-2:11 order=0
 ref cpp-transitive-header-owner/source.cpp:2:5-2:11 function "helper" -> cpp-transitive-header-owner/source.cpp:2:5-2:11 order=1
-ref cpp-transitive-header-owner/source.cpp:2:5-2:11 function "helper" -> cpp-transitive-header-owner/source.cpp:3:25-3:31 order=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-ref cpp-transitive-header-owner/source.cpp:2:5-2:11 function "helper" -> cpp-transitive-header-owner/source.cpp:4:35-4:41 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref cpp-transitive-header-owner/source.cpp:3:10-3:13 function "run" -> cpp-transitive-header-owner/owner.hpp:4:7-4:10 order=0
 ref cpp-transitive-header-owner/source.cpp:3:10-3:13 function "run" -> cpp-transitive-header-owner/source.cpp:3:10-3:13 order=1
-ref cpp-transitive-header-owner/source.cpp:3:10-3:13 function "run" -> cpp-transitive-header-owner/source.cpp:4:27-4:30 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref cpp-transitive-header-owner/source.cpp:3:10-3:13 function "run" -> cpp-transitive-header-owner/source.cpp:4:27-4:30 order=2
 ref cpp-transitive-header-owner/source.cpp:4:10-4:15 function "twice" -> cpp-transitive-header-owner/owner.hpp:5:7-5:12 order=0
 ref cpp-transitive-header-owner/source.cpp:4:10-4:15 function "twice" -> cpp-transitive-header-owner/source.cpp:4:10-4:15 order=1
 ref cpp-union-member/decoy.cpp:1:14-1:19 variable "value" -> cpp-union-member/decoy.cpp:1:14-1:19 order=0
 ref cpp-union-member/decoy.cpp:1:14-1:19 variable "value" -> cpp-union-member/decoy.cpp:1:30-1:35 order=1
 ref cpp-union-member/decoy.cpp:1:5-1:9 function "read" -> cpp-union-member/decoy.cpp:1:5-1:9 order=0
 ref cpp-union-member/union.cpp:1:20-1:24 function "read" -> cpp-union-member/union.cpp:1:20-1:24 order=0
-ref cpp-union-member/union.cpp:1:20-1:24 function "read" -> cpp-union-member/union.cpp:2:30-2:34 order=1 prov={"backend":"native","confidence":"medium","resolution":"member-access"}
+ref cpp-union-member/union.cpp:1:20-1:24 function "read" -> cpp-union-member/union.cpp:2:30-2:34 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref cpp-union-member/union.cpp:1:29-1:35 variable "offset" -> cpp-union-member/union.cpp:1:29-1:35 order=0
 ref cpp-union-member/union.cpp:1:29-1:35 variable "offset" -> cpp-union-member/union.cpp:1:46-1:52 order=1
 ref cpp-union-member/union.cpp:1:7-1:13 class "Packet" -> cpp-union-member/union.cpp:1:7-1:13 order=0
@@ -2241,7 +2277,7 @@ refs arity-receiver/Box.swift:1:28-1:29 variable "x" -> ok arity-receiver/Box.sw
 refs arity-receiver/Box.swift:1:55-1:63 function "accepted" -> ok arity-receiver/Box.swift:1:55-1:63 function "accepted" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs arity-receiver/Box.swift:1:7-1:11 class "BoxS" -> ok arity-receiver/Box.swift:1:7-1:11 class "BoxS" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs arity-receiver/Box.swift:1:98-1:106 function "rejected" -> ok arity-receiver/Box.swift:1:98-1:106 function "rejected" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs arity-receiver/box.hpp:1:19-1:25 function "target" -> ok arity-receiver/box.hpp:1:19-1:25 function "target" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs arity-receiver/box.hpp:1:19-1:25 function "target" -> ok arity-receiver/box.hpp:1:19-1:25 function "target" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=["arity-receiver/box.hpp"] at=arity-receiver/box.hpp:1:120-1:126 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs arity-receiver/box.hpp:1:30-1:31 variable "x" -> ok arity-receiver/box.hpp:1:30-1:31 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs arity-receiver/box.hpp:1:51-1:59 function "accepted" -> ok arity-receiver/box.hpp:1:51-1:59 function "accepted" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs arity-receiver/box.hpp:1:8-1:12 class "BoxH" -> ok arity-receiver/box.hpp:1:8-1:12 class "BoxH" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -2259,64 +2295,63 @@ refs arity-receiver/box.tsx:1:86-1:94 function "rejected" -> ok arity-receiver/b
 refs cpp-function-pointer/ops.c:1:6-1:9 function "run" -> ok cpp-function-pointer/ops.c:1:6-1:9 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-function-pointer/ops.c:2:21-2:24 variable "run" -> ok cpp-function-pointer/ops.c:2:21-2:24 variable "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-function-pointer/ops.c:2:8-2:11 class "Ops" -> ok cpp-function-pointer/ops.c:2:8-2:11 class "Ops" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-function-pointer/ops.c:3:16-3:19 class "Ops" -> ok cpp-function-pointer/ops.c:2:8-2:11 class "Ops" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-function-pointer/ops.c:3:20-3:23 variable "ops" -> ok cpp-function-pointer/ops.c:3:20-3:23 variable "ops" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-function-pointer/ops.c:3:6-3:8 function "go" -> ok cpp-function-pointer/ops.c:3:6-3:8 function "go" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-header-call-c/add.c:2:13-2:14 variable "a" -> ok cpp-header-call-c/add.c:2:13-2:14 variable "a" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-header-call-c/add.c:2:20-2:21 variable "b" -> ok cpp-header-call-c/add.c:2:20-2:21 variable "b" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-header-call-c/add.c:2:5-2:8 function "add" -> ok cpp-header-call-c/add.c:2:5-2:8 function "add" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-header-call-c/add.c:2:5-2:8 function "add" -> ok cpp-header-call-c/add.c:2:5-2:8 function "add" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-header-call-c/api.h:1:13-1:14 variable "a" -> ok cpp-header-call-c/api.h:1:13-1:14 variable "a" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-header-call-c/api.h:1:20-1:21 variable "b" -> ok cpp-header-call-c/api.h:1:20-1:21 variable "b" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-header-call-c/api.h:1:5-1:8 function "add" -> ok cpp-header-call-c/api.h:1:5-1:8 function "add" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-header-call-c/api.h:1:5-1:8 function "add" -> ok cpp-header-call-c/api.h:1:5-1:8 function "add" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-header-call-c/decoy.c:1:13-1:14 variable "a" -> ok cpp-header-call-c/decoy.c:1:13-1:14 variable "a" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-header-call-c/decoy.c:1:5-1:8 function "add" -> ok cpp-header-call-c/decoy.c:1:5-1:8 function "add" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-header-call-c/internal.h:1:13-1:14 variable "a" -> ok cpp-header-call-c/internal.h:1:13-1:14 variable "a" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-header-call-c/internal.h:1:20-1:21 variable "b" -> ok cpp-header-call-c/internal.h:1:20-1:21 variable "b" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-header-call-c/internal.h:1:5-1:8 function "add" -> ok cpp-header-call-c/internal.h:1:5-1:8 function "add" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-header-call-c/internal.h:1:5-1:8 function "add" -> ok cpp-header-call-c/internal.h:1:5-1:8 function "add" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-header-call-c/main.c:3:5-3:8 function "run" -> ok cpp-header-call-c/main.c:3:5-3:8 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-header-call/decoy.cpp:1:13-1:14 variable "a" -> ok cpp-header-call/decoy.cpp:1:13-1:14 variable "a" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-header-call/decoy.cpp:1:5-1:8 function "add" -> ok cpp-header-call/decoy.cpp:1:5-1:8 function "add" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-header-call/tools.hpp:1:11-1:16 class "tools" -> ok cpp-header-call/tools.hpp:1:11-1:16 class "tools" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-header-call/tools.hpp:2:15-2:19 variable "left" -> ok cpp-header-call/tools.hpp:2:15-2:19 variable "left" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-header-call/tools.hpp:2:25-2:30 variable "right" -> ok cpp-header-call/tools.hpp:2:25-2:30 variable "right" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-header-call/tools.hpp:2:7-2:10 function "add" -> ok cpp-header-call/tools.hpp:2:7-2:10 function "add" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-header-call/wrapped.cpp:2:20-2:23 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-header-call/tools.hpp:2:7-2:10 function "add" -> ok cpp-header-call/tools.hpp:2:7-2:10 function "add" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-header-call/tools.hpp:3:23-3:27 variable "text" -> ok cpp-header-call/tools.hpp:3:23-3:27 variable "text" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-header-call/tools.hpp:3:7-3:10 function "add" -> ok cpp-header-call/tools.hpp:3:7-3:10 function "add" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-header-call/wrapped.cpp:2:5-2:8 function "run" -> ok cpp-header-call/wrapped.cpp:2:5-2:8 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-namespace-bare/probe.cpp:1:11-1:16 class "named" -> ok cpp-namespace-bare/probe.cpp:1:11-1:16 class "named" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cpp-namespace-bare/probe.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-namespace-bare/probe.cpp:1:23-1:31 function "isolated" -> ok cpp-namespace-bare/probe.cpp:1:23-1:31 function "isolated" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-namespace-bare/probe.cpp:2:29-2:37 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-namespace-bare/probe.cpp:1:11-1:16 class "named" -> ok cpp-namespace-bare/probe.cpp:1:11-1:16 class "named" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-namespace-bare/probe.cpp:1:23-1:31 function "isolated" -> ok cpp-namespace-bare/probe.cpp:1:23-1:31 function "isolated" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-namespace-bare/probe.cpp:2:5-2:17 function "invalid_bare" -> ok cpp-namespace-bare/probe.cpp:2:5-2:17 function "invalid_bare" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-namespace-bare/probe.cpp:3:5-3:20 function "valid_qualified" -> ok cpp-namespace-bare/probe.cpp:3:5-3:20 function "valid_qualified" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-namespace-receiver/a.hpp:1:11-1:12 class "a" -> ok cpp-namespace-receiver/a.hpp:1:11-1:12 class "a" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cpp-namespaced-out-of-line/c.cpp"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-namespace-receiver/a.hpp:1:22-1:25 class "Box" -> ok cpp-namespace-receiver/a.hpp:1:22-1:25 class "Box" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-transitive-header-owner/source.cpp:3:5-3:8 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-namespace-receiver/a.hpp:1:11-1:12 class "a" -> ok cpp-namespace-receiver/a.hpp:1:11-1:12 class "a" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=7 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-namespace-receiver/a.hpp:1:22-1:25 class "Box" -> ok cpp-namespace-receiver/a.hpp:1:22-1:25 class "Box" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-namespace-receiver/a.hpp:1:32-1:35 function "run" -> ok cpp-namespace-receiver/a.hpp:1:32-1:35 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-namespace-receiver/b.hpp:1:11-1:12 class "b" -> ok cpp-namespace-receiver/b.hpp:1:11-1:12 class "b" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cpp-namespaced-out-of-line/c.cpp"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-namespace-receiver/b.hpp:1:22-1:25 class "Box" -> ok cpp-namespace-receiver/b.hpp:1:22-1:25 class "Box" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-transitive-header-owner/source.cpp:3:5-3:8 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-namespace-receiver/b.hpp:1:11-1:12 class "b" -> ok cpp-namespace-receiver/b.hpp:1:11-1:12 class "b" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=7 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-namespace-receiver/b.hpp:1:22-1:25 class "Box" -> ok cpp-namespace-receiver/b.hpp:1:22-1:25 class "Box" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-namespace-receiver/b.hpp:1:32-1:35 function "run" -> ok cpp-namespace-receiver/b.hpp:1:32-1:35 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-namespace-receiver/use.cpp:3:19-3:22 variable "box" -> ok cpp-namespace-receiver/use.cpp:3:19-3:22 variable "box" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-namespace-receiver/use.cpp:3:5-3:10 function "use_a" -> ok cpp-namespace-receiver/use.cpp:3:5-3:10 function "use_a" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-namespace-receiver/use.cpp:4:19-4:22 variable "box" -> ok cpp-namespace-receiver/use.cpp:4:19-4:22 variable "box" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-namespace-receiver/use.cpp:4:5-4:10 function "use_b" -> ok cpp-namespace-receiver/use.cpp:4:5-4:10 function "use_b" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-namespaced-out-of-line/c.cpp:1:5-1:11 function "helper" -> ok cpp-namespaced-out-of-line/c.cpp:1:5-1:11 function "helper" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-own-qualified-member/box.cpp:14:29-14:35 count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-namespaced-out-of-line/c.cpp:2:11-2:12 class "a" -> ok cpp-namespaced-out-of-line/c.cpp:2:11-2:12 class "a" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cpp-namespace-receiver/a.hpp","cpp-namespaced-out-of-line/c.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-namespaced-out-of-line/c.cpp:1:5-1:11 function "helper" -> ok cpp-namespaced-out-of-line/c.cpp:1:5-1:11 function "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-namespaced-out-of-line/c.cpp:2:11-2:12 class "a" -> ok cpp-namespaced-out-of-line/c.cpp:2:11-2:12 class "a" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=7 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-namespaced-out-of-line/c.cpp:2:22-2:23 class "C" -> ok cpp-namespaced-out-of-line/c.cpp:2:22-2:23 class "C" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-namespaced-out-of-line/c.cpp:2:30-2:33 function "run" -> ok cpp-namespaced-out-of-line/c.cpp:2:30-2:33 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-namespaced-out-of-line/c.cpp:3:11-3:12 class "b" -> ok cpp-namespaced-out-of-line/c.cpp:3:11-3:12 class "b" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cpp-namespace-receiver/b.hpp","cpp-namespaced-out-of-line/c.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-namespaced-out-of-line/c.cpp:3:22-3:23 class "C" -> ok cpp-namespaced-out-of-line/c.cpp:3:22-3:23 class "C" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-namespaced-out-of-line/c.cpp:3:11-3:12 class "b" -> ok cpp-namespaced-out-of-line/c.cpp:3:11-3:12 class "b" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=7 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-namespaced-out-of-line/c.cpp:3:22-3:23 class "C" -> ok cpp-namespaced-out-of-line/c.cpp:3:22-3:23 class "C" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-namespaced-out-of-line/c.cpp:3:30-3:33 function "run" -> ok cpp-namespaced-out-of-line/c.cpp:3:30-3:33 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-namespaced-out-of-line/c.cpp:4:11-4:14 function "run" -> ok cpp-namespaced-out-of-line/c.cpp:4:11-4:14 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-namespaced-out-of-line/c.cpp:5:11-5:14 function "run" -> ok cpp-namespaced-out-of-line/c.cpp:5:11-5:14 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-namespaced-out-of-line/c.cpp:6:11-6:16 class "outer" -> ok cpp-namespaced-out-of-line/c.cpp:6:11-6:16 class "outer" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-namespaced-out-of-line/c.cpp:7:18-7:20 function "go" -> ok cpp-namespaced-out-of-line/c.cpp:7:18-7:20 function "go" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-namespaced-out-of-line/c.cpp:7:8-7:11 class "Box" -> ok cpp-namespaced-out-of-line/c.cpp:7:8-7:11 class "Box" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-transitive-header-owner/source.cpp:3:5-3:8 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-namespaced-out-of-line/c.cpp:7:8-7:11 class "Box" -> ok cpp-namespaced-out-of-line/c.cpp:7:8-7:11 class "Box" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-namespaced-out-of-line/c.cpp:8:10-8:12 function "go" -> ok cpp-namespaced-out-of-line/c.cpp:8:10-8:12 function "go" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-out-of-line-member-arity/c.cpp:1:16-1:17 variable "x" -> ok cpp-out-of-line-member-arity/c.cpp:1:16-1:17 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-out-of-line-member-arity/c.cpp:1:5-1:11 function "helper" -> ok cpp-out-of-line-member-arity/c.cpp:1:5-1:11 function "helper" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-own-qualified-member/box.cpp:14:29-14:35 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-out-of-line-member-arity/c.cpp:2:8-2:11 class "Box" -> ok cpp-out-of-line-member-arity/c.cpp:2:8-2:11 class "Box" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-transitive-header-owner/source.cpp:3:5-3:8 count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-out-of-line-member-arity/c.cpp:3:7-3:13 function "helper" -> ok cpp-out-of-line-member-arity/c.cpp:3:7-3:13 function "helper" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-own-qualified-member/box.cpp:14:29-14:35 count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-out-of-line-member-arity/c.cpp:4:7-4:10 function "run" -> ok cpp-out-of-line-member-arity/c.cpp:4:7-4:10 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-out-of-line-member-arity/c.cpp:1:5-1:11 function "helper" -> ok cpp-out-of-line-member-arity/c.cpp:1:5-1:11 function "helper" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=["cpp-out-of-line-member-arity/c.cpp"] at=cpp-out-of-line-member-arity/c.cpp:8:25-8:31 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-out-of-line-member-arity/c.cpp:2:8-2:11 class "Box" -> ok cpp-out-of-line-member-arity/c.cpp:2:8-2:11 class "Box" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-out-of-line-member-arity/c.cpp:3:7-3:13 function "helper" -> ok cpp-out-of-line-member-arity/c.cpp:3:7-3:13 function "helper" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=["cpp-out-of-line-member-arity/c.cpp","cpp-transitive-header-owner/source.cpp"] at=cpp-out-of-line-member-arity/c.cpp:8:25-8:31 count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-out-of-line-member-arity/c.cpp:4:7-4:10 function "run" -> ok cpp-out-of-line-member-arity/c.cpp:4:7-4:10 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-out-of-line-member-arity/c.cpp:5:7-5:9 function "ok" -> ok cpp-out-of-line-member-arity/c.cpp:5:7-5:9 function "ok" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-out-of-line-member-arity/c.cpp:7:10-7:16 function "helper" -> ok cpp-out-of-line-member-arity/c.cpp:7:10-7:16 function "helper" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-own-qualified-member/box.cpp:14:29-14:35 count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-out-of-line-member-arity/c.cpp:7:10-7:16 function "helper" -> ok cpp-out-of-line-member-arity/c.cpp:7:10-7:16 function "helper" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=["cpp-out-of-line-member-arity/c.cpp","cpp-transitive-header-owner/source.cpp"] at=cpp-out-of-line-member-arity/c.cpp:8:25-8:31 count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-out-of-line-member-arity/c.cpp:8:10-8:13 function "run" -> ok cpp-out-of-line-member-arity/c.cpp:8:10-8:13 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-out-of-line-member-arity/c.cpp:9:10-9:12 function "ok" -> ok cpp-out-of-line-member-arity/c.cpp:9:10-9:12 function "ok" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-out-of-line/box.cpp:2:10-2:14 function "make" -> ok cpp-out-of-line/box.cpp:2:10-2:14 function "make" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -2327,37 +2362,37 @@ refs cpp-out-of-line/box.hpp:1:32-1:36 function "make" -> ok cpp-out-of-line/box
 refs cpp-out-of-line/box.hpp:1:41-1:46 variable "value" -> ok cpp-out-of-line/box.hpp:1:41-1:46 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-out-of-line/box.hpp:1:53-1:56 function "run" -> ok cpp-out-of-line/box.hpp:1:53-1:56 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-out-of-line/box.hpp:1:61-1:66 variable "value" -> ok cpp-out-of-line/box.hpp:1:61-1:66 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-out-of-line/box.hpp:1:7-1:10 class "Box" -> ok cpp-out-of-line/box.hpp:1:7-1:10 class "Box" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-transitive-header-owner/source.cpp:3:5-3:8 count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-out-of-line/box.hpp:1:7-1:10 class "Box" -> ok cpp-out-of-line/box.hpp:1:7-1:10 class "Box" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-out-of-line/decoy.cpp:1:14-1:19 variable "value" -> ok cpp-out-of-line/decoy.cpp:1:14-1:19 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-out-of-line/decoy.cpp:1:5-1:9 function "make" -> ok cpp-out-of-line/decoy.cpp:1:5-1:9 function "make" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-own-qualified-member/box.cpp:11:10-11:16 function "helper" -> ok cpp-own-qualified-member/box.cpp:11:10-11:16 function "helper" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-own-qualified-member/box.cpp:14:29-14:35 count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-own-qualified-member/box.cpp:12:12-12:18 function "helper" -> ok cpp-own-qualified-member/box.cpp:12:12-12:18 function "helper" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-own-qualified-member/box.cpp:14:29-14:35 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-own-qualified-member/box.cpp:11:10-11:16 function "helper" -> ok cpp-own-qualified-member/box.cpp:11:10-11:16 function "helper" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=["cpp-transitive-header-owner/source.cpp"] at=cpp-transitive-header-owner/source.cpp:3:25-3:31 count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-own-qualified-member/box.cpp:12:12-12:18 function "helper" -> ok cpp-own-qualified-member/box.cpp:12:12-12:18 function "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-own-qualified-member/box.cpp:13:10-13:13 function "run" -> ok cpp-own-qualified-member/box.cpp:13:10-13:13 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-own-qualified-member/box.cpp:14:5-14:12 function "outside" -> ok cpp-own-qualified-member/box.cpp:14:5-14:12 function "outside" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-own-qualified-member/box.cpp:1:8-1:11 class "Box" -> ok cpp-own-qualified-member/box.cpp:1:8-1:11 class "Box" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-transitive-header-owner/source.cpp:3:5-3:8 count=7 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-own-qualified-member/box.cpp:2:7-2:13 function "helper" -> ok cpp-own-qualified-member/box.cpp:2:7-2:13 function "helper" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-own-qualified-member/box.cpp:14:29-14:35 count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-own-qualified-member/box.cpp:3:7-3:10 function "run" -> ok cpp-own-qualified-member/box.cpp:3:7-3:10 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-own-qualified-member/box.cpp:1:8-1:11 class "Box" -> ok cpp-own-qualified-member/box.cpp:1:8-1:11 class "Box" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=7 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-own-qualified-member/box.cpp:2:7-2:13 function "helper" -> ok cpp-own-qualified-member/box.cpp:2:7-2:13 function "helper" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=["cpp-transitive-header-owner/source.cpp"] at=cpp-transitive-header-owner/source.cpp:3:25-3:31 count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-own-qualified-member/box.cpp:3:7-3:10 function "run" -> ok cpp-own-qualified-member/box.cpp:3:7-3:10 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-own-qualified-member/box.cpp:5:8-5:13 class "Decoy" -> ok cpp-own-qualified-member/box.cpp:5:8-5:13 class "Decoy" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-own-qualified-member/box.cpp:6:7-6:13 function "helper" -> ok cpp-own-qualified-member/box.cpp:6:7-6:13 function "helper" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-own-qualified-member/box.cpp:14:29-14:35 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-own-qualified-member/box.cpp:6:7-6:13 function "helper" -> ok cpp-own-qualified-member/box.cpp:6:7-6:13 function "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-own-qualified-member/box.cpp:8:8-8:15 class "Derived" -> ok cpp-own-qualified-member/box.cpp:8:8-8:15 class "Derived" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-own-qualified-member/box.cpp:9:7-9:12 function "again" -> ok cpp-own-qualified-member/box.cpp:9:7-9:12 function "again" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-qualified-owner-path/q.cpp:10:8-10:16 function "instance" -> ok cpp-qualified-owner-path/q.cpp:10:8-10:16 function "instance" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-qualified-owner-path/q.cpp:11:49-11:57 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-qualified-owner-path/q.cpp:10:8-10:16 function "instance" -> ok cpp-qualified-owner-path/q.cpp:10:8-10:16 function "instance" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-qualified-owner-path/q.cpp:11:14-11:17 function "run" -> ok cpp-qualified-owner-path/q.cpp:11:14-11:17 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-qualified-owner-path/q.cpp:1:11-1:12 class "a" -> ok cpp-qualified-owner-path/q.cpp:1:11-1:12 class "a" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cpp-namespace-receiver/a.hpp","cpp-qualified-owner-path/q.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-qualified-owner-path/q.cpp:1:11-1:12 class "a" -> ok cpp-qualified-owner-path/q.cpp:1:11-1:12 class "a" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=7 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-qualified-owner-path/q.cpp:1:22-1:23 class "C" -> ok cpp-qualified-owner-path/q.cpp:1:22-1:23 class "C" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-qualified-owner-path/q.cpp:1:37-1:38 function "f" -> ok cpp-qualified-owner-path/q.cpp:1:37-1:38 function "f" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-qualified-owner-path/q.cpp:2:11-2:12 class "b" -> ok cpp-qualified-owner-path/q.cpp:2:11-2:12 class "b" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cpp-namespace-receiver/b.hpp","cpp-qualified-owner-path/q.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-qualified-owner-path/q.cpp:2:25-2:26 class "C" -> ok cpp-qualified-owner-path/q.cpp:2:25-2:26 class "C" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cpp-namespaced-out-of-line/c.cpp"] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-qualified-owner-path/q.cpp:2:11-2:12 class "b" -> ok cpp-qualified-owner-path/q.cpp:2:11-2:12 class "b" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=7 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-qualified-owner-path/q.cpp:2:25-2:26 class "C" -> ok cpp-qualified-owner-path/q.cpp:2:25-2:26 class "C" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=["cpp-namespaced-out-of-line/c.cpp"] at=cpp-namespaced-out-of-line/c.cpp:5:8-5:9 count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-qualified-owner-path/q.cpp:2:33-2:34 function "f" -> ok cpp-qualified-owner-path/q.cpp:2:33-2:34 function "f" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-qualified-owner-path/q.cpp:3:11-3:12 function "f" -> ok cpp-qualified-owner-path/q.cpp:3:11-3:12 function "f" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-qualified-owner-path/q.cpp:4:11-4:12 function "f" -> ok cpp-qualified-owner-path/q.cpp:4:11-4:12 function "f" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-qualified-owner-path/q.cpp:5:5-5:14 function "free_call" -> ok cpp-qualified-owner-path/q.cpp:5:5-5:14 function "free_call" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-qualified-owner-path/q.cpp:6:19-6:25 function "helper" -> ok cpp-qualified-owner-path/q.cpp:6:19-6:25 function "helper" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-own-qualified-member/box.cpp:14:29-14:35 count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-qualified-owner-path/q.cpp:6:19-6:25 function "helper" -> ok cpp-qualified-owner-path/q.cpp:6:19-6:25 function "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-qualified-owner-path/q.cpp:6:8-6:12 class "Base" -> ok cpp-qualified-owner-path/q.cpp:6:8-6:12 class "Base" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-qualified-owner-path/q.cpp:7:11-7:17 function "helper" -> ok cpp-qualified-owner-path/q.cpp:7:11-7:17 function "helper" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-own-qualified-member/box.cpp:14:29-14:35 count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-qualified-owner-path/q.cpp:7:11-7:17 function "helper" -> ok cpp-qualified-owner-path/q.cpp:7:11-7:17 function "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-qualified-owner-path/q.cpp:8:29-8:32 function "run" -> ok cpp-qualified-owner-path/q.cpp:8:29-8:32 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-qualified-owner-path/q.cpp:8:8-8:15 class "Derived" -> ok cpp-qualified-owner-path/q.cpp:8:8-8:15 class "Derived" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-qualified-owner-path/q.cpp:9:16-9:24 function "instance" -> ok cpp-qualified-owner-path/q.cpp:9:16-9:24 function "instance" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-qualified-owner-path/q.cpp:11:49-11:57 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-qualified-owner-path/q.cpp:9:16-9:24 function "instance" -> ok cpp-qualified-owner-path/q.cpp:9:16-9:24 function "instance" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-qualified-owner-path/q.cpp:9:8-9:9 class "D" -> ok cpp-qualified-owner-path/q.cpp:9:8-9:9 class "D" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-qualified-static/boot.cpp:1:32-1:36 function "load" -> ok cpp-qualified-static/boot.cpp:1:32-1:36 function "load" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-qualified-static/boot.cpp:1:7-1:10 class "Cfg" -> ok cpp-qualified-static/boot.cpp:1:7-1:10 class "Cfg" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -2367,23 +2402,23 @@ refs cpp-qualified-static/decoy.cpp:1:27-1:31 function "load" -> ok cpp-qualifie
 refs cpp-static-member-context/c.cpp:10:8-10:9 function "m" -> ok cpp-static-member-context/c.cpp:10:8-10:9 function "m" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-static-member-context/c.cpp:11:8-11:9 class "D" -> ok cpp-static-member-context/c.cpp:11:8-11:9 class "D" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-static-member-context/c.cpp:12:14-12:15 function "t" -> ok cpp-static-member-context/c.cpp:12:14-12:15 function "t" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-static-member-context/c.cpp:13:7-13:13 function "helper" -> ok cpp-static-member-context/c.cpp:13:7-13:13 function "helper" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-own-qualified-member/box.cpp:14:29-14:35 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-static-member-context/c.cpp:15:11-15:13 class "ns" -> ok cpp-static-member-context/c.cpp:15:11-15:13 class "ns" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cpp-static-member-context/c.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-static-member-context/c.cpp:13:7-13:13 function "helper" -> ok cpp-static-member-context/c.cpp:13:7-13:13 function "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-static-member-context/c.cpp:15:11-15:13 class "ns" -> ok cpp-static-member-context/c.cpp:15:11-15:13 class "ns" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-static-member-context/c.cpp:15:20-15:21 function "f" -> ok cpp-static-member-context/c.cpp:15:20-15:21 function "f" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-static-member-context/c.cpp:16:9-16:10 function "f" -> ok cpp-static-member-context/c.cpp:16:9-16:10 function "f" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-static-member-context/c.cpp:1:8-1:9 class "C" -> ok cpp-static-member-context/c.cpp:1:8-1:9 class "C" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=8 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-static-member-context/c.cpp:2:7-2:15 function "instance" -> ok cpp-static-member-context/c.cpp:2:7-2:15 function "instance" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-qualified-owner-path/q.cpp:11:49-11:57 count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-static-member-context/c.cpp:2:7-2:15 function "instance" -> ok cpp-static-member-context/c.cpp:2:7-2:15 function "instance" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=7 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-static-member-context/c.cpp:3:14-3:20 function "shared" -> ok cpp-static-member-context/c.cpp:3:14-3:20 function "shared" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-static-member-context/c.cpp:4:14-4:15 function "s" -> ok cpp-static-member-context/c.cpp:4:14-4:15 function "s" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-static-member-context/c.cpp:5:7-5:8 function "m" -> ok cpp-static-member-context/c.cpp:5:7-5:8 function "m" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-static-member-context/c.cpp:7:8-7:16 function "instance" -> ok cpp-static-member-context/c.cpp:7:8-7:16 function "instance" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-qualified-owner-path/q.cpp:11:49-11:57 count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-static-member-context/c.cpp:7:8-7:16 function "instance" -> ok cpp-static-member-context/c.cpp:7:8-7:16 function "instance" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=7 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-static-member-context/c.cpp:8:8-8:14 function "shared" -> ok cpp-static-member-context/c.cpp:8:8-8:14 function "shared" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-static-member-context/c.cpp:9:8-9:9 function "s" -> ok cpp-static-member-context/c.cpp:9:8-9:9 function "s" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-transitive-header-owner/owner.hpp:2:5-2:11 function "helper" -> ok cpp-transitive-header-owner/owner.hpp:2:5-2:11 function "helper" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-own-qualified-member/box.cpp:14:29-14:35 count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-transitive-header-owner/owner.hpp:3:8-3:11 class "Box" -> ok cpp-transitive-header-owner/owner.hpp:3:8-3:11 class "Box" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["cpp-transitive-header-owner/source.cpp"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-transitive-header-owner/owner.hpp:4:7-4:10 function "run" -> ok cpp-transitive-header-owner/owner.hpp:4:7-4:10 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-transitive-header-owner/owner.hpp:2:5-2:11 function "helper" -> ok cpp-transitive-header-owner/owner.hpp:2:5-2:11 function "helper" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=["cpp-transitive-header-owner/source.cpp"] at=cpp-transitive-header-owner/source.cpp:3:25-3:31 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-transitive-header-owner/owner.hpp:3:8-3:11 class "Box" -> ok cpp-transitive-header-owner/owner.hpp:3:8-3:11 class "Box" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-transitive-header-owner/owner.hpp:4:7-4:10 function "run" -> ok cpp-transitive-header-owner/owner.hpp:4:7-4:10 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-transitive-header-owner/owner.hpp:5:7-5:12 function "twice" -> ok cpp-transitive-header-owner/owner.hpp:5:7-5:12 function "twice" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs cpp-transitive-header-owner/source.cpp:2:5-2:11 function "helper" -> ok cpp-transitive-header-owner/source.cpp:2:5-2:11 function "helper" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=cpp-own-qualified-member/box.cpp:14:29-14:35 count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs cpp-transitive-header-owner/source.cpp:2:5-2:11 function "helper" -> ok cpp-transitive-header-owner/source.cpp:2:5-2:11 function "helper" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=["cpp-transitive-header-owner/source.cpp"] at=cpp-transitive-header-owner/source.cpp:3:25-3:31 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-transitive-header-owner/source.cpp:3:10-3:13 function "run" -> ok cpp-transitive-header-owner/source.cpp:3:10-3:13 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-transitive-header-owner/source.cpp:4:10-4:15 function "twice" -> ok cpp-transitive-header-owner/source.cpp:4:10-4:15 function "twice" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs cpp-union-member/decoy.cpp:1:14-1:19 variable "value" -> ok cpp-union-member/decoy.cpp:1:14-1:19 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}

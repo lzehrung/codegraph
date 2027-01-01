@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
 import type { AgentProjectSnapshot } from "../src/agent/session.js";
 import {
@@ -103,6 +104,8 @@ describe("which declarations of a twice-declared C++ module an import can name",
   it.each(Object.entries(EXPORTED))(
     "makes the references of the exported %s partial and its rename unsafe",
     async (_name, site) => {
+      useTypeScriptEngine("the place of a doubt", / the exported function partial /u);
+      useTypeScriptEngine("a C++ module that two files declare", / the exported (?:module|namespace member) partial /u);
       expect(await coverageAt(project.root, project.snapshot, site)).toEqual(doubtedBy("main.cpp", "second.hpp"));
       expect(await renameAt(project.root, project.snapshot, site)).toEqual({
         safe: false,
@@ -114,6 +117,10 @@ describe("which declarations of a twice-declared C++ module an import can name",
   it.each(Object.entries({ ...SPELLED_LIKE_AN_EXPORT, ...PRIVATE }))(
     "reports coverage and rename safety for the %s",
     async (_name, site) => {
+      useTypeScriptEngine(
+        "a C++ module that two files declare",
+        /afety for the (?:static function of a namespace|member of an exported class)/u,
+      );
       const hasDoubt = site.line === 5 || site.line === 6;
       expect(await coverageAt(project.root, project.snapshot, site)).toEqual(
         hasDoubt ? unaccountedAt(AMBIGUOUS_CALL) : UNDOUBTED,
@@ -132,6 +139,7 @@ describe("what a twice-declared C++ module leaves alone beside a function that s
   });
 
   it("keeps the local, the parameter and the private call bound where they were", async () => {
+    useTypeScriptEngine("the place of a doubt");
     const answers = await probeAnswers(project.root, project.snapshot, {
       uses: [
         { file: "alpha.cppm", line: 3, token: "greet", occurrence: 2 },
@@ -184,6 +192,7 @@ describe("the declarations of a twice-declared C++ module that follow multibyte 
   });
 
   it("tells an export from a private helper by the declaration, not by a byte offset", async () => {
+    useTypeScriptEngine("the place of a doubt");
     const shown = { file: "alpha.cppm", line: 6, token: "shown" };
     const hidden = { file: "alpha.cppm", line: 4, token: "hidden" };
     expect(await coverageAt(project.root, project.snapshot, shown)).toEqual(doubtedBy("main.cpp"));
@@ -248,6 +257,7 @@ describe("the members a twice-declared C++ module defines in an export block", (
   it.each(Object.entries(PRIVATE_MEMBERS))(
     "reports coverage and rename safety for the %s of a private class",
     async (_name, site) => {
+      useTypeScriptEngine("a C++ module that two files declare");
       const hasDoubt = site.token === "greet";
       expect(await coverageAt(project.root, project.snapshot, site)).toEqual(
         hasDoubt ? unaccountedAt(AMBIGUOUS_CALL) : UNDOUBTED,
@@ -259,6 +269,7 @@ describe("the members a twice-declared C++ module defines in an export block", (
   );
 
   it("renames that member everywhere it is declared, defined and called", async () => {
+    useTypeScriptEngine("a C++ module that two files declare");
     const answers = await probeAnswers(project.root, project.snapshot, {
       uses: [],
       declarations: [PRIVATE_GREET[0]!, PRIVATE_DEEP[0]!],
@@ -289,6 +300,11 @@ describe("the members a twice-declared C++ module defines in an export block", (
       site: { file: "alpha.cppm", line: 13, token: "run" },
     },
   ])("keeps the $name doubtful", async ({ site }) => {
+    useTypeScriptEngine("the place of a doubt", /keeps the 'member defined outside its exported c/u);
+    useTypeScriptEngine(
+      "a C++ module that two files declare",
+      /keeps the (?:'exported function'|'member of an exported class') doubtful/u,
+    );
     expect(await coverageAt(project.root, project.snapshot, site)).toEqual(doubtedBy("main.cpp"));
     expect(await renameAt(project.root, project.snapshot, site)).toEqual({
       safe: false,
@@ -356,6 +372,11 @@ describe("the declarations of a twice-declared C++ module that a preprocessor co
       "function whose body holds a conditional": at(14, "with_local"),
     }),
   )("keeps the %s doubtful, with its rename unsafe", async (_name, site) => {
+    useTypeScriptEngine(
+      "a C++ module that two files declare",
+      /keeps the (?:export under an #ifdef|export under an #else|export under an #elif|member of an export block, under an #ifndef|public member between two private ones) doubtful/u,
+    );
+    useTypeScriptEngine("the place of a doubt", /keeps the export under an #if doubtful/u);
     expect(await coverageAt(project.root, project.snapshot, site)).toEqual(doubtedBy("main.cpp"));
     expect(await renameAt(project.root, project.snapshot, site)).toEqual({
       safe: false,
@@ -371,6 +392,10 @@ describe("the declarations of a twice-declared C++ module that a preprocessor co
       "namespace function under an #if that no export covers": at(29, "not_exported"),
     }),
   )("keeps the %s complete and safe to rename", async (_name, site) => {
+    useTypeScriptEngine(
+      "a C++ module that two files declare",
+      /keeps the (?:namespace function under an #if that no export covers|private member, where its class declares it|call of a private member|private member, where the export block defines it|member of a class, private until `public:`, where it is declared|member of a class, private until `public:`, where it is defined|member of a class that befriends a class of its own module|member of that class where the export block defines it|member of a class that befriends a function of its own module|member of that class where the export block defines it, too|private member before a public one|private member after a public one|private member after a public one where the export block defines it) complete/u,
+    );
     expect(await coverageAt(project.root, project.snapshot, site)).toEqual(UNDOUBTED);
     expect(await renameAt(project.root, project.snapshot, site)).toEqual({ safe: true, reasons: [] });
   });
@@ -445,6 +470,7 @@ describe("the members of an exported class that the class keeps private", () => 
   });
 
   it("renames a private member where it is declared, called and defined, beside a public one of the same spelling", async () => {
+    useTypeScriptEngine("a C++ module that two files declare");
     const answers = await probeAnswers(project.root, project.snapshot, {
       uses: [at(10, "secret"), at(10, "guarded")],
       declarations: [at(6, "secret"), at(8, "guarded"), at(12, "secret")],
@@ -564,6 +590,7 @@ describe("a definition in the implementation unit of a twice-declared C++ module
   });
 
   it("keeps the implementation's references apart from its interface's even with an unresolved same-name call", async () => {
+    useTypeScriptEngine("a C++ module that two files declare");
     const prototype = { file: "alpha.cppm", line: 2, token: "greet" };
     const definition = { file: "impl.cpp", line: 2, token: "greet" };
     expect(await coverageAt(project.root, project.snapshot, prototype)).toEqual(doubtedBy("main.cpp"));

@@ -20,7 +20,7 @@ import { collectLocalsAndExportsFromSource } from "../../src/indexer.js";
 import { ProjectedSyntaxTree } from "../../src/native/projected-tree.js";
 import { getNativeQueryExecution, getNativeSyntaxTreeExecution } from "../../src/native/tree-sitter-native.js";
 import type { LanguageSupport } from "../../src/languages.js";
-import { byEngine } from "../helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "../helpers/engine.js";
 import {
   eachIndexMode,
   expectGoto,
@@ -270,6 +270,7 @@ describe("C++ class macro limits", () => {
       definitionLine: 2,
     },
   ])("does not offer a safe independent rename $label", async (testCase) => {
+    useTypeScriptEngine("a C or C++ name beside a macro");
     const { sources, forwardFile, definitionFile, definitionLine } = testCase;
     await withBatch3Fixture("cg-cpp-forward-class-api-", sources, async (fixture) => {
       const snapshot = await coldSnapshot(fixture.root);
@@ -324,6 +325,7 @@ describe("C++ class macro limits", () => {
   });
 
   it("keeps ordinary declarations and an unrelated same-named class independent", async () => {
+    useTypeScriptEngine("a C or C++ name beside a macro");
     const file = "plain.cpp";
     await withBatch3Fixture(
       "cg-cpp-forward-decoy-",
@@ -393,6 +395,7 @@ describe("C++ class macro limits", () => {
   });
 
   it("rechecks forward declaration uncertainty after edits and a disk reopen", async () => {
+    useTypeScriptEngine("a C or C++ name beside a macro");
     const file = "type.cpp";
     const original = "#define API\nclass API W { public: int a; };\nint get(W& w) { return w.a; }\n";
     const withForward = original.replace("class API W", "class API W;\nclass API W");
@@ -434,6 +437,7 @@ describe("C++ class macro limits", () => {
 });
 
 it("keeps a static forward declaration's callable identity on its definition and out of other files", async () => {
+  useTypeScriptEngine("a C or C++ function that several files declare");
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-linkage-completion-"));
   const own = normalizePath(path.join(root, "own.cpp"));
   const decoy = normalizePath(path.join(root, "decoy.cpp"));
@@ -829,6 +833,7 @@ describe("C++ classification and same-file navigation", () => {
     }
   });
   it("keeps internal-linkage callable keys file-local and external declarations equivalent", async () => {
+    useTypeScriptEngine("callable keys of C and C++");
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-internal-keys-"));
     const movedRoot = `${root}-moved`;
     const sources = {
@@ -903,6 +908,7 @@ describe("C++ classification and same-file navigation", () => {
   });
 
   it("keeps a static prototype and its definition without static as one internal callable", async () => {
+    useTypeScriptEngine("callable keys of C and C++");
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-static-prototype-"));
     const lines = ["static int run();", "int run() { return 1; }", "int use() { return run(); }"];
     const decoy = "int run() { return 2; }\n";
@@ -1014,6 +1020,7 @@ describe("C++ classification and same-file navigation", () => {
   });
 
   it("does not match an unresolved C++ selector by its bare spelling", async () => {
+    useTypeScriptEngine("a likely definition");
     const sources = {
       "api.hpp": [
         "template<class T> struct Parent { void pick(); };",
@@ -1103,6 +1110,7 @@ describe("C++ classification and same-file navigation", () => {
   });
 
   it("keeps parameter references in macro-prefixed definitions that are not prototypes", async () => {
+    useTypeScriptEngine("a C or C++ name beside a macro");
     const sources = {
       "settings.hpp": [
         "#define LIB_INLINE inline",
@@ -1155,6 +1163,7 @@ describe("C++ classification and same-file navigation", () => {
   });
 
   it("separates standard-library qualifiers from recovered declarations and same-named locals", async () => {
+    useTypeScriptEngine("a name of an outside module");
     const sources = {
       "iterator.hpp": [
         "#include <iterator>",
@@ -1187,6 +1196,7 @@ describe("C++ classification and same-file navigation", () => {
   });
 
   it("keeps parameters of a recovered C++ constructor visible in its body", async () => {
+    useTypeScriptEngine("a C or C++ name beside a macro");
     // An unexpanded macro before a constructor with an initializer list parses as a member declaration whose
     // braced initializer is the body.
     const sources = {
@@ -1224,6 +1234,7 @@ describe("C++ classification and same-file navigation", () => {
   });
 
   it("keeps adjusted parameter shapes on one C++ callable identity", async () => {
+    useTypeScriptEngine("a C or C++ function that several files declare");
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-adjusted-identity-"));
     const file = path.join(root, "probe.cpp");
     const lines = [
@@ -1345,6 +1356,7 @@ describe("C++ classification and same-file navigation", () => {
   });
 
   it("selects included using-alias overloads and rejects invalid C++ arity", async () => {
+    useTypeScriptEngine("a likely definition");
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-included-alias-arity-"));
     const header = path.join(root, "api.hpp");
     const file = path.join(root, "use.cpp");
@@ -1455,6 +1467,7 @@ describe("C++ classification and same-file navigation", () => {
   });
 
   it("accepts a C++ parameter pack that binds no trailing arguments", async () => {
+    useTypeScriptEngine("a member of a known C or C++ value");
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-parameter-pack-"));
     const file = path.join(root, "probe.cpp");
     const lines = [
@@ -2040,6 +2053,7 @@ describe("C++ quoted include resolution", () => {
   });
 
   it("keeps qualified out-of-line members out of free-function scope", async () => {
+    useTypeScriptEngine("a C or C++ function that several files declare");
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-out-of-line-scope-"));
     const file = path.join(root, "main.cpp");
     const lines = [
@@ -2396,6 +2410,7 @@ describe("C++20 modules", () => {
   });
 
   it("reports the ambiguous call without adding it to the decoy module's rename", async () => {
+    useTypeScriptEngine("a C++ module that two files declare");
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-modules-split-rename-"));
     try {
       const sources: Record<string, string> = {
@@ -2446,6 +2461,7 @@ describe("C++20 modules", () => {
   });
 
   it("indexes a module declaration and binds first-party imports without treating std as in-repo", async () => {
+    useTypeScriptEngine("a C++ module that two files declare");
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-modules-"));
     const declaring = path.join(root, "foo.cpp");
     const importing = path.join(root, "user.cpp");
@@ -2574,6 +2590,7 @@ describe("C++ implicit this in qualified and bare member calls", () => {
   });
 
   it("gives namespace-qualified and pointer-returning out-of-line definitions their own member identity", async () => {
+    useTypeScriptEngine("a C or C++ function that several files declare");
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-nested-qualified-"));
     try {
       const file = path.join(root, "c.cpp").replace(/\\/g, "/");
@@ -2621,6 +2638,7 @@ describe("C++ implicit this in qualified and bare member calls", () => {
   });
 
   it("lets an owner member hide a same-named global in out-of-line bodies across goto, references, and calls", async () => {
+    useTypeScriptEngine("a C or C++ function that several files declare");
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-member-hides-global-"));
     try {
       const file = path.join(root, "c.cpp").replace(/\\/g, "/");
@@ -2670,6 +2688,7 @@ describe("C++ implicit this in qualified and bare member calls", () => {
   });
 
   it("classifies qualified owners by full path and reaches instance members only through the caller's own class or bases", async () => {
+    useTypeScriptEngine("a C or C++ function that several files declare");
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-qualified-owner-"));
     const file = normalizePath(path.join(root, "q.cpp"));
     const source = [
@@ -2717,6 +2736,7 @@ describe("C++ implicit this in qualified and bare member calls", () => {
   });
 
   it("resolves instance members only from non-static member functions", async () => {
+    useTypeScriptEngine("a likely definition");
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-static-context-"));
     const file = normalizePath(path.join(root, "c.cpp"));
     const source = [
@@ -2800,6 +2820,7 @@ it("finds unscoped C++ enumerators in a reopened namespace without taking a scop
 });
 
 it("does not select an inherited C++ overload by receiver constness alone", async () => {
+  useTypeScriptEngine("a likely definition");
   for (const decoration of ["", "API "]) {
     const sources = {
       "api.hpp": [
@@ -2826,6 +2847,7 @@ it("does not select an inherited C++ overload by receiver constness alone", asyn
 });
 
 it("opens the exact C++ definition without guessing at an overloaded call", async () => {
+  useTypeScriptEngine("a likely definition");
   const sources = {
     "api.hpp": [
       "namespace api {",
@@ -2879,6 +2901,7 @@ it("opens the exact C++ definition without guessing at an overloaded call", asyn
 });
 
 it("joins C++ static data and namespace variables with their out-of-line definitions", async () => {
+  useTypeScriptEngine("a C or C++ function that several files declare");
   const sources = {
     "api.hpp": [
       "struct Counter { static int total; };",
@@ -2917,6 +2940,7 @@ it("joins C++ static data and namespace variables with their out-of-line definit
 });
 
 it("prefers a nearer C++ declaration over an enumerator of the reopened namespace", async () => {
+  useTypeScriptEngine("a name behind a C++ using directive");
   const sources = {
     "api.hpp": "namespace sdk { enum Mode { Ready, Shared }; enum class Strict { Closed }; }\n",
     "other.hpp": "namespace sdk { enum Other { Shared }; }\n",
@@ -2943,6 +2967,7 @@ it("prefers a nearer C++ declaration over an enumerator of the reopened namespac
 });
 
 it("updates C++ static data coverage when the qualified definition changes files", async () => {
+  useTypeScriptEngine("a C or C++ function that several files declare");
   const sources = {
     "api.hpp": "#define API\nnamespace api { class API Counter { public: static int count; }; }\n",
     "api.cpp": '#include "api.hpp"\nnamespace api { int Counter::count = 0; }\n',
@@ -2990,6 +3015,7 @@ it("updates C++ static data coverage when the qualified definition changes files
 });
 
 it("uses the same C++ namespace from goto, references and rename at a reopening", async () => {
+  useTypeScriptEngine("a name behind a C++ using directive");
   const sources = {
     "api.h": "namespace sdk { namespace model { int run(); } }\n",
     "api.cpp": '#include "api.h"\nnamespace sdk::model { int run() { return 0; } }\n',
@@ -3026,6 +3052,7 @@ it("uses the same C++ namespace from goto, references and rename at a reopening"
 });
 
 it("keeps C++ class, alias, enum and namespace renames unsafe when uses are unproven", async () => {
+  useTypeScriptEngine("a name behind a C++ using directive");
   const sources = {
     "types.hpp": [
       "#define API",
@@ -3102,6 +3129,7 @@ it("keeps C++ class, alias, enum and namespace renames unsafe when uses are unpr
 });
 
 it("keeps C++ function rename unsafe when a block using-directive use is unproven", async () => {
+  useTypeScriptEngine("a name behind a C++ using directive");
   const sources = {
     "api.hpp": "namespace toolkit { inline int measure() { return 1; } }\n",
     "use.cpp": [
@@ -3446,6 +3474,7 @@ describe("C++ namespace receiver ownership", () => {
   });
 
   it("does not nominate a fallback-branch type outside its branch through a block using-directive", async () => {
+    useTypeScriptEngine("a likely definition");
     const file = "locale.cpp";
     const lines = [
       "#include <locale>",
@@ -3496,6 +3525,7 @@ describe("C++ namespace receiver ownership", () => {
   });
 
   it("does not use an incomplete qualified callable as a type argument", async () => {
+    useTypeScriptEngine("a member of a known C or C++ value");
     const files = {
       "api.hpp": [
         "#include <memory>",
@@ -3583,6 +3613,7 @@ describe("C++ namespace receiver ownership", () => {
   });
 
   it("keeps receiver answers equal after namespace and include edits in warm indexes", async () => {
+    useTypeScriptEngine("a member of a known C or C++ value");
     const sources = {
       "nodes.hpp": header,
       "entry.hpp": '#include "nodes.hpp"\n#include "late.hpp"\n',
@@ -3644,6 +3675,7 @@ describe("C++ namespace receiver ownership", () => {
 });
 
 it("keeps the C++ receiver definition through warm forward declaration edits", async () => {
+  useTypeScriptEngine("a C or C++ function that several files declare");
   const forward = "namespace model { struct Node; }\n";
   const sources = {
     "forward.hpp": forward,
@@ -3695,6 +3727,7 @@ it("keeps the C++ receiver definition through warm forward declaration edits", a
 });
 
 it("uses written C++ loop receiver types without leaking their bindings", async () => {
+  useTypeScriptEngine("a member of a known C or C++ value");
   const sources = {
     "nodes.hpp": [
       "namespace model {",
@@ -3761,6 +3794,7 @@ it("uses written C++ loop receiver types without leaking their bindings", async 
 });
 
 it("keeps C++ loop receiver answers equal in warm and cold builds after loop edits", async () => {
+  useTypeScriptEngine("a member of a known C or C++ value");
   const loop = (type: string): string =>
     [
       '#include "nodes.hpp"',
@@ -3807,6 +3841,7 @@ it("keeps C++ loop receiver answers equal in warm and cold builds after loop edi
 });
 
 it("previews a bare C++ macro use without renaming same-spelled variables", async () => {
+  useTypeScriptEngine("a C or C++ name beside a macro");
   const sources = {
     "config.hpp": "#pragma once\n#define META_OBJECT\n",
     "widget.hpp": [
@@ -3847,6 +3882,7 @@ it("previews a bare C++ macro use without renaming same-spelled variables", asyn
 });
 
 it("resolves a C++ receiver in a namespace written after a bare macro", async () => {
+  useTypeScriptEngine("a C or C++ name beside a macro");
   // The macro can introduce another outer namespace, but the written namespace is still visible.
   const header = (sameFileDecoy: string): string =>
     [
@@ -3902,6 +3938,7 @@ it("resolves a C++ receiver in a namespace written after a bare macro", async ()
 });
 
 it("indexes C++ data members written behind pointer, reference, and array declarators", async () => {
+  useTypeScriptEngine("a member of a known C or C++ value");
   const sources = {
     "doc.hpp": [
       "namespace lib { struct Doc { int count; }; }",
@@ -4041,6 +4078,7 @@ it("renames fields used implicitly in out-of-line methods without editing same-n
 });
 
 it("keeps an implicit field rename unsafe when macro recovery obscures a same-named local", async () => {
+  useTypeScriptEngine("a C or C++ name beside a macro");
   const sources = {
     "method.hpp": "struct Model { int value; int read() const; };\n",
     "method.cpp": [
@@ -4117,6 +4155,7 @@ it("keeps C++ pointer member answers equal in warm and cold builds after member 
 });
 
 it("resolves C++ data members through the implicit this, as names and as receivers", async () => {
+  useTypeScriptEngine("a member of a known C or C++ value");
   const sources = {
     "doc.hpp": [
       "namespace lib { class Doc { public: int Count() const; void Grow(int by); Doc* next_; }; }",
@@ -4203,6 +4242,7 @@ it("resolves C++ data members through the implicit this, as names and as receive
 });
 
 it("keeps C++ qualified names through a type alias or an unindexed namespace off same-named own members", async () => {
+  useTypeScriptEngine("a member of a known C or C++ value");
   const sources = {
     "base.hpp": "namespace lib { struct Parent { void check(int); }; }\n",
     "node.hpp": [
@@ -4250,6 +4290,7 @@ it("keeps C++ qualified names through a type alias or an unindexed namespace off
 it.each(["union", "struct"])(
   "keeps a C++ anonymous %s field rename unsafe when an implicit use is unproven",
   async (aggregate) => {
+    useTypeScriptEngine("a C or C++ list that needs no doubt");
     const sources = {
       "node.hpp": `struct Node { void Run(); ${aggregate} { int value; }; };\n`,
       "node.cpp": '#include "node.hpp"\nvoid Node::Run() { value = 3; }\n',
@@ -4277,6 +4318,7 @@ it.each([
   ["a base", ""],
   ["a forward-declared base", "struct Base; "],
 ])("finds inherited field uses of %s only with a proven C++ base definition", async (_, forward) => {
+  useTypeScriptEngine("a C or C++ list that needs no doubt", /field uses of a forward-declared base only wit/u);
   const sources = {
     "base.hpp": "namespace app { struct Base { int value; }; }\n",
     "book.hpp": [
@@ -4361,6 +4403,7 @@ it("keeps C++ recovered initializer fields off call edges and respects a paramet
 });
 
 it("keeps C++ nested owners, static definitions and friend parameters separate from own fields", async () => {
+  useTypeScriptEngine("a C or C++ list that needs no doubt");
   const sources = {
     "node.hpp": [
       "struct Doc { void Grow(int); };",
@@ -4420,6 +4463,7 @@ it("keeps C++ nested owners, static definitions and friend parameters separate f
 });
 
 it("keeps warm and cold C++ field answers equal after base and local edits", async () => {
+  useTypeScriptEngine("a C or C++ function that several files declare");
   const baseHeader = (field: string): string =>
     [
       "namespace lib { struct Doc { void Grow(int by); }; }",
@@ -4553,6 +4597,7 @@ it("records only the positioned C++ base and inherited call targets", async () =
 });
 
 it("recomputes positioned C++ ancestors when a base moves, disappears or changes its members", async () => {
+  useTypeScriptEngine("a member of a known C or C++ value");
   const first = "namespace app { struct First { int run() { return 1; } }; }";
   const second = "namespace app { struct Second { int run() { return 2; } }; }";
   const emptyFirst = "namespace app { struct First {}; }";
@@ -4636,6 +4681,7 @@ it("recomputes positioned C++ ancestors when a base moves, disappears or changes
 });
 
 it("keeps C++ type re-exports partial when references through an indirect include are unproven", async () => {
+  useTypeScriptEngine("a C or C++ list that needs no doubt");
   await withBatch3Fixture(
     "cg-cpp-type-reexports-",
     {
@@ -4740,6 +4786,7 @@ it("keeps C++ type re-exports partial when references through an indirect includ
 });
 
 it("keeps unproven C++ type re-exports and qualifiers unsafe and renames proven uses", async () => {
+  useTypeScriptEngine("a C or C++ list that needs no doubt");
   const lines = (...source: string[]) => `${source.join("\n")}\n`;
   const at = (file: string, line: number, token = "Widget"): Place => ({ file, line, token });
   const rows: {
@@ -5709,6 +5756,7 @@ describe("C++ template parameter scope", () => {
     }
 
     it("keeps uses edges and impact users for C++ array bounds while excluding decoys", async () => {
+      useTypeScriptEngine("a C or C++ function that several files declare");
       await withOperandFixture(async ({ root, header, uses, decoy }) => {
         for (const cache of ["off", "disk", "disk"] as const) {
           const index = await buildProjectIndexIncremental(root, { cache });
@@ -5836,6 +5884,7 @@ describe("C++ template parameter scope", () => {
     });
 
     it("distinguishes C++ member-pointer names from their owner and operand", async () => {
+      useTypeScriptEngine("a C or C++ list that needs no doubt");
       const sources = {
         "api.hpp": "struct Box { int value; };\nextern int ptr;\nint target();\n",
         "decoy.cpp": "static int ptr;\n",
@@ -5891,6 +5940,7 @@ describe("C++ template parameter scope", () => {
     });
 
     it("keeps friend targets, structured-binding operands, and defaults while dropping binders", async () => {
+      useTypeScriptEngine("a C or C++ function that several files declare");
       const sources = {
         "api.hpp": [
           "struct Box { static int member(int p); };",
