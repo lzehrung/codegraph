@@ -39,12 +39,19 @@ function hiddenView(data, hidden) {
 }
 
 /** The written name that a definition starts with or comes to in its line. */
-function namesInLines(sites) {
+function namesInLines(sites, prefixes = false) {
   const lines = Map.groupBy(sites, ({ at: [file, line] }) => `${file}:${line}`);
   return (at, name) => {
     // Without the owner, and without the `=` of a writer.
     const last = name.slice(name.lastIndexOf(":") + 1).replace(/=$/, "");
-    const site = lines.get(`${at[0]}:${at[1]}`)?.find((each) => each.at[2] >= at[2] && each.name === last);
+    const site = lines.get(`${at[0]}:${at[1]}`)?.find((each) => {
+      if (each.at[2] < at[2]) return false;
+      if (each.name === last) return true;
+      // A generated name is a use only at its own position. Do not
+      // search forward for a prefixed name of another declaration.
+      if (!prefixes || each.at[2] !== at[2]) return false;
+      return each.name === `_${last}` || each.name === `$${last}`;
+    });
     return site ? [...site.at] : at;
   };
 }
@@ -74,7 +81,8 @@ function namesBehindSchemas(sites) {
   };
 }
 
-const NAME_AT = { true: namesInLines, schemas: namesBehindSchemas };
+export const namesWithPrefixes = (sites) => namesInLines(sites, true);
+const NAME_AT = { true: namesInLines, schemas: namesBehindSchemas, prefixes: namesWithPrefixes };
 
 export function scoreCalls(data, hidden, actual) {
   const expected = new Map();

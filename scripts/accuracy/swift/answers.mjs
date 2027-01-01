@@ -45,7 +45,7 @@ export const checker = createChecker({
   extra: ["relations", "disagreements", "errors", "coverage", "calls", "witness"],
   hasUnseen: true,
   calls: true,
-  named: true,
+  named: "prefixes",
   projects,
   projectInput,
   inputSha,
