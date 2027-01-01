@@ -271,6 +271,11 @@ fn a_word_that_hands_calls_on_uses_the_method_of_the_other_object() {
         ("def_delegators :account, :tier", 27),
         ("def_delegator :account, :tier, :plan", 26),
         ("def_delegator 'account', 'tier', 'plan'", 27),
+        ("def_delegator 'account', :tier, :plan", 27),
+        ("def_delegator :account, :tier, 'plan'", 26),
+        ("instance_delegate [:tier] => :account", 21),
+        ("instance_delegate 'tier' => 'account'", 20),
+        ("delegate :tier, :to => 'account'", 11),
     ] {
         let user = format!("class User\n{words}\ndef initialize = @account = Account.new\ndef account = Account.new\nend\n");
         assert_eq!(listed(account, &user), [format!("main.rb:2:{column} tier")], "{words}");
@@ -278,7 +283,7 @@ fn a_word_that_hands_calls_on_uses_the_method_of_the_other_object() {
         let now = Fixture::new(&[("kit.rb", &account.replace('|', "")), ("main.rb", &user)]).now();
         let target = declared_in(&now, "kit.rb", &account.replace('|', ""), "Account; def |tier");
         let found = rename_references(&now, target, "fresh", 1);
-        assert_eq!(found.obstacles.is_empty() && found.doubts.is_empty(), words == "def_delegator :account, :tier, :plan", "{words}");
+        assert_eq!(found.obstacles.is_empty() && found.doubts.is_empty(), words.contains("def_delegator ") && !words.contains("'tier'"), "{words}");
     }
     // Nobody knows what this one gives.
     assert!(is_open(&listed(account, "class User; delegate :tier, to: :account; end\n")));

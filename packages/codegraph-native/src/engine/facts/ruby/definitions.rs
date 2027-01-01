@@ -203,7 +203,9 @@ impl Ruby<'_, '_, '_> {
         let fields = matches!(made, "Struct" | "Data").then(|| made::fields(made == "Struct"));
         let holder = fields.map(|_| self.body_scope(node, path, decl));
         for (at, each) in node.child_by_field_name("arguments").into_iter().flat_map(parts).enumerate() {
-            if let (Some(fields), Some(home), "simple_symbol") = (fields, holder, each.kind()) {
+            // `Struct.new("Box", :size)` starts with the name of the class.
+            let is_field = made::is_name(&each) && (at > 0 || made == "Data" || each.kind() != "string");
+            if let (Some(fields), Some(home), true) = (fields, holder, is_field) {
                 let inside = Around { class: path, home, is_meta: false, ..self.around };
                 let around = std::mem::replace(&mut self.around, inside);
                 self.made(each, fields, made::More::default());

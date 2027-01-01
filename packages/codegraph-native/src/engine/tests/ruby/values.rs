@@ -333,3 +333,36 @@ end
 ";
     check(&[], main, &[("{ |fresh?", "one of main.rb:4:7 fresh?"), ("&& |kind", "main.rb:3:12 kind")]);
 }
+
+/// Ruby has said for each of these who has `size`: the object, the class, or only the class above.
+#[test]
+fn a_word_says_who_has_the_method_and_which_name_it_gives() {
+    let base = "class Base; def size = 1; def self.size = 2; end\n";
+    let above = ["main.rb:1:17 size", "main.rb:1:36 size"];
+    for (words, of_object, of_class) in [
+        ("define_singleton_method(:size) { 5 }", false, true),
+        ("def_single_delegator :lid, :wide, :size", false, true),
+        ("def_single_delegator 'lid', 'wide', 'size'", false, true),
+        ("single_delegate [:size, :wide] => :lid", false, true),
+        ("def_delegator :lid, :wide, :size", true, false),
+        ("def_delegator 'lid', :wide, :size", true, false),
+        ("def_delegator 'lid', 'wide', 'size'", true, false),
+        ("def_delegator 'lid', :size, :wide", false, false),
+        ("instance_delegate [:wide, 'size'] => :lid", true, false),
+        ("instance_delegate :size => :lid", true, false),
+        ("attr_reader :\"size\"", true, false),
+    ] {
+        let head = "class Box < Base; ";
+        let text = format!("{base}{head}{words}; end\nBox.new.size\nBox.size\n");
+        let own = format!("main.rb:2:{} size", head.len() + words.find("size").unwrap() + 1);
+        let find = |quote: &str| ask(&Fixture::new(&[("main.rb", &text)]).now(), "main.rb", &text, quote);
+        assert_eq!(find("new.|size"), [if of_object { &own } else { above[0] }], "{words}");
+        assert_eq!(find("Box.|size"), [if of_class { &own } else { above[1] }], "{words}");
+    }
+    // Code works the name out, so each one is possible.
+    for words in ["attr_reader(*NAMES)", "delegate(*NAMES, to: :lid)", "def_delegators :lid, *NAMES", "instance_delegate NAMES => :lid", "attr_reader \"si#{'ze'}\""] {
+        let text = format!("{base}class Box < Base; {words}; end\nBox.new.size\n");
+        let found = ask(&Fixture::new(&[("main.rb", &text)]).now(), "main.rb", &text, "new.|size");
+        assert_eq!(found, [format!("one of {}", above[0])], "{words}");
+    }
+}

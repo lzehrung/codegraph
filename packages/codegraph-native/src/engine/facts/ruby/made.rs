@@ -32,6 +32,8 @@ pub(super) struct More<'t> {
 enum Names {
     First,
     Each,
+    /// The first, after a method that the class has: `alias_method :new, :old`.
+    New,
     /// Each but the first one, which says who has the methods.
     Others,
     Last,
@@ -42,6 +44,8 @@ enum Names {
 enum Gives {
     /// Nobody follows it here.
     Unknown,
+    /// What the class has, and its objects as well.
+    Shared,
     /// `@name`
     Variable,
     /// A value of the class with the name.
@@ -58,28 +62,35 @@ pub(super) const fn fields(writes: bool) -> Makes {
 
 pub(super) fn by_word(word: &str) -> Option<Makes> {
     let made = |names, reads, writes, gives| Some(Makes { names, is_of_class: false, reads, writes, gives });
-    let of_class = |writes| Some(Makes { is_of_class: true, ..fields(writes) });
+    let of_class = |writes| Some(Makes { is_of_class: true, gives: Gives::Shared, ..fields(writes) });
     match word {
         "attr" | "attr_reader" => made(Names::Each, true, false, Gives::Variable),
         "attr_writer" => made(Names::Each, false, true, Gives::Variable),
         "attr_accessor" => made(Names::Each, true, true, Gives::Variable),
         "cattr_reader" | "mattr_reader" => of_class(false),
         "cattr_accessor" | "mattr_accessor" | "thread_mattr_accessor" | "class_attribute" => of_class(true),
-        "alias_method" | "define_method" | "let" | "let!" | "subject" | "given" | "given!" | "def_node_matcher" | "def_node_search" => {
+        "alias_method" => made(Names::New, true, false, Gives::Unknown),
+        "define_method" | "let" | "let!" | "subject" | "given" | "given!" | "def_node_matcher" | "def_node_search" => {
             made(Names::First, true, false, Gives::Unknown)
         }
         "define_singleton_method" => Some(Makes { is_of_class: true, ..made(Names::First, true, false, Gives::Unknown)? }),
-        "delegate" => made(Names::Each, true, false, Gives::Unknown),
+        "delegate" | "instance_delegate" => made(Names::Each, true, false, Gives::Unknown),
         "def_delegators" | "def_instance_delegators" => made(Names::Others, true, false, Gives::Unknown),
         "def_delegator" | "def_instance_delegator" => made(Names::Last, true, false, Gives::Unknown),
+        "single_delegate" => Some(Makes { is_of_class: true, ..made(Names::Each, true, false, Gives::Unknown)? }),
         "def_single_delegators" => Some(Makes { is_of_class: true, ..made(Names::Others, true, false, Gives::Unknown)? }),
         "def_single_delegator" => Some(Makes { is_of_class: true, ..made(Names::Last, true, false, Gives::Unknown)? }),
-        "alias_attribute" => made(Names::First, true, true, Gives::Unknown),
+        "alias_attribute" => made(Names::New, true, true, Gives::Unknown),
         "belongs_to" | "has_one" => made(Names::First, true, true, Gives::One),
         "has_many" | "has_and_belongs_to_many" => made(Names::First, true, true, Gives::Many),
         "scope" => Some(Makes { is_of_class: true, ..made(Names::First, true, false, Gives::Own)? }),
         _ => None,
     }
+}
+
+/// Whether an argument stands for a name: `:size`, `"size"` and `:"size"` are the same to every word.
+pub(super) fn is_name(argument: &Node) -> bool {
+    matches!(argument.kind(), "simple_symbol" | "string" | "delimited_symbol")
 }
 
 impl Ruby<'_, '_, '_> {
@@ -100,52 +111,40 @@ impl Ruby<'_, '_, '_> {
         // `class_attribute :size, instance_accessor: false`
         let is_shared = !parts(arguments).any(|each| self.b.text(each).starts_with("instance_"));
         let more = More { class, target, is_shared, before: before.trim_matches([':', '"', '\'', '@']) };
-        let count = parts(arguments).filter(|argument| argument.kind() == "simple_symbol").count();
+        let is_option = |argument: &Node| matches!(argument.kind(), "pair" | "hash_splat_argument" | "block_argument");
+        let count = parts(arguments).filter(|argument| !is_option(argument)).count();
+        let is_first = matches!(makes.names, Names::First | Names::New);
         let is_named = |at: usize| match makes.names {
-            Names::First => at == 0,
+            Names::First | Names::New => at == 0,
             Names::Each => true,
             Names::Others => at > 0,
             Names::Last => at + 1 == count.max(2),
         };
         for (at, argument) in parts(arguments).enumerate() {
             match argument.kind() {
-                "splat_argument" | "symbol_array" | "string_array" if is_named(at) && makes.names != Names::First => {
+                "splat_argument" | "symbol_array" | "string_array" if is_named(at) && !is_first => {
                     let list = first_part(argument).filter(|_| argument.kind() == "splat_argument").unwrap_or(argument);
-                    match list.kind() {
-                        "symbol_array" | "string_array" => {
-                            parts(list).for_each(|each| last = self.made(each, makes, more));
-                        }
-                        _ => {
-                            self.node(argument);
-                        }
+                    if list.kind().ends_with("array") {
+                        parts(list).for_each(|each| last = self.made(each, makes, more));
+                    } else {
+                        self.works_out(argument);
                     }
                 }
-                "simple_symbol" | "string" if is_named(at) => last = self.made(argument, makes, more),
+                _ if is_name(&argument) && is_named(at) => last = self.made(argument, makes, more),
                 // `def_delegator :box, :size, :width`
-                "simple_symbol" | "string" if is_handed && at < 2 && !self.b.text(argument).contains('@') => {
-                    let token = if argument.kind() == "string" { first_part(argument) } else { Some(argument) };
-                    match (token, target) {
+                _ if is_handed && at < 2 && !self.b.text(argument).contains('@') && self.named(argument).is_some() => {
+                    match (self.named(argument), target) {
                         (Some(token), Some(target)) if at == 1 => _ = self.called(token, target, Usage::Call(None)),
                         (Some(token), _) => self.names_method(token, makes.is_of_class),
                         _ => {}
                     }
                 }
-                // `alias_method :new, :old`
-                "simple_symbol" if at == 1 && makes.names == Names::First => self.names_method(argument, self.around.is_meta),
-                // `delegate :size, to: :box`
-                "pair" if self.option(arguments, "to").is_some_and(|to| {
-                    to.kind() == "simple_symbol" && argument.child_by_field_name("value") == Some(to)
-                }) => {
-                    let (key, to) = (argument.child_by_field_name("key"), argument.child_by_field_name("value"));
-                    key.into_iter().for_each(|key| self.unknown_key(key));
-                    // With `prefix: true` the new methods have its name as well, and none of their calls spells it alone.
-                    let is_in_names = more.before.trim_start_matches(':') == to.map_or("", |to| self.b.text(to)).trim_start_matches(':');
-                    match to {
-                        Some(to) if is_in_names => self.unknown(to),
-                        Some(to) => self.names_method(to, self.around.is_meta),
-                        None => {}
-                    }
+                _ if at == 1 && makes.names == Names::New && self.named(argument).is_some() => {
+                    let old = self.named(argument);
+                    old.into_iter().for_each(|old| self.names_method(old, self.around.is_meta));
                 }
+                "pair" if makes.names == Names::Each => last = self.delegates(argument, makes, more).or(last),
+                _ if is_named(at) && !is_option(&argument) => self.works_out(argument),
                 _ => {
                     self.node(argument);
                 }
@@ -154,10 +153,48 @@ impl Ruby<'_, '_, '_> {
         last
     }
 
+    /// `attr_reader(*NAMES)`: the class can have a method of any name.
+    fn works_out(&mut self, name: Node) {
+        self.node(name);
+        self.change_module(self.around.class, None);
+    }
+
+    /// `to: :box` behind the names, or the names with the object in one: `[:size, :width] => :box`.
+    fn delegates(&mut self, pair: Node, makes: Makes, more: More) -> Option<DeclId> {
+        let (Some(key), Some(value)) = (pair.child_by_field_name("key"), pair.child_by_field_name("value")) else {
+            self.node(pair);
+            return None;
+        };
+        let word = self.b.text(key).trim_matches([':', '"', '\'']);
+        let (is_to, mut last) = (word == "to", None);
+        if !is_to && (key.kind() == "hash_key_symbol" || matches!(word, "allow_nil" | "prefix" | "private")) {
+            self.node(pair);
+            return None;
+        }
+        if is_to {
+            self.unknown_key(key);
+        } else {
+            let more = More { target: Some(self.delegated_to(value, makes.is_of_class)), ..More::default() };
+            let names = if key.kind().ends_with("array") { parts(key).collect() } else { vec![key] };
+            names.into_iter().for_each(|name| last = self.made(name, makes, more));
+        }
+        let Some(to) = self.named(value).filter(|to| !self.b.text(*to).contains('@')) else {
+            self.node(value);
+            return last;
+        };
+        // With `prefix: true` the new methods have its name as well, and none of their calls spells it alone.
+        if is_to && more.before == self.b.text(to).trim_start_matches(':') {
+            self.unknown(to);
+        } else {
+            self.names_method(to, if is_to { self.around.is_meta } else { makes.is_of_class });
+        }
+        last
+    }
+
     /// The value of a key in the arguments of a call.
     fn option<'n>(&self, arguments: Node<'n>, key: &str) -> Option<Node<'n>> {
         let mut pairs = parts(arguments).filter(|argument| argument.kind() == "pair");
-        let pair = pairs.find(|pair| pair.child_by_field_name("key").is_some_and(|name| self.b.text(name) == key))?;
+        let pair = pairs.find(|pair| pair.child_by_field_name("key").is_some_and(|name| self.b.text(name).trim_matches([':', '"', '\'']) == key))?;
         pair.child_by_field_name("value")
     }
 
@@ -180,23 +217,21 @@ impl Ruby<'_, '_, '_> {
     }
 
     pub(super) fn made(&mut self, node: Node, makes: Makes, more: More) -> Option<DeclId> {
-        // The text of a string is a token of its own.
-        let token = if node.kind().ends_with("string") { first_part(node) } else { Some(node) };
-        let Some(token) = token.filter(|token| matches!(token.kind(), "simple_symbol" | "bare_symbol" | "string_content")) else {
-            self.children(node);
+        let Some(token) = self.named(node) else {
+            match node.kind() {
+                // `:<<`
+                "simple_symbol" | "bare_symbol" => self.children(node),
+                _ => self.works_out(node),
+            }
             return None;
         };
-        if token.kind() != "string_content" && symbol(token, self.b.source).is_none() {
-            self.children(node);
-            return None;
-        }
         self.read_texts(token.start_byte());
         let mut name = self.b.spelled(token).1;
         let plain = self.b.facts.text(name).to_owned();
         if !more.before.is_empty() {
             name = self.b.name_as(&format!("{}_{plain}", more.before), &plain);
         }
-        let is_of_both = makes.is_of_class && makes.gives == Gives::Unknown && more.target.is_none();
+        let is_of_both = makes.gives == Gives::Shared;
         if is_of_both {
             self.may_make(token);
         }
@@ -208,7 +243,7 @@ impl Ruby<'_, '_, '_> {
         }
         let text = self.b.facts.text(name).to_owned();
         let value = match makes.gives {
-            Gives::Unknown => Builder::unknown(),
+            Gives::Unknown | Gives::Shared => Builder::unknown(),
             Gives::Variable => {
                 let variable = format!("@{text}");
                 let of = self.b.term(Term::This { class: self.around.class, instance: !self.around.is_meta });

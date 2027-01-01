@@ -43,7 +43,7 @@ impl<'s> Ruby<'_, 's, '_> {
             return;
         }
         // The only name that changes, if the text says which one.
-        let name = first.filter(|first| matches!(first.kind(), "simple_symbol" | "string"));
+        let name = first.filter(made::is_name);
         let name = name.map(|name| self.b.text(name).trim_matches([':', '"', '\''])).filter(|name| !name.contains("#{"));
         let is_by_name = matches!(word, "alias_method" | "define_method" | "define_singleton_method" | "remove_method" | "undef_method");
         let is_own = receiver.is_none_or(|receiver| receiver.kind() == "self");

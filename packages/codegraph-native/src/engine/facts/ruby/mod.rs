@@ -1054,9 +1054,17 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         }
     }
 
-    /// What stands between the quotes of a string, if code works nothing of it out.
+    /// The token that spells the name in a symbol or a text. Nothing if code works a part of it out.
+    fn named<'n>(&self, node: Node<'n>) -> Option<Node<'n>> {
+        match node.kind() {
+            "simple_symbol" | "bare_symbol" => symbol(node, self.b.source).map(|_| node),
+            _ => self.whole_text(node),
+        }
+    }
+
+    /// What stands between the quotes of a string or a symbol, if code works nothing of it out.
     fn whole_text<'n>(&self, node: Node<'n>) -> Option<Node<'n>> {
-        let text = first_part(node).filter(|_| node.kind() == "string")?;
+        let text = first_part(node).filter(|_| matches!(node.kind(), "string" | "bare_string" | "delimited_symbol"))?;
         (text.kind() == "string_content" && text.next_named_sibling().is_none()).then_some(text)
     }
 
