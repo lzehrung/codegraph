@@ -688,7 +688,7 @@ function calledName(label: SyntaxNodeLike, source: string): string | undefined {
 
 /**
  * Check indexed spellings, not just the files reached by the reference finder. This never collects references. A label
- * counts in a call of one of `callNames` (`area(width=2)`), and a string only for a rename, which does not edit it.
+ * counts in a call of one of `callNames` (`area(width=2)`). Some names can also be read through a string.
  */
 export async function findUnprovenNamedOccurrenceFile(
   index: ProjectIndex,
@@ -704,7 +704,9 @@ export async function findUnprovenNamedOccurrenceFile(
   checksStrings: boolean,
 ): Promise<ReferenceCoverage | undefined> {
   const family = dependencyFamilyOfLanguage(origin.sup.id);
+  const literals = referenceRulesFor(origin.sup.id).occurrenceLiterals?.(definition);
   const names = [definition.localName];
+  if (literals && literals.probeName !== definition.localName) names.push(literals.probeName);
   const originKey = fileIdentityKey(definition.file);
   const originModule = index.byFile.get(originKey);
   const fileLocal =
@@ -775,6 +777,8 @@ export async function findUnprovenNamedOccurrenceFile(
         if (!otherRole && result.reason === CSHARP_NAMESPACE_NAME_REASON) continue;
         return unaccountedAt(file, range);
       }
+      const literal = literals?.firstUnlisted(parsed, (range) => hasReference(file, range));
+      if (literal) return unaccountedAt(file, literal);
       const strings = checksStrings ? stringsNaming(parsed, definition.localName) : [];
       const string = strings.map((node) => toRange(node)).find((range) => !hasReference(file, range));
       if (string) return unaccountedAt(file, string);

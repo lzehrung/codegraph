@@ -223,6 +223,13 @@ export type ReferenceHooks = Readonly<{
   labelledParameterOwner?: (parameterName: SyntaxNodeLike) => SyntaxNodeLike | null | undefined;
   /** Choose the identifier token from a normalized reference spelling bucket. */
   occurrenceNameNode?: (node: SyntaxNodeLike) => SyntaxNodeLike | undefined;
+  /** Literal names can be runtime references even though positioned lookup cannot bind them. */
+  occurrenceLiterals?: (target: SymbolDef) =>
+    | {
+        probeName: string;
+        firstUnlisted(parsed: ParsedFileContext, listed: (range: Range) => boolean): Range | undefined;
+      }
+    | undefined;
   /** Extra identifier tokens distinct from the spellings used by reference collection. */
   occurrenceTokenTypes?: readonly string[];
   /** A declaration no other file can name, even if the language allows a same-spelled use there. */

@@ -1,5 +1,6 @@
 import { containsNode, sliceText, toRange } from "../../util/ast.js";
-import type { SyntaxNodeLike } from "../../languages/types.js";
+import type { SyntaxNodeLike, SyntaxTreeLike } from "../../languages/types.js";
+import { foldPhpIdentifierCase } from "../../util/identifiers.js";
 import { comparePhpReferenceNames, isInsidePhpUseDeclaration, phpLastIdentifierSegment } from "../navigation-php.js";
 import type { ReferenceHooks } from "../name-resolution-types.js";
 import { phpFilesWithUnboundUseOf } from "../php-namespace-symbols.js";
@@ -27,7 +28,77 @@ function variableFunction(declaration: SyntaxNodeLike): SyntaxNodeLike | undefin
   return outermost;
 }
 
+// Only whole identifier strings can be callable or class names, not interpolation or words in prose.
+const LITERAL_NAME = /^[a-zA-Z_\u0080-\uFFFF][a-zA-Z_0-9\u0080-\uFFFF]*$/;
+const literalNames = new WeakMap<SyntaxTreeLike, Map<string, SyntaxNodeLike[]>>();
+
+function namesInLiterals(tree: SyntaxTreeLike): ReadonlyMap<string, readonly SyntaxNodeLike[]> {
+  const cached = literalNames.get(tree);
+  if (cached) return cached;
+  const names = new Map<string, SyntaxNodeLike[]>();
+  const add = (name: string, node: SyntaxNodeLike): void => {
+    const folded = foldPhpIdentifierCase(name);
+    const previous = names.get(folded);
+    if (previous) previous.push(node);
+    else names.set(folded, [node]);
+  };
+  const walk = (node: SyntaxNodeLike): void => {
+    if (node.type === "string" || node.type === "encapsed_string") {
+      const parts = node.namedChildren;
+      if (
+        !parts.every(
+          (part) => part.type === "string_content" || (part.type === "escape_sequence" && part.text === "\\\\"),
+        )
+      ) {
+        for (const part of parts) walk(part);
+        return;
+      }
+      const text = node.text.slice(1, -1).replace(/\\\\/g, "\\");
+      const separator = text.indexOf("::");
+      const qualified = separator < 0 ? text : text.slice(0, separator);
+      const path = qualified.replace(/^\\/, "").split("\\");
+      const last = path.at(-1)!;
+      if (!path.every((name) => LITERAL_NAME.test(name))) return;
+      if (separator < 0) {
+        const prefix = path.length === 1 && !text.startsWith("\\") ? "" : "\\";
+        add(prefix + last, node);
+      } else {
+        const member = text.slice(separator + 2);
+        if (!LITERAL_NAME.test(member)) return;
+        add("\\" + last, node);
+        add("::" + member, node);
+      }
+      return;
+    }
+    for (const child of node.namedChildren) walk(child);
+  };
+  walk(tree.rootNode);
+  literalNames.set(tree, names);
+  return names;
+}
+
 export const phpReferenceHooks: ReferenceHooks = {
+  occurrenceLiterals(target) {
+    const callable = target.kind === SymbolKind.Function;
+    const type =
+      target.kind === SymbolKind.Class || target.kind === SymbolKind.Interface || target.kind === SymbolKind.TypeAlias;
+    if (!callable && !type) return undefined;
+    const name = foldPhpIdentifierCase(target.localName);
+    const qualified = (callable && target.isMember ? "::" : "\\") + name;
+    return {
+      probeName: name,
+      firstUnlisted({ tree }, listed) {
+        const names = namesInLiterals(tree);
+        for (const key of [name, qualified]) {
+          for (const node of names.get(key) ?? []) {
+            const range = toRange(node);
+            if (!listed(range)) return range;
+          }
+        }
+        return undefined;
+      },
+    };
+  },
   // In a qualified PHP name only the terminal segment can name a class, function or constant.
   occurrenceNameNode(node) {
     if (node.type === "qualified_name" || node.type === "relative_name") return node.namedChildren.at(-1);
