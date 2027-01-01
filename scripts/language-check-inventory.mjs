@@ -18,7 +18,6 @@ const familyMap = {
     "adoc",
     "dotnet-markup",
     "terraform-values",
-    "terraform-json",
   ],
   graphOnlyLanguageSupportsImportAliases: ["mdx", "astro"],
 };
@@ -54,7 +53,6 @@ const namedSets = {
     "adoc",
     "dotnet-markup",
     "terraform-values",
-    "terraform-json",
   ],
   GRAPH_ONLY_ALIAS_LANGUAGE_IDS: ["mdx", "astro"],
   STYLESHEET_LANGUAGE_IDS: ["css", "scss", "less"],

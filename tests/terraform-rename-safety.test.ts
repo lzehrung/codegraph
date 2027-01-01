@@ -14,12 +14,14 @@ import { resolveQueryIndexPaths } from "../src/agent/query-index/paths.js";
 import { searchCodegraphWithSession } from "../src/agent/search.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { workspaceSymbolsWithSession } from "../src/agent/workspace-symbols.js";
+import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
 import { SqliteDatabase } from "../src/sqlite-driver.js";
 import { normalizePath } from "../src/util/paths.js";
-import { byEngine } from "./helpers/engine.js";
+import { byEngine, PREFERS_RUST } from "./helpers/engine.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
+import { coldSnapshot, probeAnswers, type ProbeSites } from "./helpers/warm-builds.js";
 
 type Files = Record<string, string>;
 
@@ -120,6 +122,16 @@ describe("Terraform variables that a values file sets", () => {
       "a value",
       { "net/terraform.tfvars": 'place = "region"\n' },
       byEngine("a word in a value of a Terraform variable", "partial net/terraform.tfvars", "complete"),
+    ],
+    [
+      "computed Terragrunt inputs",
+      { "net/terragrunt.hcl": 'inputs = { prod = { region = "us" } }[local.env]\n' },
+      "partial net/terragrunt.hcl",
+    ],
+    [
+      "merged Terragrunt inputs",
+      { "net/terragrunt.hcl": 'inputs = merge({ region = "us" }, local.inputs)\n' },
+      "partial net/terragrunt.hcl",
     ],
     // Nobody can read this one, whatever engine asks.
     ["a file with a mistake", { "net/terraform.tfvars": 'region = "eu\n' }, "partial net/terraform.tfvars"],
@@ -310,6 +322,32 @@ describe("Terraform renames that change more than names", () => {
     });
   });
 
+  it.skipIf(!PREFERS_RUST).each([
+    ["orders", "resource", '"aws_db_instance" orders', "aws_db_instance.orders"],
+    ["orders", "resource", 'aws_db_instance "orders"', "aws_db_instance.orders"],
+    ["orders", "resource", "aws_db_instance orders", "aws_db_instance.orders"],
+    ["net", "module", "net", "module.net"],
+  ])("reports the state address of an unquoted label (%s, %s, %s)", async (name, kind, labels, address) => {
+    const main =
+      kind === "module"
+        ? MAIN.replace('module "net"', `module ${labels}`)
+        : MAIN.replace('resource "aws_db_instance" "orders"', `resource ${labels}`);
+    await withProject({ ...FILES, "main.tf": main }, async (root) => {
+      const rename = await preview(root, name, kind);
+      expect(rename.safe).toBe(false);
+      expect(rename.conflicts).toEqual([
+        expect.objectContaining({
+          reason: "recreates_resource",
+          message: expect.stringContaining(`from = ${address}`),
+        }),
+      ]);
+      expect(rename.edits.map(({ oldText, range }) => [oldText, range.start.line])).toEqual([
+        [name, kind === "module" ? 4 : 1],
+        [name, 12],
+      ]);
+    });
+  });
+
   it("tells only about the taken name when the new one is the old one", async () => {
     await withProject(FILES, async (root) => {
       const rename = await preview(root, "orders", "resource", "main.tf", {}, "orders");
@@ -368,7 +406,7 @@ describe("Terraform addresses in their long and quoted form", () => {
   });
 });
 
-/** Terraform loads `.tf.json` beside `.tf`. Nobody here reads it, so a name in it is a doubt and never an answer. */
+/** Terraform loads `.tf.json` alongside HCL, although Codegraph does not index it as Terraform. */
 describe("Terraform modules with files in JSON", () => {
   const MAIN = `${REGION}
 resource "aws_vpc" "main" {}
@@ -389,78 +427,139 @@ output "all" {
     [file]: JSON.stringify(json),
   });
 
-  it("knows them by their whole ending", () => {
-    const ids = ["a.tf.json", "a.TF.JSON", "a.json", "tf.json", "a.tfvars.json"].map(
-      (file) => supportForFile(file)?.id,
-    );
-    expect(ids).toEqual(["terraform-json", "terraform-json", undefined, undefined, "terraform-values"]);
-  });
-
-  it.each<[string, Files, Record<string, string>]>([
-    ["no word of it", files({ output: { other: { value: 1 } } }), {}],
-    ["a reference", files({ output: { other: { value: "${var.region}" } } }), { region: "partial more.tf.json" }],
-    // The name of a resource means nothing outside of its module. Those of inputs and outputs do.
-    [
-      "a resource of another module",
-      files({ resource: { aws_vpc: { main: {} } } }, "net/more.tf.json"),
-      { "net main": "partial net/more.tf.json" },
-    ],
-    [
-      "a call from another module",
-      files(
-        { module: { net: { source: "../net", zone: 1 } }, output: { b: { value: "${module.net.id}" } } },
-        "app/a.tf.json",
-      ),
-      { zone: "partial app/a.tf.json", id: "partial app/a.tf.json" },
-    ],
-    [
-      "a letter behind an escape",
-      { ...files({}), "more.tf.json": '{ "output": { "a": { "value": "${var.\\u0072egion}" } } }' },
-      {
-        region: "partial more.tf.json",
-        main: "partial more.tf.json",
-        zone: "partial more.tf.json",
-        id: "partial more.tf.json",
-      },
-    ],
-  ])("leaves a list open for a word in them: %s", async (_form, project, expected) => {
-    const kinds = { region: "variable", main: "resource", "net main": "resource", zone: "variable", id: "output" };
-    await withProject(project, async (root) => {
+  it.each<[string, string[], string[]]>([
+    ["more.tf.json", ["more.tf.json"], ["more.tf.json"]],
+    ["net/other.tf.json", [], ["net/other.tf.json"]],
+    ["elsewhere/other.tf.json", [], []],
+    [".hidden.tf.json", [], []],
+  ])("checks JSON names only beside the declaration or a written use: %s", async (file, rootNames, childNames) => {
+    await withProject(files({ output: { other: { value: 1 } } }, file), async (root) => {
       const index = await buildProjectIndex(root);
-      for (const [name, kind] of Object.entries(kinds)) {
-        // Today's rules ask nobody about a resource or an output.
-        const hasDoubt = kind === "variable" || byEngine("a word in Terraform in JSON", false, true);
-        const wanted = hasDoubt ? (expected[name] ?? "complete") : "complete";
-        const file = name === "region" || name === "main" ? "main.tf" : "net/main.tf";
-        expect(await coverageOf(index, root, file, name.split(" ").at(-1)!), name).toBe(wanted);
+      expect([...index.byFile.values()].map(({ file }) => normalizePath(path.relative(root, file))).sort()).toEqual([
+        "main.tf",
+        "net/main.tf",
+      ]);
+      expect(await coverageOf(index, root, "main.tf", "region")).toBe("complete");
+      expect(await coverageOf(index, root, "net/main.tf", "zone")).toBe("complete");
+      for (const [location, name, names] of [
+        ["main.tf", "region", rootNames],
+        ["net/main.tf", "zone", childNames],
+      ] as const) {
+        const rename = await preview(root, name, "variable", location);
+        expect(rename.safe).toBe(!names.length);
+        expect(rename.unsafeSites.flatMap((site) => site.uncheckedFiles ?? [])).toEqual(names);
       }
     });
   });
 
-  it("refuses a new name that stands in one of the same module", async () => {
-    const json = { variable: { zone: {}, place: {} } };
-    await withProject({ ...files(json), "net/other.tf.json": '{ "variable": { "size": {} } }' }, async (root) => {
-      const unchecked = async (newName: string) => {
-        const { safe, unsafeSites } = await preview(root, "region", "variable", "main.tf", {}, newName);
-        expect(safe).toBe(!unsafeSites.length);
-        return unsafeSites.flatMap((site) => site.uncheckedFiles ?? []);
-      };
-      expect(await unchecked("zone")).toEqual(["more.tf.json"]);
-      expect(await unchecked("size")).toEqual([]);
-      expect(await unchecked("fresh_name")).toEqual([]);
-    });
+  it("still resolves a JavaScript import of the JSON file", async () => {
+    await withProject(
+      {
+        ...files({ locals: { site: "west" } }),
+        "entry.ts": 'import data from "./more.tf.json";\nexport const site = data.locals.site;\n',
+      },
+      async (root) => {
+        const index = await buildProjectIndex(root);
+        const file = normalizePath(path.join(root, "entry.ts"));
+        const answer = await goToDefinition(index, { file, line: 2, column: 21 });
+        expect(answer).toMatchObject({
+          status: "ok",
+          definition: { file: normalizePath(path.join(root, "more.tf.json")), localName: "default" },
+        });
+      },
+    );
   });
 
   it("refuses a rename beside a file of the module that Git ignores", async () => {
     for (const file of ["override.tf.json", "override.tf"]) {
-      await withProject({ ...files({}), ".gitignore": "override.tf*\n", [file]: "{}" }, async (root) => {
-        runGit(root, ["init", "-q"]);
-        const { safe, unsafeSites } = await preview(root, "region", "variable");
-        expect(safe).toBe(false);
-        expect(unsafeSites.flatMap((site) => site.uncheckedFiles ?? [])).toEqual([file]);
-        const there = await preview(root, "zone", "variable", "net/main.tf");
-        expect(there.safe).toBe(true);
-      });
+      await withProject(
+        { "main.tf": MAIN, "net/main.tf": NET, ".gitignore": "override.tf*\n", [file]: "{}" },
+        async (root) => {
+          runGit(root, ["init", "-q"]);
+          const { safe, unsafeSites } = await preview(root, "region", "variable");
+          expect(safe).toBe(false);
+          expect(unsafeSites.flatMap((site) => site.uncheckedFiles ?? [])).toEqual([file]);
+          const there = await preview(root, "zone", "variable", "net/main.tf");
+          const besideUse = file === "override.tf.json";
+          expect(there.safe).toBe(!besideUse);
+          expect(there.unsafeSites.flatMap((site) => site.uncheckedFiles ?? [])).toEqual(besideUse ? [file] : []);
+        },
+      );
     }
+  });
+});
+
+describe("Terraform module source updates", () => {
+  it.skipIf(!PREFERS_RUST).each(["memory", "disk"] as const)(
+    "redirects output references and renames after adding, removing and restoring an override (%s)",
+    async (cache) => {
+      const child = 'output "endpoint" { value = 1 }\n';
+      const main = 'module "net" { source = "./first" }\noutput "show" { value = module.net.endpoint }\n';
+      const override = 'module "net" { source = "./second" }\n';
+      const files = { "main.tf": main, "first/main.tf": child, "second/main.tf": child };
+      await withProject(files, async (root) => {
+        const probe: ProbeSites = {
+          uses: [{ file: "main.tf", line: 2, token: "endpoint" }],
+          declarations: ["first/main.tf", "second/main.tf"].map((file) => ({ file, line: 1, token: "endpoint" })),
+          rename: true,
+          detail: true,
+        };
+        const open = () => createAgentSession({ root, buildOptions: { cache }, freshness: { policy: "check" } });
+        const held = open();
+        const file = path.join(root, "override.tf");
+        await held.loadProject();
+        for (const redirect of [true, false, true]) {
+          if (redirect) await fsp.writeFile(file, override);
+          else await fsp.rm(file);
+          held.markChanged?.();
+          expect((await held.checkFreshness?.())?.state).toBe("stale");
+          held.invalidate?.();
+          const cold = await probeAnswers(root, await coldSnapshot(root), probe);
+          expect(cold.gotos).toEqual([`${redirect ? "second" : "first"}/main.tf:1:9`]);
+          expect(
+            cold.renames.map((rename) => (typeof rename === "string" ? rename : [rename.safe, rename.sites.length])),
+          ).toEqual(
+            redirect
+              ? [
+                  [true, 1],
+                  [true, 2],
+                ]
+              : [
+                  [true, 2],
+                  [true, 1],
+                ],
+          );
+          expect(await probeAnswers(root, await held.loadProject(), probe)).toEqual(cold);
+          if (cache === "disk") {
+            closeDiskCacheDatabase(root, { cache });
+            clearMemoryCache();
+            expect(await probeAnswers(root, await open().loadProject(), probe)).toEqual(cold);
+          }
+        }
+        if (cache === "disk") closeDiskCacheDatabase(root, { cache });
+      });
+    },
+  );
+
+  it("ignores hidden overrides and editor backups in discovery and rename safety", async () => {
+    const main = 'module "net" { source = "./net" }\noutput "show" { value = module.net.id }\n';
+    const bad = 'module "net" { source = "./missing" }\n';
+    const files = {
+      "main.tf": main,
+      "net/main.tf": 'output "id" { value = 1 }\n',
+      ".dev_override.tf": bad,
+      "#override.tf#": bad,
+      "override.tf~": bad,
+    };
+    await withProject(files, async (root) => {
+      const index = await buildProjectIndex(root);
+      expect([...index.byFile.values()].map(({ file }) => normalizePath(path.relative(root, file))).sort()).toEqual([
+        "main.tf",
+        "net/main.tf",
+      ]);
+      const rename = await preview(root, "id", "output", "net/main.tf");
+      expect(rename.safe).toBe(true);
+      expect(rename.edits.map(({ file }) => file).sort()).toEqual(["main.tf", "net/main.tf"]);
+    });
   });
 });

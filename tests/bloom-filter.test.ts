@@ -3,7 +3,7 @@ import {
   BloomFilter,
   buildBloomFilterFromSource,
   BloomFilterCache,
-  UNICODE_ESCAPE_BLOOM_TOKEN,
+  JAVA_UNICODE_ESCAPE_BLOOM_TOKEN,
   bloomFilterMayContainName,
   isBloomIdentifierToken,
 } from "../src/util/bloom-filter.js";
@@ -195,11 +195,11 @@ describe("buildBloomFilterFromSource", () => {
 
   test("adds the Unicode escape marker only for Java sources containing an escape", () => {
     const escaped = "class \\u0043lassName {}";
-    expect(buildBloomFilterFromSource(escaped, JAVA_SUPPORT).mightContain(UNICODE_ESCAPE_BLOOM_TOKEN)).toBe(true);
+    expect(buildBloomFilterFromSource(escaped, JAVA_SUPPORT).mightContain(JAVA_UNICODE_ESCAPE_BLOOM_TOKEN)).toBe(true);
     expect(
-      buildBloomFilterFromSource("class ClassName {}", JAVA_SUPPORT).mightContain(UNICODE_ESCAPE_BLOOM_TOKEN),
+      buildBloomFilterFromSource("class ClassName {}", JAVA_SUPPORT).mightContain(JAVA_UNICODE_ESCAPE_BLOOM_TOKEN),
     ).toBe(false);
-    expect(buildBloomFilterFromSource(escaped, JS_SUPPORT).mightContain(UNICODE_ESCAPE_BLOOM_TOKEN)).toBe(false);
+    expect(buildBloomFilterFromSource(escaped, JS_SUPPORT).mightContain(JAVA_UNICODE_ESCAPE_BLOOM_TOKEN)).toBe(false);
   });
 
   test("matches C# verbatim identifiers", () => {
@@ -444,11 +444,11 @@ describe("bloomFilterMayContainName", () => {
   test("reads the Java escape marker only in a language that records it", () => {
     // A filter sized for its identifiers answers a probe for any other token by chance, about 1% of the time.
     const chance = kotlinFilter();
-    chance.add(UNICODE_ESCAPE_BLOOM_TOKEN);
+    chance.add(JAVA_UNICODE_ESCAPE_BLOOM_TOKEN);
     expect(bloomFilterMayContainName(chance, KOTLIN_SUPPORT, ["writeEnv"])).toBe(false);
     // Java marks a source with an escape: \u0067reet can spell greet, so the file may hold it.
     const escaped = buildBloomFilterFromSource("class A { int \\u0067reet; }", JAVA_SUPPORT);
-    expect(escaped.mightContain(UNICODE_ESCAPE_BLOOM_TOKEN)).toBe(true);
+    expect(escaped.mightContain(JAVA_UNICODE_ESCAPE_BLOOM_TOKEN)).toBe(true);
     expect(bloomFilterMayContainName(escaped, JAVA_SUPPORT, ["greet"])).toBe(true);
     // A file of an unknown language may hold either marker.
     expect(bloomFilterMayContainName(chance, undefined, ["writeEnv"])).toBe(true);

@@ -5,7 +5,6 @@ file env/production.tfvars.json language=terraform-values identifiers=0 declarat
 file live/bucket/terragrunt.hcl language=terraform-values identifiers=0 declarations=0 syntax=available
 file main.tf language=terraform identifiers=13 declarations=3 syntax=available
 file modules/bucket/main.tf language=terraform identifiers=9 declarations=3 syntax=available
-file modules/bucket/outputs.tf.json language=terraform-json identifiers=0 declarations=0 syntax=available
 file terraform.tfvars language=terraform-values identifiers=0 declarations=0 syntax=available
 goto main.tf:10:3 "source" -> not_found "No name to resolve at position"
 goto main.tf:11:15 "var" -> not_found "No name to resolve at position"
@@ -29,7 +28,7 @@ goto modules/bucket/main.tf:2:3 "type" -> not_found "No name to resolve at posit
 goto modules/bucket/main.tf:5:1 "variable" -> not_found "No name to resolve at position"
 goto modules/bucket/main.tf:6:3 "default" -> not_found "No name to resolve at position"
 goto modules/bucket/main.tf:9:1 "resource" -> not_found "No name to resolve at position"
-project tests/samples/terraform-values files=6 goto=22 declarations=6 referenceTargets=6
+project tests/samples/terraform-values files=5 goto=22 declarations=6 referenceTargets=6
 ref main.tf:1:11-1:17 variable "region" -> main.tf:11:32-11:38 order=1
 ref main.tf:1:11-1:17 variable "region" -> main.tf:1:11-1:17 order=0
 ref main.tf:5:11-5:16 variable "owner" -> main.tf:11:19-11:24 order=1
@@ -45,4 +44,4 @@ refs main.tf:5:11-5:16 variable "owner" -> ok main.tf:5:11-5:16 variable "owner"
 refs main.tf:9:9-9:15 module "bucket" -> ok main.tf:9:9-9:15 module "bucket" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/bucket/main.tf:1:11-1:15 variable "name" -> ok modules/bucket/main.tf:1:11-1:15 variable "name" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/bucket/main.tf:5:11-5:25 variable "retention_days" -> ok modules/bucket/main.tf:5:11-5:25 variable "retention_days" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=["live/bucket/terragrunt.hcl"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs modules/bucket/main.tf:9:27-9:31 resource "this" -> ok modules/bucket/main.tf:9:27-9:31 resource "this" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["modules/bucket/outputs.tf.json"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs modules/bucket/main.tf:9:27-9:31 resource "this" -> ok modules/bucket/main.tf:9:27-9:31 resource "this" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

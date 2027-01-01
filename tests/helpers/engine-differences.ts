@@ -2267,17 +2267,6 @@ export const ENGINE_DIFFERENCES = table({
       calls: [],
     },
   },
-  "a word in Terraform in JSON": {
-    why: "Nobody reads `.tf.json`. A word in it can name anything of its module, not only an input variable.",
-    files: {
-      "main.tf": "locals {\n  size = 1\n}\n",
-      "more.tf.json": '{ "output": { "all": { "value": "${local.size}" } } }\n',
-    },
-    uses: [],
-    declarations: [{ file: "main.tf", line: 2, token: "size" }],
-    typescript: { gotos: [], kinds: [], references: ["complete main.tf:2:3"], safe: [true], calls: [] },
-    rust: { gotos: [], kinds: [], references: ["partial main.tf:2:3"], safe: [false], calls: [] },
-  },
 });
 
 export type EngineDifference = keyof typeof ENGINE_DIFFERENCES;

@@ -442,6 +442,7 @@ fn a_directory_supplies_only_files_of_the_importers_family() {
         ("net/dev.tfvars", values),
         ("net/client.py", "def Endpoint(): pass\n"),
         ("net/client.rb", "def Endpoint; end\n"),
+        ("net/schema.sql", "CREATE TABLE endpoint (id integer);\n"),
         ("net/client.cpp", "void Endpoint() {}\n"),
         ("net/client.zig", "pub fn Endpoint() void {}\n"),
     ]).now();

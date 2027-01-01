@@ -13,7 +13,6 @@ export const GRAPH_ONLY_LANGUAGE_IDS = new Set([
   "adoc",
   "dotnet-markup",
   "terraform-values",
-  "terraform-json",
 ]);
 
 const GRAPH_ONLY_ALIAS_LANGUAGE_IDS = new Set(["mdx", "astro"]);

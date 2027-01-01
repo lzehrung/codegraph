@@ -1,1 +1,0 @@
-Terraform files in JSON join the index as text that nobody reads, so earlier file sets and coverage must be rebuilt.

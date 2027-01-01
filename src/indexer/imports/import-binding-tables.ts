@@ -702,7 +702,6 @@ export const IMPORT_BINDING_ROWS: Record<string, ImportBindingRow> = {
   go: { omittedReason: RUST_ENGINE },
   "dotnet-markup": { omittedReason: "Razor and XAML document format; nothing parses the C# in it." },
   "terraform-values": { omittedReason: "Terraform variable values; nothing parses them." },
-  "terraform-json": { omittedReason: "Terraform in JSON; nothing parses it." },
   hbs: { omittedReason: "Handlebars document format; embedded scripts parse as their own language." },
   html: {
     statementOmittedReason: "Document imports come from graph specifiers, not statement overrides.",

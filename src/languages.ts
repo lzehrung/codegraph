@@ -6,6 +6,7 @@ import { maskJsLikeCommentsAndStrings } from "./util/comments.js";
 import "./languages/all.js";
 import { compareStrings } from "./util/strings.js";
 import { mappedLanguageIdForFile } from "./languages/extension-mapping.js";
+import { isTerraformIgnoredBasename } from "./languages/terraform/files.js";
 
 export type IdentifierNodeType = string;
 
@@ -58,7 +59,6 @@ export type LanguageSupport = {
   referenceRange?: LanguageDefinition["referenceRange"];
   bloomProbeName?: (name: string) => string;
   unreadScriptFamily?: string;
-  unreadScriptReaches?: LanguageDefinition["unreadScriptReaches"];
   unreadScriptSharesNames?: true;
   isTextHidden?: true;
   rustEngineManifests?: LanguageDefinition["rustEngineManifests"];
@@ -111,7 +111,6 @@ function adaptDefinition(def: LanguageDefinition): LanguageSupport {
     ...(def.referenceRange ? { referenceRange: def.referenceRange } : {}),
     ...(def.bloomProbeName ? { bloomProbeName: def.bloomProbeName } : {}),
     ...(def.unreadScriptFamily ? { unreadScriptFamily: def.unreadScriptFamily } : {}),
-    ...(def.unreadScriptReaches ? { unreadScriptReaches: def.unreadScriptReaches } : {}),
     ...(def.unreadScriptSharesNames ? { unreadScriptSharesNames: true } : {}),
     ...(def.isTextHidden ? { isTextHidden: def.isTextHidden } : {}),
     get rustEngineManifests() {
@@ -218,6 +217,7 @@ export function supportForFileWithoutHeaderSample(
   const mapped = mappedSupportForFile(filename, extensionMap);
   if (mapped) return mapped;
   const ext = path.extname(filename).toLowerCase();
+  if (ext === ".tf" && isTerraformIgnoredBasename(path.basename(filename))) return undefined;
   return LANGUAGE_SUPPORTS.find((s) => s.matchExts.includes(ext)) ?? supportForLongEnding(filename);
 }
 
