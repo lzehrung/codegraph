@@ -498,17 +498,33 @@ function collectReference(variable: SyntaxNodeLike, facts: TerraformFileFacts): 
     facts.moduleObjectUses.push({ module: moduleName.text, range: toRange(moduleName), selection });
     return;
   }
-  if (root === "data") {
+  // `resource.aws_vpc.main` is the long form of `aws_vpc.main`.
+  if (root === "data" || root === "resource") {
     const type = firstAttribute(steps);
     const name = firstAttribute(steps, 1);
-    if (type && name && !isCheckScopedData(variable, type.text, name.text)) {
-      push(name, { kind: "data", type: type.text, name: name.text });
+    if (type && name && !(root === "data" && isCheckScopedData(variable, type.text, name.text))) {
+      push(name, { kind: root, type: type.text, name: name.text });
     }
     return;
   }
   if (BUILT_IN_ROOTS.has(root)) return;
   const name = firstAttribute(steps);
   if (name) push(name, { kind: "resource", type: root, name: name.text });
+}
+
+/** `depends_on = ["aws_vpc.main"]`: Terraform still accepts the addresses in quotes that 0.11 asked for. */
+function collectQuotedDependency(literal: SyntaxNodeLike, facts: TerraformFileFacts): void {
+  const text = literalStringText(literal);
+  const address = /^(?:(data|resource)\.)?([^.[]+)\.([^.[]+)$/u.exec(text?.text ?? "");
+  if (!text || !address || !isBlockMetaArgument(literal, ["depends_on"], DEPENDS_ON_BLOCKS)) return;
+  const [, prefix, type = "", name = ""] = address;
+  const { start, end } = toRange(text);
+  const shift = text.text.length - name.length;
+  const nameStart = { line: start.line, column: start.column + shift, index: (start.index ?? 0) + shift };
+  const kind = prefix === "data" ? "data" : "resource";
+  const target: TerraformReferenceTarget =
+    !prefix && type === "module" ? { kind: "module", name } : { kind, type, name };
+  facts.references.push({ range: { start: nameStart, end }, target });
 }
 
 /** Extracts declarations and reference sites from one parsed Terraform file. */
@@ -522,6 +538,7 @@ export function extractTerraformFacts(root: SyntaxNodeLike): TerraformFileFacts 
       collectReference(node, facts);
       continue;
     }
+    if (node.type === "string_lit") collectQuotedDependency(node, facts);
     for (const child of node.namedChildren.filter(isSyntaxNode)) stack.push(child);
   }
   facts.references.sort((left, right) => (left.range.start.index ?? 0) - (right.range.start.index ?? 0));

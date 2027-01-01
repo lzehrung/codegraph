@@ -108,5 +108,35 @@
     "cause": "answer changed",
     "digest": "d69c3cf1f918215e9e31a8821dd18fe1ce07ae5eeb10b09e80e4cdc9720f65ff",
     "reason": "One use of ByteString is certain now, so its file is no longer listed as a place where uses can be missing."
+  },
+  {
+    "oldVersion": "3.18.1",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference coverage complete -> partial",
+    "digest": "5ba69983ed946204d27a2e6c7395227d5435d20ce2bbbf6b5cfb175bdc042266",
+    "reason": "A use is missing from these lists: `private_constant :X` names the constant, or a pattern or a block binds the variable a second time. 3.18.1 called them complete."
+  },
+  {
+    "oldVersion": "3.18.1",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "answer changed",
+    "digest": "e39d9bde1d954004cc9b2cce6af34a99d1b277f686b98bab99b572038602c348",
+    "reason": "These lists were partial because of code that the parser cannot read. A missing use such as `private_constant :X` is a second reason now; the places are the same."
+  },
+  {
+    "oldVersion": "3.18.1",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "rename",
+    "cause": "answer changed",
+    "digest": "4bf2816a5daf66ba39f1080f6ebc82c7244fa163756b7688e87ff3d85d12aa39",
+    "reason": "The edits are the same, but the rename is no longer safe: the project loads the class by the name of its file, or a place such as `private_constant :X` keeps the old name."
   }
 ]
