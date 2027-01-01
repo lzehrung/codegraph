@@ -151,20 +151,39 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
     });
     return entries.filter((entry) => entry !== undefined);
   };
-  const manifests = (
-    await Promise.all([
-      readGoManifests(directoriesOf(root, listed, "go-module"), readFound),
-      readNodeManifests(root, listed, readFound, workspace),
-      readPythonManifests(directoriesOf(root, listed, "python-project"), readFound),
-      readCargoManifests(directoriesOf(root, listed, "cargo"), async (files) => {
-        const observed = await observeFiles(root, files);
-        for (const [file, seen] of observed) inputs.set(file, seen);
-        return readFound(files.filter((file) => observed.get(file) === "file"));
-      }),
-      readCsharpManifests(root, filesOf(listed, "csharp-project"), opts?.languageExtensions, readFound),
-      readBuildDirectories(root, listed, inputs),
-    ])
-  ).flat();
+  const groups = filesByManifestKind(listed);
+  const pending: Promise<EngineManifest[]>[] = [];
+  for (const kind of ["go-module", "node-package", "python-project", "cargo", "csharp-project", "jvm"] as const) {
+    const files = groups.get(kind);
+    if (!files) continue;
+    switch (kind) {
+      case "go-module":
+        pending.push(readGoManifests(directoriesAround(root, files), readFound));
+        break;
+      case "node-package":
+        pending.push(readNodeManifests(root, directoriesAround(root, files), readFound, workspace));
+        break;
+      case "python-project":
+        pending.push(readPythonManifests(directoriesAround(root, files), readFound));
+        break;
+      case "cargo":
+        pending.push(
+          readCargoManifests(directoriesAround(root, files), async (paths) => {
+            const observed = await observeFiles(root, paths);
+            for (const [file, seen] of observed) inputs.set(file, seen);
+            return readFound(paths.filter((file) => observed.get(file) === "file"));
+          }),
+        );
+        break;
+      case "csharp-project":
+        pending.push(readCsharpManifests(root, files, opts?.languageExtensions, readFound));
+        break;
+      case "jvm":
+        pending.push(readBuildDirectories(root, files, inputs));
+        break;
+    }
+  }
+  const manifests = (await Promise.all(pending)).flat();
   clock("engine-manifests");
   const update = origin.update(
     listed.map(({ file, language, signature }) => {
@@ -367,13 +386,24 @@ export function readsManifests(language: string | undefined, manifests: Manifest
   return !!language && getLanguageById(language)?.rustEngineManifests === manifests;
 }
 
-/** The directories of the files in some languages and those around them, up to the project root. */
-function directoriesOf(root: string, listed: readonly ListedFile[], manifests: ManifestKind): Set<string> {
-  return directoriesAround(root, filesOf(listed, manifests));
-}
-
-function filesOf(listed: readonly ListedFile[], manifests: ManifestKind): string[] {
-  return listed.filter(({ language }) => readsManifests(language, manifests)).map(({ file }) => file);
+/** Group files once; a language only asks for manifests it knows how to use. */
+function filesByManifestKind(listed: readonly ListedFile[]): Map<ManifestKind | "jvm", string[]> {
+  const byLanguage = new Map<string, ManifestKind | "jvm">();
+  const groups = new Map<ManifestKind | "jvm", string[]>();
+  for (const { file, language } of listed) {
+    if (!language) continue;
+    let kind = byLanguage.get(language);
+    if (!kind) {
+      const manifest = getLanguageById(language)?.rustEngineManifests;
+      kind = dependencyFamilyOfLanguage(language) === "jvm" ? "jvm" : (manifest ?? "none");
+      byLanguage.set(language, kind);
+    }
+    if (kind === "none") continue;
+    const group = groups.get(kind);
+    if (group) group.push(file);
+    else groups.set(kind, [file]);
+  }
+  return groups;
 }
 
 /** Reads the manifests among some paths. */
@@ -382,14 +412,10 @@ type ReadManifests = (files: string[]) => Promise<EngineManifest[]>;
 /** Build files mark directory boundaries; their contents do not affect name lookup. */
 async function readBuildDirectories(
   root: string,
-  listed: readonly ListedFile[],
+  files: readonly string[],
   inputs: Map<string, Observation>,
 ): Promise<EngineManifest[]> {
-  const directories = directoriesAround(
-    root,
-    listed.filter(({ language }) => language && dependencyFamilyOfLanguage(language) === "jvm").map(({ file }) => file),
-  );
-  if (!directories.size) return [];
+  const directories = directoriesAround(root, files);
   const wanted = [...directories].flatMap((dir) =>
     JVM_PACKAGE_MANIFEST_NAMES.map((name) => path.posix.join(dir, name)),
   );
@@ -410,12 +436,10 @@ const COMPILER_CONFIG = "tsconfig.json";
  */
 async function readNodeManifests(
   root: string,
-  listed: readonly ListedFile[],
+  directories: ReadonlySet<string>,
   read: ReadManifests,
   workspace: WorkspaceConfig | undefined,
 ): Promise<EngineManifest[]> {
-  const directories = directoriesOf(root, listed, "node-package");
-  if (!directories.size) return [];
   const [packages, nearest] = await Promise.all([
     read(Array.from(directories, (directory) => `${directory}/package.json`)),
     read(Array.from(directories, (directory) => `${directory}/${COMPILER_CONFIG}`)),
