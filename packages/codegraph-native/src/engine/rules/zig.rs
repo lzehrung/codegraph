@@ -1,5 +1,5 @@
 //! Zig uses one room for types and values. Labels live only on the block they name.
-use super::{At, Rules};
+use super::{At, MemberEdges, Rules};
 use crate::engine::answers::{Doubt, DoubtKind};
 use crate::engine::facts::{zig, Kind};
 use crate::engine::resolve::Reason;
@@ -8,15 +8,21 @@ pub(super) static RULES: Rules = Rules {
     lower: zig::lower,
     kinds: &[
         (Kind::NO_NAME, &["builtin_type", "integer", "float", "boolean", "character", "multiline_string"]),
-        (Kind::STRING, &["string", "multiline_string"]),
+        // A quoted identifier is one token, not a string plus a second name inside it.
+        (Kind::STRING, &["identifier"]),
         (Kind::OF_PARENT, &["identifier"]),
     ],
+    quoted: |node, _| (node.kind() == "identifier").then(|| node.byte_range()),
     normal: Some(|name| {
         if let Some(bare) = name.strip_prefix("@\"").and_then(|s| s.strip_suffix('"')) {
             return bare.to_owned().into();
         }
         name
     }),
+    import_target: |resolver, _, from| resolver.zig_import(from),
+    loaded: |resolver, at, import| resolver.zig_loaded(at, import),
+    has: |resolver, ask, of| resolver.zig_has(ask, of),
+    member_edges: MemberEdges::Accesses,
     reach: &[(At::Bare, &[])],
     // Reflection and computed names may use a declaration without spelling it here.
     unlisted: Some(|generation, target| {

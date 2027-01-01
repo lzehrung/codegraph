@@ -27,6 +27,53 @@ async function check(lines: string[], uses: Site[], other: Record<string, string
   return result.gotos;
 }
 
+it("follows file imports and public aliases without leaking private or missing members", async () => {
+  const gotos = await check(
+    [
+      'const lib = @import("sub/bridge.zig");',
+      "const Alias = lib.Row;",
+      'const fake = @import("missing.zig");',
+      "fn go() void {",
+      "    _ = Alias.new();",
+      "    _ = Alias.secret();",
+      "    _ = lib.helper;",
+      "    _ = fake.Row;",
+      '    _ = lib.@"x-y";',
+      "}",
+    ],
+    [
+      at(1, "bridge"),
+      at(2, "Row"),
+      at(5, "Alias"),
+      at(5, "new"),
+      at(6, "secret"),
+      at(7, "helper"),
+      at(8, "Row"),
+      at(9, "x-y"),
+    ],
+    {
+      "sub/bridge.zig": `pub const Row = @import("../row.zig").Item;
+const helper = 0;
+pub const @"x-y" = 1;`,
+      "row.zig": `pub const Item = struct {
+    pub fn new() Item { return .{}; }
+    fn secret() void {}
+};`,
+      "decoy.zig": "pub const Row = struct { pub fn new() void {} };",
+    },
+  );
+  expect(gotos).toEqual([
+    "sub/bridge.zig:1:1",
+    "sub/bridge.zig:1:11",
+    "main.zig:2:7",
+    "row.zig:2:12",
+    "not_found",
+    "not_found",
+    "not_found",
+    "sub/bridge.zig:3:11",
+  ]);
+});
+
 it("reads tuple entries as types, not declarations covering their whole expression", async () => {
   const gotos = await check(
     [

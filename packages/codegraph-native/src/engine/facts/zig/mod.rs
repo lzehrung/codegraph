@@ -66,6 +66,13 @@ impl<'s> Lowering<'s> for Zig<'_, 's> {
             "builtin_identifier" => {
                 self.b.add_use(node, Place::Excluded(Exclusion::Description), Usage::Read);
             }
+            "builtin_function" => return self.builtin(node),
+            "using_namespace_declaration" => {
+                // Even a private opening can supply names whose owner we cannot prove.
+                let scope = self.b.scope();
+                self.b.facts.scopes[scope].opening = Some(Opening::Unsaid);
+                self.children(node);
+            }
             "variable_declaration" => self.variables(node),
             "function_declaration" | "test_declaration" | "function_signature" => self.function(node),
             "parameter" | "container_field" => self.typed(node),
@@ -100,6 +107,28 @@ impl Zig<'_, '_> {
         self.b.name_term(word, place, usage)
     }
 
+    fn builtin(&mut self, node: Node) -> TermId {
+        let mut args = parts(node);
+        let Some(word) = args.next() else { return Builder::unknown() };
+        self.node(word);
+        let Some(args) = args.next() else { return Builder::unknown() };
+        let address = || {
+            if self.b.text(word) != "@import" || args.named_child_count() != 1 {
+                return None;
+            }
+            let string = first_part(args).filter(|arg| arg.kind() == "string" && arg.named_child_count() == 1)?;
+            first_part(string).filter(|s| s.kind() == "string_content")
+        };
+        if let Some(path) = address() {
+            let import = Import::new(self.b.text(path).into(), ImportKind::Effect, self.b.scope());
+            let id = self.b.import(import);
+            self.b.add_use(path, Place::Address(Some(id)), Usage::Read);
+            return self.b.term(Term::Loaded(id));
+        }
+        self.node(args);
+        Builder::unknown()
+    }
+
     fn item(&mut self, node: Node, word: Node, kind: DeclKind) -> DeclId {
         let public = node.child(0).is_some_and(|c| c.kind() == "pub");
         let mut flags = if public { Flags::EXPORTED } else { Flags::default() };
@@ -110,6 +139,9 @@ impl Zig<'_, '_> {
         let id = self.b.declare(word, kind, flags);
         if member {
             self.b.bind(id);
+        } else if public && self.b.scope() == Builder::module_scope() {
+            let name = Some(self.b.facts.decls[id].name);
+            self.b.facts.exports.push(Export { name, target: ExportTarget::Own(id), type_only: false, is_kept: false });
         }
         id
     }
@@ -154,7 +186,10 @@ impl Zig<'_, '_> {
                     self.container(part, owner);
                 }
                 _ if part.is_named() => {
-                    self.node(part);
+                    let value = self.node(part);
+                    if let Some(id) = owner.filter(|_| !left && !mixed) {
+                        self.b.facts.decls[id].typing = Typing::Value(value);
+                    }
                 }
                 _ => {}
             }
