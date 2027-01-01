@@ -363,7 +363,7 @@ const isOwned = (listed: ListedFile): listed is OwnedFile => listed.language !==
 type ManifestKind = NonNullable<LanguageDefinition["rustEngineManifests"]>;
 
 /** Whether the imports of a language follow these manifests. */
-export function readsManifests(language: string | undefined, manifests: ManifestKind): boolean {
+export function readsManifests(language: string | undefined, manifests: ManifestKind | undefined): boolean {
   return !!language && getLanguageById(language)?.rustEngineManifests === manifests;
 }
 
@@ -451,14 +451,17 @@ class Redirects {
     listed: readonly ListedFile[],
     private readonly options: GraphBuildOptions,
   ) {
-    const importers = listed.filter(({ language }) => readsManifests(language, "node-package")).filter(isOwned);
+    // A language on trial says nothing about manifests, and the options can hold for it.
+    const isFollowed = ({ language }: ListedFile): boolean =>
+      readsManifests(language, "node-package") || readsManifests(language, undefined);
+    const importers = listed.filter(isFollowed).filter(isOwned);
     this.languages = new Map(importers.map(({ file, language }) => [file, language]));
     this.listed = new Set(listed.map(({ file }) => fileIdentityKey(file)));
   }
 
   /** Looks for what this state does not find and none before it has asked for. */
   async follow(generation: EngineGeneration): Promise<void> {
-    const wanted: { directory: string; specifier: string; file: string; language: string }[] = [];
+    const wanted: { directory: string; specifier: string; form: object; file: string; language: string }[] = [];
     const columns = generation.modules(generation.files(), ANGULAR_JS_GLOBAL);
     decodeModules(
       columns,
@@ -467,18 +470,18 @@ class Redirects {
         const language = this.languages.get(file);
         if (!language) return;
         const directory = path.posix.dirname(file);
-        for (const { to, raw } of edges) {
+        for (const { to, raw, includeForm } of edges) {
           const key = `${directory}\0${raw}`;
           if (to.type === "file" || /^[./]/.test(raw) || this.known.has(key)) continue;
           this.known.add(key);
-          wanted.push({ directory, specifier: raw, file, language });
+          wanted.push({ directory, specifier: raw, form: includeForm ? { includeForm } : {}, file, language });
         }
       },
     );
     const conditions = ["import", "require"] as const;
-    const found = await mapLimit(wanted, READ_CONCURRENCY, async ({ specifier, file, language }) => {
+    const found = await mapLimit(wanted, READ_CONCURRENCY, async ({ specifier, form, file, language }) => {
       const lookups = conditions.map((exportCondition) =>
-        resolveImportSpecifier(this.root, file, specifier, language, { ...this.options, exportCondition }),
+        resolveImportSpecifier(this.root, file, specifier, language, { ...this.options, ...form, exportCondition }),
       );
       return (await Promise.all(lookups)).map((target) => (typeof target === "string" ? normalizePath(target) : ""));
     });

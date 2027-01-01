@@ -1,0 +1,111 @@
+//! Which new names are safe, and what takes one together.
+
+use super::super::support::{listed_as, declared_in, Fixture};
+use super::names::text;
+use crate::engine::answers::rename_references;
+
+/// What gets the new name besides the declaration at the mark, its other declarations last, and whatever stands against it.
+fn renamed(files: &[(&str, &str)], path: &str, quote: &str, name: &str) -> String {
+    let now = Fixture::new(files).now();
+    let found = rename_references(&now, declared_in(&now, path, text(files, path), quote), name, 1);
+    let twin = |at: &crate::engine::answers::Declared| {
+        let (facts, decl) = (now.facts(at.file).unwrap(), at.get(&now).unwrap());
+        super::super::support::place(&now, at.file, decl.span.start, facts.text(decl.name))
+    };
+    let twins = found.twins.iter().map(|at| format!("+ {}", twin(at)));
+    listed_as(&now, &found).into_iter().chain(twins).collect::<Vec<_>>().join(", ")
+}
+
+const KIT: &str = "class Base { public: virtual ~Base(); virtual int fill(int by); int size; };
+class Box : public Base { public: Box(int by); ~Box(); int fill(int by) override; };
+int width(int by);
+";
+
+#[test]
+fn a_header_and_its_sources_change_together() {
+    let body = "#include \"kit.h\"\nint width(int by) { return by; }\nBox::Box(int by) { size = by; }\nBox::~Box() {}\nint Box::fill(int by) { return by; }\nint Base::fill(int by) { return width(by); }\n";
+    let main = "#include \"kit.h\"\nint use(Base& base) { Box box(1); return base.fill(2) + box.fill(3); }\n";
+    let files = [("kit.h", KIT), ("kit.cpp", body), ("main.cpp", main)];
+    assert_eq!(renamed(&files, "kit.h", "int |width", "height"), "kit.cpp:6:33 width, + kit.cpp:2:5 width");
+    let uses = "main.cpp:2:47 fill, main.cpp:2:61 fill";
+    assert_eq!(renamed(&files, "kit.h", "virtual int |fill", "pour"), format!("{uses}, + kit.cpp:6:11 fill, + kit.h:2:60 fill, + kit.cpp:5:10 fill"));
+    let class = "kit.cpp:3:1 Box, kit.cpp:4:1 Box, kit.cpp:4:7 Box, kit.cpp:5:5 Box, kit.h:2:49 Box, main.cpp:2:23 Box";
+    assert_eq!(renamed(&files, "kit.h", "class |Box", "Lid"), format!("{class}, + kit.cpp:3:6 Box, + kit.h:2:35 Box"));
+}
+
+#[test]
+fn what_others_need_by_its_name_keeps_it() {
+    let kit = "#include <exception>\nclass Error : public std::exception { public: const char *what() const; int code(); int begin(); };\nint begin(Error &error);\nnamespace kit { int size(); }\n";
+    let refuses = |quote: &str, kind: &str| {
+        let found = renamed(&[("kit.h", kit)], "kit.h", quote, "other");
+        assert!(found.contains(kind), "{quote}: {found}");
+    };
+    refuses("|what", "Framework");
+    refuses("|code", "Outside");
+    refuses("int |begin();", "Framework");
+    refuses("int |begin(Error", "Framework");
+    refuses("namespace |kit", "Linked");
+    assert_eq!(renamed(&[("kit.h", kit)], "kit.h", "|size", "other"), "");
+}
+
+#[test]
+fn a_name_that_something_has_already_is_taken() {
+    let kit = "#define LIMIT 4\n#define TWICE(by) (by + other)\nint size(void);\nint width(void);\n";
+    let main = "#include \"kit.h\"\nint use(int by) { int own = by; return own + size() + printf(\"\"); }\n";
+    let files = [("kit.h", kit), ("main.c", main)];
+    let refuses = |path: &str, quote: &str, name: &str, kind: &str| {
+        let found = renamed(&files, path, quote, name);
+        assert!(found.contains(kind), "{quote} to {name}: {found}");
+    };
+    refuses("kit.h", "int |size", "width", "Taken");
+    refuses("kit.h", "int |size", "LIMIT", "Captured");
+    refuses("kit.h", "int |size", "other", "Captured");
+    refuses("kit.h", "int |size", "printf", "Captured");
+    refuses("main.c", "int |own", "by", "Captured");
+    assert_eq!(renamed(&files, "main.c", "int |own", "mine"), "main.c:2:40 own");
+}
+
+#[test]
+fn a_macro_that_looks_at_the_name_keeps_it() {
+    let kit = "#define KIT_NAME(x) #x
+#define KIT_LONG(x) KIT_NAME(x)
+#define KIT_MAKE(x) int get_##x(void)
+#define KIT_PASS(x) (x)
+#define KIT_END(x) x##_end
+";
+    let main = "#include \"kit.h\"
+static int size, width, high, deep, low_end;
+int use(void) { KIT_NAME(size); KIT_LONG(1 + width); KIT_PASS(high); return KIT_END(low); }
+KIT_MAKE(deep);
+";
+    let files = [("kit.h", kit), ("main.c", main)];
+    let kept = |quote: &str| {
+        let found = renamed(&files, "main.c", quote, "other");
+        assert!(["Generated", "OpenUse"].iter().any(|kind| found.contains(kind)), "{quote}: {found}");
+    };
+    ["static int |size", ", |width", ", |deep", ", |low_end"].into_iter().for_each(kept);
+    assert_eq!(renamed(&files, "main.c", ", |high", "other"), "main.c:3:63 high");
+}
+
+#[test]
+fn a_call_in_a_template_can_mean_another_function_later() {
+    let main = "int show(long by);
+namespace kit { struct Row {}; int show(Row row); int deep(Row row); }
+template <class T> int all(T by) { return show(by) + wide(by); }
+int wide(long by);
+";
+    let found = renamed(&[("main.cpp", main)], "main.cpp", "int |show(long", "other");
+    assert!(found.contains("Alike"), "{found}");
+    assert_eq!(renamed(&[("main.cpp", main)], "main.cpp", "|deep", "other"), "");
+}
+
+#[test]
+fn a_member_of_one_of_several_templates_keeps_its_name() {
+    let kit = "template <class T> struct Box { typedef T held; }; template <class T> struct Box<const T> { typedef T held; };
+template <class T> struct Row { typedef T held; }; template <class T> typename Box<T>::held open(T by);
+";
+    let files = [("kit.h", kit)];
+    assert!(renamed(&files, "kit.h", "struct Box { typedef T |held", "other").contains("Linked"));
+    assert!(renamed(&files, "kit.h", "Box<const T> { typedef T |held", "other").contains("Linked"));
+    assert!(!renamed(&files, "kit.h", "struct Row { typedef T |held", "other").contains("Linked"));
+}

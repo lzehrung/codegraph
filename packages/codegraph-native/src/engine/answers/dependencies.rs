@@ -9,7 +9,7 @@ use crate::engine::facts::{FileFacts, Flags, Place, ScopeId, ScopeKind, Typing, 
 use crate::engine::generation::Generation;
 use crate::engine::name::HashedMap;
 use crate::engine::resolve::{ImportTarget, Resolution, Target};
-use crate::engine::rules::Sharing;
+use crate::engine::rules::{Rules, Sharing};
 use crate::engine::tables::FileId;
 
 /// One file or package that a file depends on.
@@ -28,7 +28,8 @@ pub(crate) fn dependencies(
     files: &[FileId],
     threads: usize,
 ) -> HashedMap<FileId, Vec<Dependency>> {
-    let shares = |file: &FileId| generation.head(*file).is_some_and(|facts| facts.rules().sharing == Sharing::Program);
+    let is_silent = |rules: &Rules| rules.sharing == Sharing::Program && !rules.takes_text;
+    let shares = |file: &FileId| generation.head(*file).is_some_and(|facts| is_silent(facts.rules()));
     let files: Vec<_> = files.iter().copied().filter(shares).collect();
     let each = in_turn(generation, &files, threads, |generation, file| of_file(generation, file).unwrap_or_default());
     files.iter().copied().zip(each).collect()

@@ -8,7 +8,11 @@ export type EngineChoice = {
 };
 
 /** Families whose rules in the Rust engine are not finished. Only tests and the answer checkers ask for them. */
-const TRIALS: Readonly<Record<string, string>> = { cfamily: "CODEGRAPH_RUST_CPP", ruby: "CODEGRAPH_RUST_RUBY" };
+const TRIALS: Readonly<Record<string, string>> = {
+  cfamily: "CODEGRAPH_RUST_CPP",
+  ruby: "CODEGRAPH_RUST_RUBY",
+  zig: "CODEGRAPH_RUST_ZIG",
+};
 
 /**
  * Which engine builds want, and whether somebody has set that by hand. `CODEGRAPH_ENGINE` is read only here. An addon without

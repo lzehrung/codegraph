@@ -2,7 +2,9 @@
 
 mod calls;
 mod limits;
+mod lists;
 mod names;
+mod renames;
 mod values;
 
 use crate::engine::facts::Language;

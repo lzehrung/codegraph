@@ -118,12 +118,108 @@ impl<'g> Resolver<'g> {
         rank(one) < rank(other)
     }
 
+    /// Whether two functions have the same parameters.
+    pub(super) fn cpp_takes_same(&self, one: &Item<'g>, other: &Item<'g>) -> bool {
+        let params = |item: &Item<'g>| {
+            let own = item.signature.map(|id| item.place.signature(id).params);
+            own.into_iter().flat_map(|own| item.place.list(own)).map(|param| self.eval_value(param)).collect::<Vec<_>>()
+        };
+        let (left, right) = (params(one), params(other));
+        marks::reads(one.flags) == marks::reads(other.flags) && left.len() == right.len() && left.iter().zip(&right).all(|(one, other)| one.is_same(other))
+    }
+
     /// The arguments of each call, by the name of what it calls.
     pub(super) fn cpp_calls(&self) -> &HashMap<UseId, List> {
         self.memory.cpp.calls.get_or_init(|| {
             let calls = self.facts.terms.iter().filter_map(|(_, term)| if let Term::Call { callee, args } = term { Some((*callee, *args)) } else { None });
             calls.filter_map(|(callee, args)| Some((name_in(self.facts, callee)?, args))).collect()
         })
+    }
+
+    /// What a call means with the functions that stand beside the types of its arguments: `size(row)` for a `kit::Row` finds
+    /// `kit::size` as well.
+    pub(super) fn cpp_beside(&self, ask: &Ask, found: Resolution) -> Resolution {
+        let (Some(id), Usage::Call(Some(1..))) = (ask.id, ask.usage) else { return found };
+        let Some(args) = self.cpp_calls().get(&id).filter(|_| !self.given_to(id).is_some()) else { return found };
+        let own: Vec<_> = match found {
+            Resolution::External => Vec::new(),
+            Resolution::Target(_) | Resolution::Several(_) | Resolution::OneOf(_) => self.sets_of(found),
+            _ => return found,
+        };
+        // Only a function beside others lets the arguments say more.
+        let mut own: Vec<_> = own.into_iter().filter_map(|target| self.item_behind(target.into())).collect();
+        if matches!(found, Resolution::OneOf(_)) {
+            // Only an object of its class finds a friend.
+            let count = own.len();
+            own.retain(|item| !marks::friend(item.flags));
+            if own.len() == count {
+                return found;
+            }
+        }
+        if own.iter().any(|item| item.kind != DeclKind::Function || [Flags::MEMBER, Flags::LOCAL].iter().any(|flag| item.flags.has(*flag))) {
+            return found;
+        }
+        let mut spaces = Vec::new();
+        for arg in self.own(TermId::new(0)).list(*args) {
+            self.cpp_around(&self.eval_value(arg), &mut spaces, 0);
+        }
+        let known: Vec<_> = own.iter().filter_map(|item| self.type_key(item.symbol.file, item.container)).map(of_key).collect();
+        spaces.retain(|space| !known.contains(space));
+        let others = spaces.into_iter().map(|space| {
+            let friends = self.reader.members(space, Meaning::VALUE, ask.name).found.into_iter();
+            let friends = friends.chain(self.reader.names(self.unit, Meaning::VALUE, ask.name).found.into_iter().filter(|_| space == self.cpp_top()));
+            let friends: Vec<_> = friends.filter(|each| marks::friend(each.flags)).collect();
+            self.cpp_own(ask, space, None, &friends)
+        });
+        let mut all: Vec<_> = Some(found).filter(|_| !own.is_empty()).into_iter().collect();
+        for said in others {
+            match said {
+                Said::Here(other) if !all.contains(&other) => all.push(other),
+                Said::No | Said::Outside(None) | Said::Here(_) => {}
+                _ => return Resolution::Unresolved(Reason::SeveralMembers),
+            }
+        }
+        if let [only] = all[..] {
+            return only;
+        }
+        let items: Vec<_> = all.iter().filter_map(|each| self.item_behind(self.sets_of(*each).first().copied()?.into())).collect();
+        if all.is_empty() || items.len() != all.len() {
+            return if all.is_empty() { found } else { Resolution::Unresolved(Reason::SeveralMembers) };
+        }
+        match self.cpp_chosen(id, &items) {
+            Choice::Certain(at) => all[at],
+            Choice::Likely(at) if self.reader.is_trusting => all[at],
+            _ => Resolution::Unresolved(Reason::SeveralMembers),
+        }
+    }
+
+    /// The namespaces around a type, those of what it is given and those of the classes above it.
+    fn cpp_around(&self, ty: &Ty<'g>, found: &mut Vec<ThingKey>, depth: u32) {
+        if depth > 8 || found.len() > 32 {
+            return;
+        }
+        match ty {
+            Ty::Pointer(of) | Ty::Sequence(of) => self.cpp_around(of, found, depth + 1),
+            Ty::Applied(of, args) => {
+                self.cpp_around(of, found, depth + 1);
+                args.iter().for_each(|arg| self.cpp_around(arg, found, depth + 1));
+            }
+            Ty::Named { symbol, kind, key, .. } if is_type(*kind) => {
+                let mut around = self.item_of(*symbol).map(|item| item.container);
+                while let Some(path) = around {
+                    let class = self.item_of(Symbol { file: symbol.file, stable: FileFacts::first_stable(of_values(path)) });
+                    around = class.filter(|class| is_type(class.kind) && class.container != path).map(|class| class.container);
+                    if around.is_none() {
+                        found.extend(self.type_key(symbol.file, path).map(of_key).filter(|key| !found.contains(key)));
+                    }
+                }
+                for (key, class) in self.cpp_sources_of(of_key(*key)).above.iter() {
+                    let base = self.item_of(*class).map(|item| item.kind).unwrap_or(DeclKind::Class);
+                    self.cpp_around(&Ty::Named { key: *key, symbol: *class, kind: base }, found, depth + 1);
+                }
+            }
+            _ => {}
+        }
     }
 
     /// How the parameters of a function take each argument. `can_make` says whether a constructor may stand between.
@@ -181,7 +277,7 @@ impl<'g> Resolver<'g> {
     fn cpp_fit_behind(&self, one: &Ty<'g>, other: &Ty<'g>) -> Fit {
         match (one, other) {
             (_, Ty::Parameter { .. }) => Fit::Any,
-            (Ty::Unknown, _) | (_, Ty::Unknown) => Fit::Unknown,
+            (Ty::Unknown | Ty::Parameter { .. } | Ty::PerBuild(_), _) | (_, Ty::Unknown | Ty::PerBuild(_)) => Fit::Unknown,
             _ if one.is_same(other) => Fit::Same,
             (_, Ty::Outside(Origin::Named(name))) if *name == Name::new("void") => Fit::Changed,
             _ if is_number(one) || is_number(other) => Fit::No,

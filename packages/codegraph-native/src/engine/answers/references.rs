@@ -946,6 +946,7 @@ impl Search<'_> {
             // An unresolved call may invoke its local binding or a same-name
             // method. A key may denote a variable if it is not a field.
             let may_name_local = matches!(each.place, Place::KeyOrName(_))
+                || each.place == Place::Bare && rules.takes_text
                 || each.place == Place::Bare && matches!(each.usage, Usage::Call(_));
             let is_binding = may_name_local
                 && matches!(each.lexical, Lexical::Local(id) if self.targets.contains(&Declared { file, decl: id }));

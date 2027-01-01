@@ -84,6 +84,14 @@ impl Cpp<'_, '_> {
                 }
                 Term::Literal(Literal::Number)
             }
+            // `TRUE` and, in C, `true` are macros.
+            "false" | "null" | "true" if !matches!(self.b.text(node), "nullptr") && (self.is_c || is_loud(self.b.text(node))) => {
+                self.b.add_use(node, Place::Bare, Usage::Read);
+                match node.kind() {
+                    "null" => Term::Literal(Literal::Nothing),
+                    _ => return self.value_of("bool"),
+                }
+            }
             "null" => Term::Literal(Literal::Nothing),
             "char_literal" => return self.value_of("char"),
             "false" | "true" => return self.value_of("bool"),
@@ -141,6 +149,11 @@ impl Cpp<'_, '_> {
         let is_cast = given.is_some_and(|(name, _)| name.ends_with("_cast") && !name.ends_with("pointer_cast"));
         let place = given.filter(|(name, _)| *name == "get").and_then(|(_, given)| self.b.text(first_part(given)?).parse().ok());
         let (mut args, mut is_open) = (Vec::new(), false);
+        // What a macro is given stands in a scope of its own, which says later what it was given to.
+        let is_macro = function.kind() == "identifier" && is_loud(self.b.text(function)) && self.is_inside_code();
+        if let Some(list) = node.child_by_field_name("arguments").filter(|_| is_macro) {
+            self.b.enter(ScopeKind::Block, self.b.span(list));
+        }
         for argument in node.child_by_field_name("arguments").into_iter().flat_map(parts) {
             is_open |= argument.kind() == "parameter_pack_expansion" || argument.kind().starts_with("preproc_") || argument.is_error();
             // `KIT_FAILS(int size = 0, "")`
@@ -150,6 +163,9 @@ impl Cpp<'_, '_> {
                 continue;
             }
             args.push(self.node(argument));
+        }
+        if is_macro {
+            self.b.leave();
         }
         // `std::get<1>(entry)`
         if let (Some(at), &[of]) = (place, &args[..]) {
@@ -161,7 +177,10 @@ impl Cpp<'_, '_> {
             return self.b.term(Term::Cast(ty));
         }
         let named = if let Term::Applied { base, .. } = self.b.facts.terms[callee] { base } else { callee };
-        self.b.set_usage(named, Usage::Call(count(args.len()).filter(|_| !is_open)));
+        // `(size)(by)` is never the call of a macro.
+        if function.kind() != "parenthesized_expression" {
+            self.b.set_usage(named, Usage::Call(count(args.len()).filter(|_| !is_open)));
+        }
         let args = self.b.list(&args);
         self.b.term(Term::Call { callee, args })
     }

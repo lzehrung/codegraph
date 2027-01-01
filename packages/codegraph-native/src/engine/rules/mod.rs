@@ -18,6 +18,7 @@ mod python;
 mod ruby;
 mod rust;
 mod terraform;
+mod zig;
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -52,6 +53,7 @@ impl Family {
             Self::Cpp => &cpp::RULES,
             Self::Ruby => &ruby::RULES,
             Self::Terraform => &terraform::RULES,
+            Self::Zig => &zig::RULES,
         }
     }
 }
@@ -86,6 +88,8 @@ pub(crate) enum MemberEdges {
     Accesses,
     /// Member accesses and type references across namespace units of a file.
     InlineUnits,
+    /// Whatever a function names that is not its own, also in its own file.
+    Every,
 }
 
 /// The address of a file that code can import by name.
@@ -216,6 +220,8 @@ pub(crate) struct Rules {
     pub type_names: Option<Meaning>,
     /// Do type arguments take the place of the type parameters in a declaration?
     pub applies_types: bool,
+    /// Whether an import puts the text of a file in its place.
+    pub takes_text: bool,
     /// Can a call run what a variable of its name holds? Otherwise functions have names of their own.
     pub runs_variables: bool,
     /// Which files share the names at the top of a file?
@@ -295,6 +301,8 @@ pub(crate) struct Rules {
     /// What can a name lead to because of where it stands? A place that is not listed can lead to anything. A bare name
     /// that can be a member is open in every function whose rule does not say what the function opens.
     pub reach: &'static [(At, &'static [Reach])],
+    /// Which other declarations are one thing with this one, if the files of both do not say it by themselves?
+    pub parts: Option<fn(&Generation, Declared) -> Related>,
     /// Which members of other types take a new name together with these, because the declarations of the types say so? And
     /// what stands against a new name for all of them?
     pub related: Option<fn(&Generation, &[Declared], Option<Name>, usize) -> Related>,
@@ -357,6 +365,7 @@ impl Rules {
         normal: None,
         type_names: None,
         applies_types: false,
+        takes_text: false,
         sharing: Sharing::File,
         build_marker: None,
         conditions: |_, _| Vec::new(),
@@ -391,6 +400,7 @@ impl Rules {
         exported_as: None,
         renames_imports: false,
         reach: &[],
+        parts: None,
         related: None,
         unlisted: None,
         unproven: |_, _, _| Some(DoubtKind::OpenUse(Reason::Unsupported)),

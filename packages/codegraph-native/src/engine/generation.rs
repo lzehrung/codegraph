@@ -513,7 +513,8 @@ impl Generation {
     /// What decides about a file in [`Self::mentions`], or nothing for one that this engine does not read.
     fn source(&self, id: FileId) -> Option<Source> {
         let SourceFile { language, facts, said, is_utf8, .. } = self.files.get(id.index())?;
-        let has_clauses = facts.as_ref().is_some_and(|facts| facts.rules().renames_imports);
+        let has_clauses = facts.as_ref().map(|facts| facts.rules());
+        let has_clauses = has_clauses.is_some_and(|rules| rules.renames_imports || rules.takes_text);
         let leads = if has_clauses { self.imports(id).cloned() } else { None };
         let (facts, said) = (facts.clone(), said.clone());
         Some(Source { family: (*language)?.family(), facts, said, leads, is_utf8: *is_utf8 })

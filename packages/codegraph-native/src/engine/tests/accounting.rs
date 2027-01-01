@@ -131,7 +131,7 @@ fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
         Family::Ecma if leaf.kind() == "undefined" => leaf.parent().is_some_and(|up| up.kind() == "literal_type"),
         Family::Ecma => !is_name && RESERVED.contains(&word),
         Family::Rust => !is_name && !matches!(leaf.kind(), "self" | "crate" | "super"),
-        Family::Python | Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby | Family::Terraform => {
+        Family::Python | Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby | Family::Terraform | Family::Zig => {
             // The parser skipped what stands directly in an error, or in the file itself.
             let is_skipped = leaf.child_count() > 0 && (leaf.is_error() || leaf.parent().is_none());
             !is_name && !is_skipped
@@ -343,7 +343,7 @@ fn lists(generation: &Generation, purpose: Purpose) -> BTreeMap<String, (BTreeSe
         let imports: Vec<_> = match facts.language.family() {
             Family::Go => facts.imports.ids().map(Some).collect(),
             Family::Ecma | Family::Python | Family::Rust => vec![None],
-            Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby | Family::Terraform => Vec::new(),
+            Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby | Family::Terraform | Family::Zig => Vec::new(),
         };
         for import in imports {
             let found = module_references(generation, ModuleName { file, import }, 1);
@@ -467,6 +467,8 @@ impl Whole {
             let is_same = |(used, was_claimed): &(BTreeSet<_>, _), now: &BTreeSet<_>, of_module: bool| {
                 // `Price.Companion` leads to the class only by the rule for its unnamed companion.
                 let is_hidden = what == "companion_object" && now.is_subset(used);
+                // The path of an `#include` is a plain string, so nobody knows then that a class stands in another file.
+                let is_hidden = is_hidden || what == "preproc_include" && purpose == Purpose::Rename && now.is_empty();
                 let is_same = used == now || is_hidden || of_module && hides_values && used.is_subset(now);
                 is_same && (*was_claimed || purpose == Purpose::Rename)
             };

@@ -40,7 +40,8 @@ const SHAPES: [Shape; 50] = [
         name: "Terraform: each module with a file of values",
         edited: "m1/main.tf",
         files: |n| {
-            let module = |at| (format!("m{at}/main.tf"), "variable \"size\" {}\nlocals {\n  own = var.size\n}\n".into());
+            let module =
+                |at| (format!("m{at}/main.tf"), "variable \"size\" {}\nlocals {\n  own = var.size\n}\n".into());
             let values = |at| (format!("m{at}/a.tfvars"), format!("size = {at}\ngone = {at}\n"));
             each(n, module).chain(each(n, values)).collect()
         },
@@ -73,7 +74,9 @@ const SHAPES: [Shape; 50] = [
         name: "Terraform: one folder with many files",
         edited: "f1.tf",
         files: |n| {
-            let text = |at| format!("variable \"v{at}\" {{}}\nlocals {{\n  l{at} = [var.v{}, var.v0, var.gone]\n}}\n", (at + 1) % n);
+            let text = |at| {
+                format!("variable \"v{at}\" {{}}\nlocals {{\n  l{at} = [var.v{}, var.v0, var.gone]\n}}\n", (at + 1) % n)
+            };
             each(n, |at| (format!("f{at}.tf"), text(at))).collect()
         },
         faster: &[],
@@ -89,18 +92,16 @@ const SHAPES: [Shape; 50] = [
             each(n, |at| (format!("a{at}.rb"), text(at))).collect()
         },
         // Each class asks all of those above it.
-        faster: &[
-            ("resolve", Work::TableReads),
-            ("resolve", Work::RowsSeen),
-            ("resolve", Work::PlacesAsked),
-        ],
+        faster: &[("resolve", Work::TableReads), ("resolve", Work::RowsSeen), ("resolve", Work::PlacesAsked)],
     },
     Shape {
         name: "Ruby: a module that every file opens",
         edited: "a1.rb",
         files: |n| {
             let next = |at| (at + 1) % n;
-            let text = |at| format!("module Kit\n  class A{at}\n    def go = [A{0}, Kit::A{0}, Kit, TOP]\n  end\nend\n", next(at));
+            let text = |at| {
+                format!("module Kit\n  class A{at}\n    def go = [A{0}, Kit::A{0}, Kit, TOP]\n  end\nend\n", next(at))
+            };
             each(n, |at| (format!("a{at}.rb"), text(at))).chain([file("top.rb", "TOP = 1\n")]).collect()
         },
         // Each file that opens the module is a part of the answer.
@@ -142,7 +143,8 @@ const SHAPES: [Shape; 50] = [
         edited: "base.rb",
         files: |n| {
             let base = "class Base\n  def go = @row.go\n  def self.make = new\nend\n";
-            let below = |at| format!("class A{at} < Base\n  def initialize = @row = A{at}.make\n  def run = @row.run\nend\n");
+            let below =
+                |at| format!("class A{at} < Base\n  def initialize = @row = A{at}.make\n  def run = @row.run\nend\n");
             each(n, |at| (format!("a{at}.rb"), below(at))).chain([file("base.rb", base)]).collect()
         },
         faster: &[],
@@ -175,7 +177,8 @@ const SHAPES: [Shape; 50] = [
         name: "Ruby: one large file",
         edited: "a.rb",
         files: |n| {
-            let method = |at| format!("  def f{at}(a, b: a)\n    c = @c{at} = b\n    a.each {{ |a| c += a }}\n    c\n  end\n");
+            let method =
+                |at| format!("  def f{at}(a, b: a)\n    c = @c{at} = b\n    a.each {{ |a| c += a }}\n    c\n  end\n");
             vec![file("a.rb", format!("class Kit\n{}end\n", many(n, method)))]
         },
         faster: &[],
@@ -510,7 +513,9 @@ const SHAPES: [Shape; 50] = [
         name: "C: files that include one header",
         edited: "kit.h",
         files: |n| {
-            let user = |at| (format!("u{at}.c"), format!("#include \"kit.h\"\nint f{at}(void) {{ return size({at}) + SIZE; }}\n"));
+            let user = |at| {
+                (format!("u{at}.c"), format!("#include \"kit.h\"\nint f{at}(void) {{ return size({at}) + SIZE; }}\n"))
+            };
             each(n, user).chain([file("kit.h", "int size(int by);\n#define SIZE 3\n")]).collect()
         },
         faster: &[],
@@ -519,16 +524,14 @@ const SHAPES: [Shape; 50] = [
         name: "C++: a chain of headers",
         edited: "h0.h",
         files: |n| {
-            let text = |at: usize| format!("#include \"h{}.h\"\nnamespace kit {{ int k{at}(); }}\nint u{at} = kit::k0();\n", at - 1);
+            let text = |at: usize| {
+                format!("#include \"h{}.h\"\nnamespace kit {{ int k{at}(); }}\nint u{at} = kit::k0();\n", at - 1)
+            };
             let first = file("h0.h", "namespace kit { int k0(); }\n");
             each(n - 1, |at| (format!("h{}.h", at + 1), text(at + 1))).chain([first]).collect()
         },
         // Each file sees all before it.
-        faster: &[
-            ("resolve", Work::TableReads),
-            ("resolve", Work::RowsSeen),
-            ("resolve", Work::ClausesSeen),
-        ],
+        faster: &[("resolve", Work::TableReads), ("resolve", Work::RowsSeen), ("resolve", Work::ClausesSeen)],
     },
     Shape {
         name: "C++: parts of one namespace",
@@ -641,6 +644,27 @@ fn twice_the_project_takes_about_twice_the_work() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn twice_as_many_zig_files_take_at_most_twice_as_many_lookups() {
+    let reads = |n| {
+        let row = "pub const Row = struct { key: u8, pub fn read(r: *@This()) u8 { return r.key; } };";
+        let user = "const R = @import(\"row.zig\").Row; fn run(r: *R) u8 { return r.read(); }";
+        let files: Files = each(n, |at| file(&format!("m{at}/row.zig"), row))
+            .chain(each(n, |at| file(&format!("m{at}/main.zig"), user)))
+            .collect();
+        let list: Vec<_> = files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
+        let (edges, counts) = counted(|| {
+            let now = Fixture::new(&list).now();
+            graph(&now, now.listed(), Extent::All, 1)
+        });
+        assert_eq!(edges.edges.iter().filter(|edge| edge.label == EdgeLabel::Calls).count(), n);
+        counts[&Work::TableReads]
+    };
+    let one = reads(32);
+    let two = reads(64);
+    assert!(two <= 2 * one, "{one} -> {two}");
 }
 
 #[test]
