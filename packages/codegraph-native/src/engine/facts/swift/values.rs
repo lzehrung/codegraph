@@ -29,8 +29,18 @@ impl Swift<'_, '_> {
     }
 
     pub(super) fn argument(&mut self, value: Node, callee: TermId, index: usize) -> TermId {
-        if matches!(value.kind(), "simple_identifier" | "integer_literal" | "line_string_literal" | "boolean_literal") {
-            return self.node(value);
+        let literal = match value.kind() {
+            "simple_identifier" => return self.node(value),
+            "integer_literal" | "hex_literal" | "oct_literal" | "bin_literal" => Some("Int"),
+            "real_literal" => Some("Double"),
+            "line_string_literal" | "multi_line_string_literal" | "raw_string_literal" => Some("String"),
+            "boolean_literal" => Some("Bool"),
+            _ => None,
+        };
+        if let Some(ty) = literal {
+            self.children(value);
+            let name = self.b.name(ty);
+            return self.b.term(Term::BuiltIn(name));
         }
         let expected = self.slot(callee, index);
         self.expecting(value, expected)

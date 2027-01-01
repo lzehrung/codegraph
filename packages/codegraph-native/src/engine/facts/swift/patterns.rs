@@ -120,6 +120,11 @@ impl Swift<'_, '_> {
                     "computed_property" | "willset_didset_block" => {}
                     _ => {
                         has_default = true;
+                        // A method value has no call syntax. Keep its written
+                        // function type as the context that selects an overload.
+                        if callable && matches!(self.b.facts.terms[value], Term::Name(_)) {
+                            self.b.term(Term::WithTarget { value, target: expected });
+                        }
                         if matches!(ty, Typing::Unknown) {
                             ty = if tuple.is_some() { Typing::Value(value) } else { self.initializer(value) };
                             callable = part.kind() == "lambda_literal";

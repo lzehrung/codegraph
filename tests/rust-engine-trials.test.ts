@@ -201,6 +201,52 @@ describe("a language on trial in the Rust engine", () => {
     expect(lines).not.toContain(5);
   });
 
+  it("chooses a Swift overload and its label across a class boundary", async () => {
+    const file = at("Bases.swift");
+    const lines = [
+      "class Parent { func send(x: Int) {} }",
+      "class Child: Parent { func send(x: String) {} }",
+      "func run(_ value: Child) { value.send(x: 4) }",
+    ];
+    await fsp.writeFile(file, lines.join("\n"));
+    const trial = await build("SWIFT");
+    for (const token of ["send", "x:"]) {
+      const column = lines[2]!.indexOf(token) + 1;
+      expect(await goToDefinition(trial, { file, line: 3, column })).toMatchObject({
+        status: "ok",
+        definition: { range: { start: { line: 1, column: lines[0]!.indexOf(token) + 1 } } },
+      });
+    }
+  });
+
+  it("offers only a suggestion for a Swift overload when the deciding type or constraint is unknown", async () => {
+    const file = at("Types.swift");
+    const lines = [
+      "struct Box<T> { func paint() {} }",
+      "extension Box where T: Equatable { func paint() {} }",
+      "extension Box where T: Hashable { func render() { paint() } }",
+      "class Base { func draw(x: Int) {} }",
+      "class Child: Base { func draw(x: String) {} }",
+      "func render(_ c: Child) { c.draw(x: unknown()) }",
+    ];
+    await fsp.writeFile(file, lines.join("\n"));
+    const trial = await build("SWIFT");
+    for (const [line, token] of [
+      [3, "paint"],
+      [6, "draw"],
+      [6, "x:"],
+    ] as const) {
+      const column = lines[line - 1]!.indexOf(token) + 1;
+      expect(await goToDefinition(trial, { file, line, column })).toMatchObject({
+        status: "ok",
+        provenance: { confidence: "low" },
+      });
+    }
+    const graph = await buildSymbolGraphDetailed(trial);
+    const calls = graph.edges.filter(({ label, site }) => label === "calls" && site?.file === file);
+    expect(calls).toEqual([]);
+  });
+
   it("opens Swift members and their argument labels, and moves calls with the extension", async () => {
     const trial = await build("SWIFT");
     expect(await targetOf(trial, "Reader.swift", 1, "Book")).toBe("Book.swift:1");

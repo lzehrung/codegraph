@@ -10,6 +10,7 @@ type Slot = Tag<Name, u64>;
 #[derive(Clone, Copy, Eq, PartialEq, Hash)]
 pub(super) enum Callee {
     Name(UseId),
+    Value(UseId),
     Receiver(TermId),
 }
 
@@ -52,6 +53,11 @@ impl<'g> Resolver<'g> {
     pub(super) fn swift_call(&self, id: Callee) -> Option<TermId> {
         let calls = self.memory.swift.calls.get_or_init(|| {
             self.facts.terms.iter().filter_map(|(term, each)| {
+                if let Term::WithTarget { value, target } = *each {
+                    if matches!(self.facts.terms[target], Term::Function(_)) {
+                        return Some((Callee::Value(name_in(self.facts, value)?), target));
+                    }
+                }
                 let Term::Call { callee, .. } = *each else { return None };
                 let key = match self.facts.terms[callee] {
                     Term::TypeOf(_) => Callee::Receiver(callee),
@@ -78,6 +84,92 @@ impl<'g> Resolver<'g> {
             self.item_of(f.symbol).is_some_and(|item| self.swift_fit(call, item, None).is_some())
         });
         if all.iter().any(|f| f.kind == DeclKind::Function) { all.retain(|f| f.kind == DeclKind::Function); }
+    }
+
+    /// Keep a simple written type's identity even when its declaration
+    /// belongs to the SDK. A project's declaration takes precedence.
+    fn swift_identity(&self, at: Written<'g>) -> Option<Ty<'g>> {
+        match self.eval_value(at) {
+            ty @ (Ty::Named { .. } | Ty::Outside(Origin::Named(_))) => return Some(ty),
+            Ty::Unknown => {}
+            _ => return None,
+        }
+        let Term::Name(id) = at.term() else { return None };
+        let word = at.name(id);
+        let found = self.meaning(at, id);
+        if word.usage == Usage::Type {
+            if word.of.is_some() || !found.is_missing() { return None; }
+            return Some(Ty::Outside(Origin::Named(word.name)));
+        }
+        let item = self.item_behind(found)?;
+        let Typing::Written(term) = item.typing else { return None };
+        let written = item.written(term);
+        let Term::Name(id) = written.term() else { return None };
+        if written.name(id).usage != Usage::Type { return None; }
+        self.swift_identity(written)
+    }
+
+    /// A requirement's `Self` stands for the receiver, not for the
+    /// protocol where the requirement happened to be written.
+    fn swift_signature_type(&self, at: Written<'g>, receiver: &Ty<'g>) -> Option<Ty<'g>> {
+        match at.term() {
+            Term::This { .. } => Some(receiver.clone()),
+            Term::TypeOf(inner) if matches!(at.at(inner).term(), Term::Either(_, _)) => Some(receiver.clone()),
+            _ => self.swift_identity(at),
+        }
+    }
+
+    pub(super) fn swift_same_signature(&self, left: Found, right: Found, receiver: &Ty<'g>) -> bool {
+        if left.kind != right.kind || left.flags.has(Flags::STATIC) != right.flags.has(Flags::STATIC) { return false; }
+        if left.kind != DeclKind::Function { return true; }
+        let (Some(a), Some(b)) = (self.item_of(left.symbol), self.item_of(right.symbol)) else { return false };
+        let (Some(x), Some(y)) = (a.signature, b.signature) else { return false };
+        let (x, y) = (a.place.signature(x), b.place.signature(y));
+        if x.params.range().len() != y.params.range().len() || x.results.range().len() != y.results.range().len() { return false; }
+        let labels = |tag: Slot| (tag.label, tag.marks.has(Marks::MANY));
+        let first = tagged(a.place, x.params).into_iter().map(labels);
+        if !first.eq(tagged(b.place, y.params).into_iter().map(labels)) { return false; }
+        let types = |at: Written<'g>, sig: &crate::engine::facts::Signature| at.list(sig.params).chain(at.list(sig.results));
+        types(a.place, x).zip(types(b.place, y)).all(|(one, two)| {
+            let left = self.swift_signature_type(one, receiver);
+            let right = self.swift_signature_type(two, receiver);
+            left.zip(right).is_some_and(|(l, r)| l.is_same(&r))
+        })
+    }
+
+    /// Labels have already matched. Prefer one exact written signature,
+    /// never one guess about conversions, generic arguments or constraints.
+    pub(super) fn swift_exact(&self, id: UseId, all: &[Found]) -> Option<Symbol> {
+        let context = self.swift_call(Callee::Name(id)).or_else(|| self.swift_call(Callee::Value(id)))?;
+        let at = self.own(context);
+        let (args, result) = match at.term() {
+            Term::Call { args, .. } => (args, None),
+            Term::Function(signature) => {
+                let ty = at.signature(signature);
+                (ty.params, Some(ty.results))
+            }
+            _ => return None,
+        };
+        let inputs = at.list(args).map(|arg| self.swift_identity(arg)).collect::<Option<Vec<_>>>()?;
+        let mut best = None;
+        for candidate in all {
+            let item = self.item_of(candidate.symbol)?;
+            let signature = item.place.signature(item.signature?);
+            let params = signature.params;
+            if params.range().len() != args.range().len() || signature.max_args.is_none() { return None; }
+            let mut exact = true;
+            for (actual, param) in inputs.iter().zip(item.place.list(params)) {
+                exact &= actual.is_same(&self.swift_identity(param)?);
+            }
+            if let Some(expected) = result {
+                if expected.range().len() != signature.results.range().len() { continue; }
+                for (want, got) in at.list(expected).zip(item.place.list(signature.results)) {
+                    exact &= self.swift_identity(want)?.is_same(&self.swift_identity(got)?);
+                }
+            }
+            if exact && best.replace(candidate.symbol).is_some() { return None; }
+        }
+        best
     }
 
     fn swift_target(&self, call: TermId) -> Option<(Item<'g>, bool)> {
