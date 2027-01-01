@@ -366,6 +366,7 @@ function normalizeNativeDependencyVersion(version) {
   return version.replace(/^[~^]/, "");
 }
 
+/** A release works only with the addon that it was built with, so it names that version and no range. */
 function syncNativeDependency(pkg, nativeVersion) {
   if (!nativeVersion) {
     return pkg;
@@ -377,7 +378,7 @@ function syncNativeDependency(pkg, nativeVersion) {
   if (!dependencies || typeof dependencies["@lzehrung/codegraph-native"] !== "string") {
     return pkg;
   }
-  dependencies["@lzehrung/codegraph-native"] = `^${normalizeNativeDependencyVersion(nativeVersion)}`;
+  dependencies["@lzehrung/codegraph-native"] = normalizeNativeDependencyVersion(nativeVersion);
   return {
     ...pkg,
     dependencies,
