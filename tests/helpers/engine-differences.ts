@@ -22,6 +22,101 @@ export type EngineDifferenceProgram = {
 const table = <Id extends string>(programs: Record<Id, EngineDifferenceProgram>) => programs;
 
 export const ENGINE_DIFFERENCES = table({
+  "a CSS selector declaration": {
+    why: "The Rust reader opens the written selector and lists its declaration, without claiming to have found external uses.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: { "base.css": ".button { padding: 8px; }\n#app { color: blue; }\n" },
+    uses: [{ file: "base.css", line: 1, token: "button" }],
+    declarations: [{ file: "base.css", line: 1, token: "button" }],
+    typescript: { gotos: ["not_found"], kinds: ["not_found"], references: ["not_found"], safe: [false], calls: [] },
+    rust: {
+      gotos: ["base.css:1:2"],
+      kinds: ["variable"],
+      references: ["partial base.css:1:2"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "a Less selector declaration": {
+    why: "The Rust reader opens the written selector and lists its declaration, without claiming to have found external uses.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: { "variables.less": "@primary-color: #444;\n\n.button { color: @primary-color; }\n" },
+    uses: [{ file: "variables.less", line: 3, token: "button" }],
+    declarations: [{ file: "variables.less", line: 3, token: "button" }],
+    typescript: { gotos: ["not_found"], kinds: ["not_found"], references: ["not_found"], safe: [false], calls: [] },
+    rust: {
+      gotos: ["variables.less:3:2"],
+      kinds: ["variable"],
+      references: ["partial variables.less:3:2"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "a Sass assignment to a star import": {
+    why: "Dart Sass evaluates the assignment and both reads against the variable exported by the module.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: {
+      "_vars.scss": "$x: 1;\n@function get() { @return $x; }\n",
+      "main.scss": "@use 'vars' as *;\n$x: 2;\n.a { width: $x; v: get(); }\n",
+    },
+    uses: [
+      { file: "main.scss", line: 2, token: "$x" },
+      { file: "main.scss", line: 3, token: "$x" },
+    ],
+    declarations: [
+      { file: "_vars.scss", line: 1, token: "$x" },
+      { file: "main.scss", line: 2, token: "$x" },
+    ],
+    typescript: {
+      gotos: ["main.scss:2:1", "main.scss:2:1"],
+      kinds: ["variable", "variable"],
+      references: ["partial _vars.scss:1:1 _vars.scss:2:27", "partial main.scss:2:1 main.scss:3:13"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["_vars.scss:1:1", "_vars.scss:1:1"],
+      kinds: ["variable", "variable"],
+      references: [
+        "complete _vars.scss:1:1 _vars.scss:2:27 main.scss:2:1 main.scss:3:13",
+        "complete _vars.scss:1:1 _vars.scss:2:27 main.scss:2:1 main.scss:3:13",
+      ],
+      safe: [true, true],
+      calls: [],
+    },
+  },
+  "a Sass assignment to a variable in an enclosing rule": {
+    why: "Dart Sass updates the enclosing slot instead of creating a second variable, including when the write spells the name with an underscore.",
+    trial: "CODEGRAPH_RUST_SCSS",
+    files: {
+      "main.scss": ".a {\n  $foo-bar: 1;\n  .b {\n    $foo_bar: 2;\n    width: $foo-bar;\n  }\n  width: $foo-bar;\n}\n",
+    },
+    uses: [
+      { file: "main.scss", line: 5, token: "$foo-bar" },
+      { file: "main.scss", line: 7, token: "$foo-bar" },
+    ],
+    declarations: [
+      { file: "main.scss", line: 2, token: "$foo-bar" },
+      { file: "main.scss", line: 4, token: "$foo_bar" },
+    ],
+    typescript: {
+      gotos: ["not_found", "main.scss:2:3"],
+      kinds: ["not_found", "variable"],
+      references: ["partial main.scss:2:3 main.scss:7:10", "partial main.scss:4:5"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["main.scss:2:3", "main.scss:2:3"],
+      kinds: ["variable", "variable"],
+      references: [
+        "complete main.scss:2:3 main.scss:4:5 main.scss:5:12 main.scss:7:10",
+        "complete main.scss:2:3 main.scss:4:5 main.scss:5:12 main.scss:7:10",
+      ],
+      safe: [true, true],
+      calls: [],
+    },
+  },
   "an import inside a Sass rule": {
     why: "Dart Sass binds the read inside the rule to the imported variable. The import does not introduce a global.",
     trial: "CODEGRAPH_RUST_SCSS",
