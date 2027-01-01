@@ -149,6 +149,11 @@ impl Cpp<'_, '_> {
         let is_cast = given.is_some_and(|(name, _)| name.ends_with("_cast") && !name.ends_with("pointer_cast"));
         let place = given.filter(|(name, _)| *name == "get").and_then(|(_, given)| self.b.text(first_part(given)?).parse().ok());
         let (mut args, mut is_open) = (Vec::new(), false);
+        // What a macro is given stands in a scope of its own, which says later what it was given to.
+        let is_macro = function.kind() == "identifier" && is_loud(self.b.text(function)) && self.is_inside_code();
+        if let Some(list) = node.child_by_field_name("arguments").filter(|_| is_macro) {
+            self.b.enter(ScopeKind::Block, self.b.span(list));
+        }
         for argument in node.child_by_field_name("arguments").into_iter().flat_map(parts) {
             is_open |= argument.kind() == "parameter_pack_expansion" || argument.kind().starts_with("preproc_") || argument.is_error();
             // `KIT_FAILS(int size = 0, "")`
@@ -158,6 +163,9 @@ impl Cpp<'_, '_> {
                 continue;
             }
             args.push(self.node(argument));
+        }
+        if is_macro {
+            self.b.leave();
         }
         // `std::get<1>(entry)`
         if let (Some(at), &[of]) = (place, &args[..]) {

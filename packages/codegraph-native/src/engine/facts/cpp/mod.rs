@@ -572,12 +572,12 @@ impl Cpp<'_, '_> {
         self.defined.entry(Name::new(self.b.text(name))).or_default().push(decl);
         let taken: Vec<_> = parameters.into_iter().flat_map(parts).map(|part| self.b.text(part).to_string()).collect();
         let body = node.child_by_field_name("value").map_or(String::new(), |value| self.b.text(value).to_string());
-        if !taken.is_empty() && body.contains("##") && words(&body).any(|word| ["class", "struct", "typedef", "using"].contains(&&body[word])) {
+        if !taken.is_empty() && body.contains("##") && words_of(&body).any(|word| ["class", "struct", "typedef", "using"].contains(&&body[word])) {
             let (own, span) = (self.b.name(MADE), self.b.span(name));
             self.b.push_use(own, span, Place::Hint(None), Usage::Perhaps);
         }
         // `do_##name`: the fixed part of the names that it makes.
-        for word in words(&body).filter(|word| !taken.iter().any(|own| own == &body[word.clone()])) {
+        for word in words_of(&body).filter(|word| !taken.iter().any(|own| own == &body[word.clone()])) {
             let (front, behind) = (body[..word.start].trim_end(), body[word.end..].trim_start());
             if front.ends_with("##") || behind.starts_with("##") {
                 let (own, span) = (self.b.name(&format!("##{}", &body[word])), self.b.span(name));
@@ -606,18 +606,19 @@ impl Cpp<'_, '_> {
     }
 
     /// What a macro does with each thing that it is given: it puts something in front or makes a longer word of it, which is
-    /// a literal here, or hands it on to other macros at some places. Nothing for a macro that does neither.
+    /// a literal here, or it makes a string of it, or hands it on to other macros at some places. Nothing for a macro that
+    /// does none of these.
     fn handed_on(&mut self, taken: &[String], body: &str, from: usize) -> Option<Vec<TermId>> {
         let is_taken = |word: &str, own: &str| word == own || own == "..." && word == "__VA_ARGS__";
-        let is_joined = |own: &String| words(body).any(|word| {
-            let (front, behind) = (body[..word.start].trim_end(), body[word.end..].trim_start());
-            let is_part = ["::", "##", ".", "->"].iter().any(|sign| front.ends_with(sign)) || behind.starts_with("##");
-            is_part && is_taken(&body[word], own)
+        let is_used = |own: &String, is_it: &dyn Fn(&str, &str) -> bool| words_of(body).any(|word| {
+            is_taken(&body[word.clone()], own) && is_it(body[..word.start].trim_end(), body[word.end..].trim_start())
         });
+        let is_part = |front: &str, behind: &str| ["::", "##", ".", "->"].iter().any(|sign| front.ends_with(sign)) || behind.starts_with("##");
+        let is_text = |front: &str, _: &str| front.ends_with('#') && !front.ends_with("##");
         // Where each of them stands among the arguments of each call in the body.
         let mut calls: Vec<(usize, usize)> = Vec::new();
         let mut inner = Vec::new();
-        let (mut all, mut at) = (words(body).enumerate().peekable(), 0);
+        let (mut all, mut at) = (words_of(body).enumerate().peekable(), 0);
         for (place, each) in body.char_indices() {
             while let Some((nth, word)) = all.next_if(|(_, word)| word.start == place) {
                 at = nth;
@@ -631,8 +632,9 @@ impl Cpp<'_, '_> {
                 _ => {}
             }
         }
-        let joined: Vec<_> = taken.iter().map(is_joined).collect();
-        if inner.is_empty() && !joined.contains(&true) {
+        let joined: Vec<_> = taken.iter().map(|own| is_used(own, &is_part)).collect();
+        let spelled: Vec<_> = taken.iter().map(|own| is_used(own, &is_text)).collect();
+        if inner.is_empty() && !joined.contains(&true) && !spelled.contains(&true) {
             return None;
         }
         let own = (0..taken.len()).map(|own| {
@@ -641,14 +643,15 @@ impl Cpp<'_, '_> {
             }
             let called = inner.iter().filter(|(taken, ..)| *taken == own).filter_map(|(_, call, nth)| {
                 let of = self.b.facts.uses.iter().nth(from + call).map(|(id, _)| id)?;
-                let is_it = words(body).nth(*call).is_some_and(|word| body[word] == *self.b.facts.text(self.b.facts.uses[of].name));
+                let is_it = words_of(body).nth(*call).is_some_and(|word| body[word] == *self.b.facts.text(self.b.facts.uses[of].name));
                 if !is_it {
                     return None;
                 }
                 let of = self.b.term(Term::Name(of));
                 Some(self.b.term(Term::Element { of, part: Part::Nth(*nth as u32) }))
             });
-            let called: Vec<_> = called.collect();
+            let mut called: Vec<_> = called.collect();
+            called.extend(spelled[own].then(|| self.b.term(Term::Literal(Literal::String))));
             let called = self.b.list(&called);
             self.b.term(Term::OneOf(called))
         });
@@ -658,7 +661,7 @@ impl Cpp<'_, '_> {
     /// Takes each word of a text that the grammar does not read.
     fn words(&mut self, node: Node, place: Place) {
         let (text, start) = (self.b.text(node), node.start_byte());
-        for word in words(text) {
+        for word in words_of(text) {
             let is_call = text[word.end..].trim_start().starts_with('(');
             let usage = if is_call { Usage::Call(None) } else { Usage::Read };
             let (name, span) = (self.b.name(&text[word.clone()]), start + word.start..start + word.end);
@@ -917,6 +920,11 @@ impl Cpp<'_, '_> {
         self.opened.insert(scope, path);
         path
     }
+}
+
+/// The words of a text for the preprocessor, without the `#` that stands in front of one.
+fn words_of(text: &str) -> impl Iterator<Item = Range<usize>> + use<'_> {
+    words(text).map(|word| word.start + usize::from(text[word.start..].starts_with('#'))..word.end)
 }
 
 /// The parts of `kit::inner`, which nest to the right.

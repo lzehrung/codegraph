@@ -118,6 +118,16 @@ impl<'g> Resolver<'g> {
         rank(one) < rank(other)
     }
 
+    /// Whether two functions have the same parameters.
+    pub(super) fn cpp_takes_same(&self, one: &Item<'g>, other: &Item<'g>) -> bool {
+        let params = |item: &Item<'g>| {
+            let own = item.signature.map(|id| item.place.signature(id).params);
+            own.into_iter().flat_map(|own| item.place.list(own)).map(|param| self.eval_value(param)).collect::<Vec<_>>()
+        };
+        let (left, right) = (params(one), params(other));
+        marks::reads(one.flags) == marks::reads(other.flags) && left.len() == right.len() && left.iter().zip(&right).all(|(one, other)| one.is_same(other))
+    }
+
     /// The arguments of each call, by the name of what it calls.
     pub(super) fn cpp_calls(&self) -> &HashMap<UseId, List> {
         self.memory.cpp.calls.get_or_init(|| {
@@ -133,11 +143,19 @@ impl<'g> Resolver<'g> {
         let Some(args) = self.cpp_calls().get(&id).filter(|_| !self.given_to(id).is_some()) else { return found };
         let own: Vec<_> = match found {
             Resolution::External => Vec::new(),
-            Resolution::Target(_) | Resolution::Several(_) => self.sets_of(found),
+            Resolution::Target(_) | Resolution::Several(_) | Resolution::OneOf(_) => self.sets_of(found),
             _ => return found,
         };
         // Only a function beside others lets the arguments say more.
-        let own: Vec<_> = own.into_iter().filter_map(|target| self.item_behind(target.into())).collect();
+        let mut own: Vec<_> = own.into_iter().filter_map(|target| self.item_behind(target.into())).collect();
+        if matches!(found, Resolution::OneOf(_)) {
+            // Only an object of its class finds a friend.
+            let count = own.len();
+            own.retain(|item| !marks::friend(item.flags));
+            if own.len() == count {
+                return found;
+            }
+        }
         if own.iter().any(|item| item.kind != DeclKind::Function || [Flags::MEMBER, Flags::LOCAL].iter().any(|flag| item.flags.has(*flag))) {
             return found;
         }
@@ -147,7 +165,12 @@ impl<'g> Resolver<'g> {
         }
         let known: Vec<_> = own.iter().filter_map(|item| self.type_key(item.symbol.file, item.container)).map(of_key).collect();
         spaces.retain(|space| !known.contains(space));
-        let others = spaces.into_iter().map(|space| self.cpp_own(ask, space, None, &[]));
+        let others = spaces.into_iter().map(|space| {
+            let friends = self.reader.members(space, Meaning::VALUE, ask.name).found.into_iter();
+            let friends = friends.chain(self.reader.names(self.unit, Meaning::VALUE, ask.name).found.into_iter().filter(|_| space == self.cpp_top()));
+            let friends: Vec<_> = friends.filter(|each| marks::friend(each.flags)).collect();
+            self.cpp_own(ask, space, None, &friends)
+        });
         let mut all: Vec<_> = Some(found).filter(|_| !own.is_empty()).into_iter().collect();
         for said in others {
             match said {

@@ -44,9 +44,9 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
         let Some(facts) = generation.facts(file) else { continue };
         count(Work::PartsCompared, facts.decls.len());
         let named: Vec<_> = facts.decls.iter().filter(|(_, each)| facts.name(each.name) == name).collect();
-        // `int size(int);` in a function declares the one that other files have.
-        let is_inner = |each: &Decl| each.kind == DeclKind::Function && each.flags.has(Flags::LOCAL) && marks::bodiless(each.flags);
-        let inner = named.iter().filter(|(_, each)| own.kind == DeclKind::Function && is_inner(each));
+        // `int size(int);` or `extern int size;` in a function declares the one that other files have.
+        let is_inner = |each: &Decl| each.kind == own.kind && each.flags.has(Flags::LOCAL) && marks::bodiless(each.flags);
+        let inner = named.iter().filter(|(_, each)| !is_type(own.kind) && is_inner(each));
         found.doubts.extend(inner.map(|(decl, _)| doubt(DoubtKind::Linked, Declared { file, decl: *decl })));
         all.extend(named.into_iter().filter(&is_it).map(|(decl, each)| (Declared { file, decl }, each)));
     }

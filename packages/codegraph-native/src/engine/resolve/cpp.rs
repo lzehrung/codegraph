@@ -213,7 +213,7 @@ impl<'g> Resolver<'g> {
         files.flat_map(|file| self.cpp_included(file, <[FileId]>::to_vec)).collect()
     }
 
-    fn cpp_top(&self) -> ThingKey {
+    pub(super) fn cpp_top(&self) -> ThingKey {
         ThingKey::new(self.unit, self.file, ROOT_PATH)
     }
 
@@ -309,7 +309,14 @@ impl<'g> Resolver<'g> {
         let spaces = sources.spaces.iter().map(|(space, start)| (space, start));
         let all = given.chain(spaces).filter(|(_, start)| class.is_some() || self.is_open_at(ask, **start));
         let found = all.flat_map(|(holder, _)| self.reader.members(*holder, Meaning::VALUE, ask.name).found);
-        found.filter(|each| is_function(each) && self.cpp_sees(each.symbol.file)).collect()
+        let mut found: Vec<_> = found.filter(|each| is_function(each) && self.cpp_sees(each.symbol.file)).collect();
+        if class.is_some() && !found.is_empty() {
+            // What a class has itself takes the place of one with the same parameters that a `using` brings.
+            let own = self.reader.members(key, Meaning::VALUE, ask.name).found;
+            let own: Vec<_> = own.iter().filter_map(|each| self.item_of(each.symbol)).collect();
+            found.retain(|each| self.item_of(each.symbol).is_none_or(|each| !own.iter().any(|own| self.cpp_takes_same(own, &each))));
+        }
+        found
     }
 
     /// Where a `using` stands that a file writes.
@@ -562,7 +569,9 @@ impl<'g> Resolver<'g> {
                 things.retain(|thing| thing.iter().any(is_before));
             }
         }
-        let mut is_odd = is_late || is_open || is_all || has_special && !self.is_dependent(ask);
+        // A friend that nobody declares beside the class.
+        let is_hidden = more.is_empty() && things.iter().any(|thing| thing.iter().all(|each| marks::friend(each.flags)));
+        let mut is_odd = is_hidden || is_late || is_open || is_all || has_special && (special.iter().any(is_function) || !self.is_dependent(ask));
         if let Usage::Call(Some(count)) = ask.usage {
             let takes = |each: &Found| {
                 let item = self.item_of(each.symbol);
@@ -835,6 +844,7 @@ impl<'g> Resolver<'g> {
         let ask = Ask { file: self.file, id, name, usage: Usage::Call(None), scope: None };
         let found = self.cpp_macro(&ask, false).map(|(found, _)| self.sets_of(found)).unwrap_or_default();
         let joins = |term: Written<'g>| match term.term() {
+            // It can also make a string of it, which means nothing here.
             Term::OneOf(others) => term.list(others).any(|other| {
                 let Term::Element { of, part: Part::Nth(nth) } = other.term() else { return false };
                 let Term::Name(id) = other.at(of).term() else { return false };

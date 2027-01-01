@@ -701,3 +701,23 @@ int use(int count, int by) {
         ("main.c", "(|use)(1", "int |use(int count"),
     ]);
 }
+
+#[test]
+fn a_friend_is_found_by_an_object_of_its_class() {
+    let main = "struct Row { friend int size(const Row &row) { return 0; } friend int wide(Row row); };
+int one(Row row) { return size(row) + wide(row); }
+struct Base { int fill(int by); int fill(const char *text); };
+struct Box : Base { using Base::fill; int fill(int by); };
+int two(Box box) { return box.fill(1) + box.fill(\"\"); }
+template <class T> int high(T by) { return 1; }
+template <> int high<int>(int by) { return 0; }
+int three() { return high(1); }
+";
+    check(&[("main.cpp", main)], &[
+        ("main.cpp", "return |size(row)", "friend int |size"),
+        ("main.cpp", "|wide(row);", "|wide(Row"),
+        ("main.cpp", "|fill(1)", "using Base::fill; int |fill"),
+        ("main.cpp", "|fill(\"\")", "|fill(const"),
+        ("main.cpp", "|high(1)", "~int |high(T"),
+    ]);
+}

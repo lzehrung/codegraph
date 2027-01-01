@@ -312,7 +312,9 @@ impl Cpp<'_, '_> {
         };
         let entered = std::mem::take(&mut self.entered);
         let is_template = self.b.facts.scopes[self.b.scope()].kind == ScopeKind::Head;
-        let (mut around, mut container) = self.friend_of.take().unwrap_or((self.outside_of_heads(), of_values(self.b.container())));
+        let friend_of = self.friend_of.take();
+        let membership = if friend_of.is_some() { marks::FRIEND.into() } else { Properties::from(self.membership()) };
+        let (mut around, mut container) = friend_of.unwrap_or((self.outside_of_heads(), of_values(self.b.container())));
         if front.form == Form::Body {
             // No function stands in another one, also where the text in front is broken.
             let mut scopes = self.b.facts.scopes_from(around);
@@ -320,7 +322,7 @@ impl Cpp<'_, '_> {
         }
         let whole = name;
         let (at, name) = self.stand_at(name, container);
-        let mut flags = front.flags | self.membership() | Flags::VARIANT;
+        let mut flags = front.flags | membership | Flags::VARIANT;
         if let Some((path, of)) = at {
             flags |= Flags::MEMBER | marks::OUTSIDE;
             container = path;
@@ -496,9 +498,11 @@ impl Cpp<'_, '_> {
         if name.kind().starts_with("template_") {
             flags |= marks::SPECIAL;
         }
+        let plain = self.b.name(self.b.text(own));
         let known: String = self.b.text(name).split_whitespace().collect();
         let known = self.b.name_as(&known, self.b.text(own));
         let decl = self.b.declare_at(own, known, DeclKind::Function, flags, scope, container);
+        self.b.facts.decls[decl].name = plain;
         self.until(decl);
         if let Some(arguments) = name.child_by_field_name("arguments") {
             self.children(arguments);

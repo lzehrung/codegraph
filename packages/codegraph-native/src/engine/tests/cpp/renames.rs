@@ -64,3 +64,37 @@ fn a_name_that_something_has_already_is_taken() {
     refuses("main.c", "int |own", "by", "Captured");
     assert_eq!(renamed(&files, "main.c", "int |own", "mine"), "main.c:2:40 own");
 }
+
+#[test]
+fn a_macro_that_looks_at_the_name_keeps_it() {
+    let kit = "#define KIT_NAME(x) #x
+#define KIT_LONG(x) KIT_NAME(x)
+#define KIT_MAKE(x) int get_##x(void)
+#define KIT_PASS(x) (x)
+#define KIT_END(x) x##_end
+";
+    let main = "#include \"kit.h\"
+static int size, width, high, deep, low_end;
+int use(void) { KIT_NAME(size); KIT_LONG(1 + width); KIT_PASS(high); return KIT_END(low); }
+KIT_MAKE(deep);
+";
+    let files = [("kit.h", kit), ("main.c", main)];
+    let kept = |quote: &str| {
+        let found = renamed(&files, "main.c", quote, "other");
+        assert!(["Generated", "OpenUse"].iter().any(|kind| found.contains(kind)), "{quote}: {found}");
+    };
+    ["static int |size", ", |width", ", |deep", ", |low_end"].into_iter().for_each(kept);
+    assert_eq!(renamed(&files, "main.c", ", |high", "other"), "main.c:3:63 high");
+}
+
+#[test]
+fn a_call_in_a_template_can_mean_another_function_later() {
+    let main = "int show(long by);
+namespace kit { struct Row {}; int show(Row row); int deep(Row row); }
+template <class T> int all(T by) { return show(by) + wide(by); }
+int wide(long by);
+";
+    let found = renamed(&[("main.cpp", main)], "main.cpp", "int |show(long", "other");
+    assert!(found.contains("Alike"), "{found}");
+    assert_eq!(renamed(&[("main.cpp", main)], "main.cpp", "|deep", "other"), "");
+}

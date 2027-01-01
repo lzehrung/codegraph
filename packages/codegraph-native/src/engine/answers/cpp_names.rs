@@ -17,12 +17,12 @@ use super::new_names::uses_of;
 use super::references::{Doubt, DoubtKind, Site};
 use super::things::same;
 use super::{is_type, Declared};
-use crate::engine::facts::cpp::MACROS;
+use crate::engine::facts::cpp::{is_loud, MACROS};
 use crate::engine::facts::flags::cpp as marks;
-use crate::engine::facts::{of_values, Decl, DeclId, DeclKind, FileFacts, Flags, Lexical, Place, Usage, UseId};
+use crate::engine::facts::{name_in, of_values, Decl, DeclId, DeclKind, FileFacts, Flags, Lexical, Place, ScopeKind, Term, Usage, Use, UseId};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
-use crate::engine::name::Name;
+use crate::engine::name::{HashedMap, Name};
 use crate::engine::resolve::Resolution;
 
 /// Functions that the program starts with, or that the library and a `for` over a value look for beside its type.
@@ -100,6 +100,28 @@ pub(crate) fn related(generation: &Generation, targets: &[Declared], new_name: O
     found
 }
 
+/// Whether a macro of this name makes a string of something that it is given, or hands it on to one that does.
+fn spells(generation: &Generation, name: Name, known: &mut HashedMap<Name, bool>) -> bool {
+    if let Some(known) = known.get(&name) {
+        return *known;
+    }
+    known.insert(name, false);
+    let files = generation.mentions().of([About::Name(name)]);
+    let is_it = files.into_iter().filter_map(|file| generation.facts(file)).any(|facts| {
+        let own = facts.decls.iter().filter(|(_, decl)| decl.container == MACROS && facts.name(decl.name) == name);
+        let params = own.filter_map(|(_, decl)| decl.signature).flat_map(|own| facts.list(facts.signatures[own].params));
+        let does = params.filter_map(|param| if let Term::OneOf(all) = facts.terms[*param] { Some(facts.list(all)) } else { None });
+        let mut does = does.flatten();
+        does.any(|each| match facts.terms[*each] {
+            Term::Literal(_) => true,
+            Term::Element { of, .. } => name_in(facts, of).is_some_and(|id| spells(generation, facts.name(facts.uses[id].name), known)),
+            _ => false,
+        })
+    });
+    known.insert(name, is_it);
+    is_it
+}
+
 /// A macro or something from outside that has the new name already.
 pub(crate) fn new_name_obstacle(
     generation: &Generation,
@@ -111,11 +133,42 @@ pub(crate) fn new_name_obstacle(
     let (name, own) = (Name::new(name), target.get(generation)?);
     let facts = generation.facts(target.file)?;
     let (family, old) = (facts.language.family(), facts.text(own.name));
+    let mut spelling = HashedMap::default();
     let exposed = |file, at| Some(Doubt { kind: DoubtKind::Generated, file, at: Some(at) });
     // A macro that gets the name outside of a call can make another one of it.
     let given = sites.iter().find(|site| generation.facts(site.file).is_some_and(|facts| facts.uses[site.at].usage == Usage::Perhaps));
     if let Some(given) = given {
         return exposed(given.file, given.at);
+    }
+    // `#name` makes a string of it, which the program can look at.
+    let mut has_spelled = |site: &&Site| generation.facts(site.file).is_some_and(|facts| {
+        let uses = facts.uses.as_slice();
+        // What a macro is given has a scope, directly behind the name. Names in small letters are seldom macros, so those
+        // count for the whole file.
+        let before = |at: u32| uses.partition_point(|each| each.span.start < at).checked_sub(1).map(|at| &uses[at]);
+        let around = facts.scopes_from(uses[site.at.index()].scope).filter(|(_, scope)| scope.kind == ScopeKind::Block);
+        let near = around.filter_map(|(_, scope)| before(scope.span.start));
+        let is_small = |each: &&Use| each.place == Place::Bare && !is_loud(facts.text(each.name));
+        let mut calls = near.chain(uses.iter().filter(is_small)).filter(|each| matches!(each.usage, Usage::Call(_)));
+        calls.any(|each| spells(generation, facts.name(each.name), &mut spelling))
+    });
+    if let Some(site) = sites.iter().find(&mut has_spelled) {
+        return exposed(site.file, site.at);
+    }
+    // `show(value)` in a template means another `show` for a value of another namespace.
+    let is_free = own.kind == DeclKind::Function && !own.flags.has(Flags::MEMBER);
+    let is_open = |site: &&Site| generation.facts(site.file).is_some_and(|facts| {
+        let each = &facts.uses[site.at];
+        each.place == Place::Bare && matches!(each.usage, Usage::Call(count) if count != Some(0))
+            && facts.scopes_from(each.scope).any(|(_, scope)| scope.kind == ScopeKind::Head)
+    });
+    if let Some(site) = sites.iter().filter(|_| is_free).find(is_open) {
+        let is_other = |decl: &Decl| decl.kind == DeclKind::Function && decl.container != own.container && !decl.flags.has(Flags::LOCAL);
+        let named = generation.mentions().of([About::Name(facts.name(own.name))]);
+        let has_other = |facts: &FileFacts| facts.decls.iter().any(|(_, decl)| facts.text(decl.name) == old && is_other(decl));
+        if named.into_iter().filter_map(|file| generation.facts(file)).any(|facts| has_other(facts)) {
+            return Some(Doubt { kind: DoubtKind::Alike, file: site.file, at: Some(site.at) });
+        }
     }
     // `do_##name` makes `do_run`, and the body of a macro can read the variable of a function that uses it.
     let ends = old.char_indices().skip(1).flat_map(|(at, _)| [&old[..at], &old[at..]]);
