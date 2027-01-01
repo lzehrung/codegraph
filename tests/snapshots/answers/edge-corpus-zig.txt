@@ -28,7 +28,7 @@ goto containers/api.zig:34:16 "Hidden" -> ok containers/api.zig:13:11-13:17 type
 goto containers/api.zig:34:23 "secret" -> not_found "No matching receiver member definition"
 goto containers/api.zig:37:8 "internalUser" -> ok containers/api.zig:37:8-37:20 function "internalUser" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto containers/api.zig:38:12 "internal" -> ok containers/api.zig:33:4-33:12 function "internal" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto containers/api.zig:3:5 "value" -> not_found "No matching local or imported definition"
+goto containers/api.zig:3:5 "value" -> not_found "A selector or argument label does not name a lexical value"
 goto containers/api.zig:5:12 "read" -> ok containers/api.zig:5:12-5:16 function "read" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto containers/api.zig:5:17 "self" -> ok containers/api.zig:5:17-5:21 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto containers/api.zig:5:30 "Box" -> ok containers/api.zig:2:11-2:14 variable "Box" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -102,11 +102,11 @@ goto cross-file-receivers/main.zig:12:31 "count" -> not_found "No matching local
 goto cross-file-receivers/main.zig:12:4 "g" -> ok cross-file-receivers/main.zig:12:4-12:5 function "g" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/main.zig:12:6 "p" -> ok cross-file-receivers/main.zig:12:6-12:7 variable "p" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/main.zig:1:7 "mod" -> ok cross-file-receivers/repo.zig:1:11-1:15 type "Repo" via={"exportedName":"Repo","importedFrom":"cross-file-receivers/repo.zig"} prov={"backend":"native","confidence":"medium","resolution":"namespace"}
-goto cross-file-receivers/main.zig:2:34 "Repo" -> ok cross-file-receivers/repo.zig:1:11-1:15 type "Repo" via={"exportedName":"Repo","importedFrom":"cross-file-receivers/repo.zig"} prov={"backend":"native","confidence":"high","resolution":"import"}
+goto cross-file-receivers/main.zig:2:34 "Repo" -> ok cross-file-receivers/repo.zig:1:11-1:15 type "Repo" via={"exportedName":"Repo"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto cross-file-receivers/main.zig:2:7 "Repo" -> ok cross-file-receivers/repo.zig:1:11-1:15 type "Repo" via={"exportedName":"Repo","importedFrom":"cross-file-receivers/repo.zig"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto cross-file-receivers/main.zig:3:7 "Main" -> ok cross-file-receivers/main.zig:3:7-3:11 variable "Main" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/main.zig:4:11 "Repo" -> ok cross-file-receivers/repo.zig:1:11-1:15 type "Repo" via={"exportedName":"Repo","importedFrom":"cross-file-receivers/repo.zig"} prov={"backend":"native","confidence":"high","resolution":"import"}
-goto cross-file-receivers/main.zig:4:5 "repo" -> not_found "No matching local or imported definition"
+goto cross-file-receivers/main.zig:4:5 "repo" -> not_found "A selector or argument label does not name a lexical value"
 goto cross-file-receivers/main.zig:5:10 "self" -> ok cross-file-receivers/main.zig:5:10-5:14 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/main.zig:5:17 "Main" -> ok cross-file-receivers/main.zig:3:7-3:11 variable "Main" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/main.zig:5:36 "self" -> ok cross-file-receivers/main.zig:5:10-5:14 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -129,7 +129,7 @@ goto cross-file-receivers/main.zig:9:37 "l" -> ok cross-file-receivers/main.zig:
 goto cross-file-receivers/main.zig:9:39 "save" -> ok cross-file-receivers/repo.zig:3:12-3:16 function "save" via={"exportedName":"save"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto cross-file-receivers/main.zig:9:4 "e" -> ok cross-file-receivers/main.zig:9:4-9:5 function "e" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/other.zig:1:11 "Other" -> ok cross-file-receivers/other.zig:1:11-1:16 variable "Other" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cross-file-receivers/other.zig:2:5 "count" -> not_found "No matching local or imported definition"
+goto cross-file-receivers/other.zig:2:5 "count" -> not_found "A selector or argument label does not name a lexical value"
 goto cross-file-receivers/other.zig:3:12 "save" -> ok cross-file-receivers/other.zig:3:12-3:16 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/other.zig:3:17 "self" -> ok cross-file-receivers/other.zig:3:17-3:21 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/other.zig:3:24 "Other" -> ok cross-file-receivers/other.zig:1:11-1:16 variable "Other" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -139,7 +139,7 @@ goto cross-file-receivers/other.zig:3:49 "self" -> ok cross-file-receivers/other
 goto cross-file-receivers/other.zig:3:63 "x" -> ok cross-file-receivers/other.zig:3:31-3:32 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/other.zig:4:12 "make" -> ok cross-file-receivers/other.zig:4:12-4:16 function "make" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/repo.zig:1:11 "Repo" -> ok cross-file-receivers/repo.zig:1:11-1:15 variable "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto cross-file-receivers/repo.zig:2:5 "count" -> not_found "No matching local or imported definition"
+goto cross-file-receivers/repo.zig:2:5 "count" -> not_found "A selector or argument label does not name a lexical value"
 goto cross-file-receivers/repo.zig:3:12 "save" -> ok cross-file-receivers/repo.zig:3:12-3:16 function "save" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/repo.zig:3:17 "self" -> ok cross-file-receivers/repo.zig:3:17-3:21 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto cross-file-receivers/repo.zig:3:24 "Repo" -> ok cross-file-receivers/repo.zig:1:11-1:15 variable "Repo" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -153,7 +153,7 @@ goto parameter-recovery/main.zig:2:4 "recovered" -> ok parameter-recovery/main.z
 goto parameter-recovery/main.zig:3:5 "recoveryInput" -> ok parameter-recovery/main.zig:3:5-3:18 variable "recoveryInput" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto parameter-recovery/main.zig:5:12 "recoveryInput" -> ok parameter-recovery/main.zig:3:5-3:18 variable "recoveryInput" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto parameters/api.zig:1:11 "Ops" -> ok parameters/api.zig:1:11-1:14 variable "Ops" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto parameters/api.zig:2:5 "count" -> not_found "No matching local or imported definition"
+goto parameters/api.zig:2:5 "count" -> not_found "A selector or argument label does not name a lexical value"
 goto parameters/api.zig:3:12 "run" -> ok parameters/api.zig:3:12-3:15 function "run" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto parameters/api.zig:3:16 "self" -> ok parameters/api.zig:3:16-3:20 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto parameters/api.zig:4:16 "self" -> ok parameters/api.zig:3:16-3:20 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -451,12 +451,12 @@ ref parameters/main.zig:57:11-57:15 variable "zero" -> parameters/main.zig:60:12
 ref parameters/main.zig:5:5-5:10 variable "value" -> parameters/main.zig:5:5-5:10 order=0
 ref parameters/main.zig:5:5-5:10 variable "value" -> parameters/main.zig:8:12-8:17 order=1
 refs containers/api.zig:13:11-13:17 type "Hidden" -> ok containers/api.zig:13:11-13:17 type "Hidden" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs containers/api.zig:13:11-13:17 variable "Hidden" -> ok containers/api.zig:13:11-13:17 variable "Hidden" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=containers/api.zig:34:16-34:22 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs containers/api.zig:13:11-13:17 variable "Hidden" -> ok containers/api.zig:13:11-13:17 variable "Hidden" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs containers/api.zig:14:12-14:18 function "secret" -> ok containers/api.zig:14:12-14:18 function "secret" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["containers/api.zig"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs containers/api.zig:21:11-21:20 type "Container" -> ok containers/api.zig:21:11-21:20 type "Container" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs containers/api.zig:21:11-21:20 variable "Container" -> ok containers/api.zig:21:11-21:20 variable "Container" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs containers/api.zig:22:15-22:21 type "Nested" -> ok containers/api.zig:22:15-22:21 type "Nested" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs containers/api.zig:22:15-22:21 variable "Nested" -> ok containers/api.zig:22:15-22:21 variable "Nested" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=containers/api.zig:30:22-30:28 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs containers/api.zig:22:15-22:21 variable "Nested" -> ok containers/api.zig:22:15-22:21 variable "Nested" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=containers/consumer.zig:7:34-7:40 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs containers/api.zig:23:16-23:22 function "answer" -> ok containers/api.zig:23:16-23:22 function "answer" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["containers/api.zig","containers/consumer.zig"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs containers/api.zig:29:8-29:16 function "exported" -> ok containers/api.zig:29:8-29:16 function "exported" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs containers/api.zig:2:11-2:14 type "Box" -> ok containers/api.zig:2:11-2:14 type "Box" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=6 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -511,11 +511,11 @@ refs parameter-recovery/main.zig:2:4-2:13 function "recovered" -> ok parameter-r
 refs parameter-recovery/main.zig:3:5-3:18 variable "recoveryInput" -> ok parameter-recovery/main.zig:3:5-3:18 variable "recoveryInput" coverage=partial scope=indexed_candidates reasons=["parse_error"] affected=["parameter-recovery/main.zig"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs parameters/api.zig:1:11-1:14 type "Ops" -> ok parameters/api.zig:1:11-1:14 type "Ops" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs parameters/api.zig:1:11-1:14 variable "Ops" -> ok parameters/api.zig:1:11-1:14 variable "Ops" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs parameters/api.zig:3:12-3:15 function "run" -> ok parameters/api.zig:3:12-3:15 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs parameters/api.zig:3:12-3:15 function "run" -> ok parameters/api.zig:3:12-3:15 function "run" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=parameters/api.zig:9:12-9:15 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs parameters/api.zig:3:16-3:20 variable "self" -> ok parameters/api.zig:3:16-3:20 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs parameters/api.zig:8:11-8:16 type "Decoy" -> ok parameters/api.zig:8:11-8:16 type "Decoy" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs parameters/api.zig:8:11-8:16 variable "Decoy" -> ok parameters/api.zig:8:11-8:16 variable "Decoy" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs parameters/api.zig:9:12-9:15 function "run" -> ok parameters/api.zig:9:12-9:15 function "run" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs parameters/api.zig:9:12-9:15 function "run" -> ok parameters/api.zig:9:12-9:15 function "run" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=parameters/api.zig:3:12-3:15 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs parameters/main.zig:11:13-11:18 variable "input" -> ok parameters/main.zig:11:13-11:18 variable "input" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs parameters/main.zig:11:4-11:12 function "inferred" -> ok parameters/main.zig:11:4-11:12 function "inferred" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs parameters/main.zig:17:18-17:25 variable "Element" -> ok parameters/main.zig:17:18-17:25 variable "Element" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
