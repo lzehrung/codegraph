@@ -16,7 +16,6 @@ import {
 
 beforeEach(() => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-  vi.stubEnv("CODEGRAPH_RUST_ZIG", "1");
 });
 afterEach(() => vi.unstubAllEnvs());
 

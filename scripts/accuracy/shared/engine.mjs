@@ -24,7 +24,7 @@ export async function openEngine(dist, { released } = {}) {
     const { loadedEngineAddon, isOnlyInRust } = await load("engine/selection.js");
     const addon = loadedEngineAddon();
     if (!addon?.digest || !addon.layout) throw new Error("The release did not load its native addon.");
-    const onlyInRust = ["csharp", "go", "js", "java", "python", "rust"].filter((id) => isOnlyInRust?.(id));
+    const onlyInRust = ["csharp", "go", "js", "java", "python", "rust", "zig"].filter((id) => isOnlyInRust?.(id));
     if (onlyInRust.includes("java")) onlyInRust.push("jvm");
     return { ...addon, onlyInRust };
   }

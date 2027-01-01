@@ -21,7 +21,7 @@ import * as filePrep from "../src/languages/file-prep.js";
 import { ProjectedSyntaxTree } from "../src/native/projected-tree.js";
 import { getNativeSyntaxTreeExecution, isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { useTypeScriptEngine, ZIG_TRIAL } from "./helpers/engine.js";
+import { useTypeScriptEngine, isInRust } from "./helpers/engine.js";
 import { cppCells } from "./call-form-matrix/languages/cpp.js";
 import { goCells } from "./call-form-matrix/languages/go.js";
 import { phpCells } from "./call-form-matrix/languages/php.js";
@@ -3694,7 +3694,7 @@ nativeDescribe("receiver call arity and callable metadata regressions", () => {
     const first = nodeIn(graph, "use.zig", "first");
     const second = nodeIn(graph, "use.zig", "second");
     // The local import alias is a separate declaration. Its selector is the call site.
-    const site = ZIG_TRIAL ? "target" : "dep.target";
+    const site = isInRust("zig") ? "target" : "dep.target";
     expect(callsiteTexts(graph, firstTarget, first, files)).toEqual([site]);
     expect(callsiteTexts(graph, secondTarget, second, files)).toEqual([site]);
     expect(callsiteTexts(graph, secondTarget, first, files)).toBeNull();

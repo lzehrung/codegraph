@@ -52,7 +52,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 
 ### Engines
 
-Two engines read source code. The Rust engine in the native addon reads Go, Python, C#, Java, Kotlin, Rust, JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components. The TypeScript engine reads every other language. It also keeps its older rules for C#, Java, Kotlin, and Rust: `CODEGRAPH_ENGINE=typescript` selects them. Go, Python, JavaScript, and TypeScript have no other rules than those of the Rust engine. The setting does not change their answers, and a native addon without a matching Rust engine is an error.
+Two engines read source code. The Rust engine in the native addon reads Go, Python, C#, Java, Kotlin, Rust, Zig, JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components. The TypeScript engine reads every other language. It also keeps its older rules for C#, Java, Kotlin, Rust, and Zig: `CODEGRAPH_ENGINE=typescript` selects them. Go, Python, JavaScript, and TypeScript have no other rules than those of the Rust engine. The setting does not change their answers, and a native addon without a matching Rust engine is an error.
 
 [`codegraph doctor`](./cli.md#doctor) names the engine of each language family in your project. A limit that starts with "TypeScript engine:" holds only where that engine reads the file.
 
@@ -379,7 +379,6 @@ For Java and Kotlin the following four import rules describe the TypeScript engi
 - Identifier equality: Python NFKC, Rust NFC, Java and C# ignore formatting characters; Kotlin and Swift remove identifier backticks but preserve case. Kotlin, Go, and JS/TS otherwise compare code points.
 - Explicit links and includes resolve to aliases (`href="page.xhtml"`, `include 'partial.phtml'`); extensionless imports do not (`import util` is not `util.pyw`).
 - Unsupported, with no grammar pinned: `.sass` (indented Sass produces an ERROR node for every rule under `arborium-scss`), Objective-C (`.m`/`.mm`), Stylus (`.styl`), Go templates (`.templ`), Zig manifests (`.zon`).
-- Zig payload captures (`|value|`) are not indexed. A capture that repeats the name of a parameter, which the Zig compiler rejects, is taken for that parameter.
 
 ## TypeScript, TSX, and JavaScript
 
@@ -979,14 +978,12 @@ The following limits apply when the [TypeScript engine](#engines) reads Rust ins
 
 ## Zig
 
-- Only `pub` file-scope declarations are exports (`export` alone is C ABI visibility); `@import("api.zig")` resolves relative to the importing file.
-- A Zig assignment writes the existing binding, including a compound assignment or a destructuring target without its own `const` or `var`. In `const first, total = pair()`, only `first` is a declaration. A bare `_` discards a value and cannot be renamed. In `.{ .total = total }`, only the value on the right reads the local `total`.
-- A sibling member is reached as `Self.helper()`, `@This().helper()`, or an instance; bare `helper()` has no edge and is `not_found`.
-- `goToDefinition` and `findReferences` bind named function parameters in later parameter types, the return type, and the body. Prototype parameters stay in their own signature; `_` and labels in function types do not bind. `previewRename` keeps same-named selectors and labels out of parameter edits. Relevant parse errors or a possible alternate quoted spelling leave parameter references partial and rename unsafe.
-- `Self.helper(s)` (member called through its type with an explicit receiver) has no graph edge even when go-to-definition resolves it.
-- Comments do not change import aliases. `@import("api.zig").name` names that file's export even on the right of an assignment or discard, without declaring a name on the left.
-- A selector on a parameter, local value, or capture does not fall back to a same-named file declaration. Fields and enum tags are not generally indexed.
-- A receiver with a proven owner, such as `self: *const Self` or a local initialized with `Row{}`, keeps its method's references complete. If the owner is unproven, separate containers declare the same name in a file, or an alternate spelling or binding leaves a use uncertain, `findReferences` reports partial coverage and `previewRename` refuses to call the edit safe.
+- Only file-level `pub` declarations are exports. `@import("api.zig")` looks beside the importing file. With `const start = @import("api.zig").add;`, `goto` on `start()` opens the alias. The call graph still leads to `add`. Renaming either name leaves the other alone.
+- A Zig assignment writes the existing binding. In `const first, total = pair()`, only `first` is new. In `.{ .total = total }`, the key names a field and the value reads the local variable. A bare `_` discards a value.
+- Named parameters are visible in later parameter types, the return type and the body. A capture such as `|item|` belongs to its own arm or loop. A bare `helper()` can call another function in the same struct, even if that function comes later. A selector such as `row.helper()` never falls back to an unrelated function of the same name.
+- `goto` follows fields, enum tags and methods through written types, literals, pointers, slices, optional values and a single returned struct. It does not run build scripts or evaluate arbitrary `comptime` expressions. A value of `anytype` may have no known type here.
+- `refs` and `rename` recognize both `load` and `@"load"`. If an unknown receiver, a computed lookup such as `@field(value, key)` or an unreadable file could hide another use, the list stays partial. A complete list does not make it safe to rename a name that Zig looks up itself, such as `main` or a custom `format` method.
+- TypeScript engine: a bare call inside a struct need not find a sibling method. Fields, tags and payload captures may be missing. A call through an import alias opens the original function.
 
 ## HTML, Astro, and Handlebars
 

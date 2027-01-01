@@ -492,6 +492,10 @@ impl Zig<'_, '_> {
                     let context = written.filter(|_| !left && !mixed).unwrap_or_else(Builder::unknown);
                     let value = self.expected(part, context);
                     if Some(part) == node.child_by_field_name("type") {
+                        // In a type alias the initializer, not the word 'type', names the container.
+                        if constant && self.b.text(part) == "type" {
+                            continue;
+                        }
                         written = Some(value);
                         // An initializer such as undefined has no named node.
                         if let Some(id) = owner {
