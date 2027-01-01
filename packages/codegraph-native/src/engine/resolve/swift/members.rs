@@ -79,6 +79,20 @@ impl<'g> Resolver<'g> {
         true
     }
 
+    /// Only an implicit or explicit self has the bounds of the enclosing
+    /// extension. Another value of the same nominal type need not have them.
+    pub(super) fn swift_self_scope(&self, ask: &Ask) -> Option<ThingKey> {
+        let each = &self.facts.uses[ask.id?];
+        let (_, scope) = self.facts.scopes_from(each.scope).find(|(_, s)| s.kind == ScopeKind::Type)?;
+        let Opening::MembersOf(this) = scope.opening? else { return None };
+        let is_self = match each.place {
+            Place::Bare => true,
+            Place::Member(of) => of == this || matches!(self.facts.terms[of], Term::Cast(value) if value == this),
+            _ => false,
+        };
+        is_self.then(|| ThingKey::new(self.unit, self.file, scope.container))
+    }
+
     pub(crate) fn swift_has(&self, ask: &Ask, of: &Ty<'g>) -> Said {
         if ask.scope == Some(ScopeKind::Head) && ask.usage != Usage::Type { return Said::No; }
         if let Ty::Module(Module::Directory(key)) = of {
@@ -128,17 +142,7 @@ impl<'g> Resolver<'g> {
         for owner in owners() {
             for base in self.bases(owner) {
                 if base.kind == BaseKind::Joins {
-                    let here = ask.id.is_some_and(|id| {
-                        let each = &self.facts.uses[id];
-                        self.facts.scopes_from(each.scope).any(|(_, scope)| {
-                            ThingKey::new(self.unit, self.file, scope.container) == owner
-                                && scope.kind == ScopeKind::Type
-                                && (each.place == Place::Bare || matches!((each.place, scope.opening),
-                                    (Place::Member(of), Some(Opening::MembersOf(this)))
-                                        if matches!(self.facts.terms[of], Term::Cast(value) if value == this)))
-                        })
-                    });
-                    if !here { continue; }
+                    if self.swift_self_scope(ask) != Some(owner) { continue; }
                 } else if base.kind != BaseKind::Extends { continue; }
                 if matches!(base.written.term(), Term::Unknown) {
                     names.is_open = true;

@@ -140,12 +140,11 @@ impl Swift<'_, '_> {
         // A comparison declared on either operand can accept another type
         // on the other side. Index these operators by name, not just owner.
         if matches!(self.b.text(name), "==" | "!=" | "<" | "<=" | ">" | ">=") {
-            let operand = |term| {
-                let Term::Name(id) = self.b.facts.terms[term] else { return None };
-                let word = &self.b.facts.uses[id];
-                (word.place == Place::Bare).then_some(word.name)
-            };
-            let same = matches!(params.as_slice(), [(a, _), (b, _)] if operand(*a).is_some_and(|name| Some(name) == operand(*b)));
+            // Both operands share the same signature scope. Identical
+            // written types include their arguments, e.g. Tree<Element>.
+            let mut types = parts(node).filter(|part| part.kind() == "parameter")
+                .filter_map(|part| child(part, "user_type")).map(|ty| self.b.text(ty));
+            let same = params.len() == 2 && types.next().zip(types.next()).is_some_and(|(a, b)| a == b);
             if !same { self.b.facts.decls[id].flags |= Flags::EXTENSION; }
         }
         self.signature(id, &params, result);

@@ -163,8 +163,10 @@ impl<'g> Resolver<'g> {
             }
         }
         let result = self.found(found);
-        // With only one matching method, the constraints do not change
-        // which declaration a successful call can mean.
+        // A unique self call keeps its declaration. On another receiver
+        // there is no evidence that its generic bounds permit this member.
+        let unproven_receiver = marks::constrained(found.flags) && self.swift_self_scope(ask).is_none();
+        if unproven_receiver { return Said::Perhaps(result); }
         if marks::in_arm(found.flags) && !self.item_of(found.symbol).is_some_and(|item| self.swift_certain(ask, item)) {
             return Said::Perhaps(result);
         }

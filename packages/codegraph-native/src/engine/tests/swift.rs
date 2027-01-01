@@ -541,11 +541,15 @@ fn swift_overload_conditional_members_never_win_by_comparing_where_text() {
     let src = r#"protocol Base {}
 protocol Child: Base {}
 struct Box<T> { func paint() {} }
-extension Box where T: Base { func paint() {}; func wash() {} }
+extension Box where T: Base {
+    func paint() {}
+    func wash() {}
+    func copy<U>(_ other: Box<U>) { other.wash(); self.wash() }
+}
 extension Box where T: Child { func draw() { paint(); wash() } }
 "#;
     let now = Fixture::new(&[("A.swift", src)]).now();
-    for quote in ["Box<T> { func |paint", "T: Base { func |paint"] {
+    for quote in ["Box<T> { func |paint", "T: Base {\n    func |paint"] {
         let target = declared_in(&now, "A.swift", src, quote);
         assert!(!references(&now, target, Purpose::Read, 1).is_complete(), "{quote}");
         assert!(!rename_references(&now, target, "write", 1).is_complete(), "{quote}");
@@ -553,6 +557,9 @@ extension Box where T: Child { func draw() { paint(); wash() } }
     let edges = everything(&now);
     assert!(!edges.iter().any(|edge| edge.contains("draw Calls") && edge.ends_with(" paint")));
     assert!(edges.iter().any(|edge| edge.contains("draw Calls") && edge.ends_with(" wash")));
+    let get = |quote| ask(&now, "A.swift", src, quote);
+    assert_eq!(get("self.|wash"), get("func |wash"));
+    assert_ne!(get("other.|wash"), get("func |wash"));
 }
 
 #[test]
@@ -620,6 +627,14 @@ func outside(_ box: Box<Int>) { box.take() }
         assert!(get(quote)[0].starts_with("one of "));
     }
     assert!(!everything(&now).iter().any(|edge| edge.ends_with(" take") && edge.contains(" Calls ")));
+}
+
+#[test]
+fn swift_same_generic_operands_preserve_the_context_of_other_comparisons() {
+    let src = "enum Mode { case quick }\nfunc test(_ mode: Mode) -> Bool { mode == .quick }\n";
+    let tree = "struct Tree<T> { static func == (lhs: Tree<T>, rhs: Tree<T>) -> Bool { true } }\n";
+    let now = Fixture::new(&[("Mode.swift", src), ("Tree.swift", tree)]).now();
+    assert_eq!(ask(&now, "Mode.swift", src, ".|quick"), ["Mode.swift:1:18 quick"]);
 }
 
 #[test]
