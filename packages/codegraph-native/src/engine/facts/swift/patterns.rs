@@ -14,21 +14,54 @@ impl Swift<'_, '_> {
         decl.visible_from = after;
     }
 
-    pub(super) fn pattern(&mut self, node: Node, bind: bool, ty: Typing, after: u32, flags: Properties) {
+    pub(super) fn pattern(&mut self, node: Node, bind: bool, subject: TermId, after: u32, flags: Properties) {
         let bind = bind || child(node, "value_binding_pattern").is_some();
+        if let Some(ty) = named(node).filter(|_| token(node, "as").is_some()) {
+            // `let e as ErrorType` declares e before the type use.
+            let cast = self.b.term(Term::Unknown);
+            if let Some(inner) = child(node, "pattern") {
+                self.pattern(inner, bind, cast, after, flags);
+            }
+            let value = self.node(ty);
+            self.b.facts.terms[cast] = Term::Cast(value);
+            return;
+        }
+        let mut payload = subject;
+        let mut slot = 0;
         for part in parts(node) {
             if part.kind() == "pattern" {
-                self.pattern(part, bind, Typing::Unknown, after, flags);
+                let ty = self.slot(payload, slot);
+                self.pattern(part, bind, ty, after, flags);
+                slot += 1;
             } else if !is_name(part) {
                 self.node(part);
             } else if part.prev_sibling().is_some_and(|before| before.kind() == ".") {
-                self.identifier(part, Place::Member(Builder::unknown()), Usage::Read);
+                payload = self.leading(part, subject);
             } else if bind || node.child_by_field_name("bound_identifier") == Some(part) {
-                self.variable(part, ty, after, flags);
+                self.variable(part, Typing::Value(subject), after, flags);
             } else {
                 self.node(part);
             }
         }
+    }
+
+    fn initializer(&mut self, value: TermId) -> Typing {
+        match self.b.facts.terms[value] {
+            Term::Unknown => Typing::Unknown,
+            Term::Call { .. } | Term::Cast(_) | Term::Sequence(_) | Term::Map(..) | Term::Applied { .. } => Typing::Value(value),
+            _ => Typing::Written(self.suggest(Term::TypeOf(value))),
+        }
+    }
+
+    fn attributes(&mut self, modifiers: Node) -> Option<TermId> {
+        let mut wrappers = Vec::new();
+        for part in parts(modifiers) {
+            if part.kind() != "attribute" { self.node(part); continue; }
+            let mut arguments = parts(part);
+            if let Some(name) = arguments.next() { wrappers.push(self.node(name)); }
+            for arg in arguments { self.node(arg); }
+        }
+        if let [only] = *wrappers { Some(only) } else { None }
     }
 
     pub(super) fn property(&mut self, node: Node) {
@@ -45,8 +78,13 @@ impl Swift<'_, '_> {
         }
         let before = self.is_static;
         if self.member().is_some() { self.is_static = flags.has(Flags::STATIC); }
+        let mut wrapper = None;
         let mut children = parts(node).peekable();
         while let Some(pattern) = children.next() {
+            if pattern.kind() == "modifiers" {
+                wrapper = self.attributes(pattern);
+                continue;
+            }
             if pattern.kind() != "pattern" {
                 self.node(pattern);
                 continue;
@@ -57,14 +95,18 @@ impl Swift<'_, '_> {
                 continue;
             }
             let first = self.b.facts.decls.len();
-            self.pattern(pattern, true, Typing::Unknown, 0, flags);
+            let tuple = child(pattern, "pattern").map(|_| self.b.term(Term::Unknown));
+            self.pattern(pattern, true, tuple.unwrap_or_else(Builder::unknown), 0, flags);
             let past = self.b.facts.decls.len();
             let mut ty = Typing::Unknown;
             let mut end = self.b.span(pattern).end;
             let mut has_default = false;
             while let Some(part) = children.next_if(|p| p.kind() != "pattern") {
                 end = self.b.span(part).end;
-                let value = self.node(part);
+                let expected = if let Typing::Written(value) = ty { value } else { Builder::unknown() };
+                let previous = std::mem::replace(&mut self.result, expected);
+                let value = self.expecting(part, expected);
+                self.result = previous;
                 match part.kind() {
                     "type_annotation" => {
                         ty = Typing::Written(value);
@@ -73,16 +115,27 @@ impl Swift<'_, '_> {
                     "computed_property" | "willset_didset_block" => {}
                     _ => {
                         has_default = true;
-                        if matches!(ty, Typing::Unknown) && matches!(self.b.facts.terms[value], Term::Call { .. }) {
-                            ty = Typing::Value(value);
+                        if matches!(ty, Typing::Unknown) {
+                            ty = if tuple.is_some() { Typing::Value(value) } else { self.initializer(value) };
                         }
                     }
                 }
             }
+            if let Some(slot) = tuple {
+                if let Typing::Written(value) | Typing::Value(value) = ty {
+                    self.b.facts.terms[slot] = Term::Cast(value);
+                }
+            } else if let Some(target) = wrapper {
+                let value = match ty {
+                    Typing::Written(term) | Typing::Value(term) => term,
+                    Typing::Unknown => Builder::unknown(),
+                };
+                ty = Typing::Written(self.b.term(Term::WithTarget { value, target }));
+            }
             for decl in &mut self.b.facts.decls.as_mut_slice()[first..past] {
                 if local { decl.visible_from = end; }
                 if has_default { decl.flags |= Flags::OPTIONAL; }
-                if first + 1 == past { decl.typing = ty; }
+                if tuple.is_none() && first + 1 == past { decl.typing = ty; }
             }
         }
         self.is_static = before;
@@ -90,23 +143,41 @@ impl Swift<'_, '_> {
 
     pub(super) fn input(&mut self, node: Node) {
         let Some(name) = named(node).filter(|&word| is_name(word)) else { return };
+        let lambda = node.kind() == "lambda_parameter";
+        let shorthand = !lambda && node.child_by_field_name("value").is_none();
+        let mut ty = if shorthand { self.previous(name) } else { Typing::Unknown };
         let id = self.declare(name, DeclKind::Variable, Flags::PARAMETER);
         self.b.facts.decls[id].visible_from = self.b.span(node).end;
         for part in parts(node).filter(|part| part.start_byte() >= name.end_byte()) {
             let term = self.node(part);
-            if node.kind() == "lambda_parameter" { self.b.facts.decls[id].typing = Typing::Written(term); }
+            ty = if lambda { Typing::Written(term) } else { Typing::Value(term) };
         }
+        if lambda && matches!(ty, Typing::Unknown) {
+            let index = node.parent().map_or(0, |params| parts(params).take_while(|p| *p != node).count());
+            ty = Typing::Value(self.callback_input(index as u32));
+        }
+        self.b.facts.decls[id].typing = ty;
+    }
+
+    fn previous(&mut self, name: Node) -> Typing {
+        let (_, word) = self.b.spelled(name);
+        let (decl, _) = self.b.meant(self.b.scope(), word);
+        decl.map_or(Typing::Unknown, |id| self.b.facts.decls[id].typing)
     }
 
     pub(super) fn iteration(&mut self, node: Node) {
         let item = node.child_by_field_name("item");
         let end = node.child_by_field_name("collection").map_or(0, |part| self.b.span(part).end);
         self.scope(node, ScopeKind::Block);
+        let slot = self.b.term(Term::Unknown);
         for part in parts(node) {
             if Some(part) == item {
-                self.pattern(part, true, Typing::Unknown, end, Flags::default().into());
+                self.pattern(part, true, slot, end, Flags::default().into());
             } else {
-                self.node(part);
+                let of = self.node(part);
+                if Some(part) == node.child_by_field_name("collection") {
+                    self.b.facts.terms[slot] = Term::Element { of, part: Part::Each };
+                }
             }
         }
         self.b.leave();
@@ -143,14 +214,24 @@ impl Swift<'_, '_> {
 
     fn test(&mut self, items: &[(Node, Option<&str>)], after: u32) {
         let bind = items.iter().any(|(n, _)| n.kind() == "value_binding_pattern");
-        for &(part, field) in items.iter().filter(|(part, _)| part.is_named()) {
-            if field == Some("bound_identifier") {
+        let assigned = items.iter().position(|(n, _)| n.kind() == "=");
+        let subject = assigned.map(|_| self.b.term(Term::Unknown));
+        let mut payload = None;
+        let mut slot = 0;
+        for (index, &(part, field)) in items.iter().enumerate().filter(|(_, (part, _))| part.is_named()) {
+            if let Some((_, target)) = assigned.zip(subject).filter(|(equals, _)| index > *equals) {
+                let value = self.node(part);
+                self.b.facts.terms[target] = Term::TypeOf(value);
+            } else if field == Some("bound_identifier") {
                 // In `if let x` only the new binding has a written name.
-                self.variable(part, Typing::Unknown, after, Flags::default().into());
+                let ty = subject.map_or_else(|| self.previous(part), Typing::Written);
+                self.variable(part, ty, after, Flags::default().into());
             } else if part.kind() == "pattern" {
-                self.pattern(part, bind, Typing::Unknown, after, Flags::default().into());
+                let ty = self.slot(payload.or(subject).unwrap_or_else(Builder::unknown), slot);
+                self.pattern(part, bind, ty, after, Flags::default().into());
+                slot += 1;
             } else if is_name(part) && part.prev_sibling().is_some_and(|n| n.kind() == ".") {
-                self.identifier(part, Place::Member(Builder::unknown()), Usage::Read);
+                payload = Some(self.leading(part, subject.unwrap_or_else(Builder::unknown)));
             } else {
                 self.node(part);
             }

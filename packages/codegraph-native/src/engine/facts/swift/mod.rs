@@ -5,6 +5,7 @@ mod calls;
 mod owners;
 mod package;
 mod patterns;
+mod values;
 
 use std::borrow::Cow;
 use tree_sitter::Node;
@@ -52,6 +53,11 @@ struct Swift<'a, 's> {
     b: &'a mut Builder<'s>,
     owner: Option<Owner>,
     is_static: bool,
+    result: TermId,
+    expected: TermId,
+    subject: TermId,
+    callback: TermId,
+    implicit_error: Option<ScopeId>,
 }
 
 pub(crate) fn lower(root: Node, b: &mut Builder) {
@@ -67,7 +73,11 @@ pub(crate) fn lower(root: Node, b: &mut Builder) {
     b.facts.package = Some(b.name(package));
     let root_path = path_of(ROOT_PATH, Name::new(package));
     b.enter_container(root_path);
-    Swift { b, owner: None, is_static: false }.node(root);
+    let unknown = Builder::unknown();
+    Swift {
+        b, owner: None, is_static: false, result: unknown, expected: unknown, subject: unknown, callback: unknown,
+        implicit_error: None,
+    }.node(root);
     b.leave_container();
 }
 
@@ -157,13 +167,43 @@ impl Swift<'_, '_> {
                 self.b.add_use(node, Place::Excluded(Exclusion::Blank), usage);
                 Builder::unknown()
             }
+            "error" | "`error`" if place == Place::Bare && usage != Usage::Type && self.implicit_error.is_some() => {
+                // A bare catch supplies a local with no declaration token.
+                let local = self.b.facts.scopes_from(self.b.scope())
+                    .take_while(|(id, _)| Some(*id) != self.implicit_error)
+                    .any(|(id, _)| self.b.binds(id, Name::new("error")));
+                if local {
+                    return self.b.name_term(node, place, usage);
+                }
+                self.b.add_use(node, Place::Member(Builder::unknown()), usage);
+                Builder::unknown()
+            }
             "self" | "Self" if place == Place::Bare => {
                 let Some(owner) = self.owner else { return Builder::unknown() };
-                if self.is_static || self.b.text(node) == "Self" {
+                if self.b.text(node) == "Self" && node.parent().is_some_and(|p| p.kind() == "call_expression") {
+                    // Each Self(...) construction supplies its own argument context.
+                    let value = self.b.term(Term::Cast(owner.receiver));
+                    self.b.term(Term::TypeOf(value))
+                } else if self.is_static || self.b.text(node) == "Self" {
                     owner.receiver
                 } else {
                     self.b.term(Term::Cast(owner.receiver))
                 }
+            }
+            word if word.starts_with(['$', '_']) => {
+                if let Some(index) = word.strip_prefix('$').and_then(|s| s.parse().ok()) {
+                    self.b.add_use(node, Place::Excluded(Exclusion::Blank), usage);
+                    return self.callback_input(index);
+                }
+                let of = self.b.name_term(node, place, usage);
+                // An ordinary `_helper(...)` remains a named callee even
+                // behind a dot. A receiver can be a wrapper's storage.
+                let expression = node.parent().filter(|n| n.kind() == "navigation_suffix")
+                    .and_then(|n| n.parent()).unwrap_or(node);
+                let called = expression.parent().is_some_and(|n| n.kind() == "call_expression" && first_part(n) == Some(expression));
+                if called || usage == Usage::Type { return of; }
+                let hint = self.suggest(Term::Element { of, part: Part::Rest });
+                self.b.term(Term::Either(hint, of))
             }
             _ => self.b.name_term(node, place, usage),
         }
@@ -190,13 +230,18 @@ impl Swift<'_, '_> {
         if suffix { value } else { Builder::unknown() }
     }
 
-    fn navigation(&mut self, node: Node) -> TermId {
+    fn navigation(&mut self, node: Node, expected: TermId) -> TermId {
         let Some(target) = node.child_by_field_name("target").or_else(|| first_part(node)) else { return Builder::unknown() };
-        let of = self.node(target);
+        let of = self.expecting(target, expected);
         let suffix = child(node, "navigation_suffix").and_then(first_part);
         let Some(word) = suffix.filter(|word| is_name(*word)) else { return Builder::unknown() };
         if self.b.text(word) == "self" { return of; }
-        self.identifier(word, Place::Member(of), Usage::Read)
+        let member = self.identifier(word, Place::Member(of), Usage::Read);
+        if matches!(self.b.text(word), "first" | "last")
+            && !node.parent().is_some_and(|parent| parent.kind() == "call_expression" && first_part(parent) == Some(node)) {
+            return self.selection(member);
+        }
+        member
     }
 
     fn type_path(&mut self, node: Node) -> TermId {
@@ -204,8 +249,24 @@ impl Swift<'_, '_> {
         let mut place = Place::Bare;
         for part in parts(node) {
             if is_name(part) {
+                let before = base;
                 base = self.identifier(part, place, Usage::Type);
+                if before != Builder::unknown() {
+                    match self.b.text(part) {
+                        "Type" | "Protocol" => base = self.b.term(Term::TypeOf(before)),
+                        // A declared extension is keyed by its final name,
+                        // not by the element its owner may also supply.
+                        "Element" | "Value" if !node.parent().is_some_and(|n| n.kind() == "class_declaration") => {
+                            let part = if self.b.text(part) == "Element" { Part::Each } else { Part::Value };
+                            let element = self.b.term(Term::Element { of: before, part });
+                            base = self.b.term(Term::Either(base, element));
+                        }
+                        _ => {}
+                    }
+                }
                 place = Place::Member(base);
+            } else if part.kind() == "type_arguments" {
+                base = self.collection_type(node, base, part);
             } else {
                 self.node(part);
             }
@@ -218,6 +279,7 @@ impl<'s> Lowering<'s> for Swift<'_, 's> {
     fn builder(&mut self) -> &mut Builder<'s> { self.b }
 
     fn read(&mut self, node: Node) -> TermId {
+        let expected = std::mem::replace(&mut self.expected, Builder::unknown());
         match node.kind() {
             "import_declaration" => self.import(node),
             "class_declaration" | "protocol_declaration" => self.nominal(node),
@@ -227,56 +289,82 @@ impl<'s> Lowering<'s> for Swift<'_, 's> {
             | "subscript_declaration" => self.function(node),
             "enum_entry" => self.cases(node),
             "property_declaration" | "protocol_property_declaration" => self.property(node),
-            "lambda_literal" => {
-                let scope = self.scope(node, ScopeKind::Function);
-                self.b.facts.scopes[scope].unnamed = Unnamed::Closure;
-                self.children(node);
-                self.b.leave();
+            "lambda_literal" => self.closure(node, expected),
+            "function_type" => return self.function_type(node),
+            "control_transfer_statement" if token(node, "return").is_some() => {
+                self.children_expecting(node, self.result);
+            }
+            "switch_statement" => {
+                let before = self.subject;
+                self.subject = self.field(node, "expr").unwrap_or_else(Builder::unknown);
+                for entry in parts(node).filter(|part| part.kind() == "switch_entry") { self.node(entry); }
+                self.subject = before;
             }
             "capture_list_item" | "lambda_parameter" => self.input(node),
+            "catch_block" if node.child_by_field_name("error").is_none() => {
+                let scope = self.scope(node, ScopeKind::Block);
+                let outer = self.implicit_error.replace(scope);
+                self.children(node);
+                self.implicit_error = outer;
+                self.b.leave();
+            }
             "statements" | "switch_entry" | "catch_block" | "computed_getter" | "computed_setter"
             | "willset_clause" | "didset_clause" | "do_statement" => {
                 let outer = self.b.scope();
                 self.scope(node, ScopeKind::Block);
-                self.children(node);
+                let expression = node.kind() == "statements" && node.named_child_count() == 1
+                    && node.parent().is_some_and(|p| matches!(p.kind(), "computed_getter" | "function_body" | "computed_property"));
+                if expression { self.children_expecting(node, self.result); } else { self.children(node); }
                 self.b.stand_in(outer);
             }
             "for_statement" => self.iteration(node),
             "guard_statement" | "if_statement" | "while_statement" => self.condition(node),
-            "pattern" => self.pattern(node, false, Typing::Unknown, 0, Flags::default().into()),
+            "pattern" => self.pattern(node, false, self.subject, 0, Flags::default().into()),
             "self_expression" | "simple_identifier" => return self.identifier(node, Place::Bare, Usage::Read),
             "super_expression" => return self.owner.map_or(Builder::unknown(), |owner| owner.parent),
             "type_identifier" => return self.identifier(node, Place::Bare, Usage::Type),
             "identifier" | "user_type" => return self.type_path(node),
-            "navigation_expression" => return self.navigation(node),
+            "navigation_expression" => return self.navigation(node, expected),
+            "array_type" | "dictionary_type" | "tuple_type" | "array_literal" | "dictionary_literal" | "tuple_expression" => {
+                return self.collection(node, expected);
+            }
+            "equality_expression" | "comparison_expression" | "nil_coalescing_expression" => return self.comparison(node),
+            "ternary_expression" => {
+                self.field(node, "condition");
+                let values: Vec<_> = parts(node).skip(1).map(|part| self.expecting(part, expected)).collect();
+                let list = self.b.list(&values);
+                return self.b.term(Term::OneOf(list));
+            }
             "additive_expression" | "multiplicative_expression" | "infix_expression"
-            | "comparison_expression" | "equality_expression" | "range_expression" | "open_end_range_expression"
-            | "conjunction_expression" | "disjunction_expression" | "nil_coalescing_expression" => return self.infix(node),
+            | "range_expression" | "open_end_range_expression" | "conjunction_expression" | "disjunction_expression" => {
+                return self.infix(node);
+            }
             "key_path_expression" => {
+                if node.named_child_count() == 0 { return self.suggest(Term::Element { of: expected, part: Part::Nth(0) }); }
                 let ty = self.type_path(node);
                 return self.b.term(Term::Cast(ty));
             }
-            "constructor_expression" | "call_expression" => return self.call(node),
+            "constructor_expression" | "call_expression" => return self.call(node, expected),
             "prefix_expression" if token(node, ".").is_some() => {
                 if let Some(word) = first_part(node).filter(|part| is_name(*part)) {
-                    return self.identifier(word, Place::Member(Builder::unknown()), Usage::Read);
+                    return self.leading(word, expected);
                 }
             }
             "assignment" => {
-                if let Some(target) = self.field(node, "target") { self.b.set_usage(target, Usage::Write); }
-                self.field(node, "result");
+                let target = self.field(node, "target").unwrap_or_else(Builder::unknown);
+                self.b.set_usage(target, Usage::Write);
+                if let Some(value) = node.child_by_field_name("result") { self.expecting(value, target); }
+            }
+            "as_expression" => {
+                self.field(node, "expr");
+                let ty = self.field(node, "name").unwrap_or_else(Builder::unknown);
+                return self.b.term(Term::Cast(ty));
             }
             "directly_assignable_expression" | "prefix_expression" | "postfix_expression" | "try_expression"
             | "await_expression" | "optional_type" | "implicitly_unwrapped_optional_type" | "existential_type"
-            | "opaque_type" | "type_annotation" | "inheritance_specifier" | "metatype" => {
-                let mut value = Builder::unknown();
-                for part in parts(node) {
-                    let term = self.node(part);
-                    if term != Builder::unknown() { value = term; }
-                }
-                return value;
+            | "opaque_type" | "type_annotation" | "inheritance_specifier" | "metatype" | "tuple_type_item" => {
+                return self.children_expecting(node, expected);
             }
-            "tuple_expression" if node.named_child_count() == 1 => return self.content(node),
             "directive" | "macro_invocation" | "navigation_suffix" | "value_argument_label" | "statement_label" => {}
             _ => self.children(node),
         }

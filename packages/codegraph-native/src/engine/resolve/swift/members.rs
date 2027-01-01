@@ -36,6 +36,69 @@ impl<'g> Resolver<'g> {
         Some(parts)
     }
 
+    /// The library itself is not indexed. An extension in the current module
+    /// can still suggest a static member, unless a declaration owns the name.
+    pub(super) fn swift_static(&self, id: UseId, of: TermId) -> Option<Resolution> {
+        let Term::Name(head) = self.facts.terms[of] else { return None };
+        if !matches!(self.facts.uses[head].place, Place::Bare) || !self.resolve(head).is_missing() { return None; }
+        let name = self.name_of(head);
+        let ask = Ask { file: self.file, id: Some(id), name: self.name_of(id), usage: self.facts.uses[id].usage, scope: None };
+        let mut names = Candidates::default();
+        let module = self.swift_package(self.file)?;
+        for (i, (key, other)) in self.reader.adding(name).enumerate() {
+            if i == MAX_BLOCKS { return None; }
+            if self.swift_package(other.file()) != Some(module) { continue; }
+            let Term::Name(word) = other.term() else { continue };
+            if other.name(word).of.is_some() || !self.meaning(other, word).is_missing() { continue; }
+            let here = self.reader.members(key, Meaning::VALUE, ask.name);
+            names.found.extend(here.found.into_iter().filter(|found| {
+                found.flags.has(Flags::STATIC) && !marks::in_arm(found.flags)
+            }));
+        }
+        match self.swift_choose(&ask, names, true, None) {
+            Said::Here(found) | Said::Perhaps(found) => Some(found),
+            _ => None,
+        }
+    }
+
+    fn requirements(&self, key: ThingKey) -> Option<Vec<Name>> {
+        let mut requirements = Vec::new();
+        for base in self.bases(key).into_iter().filter(|b| b.kind == BaseKind::Implements) {
+            let Term::BuiltIn(name) = base.written.term() else { return None };
+            requirements.push(base.written.spelling(name));
+        }
+        Some(requirements)
+    }
+
+    /// Only a call through this very receiver has the guarantees of the
+    /// enclosing extension. Require a unique most-specific applicable body.
+    pub(super) fn swift_specialized(&self, ask: &Ask, key: ThingKey, options: &[Found]) -> Option<Symbol> {
+        if options.len() > MAX_PARTS || !options.iter().any(|f| marks::constrained(f.flags)) { return None; }
+        let each = &self.facts.uses[ask.id?];
+        let (_, owner) = self.facts.scopes_from(each.scope).find(|(_, scope)| scope.kind == ScopeKind::Type)?;
+        let Some(Opening::MembersOf(this)) = owner.opening else { return None };
+        // An inherited protocol can have its own constraints on associated
+        // types. Its unconstrained implementation is not a proven default.
+        if self.eval_value(self.own(this)).thing()?.0 != key { return None; }
+        if let Place::Member(of) = each.place {
+            if of != this && !matches!(self.facts.terms[of], Term::Cast(value) if value == this) { return None; }
+        } else if each.place != Place::Bare { return None; }
+        let held = self.requirements(ThingKey::new(self.unit, self.file, owner.container))?;
+        let mut viable = Vec::new();
+        for option in options {
+            let item = self.item_of(option.symbol)?;
+            let needs = if marks::constrained(item.flags) {
+                let required = self.requirements(ThingKey::new(self.unit, item.symbol.file, item.container))?;
+                if required.is_empty() { return None; }
+                required
+            } else { Vec::new() };
+            if needs.iter().all(|name| held.contains(name)) { viable.push((item.symbol, needs)); }
+        }
+        let mut best = viable.iter().filter(|(_, needs)| viable.iter().all(|(_, other)| other.iter().all(|c| needs.contains(c))));
+        let (winner, _) = best.next()?;
+        best.next().is_none().then_some(*winner)
+    }
+
     pub(crate) fn swift_has(&self, ask: &Ask, of: &Ty<'g>) -> Said {
         // A nested extension sees the outer type parameters in its head,
         // but it has no outer instance to supply an unqualified property.
@@ -76,7 +139,7 @@ impl<'g> Resolver<'g> {
             if static_use && ask.usage == Usage::Read && item.kind == DeclKind::Function { return true; }
             static_use == (item.flags.has(Flags::STATIC) || marks::enum_case(item.flags))
         });
-        let chosen = self.swift_choose(ask, names, concrete);
+        let chosen = self.swift_choose(ask, names, concrete, Some(key));
         // A declaration we could not read might override a visible base member.
         if matches!(chosen, Said::Unread(_)) && !self.reader.is_trusting { return chosen; }
         let requirement = |said| match said {
@@ -96,7 +159,7 @@ impl<'g> Resolver<'g> {
                 let here = self.reader.members(part, meaning, ask.name);
                 siblings.found.extend(here.found);
             }
-            let possible = self.swift_choose(ask, siblings, concrete);
+            let possible = self.swift_choose(ask, siblings, concrete, Some(key));
             match possible {
                 Said::Here(found) | Said::Perhaps(found) if !own => return Said::Perhaps(found),
                 Said::No => {}

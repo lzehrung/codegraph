@@ -6,19 +6,35 @@ use crate::engine::resolve::calls::tagged;
 
 type Slot = Tag<Name, u64>;
 
+/// `Self(...)` has a receiver term but no name that denotes a declaration.
+#[derive(Clone, Copy, Eq, PartialEq, Hash)]
+pub(super) enum Callee {
+    Name(UseId),
+    Receiver(TermId),
+}
+
 /// Return the parameter for the requested label only if the entire call fits.
-fn matches(args: &[Slot], params: &[Slot], wanted: Option<Name>) -> Option<Option<u64>> {
+#[derive(Clone, Copy)]
+enum Wanted {
+    Label(Name),
+    Argument(usize),
+}
+
+fn matches(args: &[Slot], params: &[Slot], wanted: Option<Wanted>) -> Option<Option<(usize, Slot)>> {
     let optional = |p: &Slot| p.marks.has(Marks::OPTIONAL | Marks::MANY);
     let (mut i, mut rest, mut found) = (0, false, None);
-    for arg in args {
+    for (index, arg) in args.iter().enumerate() {
         let behind = arg.marks.has(Marks::BEHIND);
         loop {
             let parameter = params.get(i)?;
             let label = if rest { None } else { parameter.label };
             if (label == arg.label || behind && arg.label.is_none()) && (!behind || parameter.marks.has(Marks::BEHIND)) {
-                if wanted.is_some() && wanted == arg.label {
+                if wanted.is_some_and(|wanted| match wanted {
+                    Wanted::Label(name) => arg.label == Some(name),
+                    Wanted::Argument(at) => at == index,
+                }) {
                     if found.is_some() { return None; }
-                    found = parameter.parameter;
+                    found = Some((i, *parameter));
                 }
                 rest = parameter.marks.has(Marks::MANY);
                 if !rest { i += 1; }
@@ -33,23 +49,27 @@ fn matches(args: &[Slot], params: &[Slot], wanted: Option<Name>) -> Option<Optio
 }
 
 impl<'g> Resolver<'g> {
-    pub(super) fn swift_call(&self, id: UseId) -> Option<TermId> {
+    pub(super) fn swift_call(&self, id: Callee) -> Option<TermId> {
         let calls = self.memory.swift.calls.get_or_init(|| {
             self.facts.terms.iter().filter_map(|(term, each)| {
                 let Term::Call { callee, .. } = *each else { return None };
-                Some((name_in(self.facts, callee)?, term))
+                let key = match self.facts.terms[callee] {
+                    Term::TypeOf(_) => Callee::Receiver(callee),
+                    _ => Callee::Name(name_in(self.facts, callee)?),
+                };
+                Some((key, term))
             }).collect()
         });
         calls.get(&id).copied()
     }
 
-    fn swift_fit(&self, call: TermId, item: Item<'g>, label: Option<Name>) -> Option<Option<u64>> {
+    fn swift_fit(&self, call: TermId, item: Item<'g>, wanted: Option<Wanted>) -> Option<Option<(usize, Slot)>> {
         let Term::Call { args, .. } = self.facts.terms[call] else { return None };
         let signature = item.place.signature(item.signature?);
         if !signature.takes(args.range().len().try_into().ok()?) { return None; }
         let args = tagged(self.own(call), args);
         let params = tagged(item.place, signature.params);
-        matches(&args, &params, label)
+        matches(&args, &params, wanted)
     }
 
     pub(super) fn swift_matching(&self, call: TermId, all: &mut Vec<Found>) {
@@ -60,7 +80,7 @@ impl<'g> Resolver<'g> {
         if all.iter().any(|f| f.kind == DeclKind::Function) { all.retain(|f| f.kind == DeclKind::Function); }
     }
 
-    fn swift_label(&self, call: TermId, label: Name) -> Option<Resolution> {
+    fn swift_target(&self, call: TermId) -> Option<(Item<'g>, bool)> {
         let Term::Call { callee, .. } = self.facts.terms[call] else { return None };
         let id = name_in(self.facts, callee);
         let mut tentative = false;
@@ -90,7 +110,21 @@ impl<'g> Resolver<'g> {
                 }
             }
         };
-        let stable = self.swift_fit(call, item, Some(label))??;
+        Some((item, tentative))
+    }
+
+    pub(super) fn swift_argument_type(&self, call: TermId, index: u32) -> Option<Ty<'g>> {
+        let (item, tentative) = self.swift_target(call)?;
+        if tentative && !self.reader.is_trusting { return None; }
+        let (at, _) = self.swift_fit(call, item, Some(Wanted::Argument(index as usize)))??;
+        let params = item.place.signature(item.signature?).params;
+        Some(self.eval_value(item.place.list(params).nth(at)?))
+    }
+
+    fn swift_label(&self, call: TermId, label: Name) -> Option<Resolution> {
+        let (item, tentative) = self.swift_target(call)?;
+        let (_, parameter) = self.swift_fit(call, item, Some(Wanted::Label(label)))??;
+        let stable = parameter.parameter?;
         let label = Resolution::Target(Symbol { file: item.symbol.file, stable });
         Some(if tentative { self.perhaps(label) } else { label })
     }
@@ -99,6 +133,12 @@ impl<'g> Resolver<'g> {
         let each = &self.facts.uses[id];
         if let Place::Argument(call) = each.place {
             return self.swift_label(call, self.name_of(id)).unwrap_or(Resolution::Unresolved(Reason::UnknownReceiver));
+        }
+        if self.reader.is_trusting && matches!(found, Resolution::Unresolved(_)) {
+            if let Some((original, _)) = self.swift_projection(id) { return original; }
+            if let Place::Member(of) = each.place {
+                if let Some(item) = self.swift_static(id, of) { return item; }
+            }
         }
         if let Lexical::Among(set) = each.lexical {
             let ask = Ask { file: self.file, id: Some(id), name: self.name_of(id), usage: each.usage, scope: None };

@@ -21,6 +21,8 @@ pub(super) static RULES: Rules = Rules {
     parts: Some(|_, _| super::Related::default()),
     constructor: Some("init"),
     has: |r, ask, of| r.swift_has(ask, of),
+    element: Some(|r, at, of, part| r.swift_element(at, of, part)),
+    built_in_call: |r, at, callee, _| r.swift_collection_call(at.at(callee)),
     beyond: &[|r, ask| r.swift_module(ask), |r, ask| r.swift_imports(ask)],
     picks: Some(|r, id, found| r.swift_picked(id, found)),
     // The file graph records a dependency on the imported module by name,

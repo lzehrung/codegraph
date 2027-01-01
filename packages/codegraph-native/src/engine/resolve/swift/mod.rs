@@ -3,6 +3,7 @@
 mod calls;
 mod members;
 mod package;
+mod values;
 
 use super::*;
 use crate::engine::facts::{flags::swift as marks, name_in, path_of, ROOT_PATH};
@@ -11,7 +12,7 @@ use crate::engine::tables::{Candidates, Item};
 #[derive(Default)]
 pub(crate) struct Memory {
     packages: package::Packages,
-    calls: OnceCell<HashedMap<UseId, TermId>>,
+    calls: OnceCell<HashedMap<calls::Callee, TermId>>,
     parts: RefCell<HashedMap<(ThingKey, Option<Symbol>), Rc<Blocks>>>,
     imports: RefCell<HashedMap<FileId, Rc<Vec<(Name, Option<Name>)>>>>,
 }
@@ -74,7 +75,7 @@ impl<'g> Resolver<'g> {
         let meaning = if ask.usage == Usage::Type { Meaning::TYPE } else { Meaning::VALUE };
         let mut names = self.reader.names(self.unit, meaning, ask.name);
         names.found.retain(|found| self.swift_package(found.symbol.file).is_some_and(&package));
-        self.swift_choose(ask, names, false)
+        self.swift_choose(ask, names, false, None)
     }
 
     pub(crate) fn swift_module(&self, ask: &Ask) -> Said {
@@ -114,11 +115,11 @@ impl<'g> Resolver<'g> {
         !marks::constrained(item.flags) || self.facts.scopes_from(each.scope).any(|(_, scope)| scope.container == item.container)
     }
 
-    fn swift_choose(&self, ask: &Ask, mut names: Candidates, default: bool) -> Said {
+    fn swift_choose(&self, ask: &Ask, mut names: Candidates, default: bool, owner: Option<ThingKey>) -> Said {
         let all = &mut names.found;
         all.retain(|found| self.swift_visible(ask, found));
         if matches!(ask.usage, Usage::Call(_)) {
-            if let Some(call) = ask.id.and_then(|id| self.swift_call(id)) {
+            if let Some(call) = ask.id.and_then(|id| self.swift_call(calls::Callee::Name(id))) {
                 self.swift_matching(call, all);
             }
         } else if ask.usage != Usage::Type && all.iter().any(|f| f.kind == DeclKind::Variable) {
@@ -132,6 +133,9 @@ impl<'g> Resolver<'g> {
             let same_arm = |f: &Found| self.item_of(f.symbol).is_some_and(|item| self.swift_certain(ask, item));
             if all.iter().any(same_arm) { all.retain(same_arm); }
         }
+        let specialized = owner.filter(|_| matches!(ask.usage, Usage::Call(_)))
+            .and_then(|key| self.swift_specialized(ask, key, all));
+        if let Some(selected) = specialized { all.retain(|candidate| candidate.symbol == selected); }
         let [found] = all.as_slice() else { return self.said(&names) };
         // An overload added under a build flag can wrap an imported function
         // of the same shape. Do not turn the forwarding call into recursion.
@@ -144,7 +148,7 @@ impl<'g> Resolver<'g> {
             }
         }
         let result = self.found(found);
-        if (marks::in_arm(found.flags) || marks::constrained(found.flags))
+        if (marks::in_arm(found.flags) || marks::constrained(found.flags) && specialized.is_none())
             && !self.item_of(found.symbol).is_some_and(|item| self.swift_certain(ask, item)) {
             return Said::Perhaps(result);
         }

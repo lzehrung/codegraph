@@ -8,4 +8,5 @@ own_flags! {
     ENUM_CASE = 5 => enum_case,
     IN_ARM = 6 => in_arm,
     STORED = 7 => stored,
+    WRAPPER = 8 => wrapper,
 }

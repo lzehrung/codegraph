@@ -6,7 +6,10 @@ impl Swift<'_, '_> {
     pub(super) fn nominal(&mut self, node: Node) {
         let Some(head) = named(node) else { return };
         if let Some(attrs) = child(node, "modifiers") { self.node(attrs); }
-        let flags = self.flags(node);
+        let mut flags = self.flags(node);
+        if child(node, "modifiers").into_iter().flat_map(parts).any(|part| self.b.text(part) == "@propertyWrapper") {
+            flags |= marks::WRAPPER;
+        }
         let keyword = node.child_by_field_name("declaration_kind").map(|n| n.kind());
         let kind = match (node.kind(), keyword) {
             ("protocol_declaration", _) => DeclKind::Interface,
@@ -34,6 +37,7 @@ impl Swift<'_, '_> {
             // explicit spelling of an initializer in its reference list.
             if kind != DeclKind::Interface { self.b.facts.decls[id].flags |= Flags::CALLABLE; }
             let path = self.b.facts.decls[id].path;
+            if kind == DeclKind::Enum { access = flags.shared; }
             if kind == DeclKind::Interface {
                 properties |= marks::REQUIREMENT;
                 access = flags.shared;
@@ -75,6 +79,15 @@ impl Swift<'_, '_> {
                 }
                 "type_constraints" if extension.is_none() && kind != DeclKind::Interface => self.bounds(part),
                 "type_constraints" => {
+                    // Keep the exact requirements on the extension. Matching a
+                    // different spelling would need a proof of equivalence.
+                    if extension.is_some() {
+                        for requirement in parts(part).filter(|n| n.kind() == "type_constraint") {
+                            let text = self.b.name(self.b.text(requirement));
+                            let term = self.b.term(Term::BuiltIn(text));
+                            self.b.base(path, BaseKind::Implements, term, None);
+                        }
+                    }
                     // The receiver is in scope in a where clause, but must
                     // not be visible while resolving its own head or bases.
                     let clause = self.scope(part, ScopeKind::Head);

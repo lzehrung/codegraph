@@ -60,8 +60,9 @@ impl Swift<'_, '_> {
                 tag.marks = tag.marks | Marks::BEHIND;
             }
         }
-        if let Some(id) = local_id.filter(|_| !tag.marks.has(Marks::MANY)) {
-            self.b.facts.decls[id].typing = Typing::Written(value);
+        if let Some(id) = local_id {
+            let local = if tag.marks.has(Marks::MANY) { self.b.term(Term::Sequence(value)) } else { value };
+            self.b.facts.decls[id].typing = Typing::Written(local);
         }
         tag.label = tag.parameter.map(|id| self.b.facts.decls[id].name);
         (value, tag)
@@ -87,10 +88,20 @@ impl Swift<'_, '_> {
         let before = self.is_static;
         if flags.has(Flags::MEMBER) { self.is_static = flags.has(Flags::STATIC); }
         let mut params = Vec::new();
+        let previous = std::mem::replace(&mut self.result, Builder::unknown());
+        let mut result = self.owner.filter(|_| name.kind() == "init").map(|owner| owner.receiver);
         for part in parts(node).filter(|part| *part != name && part.kind() != "modifiers") {
             match part.kind() {
                 "parameter" => params.push(self.parameter(part, subscript)),
                 "type_constraints" => self.bounds(part),
+                _ if part.prev_sibling().is_some_and(|prev| prev.kind() == "->") => {
+                    self.result = self.node(part);
+                    result = Some(self.result);
+                }
+                _ if part.prev_sibling().is_some_and(|prev| prev.kind() == "=") => {
+                    let ty = params.last().map_or(Builder::unknown(), |p| p.0);
+                    self.expecting(part, ty);
+                }
                 "function_body" | "computed_property" => {
                     self.b.facts.scopes[scope].body = self.b.span(part).start;
                     self.node(part);
@@ -98,7 +109,18 @@ impl Swift<'_, '_> {
                 _ => { self.node(part); }
             }
         }
-        let result = self.owner.filter(|_| name.kind() == "init").map(|owner| owner.receiver);
+        self.result = previous;
+        // A comparison declared on either operand can accept another type
+        // on the other side. Index these operators by name, not just owner.
+        if matches!(self.b.text(name), "==" | "!=" | "<" | "<=" | ">" | ">=") {
+            let operand = |term| {
+                let Term::Name(id) = self.b.facts.terms[term] else { return None };
+                let word = &self.b.facts.uses[id];
+                (word.place == Place::Bare).then_some(word.name)
+            };
+            let same = matches!(params.as_slice(), [(a, _), (b, _)] if operand(*a).is_some_and(|name| Some(name) == operand(*b)));
+            if !same { self.b.facts.decls[id].flags |= Flags::EXTENSION; }
+        }
         self.signature(id, &params, result);
         self.is_static = before;
         self.b.leave_container();
@@ -107,7 +129,8 @@ impl Swift<'_, '_> {
 
     pub(super) fn cases(&mut self, node: Node) {
         let Some(owner) = self.owner else { return };
-        let flags = self.flags(node) | Flags::STATIC | marks::ENUM_CASE;
+        let mut flags = self.flags(node) | Flags::STATIC | marks::ENUM_CASE;
+        if owner.access.has(Flags::EXPORTED) { flags |= Flags::EXPORTED; }
         let mut next = parts(node).peekable();
         while let Some(word) = next.next() {
             if !is_name(word) { self.node(word); continue; }
@@ -120,15 +143,32 @@ impl Swift<'_, '_> {
             };
             let mut params = Vec::new();
             let mut tag = Tag::default();
-            for part in parts(payload) {
-                if is_name(part) {
-                    let label = self.label(part);
-                    tag.parameter = Some(label);
-                    tag.label = Some(self.b.facts.decls[label].name);
-                } else {
+            let mut cursor = payload.walk();
+            let mut external = true;
+            for (i, part) in payload.children(&mut cursor).enumerate() {
+                if part.kind() == "," { external = true; continue; }
+                if !part.is_named() || part.is_extra() { continue; }
+                if payload.field_name_for_child(i as u32) == Some("name") {
                     if followed_by(part, "=") { tag.marks = Marks::OPTIONAL; }
                     params.push((self.node(part), tag));
                     tag = Tag::default();
+                    external = false;
+                } else if is_name(part) && external {
+                    let label = self.label(part);
+                    tag.parameter = Some(label);
+                    tag.label = Some(self.b.facts.decls[label].name);
+                    external = false;
+                } else if part.kind() == "wildcard_pattern" {
+                    external = false;
+                } else if part.prev_sibling().is_some_and(|p| p.kind() == "=") {
+                    let expected = params.last().map_or(Builder::unknown(), |p| p.0);
+                    self.expecting(part, expected);
+                } else if is_name(part) {
+                    // The name in `_ name: T` is a parameter declaration,
+                    // but it does not supply an argument label.
+                    self.label(part);
+                } else {
+                    self.node(part);
                 }
             }
             self.signature(id, &params, Some(owner.receiver));
@@ -152,8 +192,14 @@ impl Swift<'_, '_> {
         if !slots.is_empty() { self.signature(id, &slots, None); }
     }
 
-    pub(super) fn call(&mut self, node: Node) -> TermId {
+    pub(super) fn call(&mut self, node: Node, expected: TermId) -> TermId {
         let Some(mut head) = first_part(node) else { return Builder::unknown() };
+        // In `-(x + y)` the grammar gives the call an anonymous operator
+        // and a single named child, its suffix. Still read the operands.
+        if head.kind() == "call_suffix" {
+            self.children(head);
+            return Builder::unknown();
+        }
         let Some(mut suffix) = parts(node).nth(1) else { return Builder::unknown() };
         // `await run(x: 1) { ... }` may put the trailing closure in a
         // second call outside the await. It still contributes one argument.
@@ -172,7 +218,7 @@ impl Swift<'_, '_> {
                 }
             }
         }
-        let callee = self.node(head);
+        let callee = self.expecting(head, expected);
         let mut args = Vec::new();
         let call = self.b.term(Term::Unknown);
         let mut label = None;
@@ -187,7 +233,9 @@ impl Swift<'_, '_> {
                             let id = self.b.add_use(word, Place::Argument(call), Usage::Read);
                             self.b.facts.uses[id].name
                         });
-                        let value = self.field(argument, "value").unwrap_or_else(Builder::unknown);
+                        let value = argument.child_by_field_name("value").map_or_else(Builder::unknown, |part| {
+                            self.argument(part, callee, args.len())
+                        });
                         args.push((value, Tag { label, ..Tag::default() }));
                     }
                 }
@@ -196,12 +244,16 @@ impl Swift<'_, '_> {
                     label = Some(self.b.facts.uses[id].name);
                 }
                 "lambda_literal" => {
-                    args.push((self.node(part), Tag { label: label.take(), marks: Marks::BEHIND, parameter: None }));
+                    let value = self.argument(part, callee, args.len());
+                    args.push((value, Tag { label: label.take(), marks: Marks::BEHIND, parameter: None }));
                 }
                 _ => { self.node(part); }
             }
         }
-        if indexing { return Builder::unknown(); }
+        if indexing {
+            self.b.facts.terms[call] = Term::Element { of: callee, part: Part::Value };
+            return call;
+        }
         let args = self.b.tagged(&args);
         self.b.facts.terms[call] = Term::Call { callee, args };
         self.b.set_usage(callee, Usage::Call(u16::try_from(args.len).ok()));

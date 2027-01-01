@@ -5,6 +5,343 @@ use super::support::{ask, declared_in, everything, Fixture};
 use crate::engine::answers::{references, Purpose};
 
 #[test]
+fn swift_results_and_argument_context_follow_the_matching_overload_after_edits() {
+    let definitions = "enum Color { case blue }\nenum Shade { case blue }\nstruct Ink { func draw() {} }\nstruct Pen { func draw() {} }\n";
+    let make = "func make(using c: Color) -> Ink { Ink() }\nfunc make(with c: Shade) -> Pen { Pen() }\n";
+    let app = "func run() { make(using: .blue).draw() }\n";
+    let mut files = Fixture::new(&[("Data.swift", definitions), ("Factory.swift", make), ("App.swift", app)]);
+    let changed = make.replace("Color", "Shade").replace("Ink", "Pen");
+    for (text, color, receiver) in [(Some(make), 1, 3), (Some(changed.as_str()), 2, 4), (None, 0, 0), (Some(make), 1, 3)] {
+        files.edit("Factory.swift", text);
+        let now = files.now();
+        let got = |word| ask(&now, "App.swift", app, word);
+        let all = everything(&now);
+        if text.is_some() {
+            assert_eq!(got(".|blue"), [format!("Data.swift:{color}:19 blue")]);
+            assert_eq!(got(".|draw"), [format!("Data.swift:{receiver}:19 draw")]);
+            assert!(all.contains(&format!("App.swift:1:6 run Calls Data.swift:{receiver}:19 draw")));
+        } else {
+            for word in [".|blue", ".|draw"] { assert!(got(word)[0].starts_with("Unresolved")); }
+            assert!(!all.iter().any(|line| line.contains("run Calls Data.swift:")));
+        }
+        assert_eq!(all, everything(&files.fresh()));
+        let (disk, stale) = reopen(&files, &kept(&now));
+        assert!(stale.is_empty());
+        assert_eq!(all, everything(&disk));
+    }
+}
+
+#[test]
+fn swift_leading_members_follow_payloads_and_their_written_context() {
+    let src = r#"enum D { case ready, done }
+struct Item { let code: Int }
+enum Work { case send(Item), done }
+enum Task { case ready(Work) }
+func run(_ task: Task, _ work: Work = .done) -> Work {
+    var result: Work = .done
+    if case let .ready(.send(item)) = task { print(item.code) }
+    switch task {
+    case .ready(.send(let other)): print(other.code)
+    case .ready(.done): result = .done
+    }
+    return .done
+}
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    for (word, declaration) in [
+        ("Work = .|done)", "Item), |done"), ("Work = .|done\n", "Item), |done"),
+        ("let .|ready", "case |ready("), ("ready(.|send", "case |send"),
+        ("item.|code", "let |code"), ("other.|code", "let |code"),
+        ("ready(.|done", "Item), |done"), ("result = .|done", "Item), |done"), ("return .|done", "Item), |done"),
+    ] {
+        let got = |quote| ask(&now, "A.swift", src, quote);
+        assert_eq!(got(word), got(declaration), "{word}");
+    }
+}
+
+#[test]
+fn swift_typed_collections_and_tuple_components_do_not_borrow_other_receivers() {
+    let src = r#"struct Row { let value: Int }
+struct Other { let value: Int }
+func run(_ items: [Row], _ lookup: [Int: Row], _ pair: (Other, Row), _ input: Any) {
+    let (_, right) = pair
+    print(right.value, lookup[0]!.value, items[0].value, (input as! Row).value)
+    for row in items { print(row.value) }
+    if let row = lookup[0] { print(row.value) }
+    print([Row(value: 1)][0].value, ["id": Row(value: 2)]["id"]!.value)
+}
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    for word in ["right.|value", "lookup[0]!.|value", "items[0].|value", "Row).|value", "row.|value",
+        "1)][0].|value", "id\"]!.|value"] {
+        assert_eq!(ask(&now, "A.swift", src, word), ["A.swift:1:18 value"], "{word}");
+    }
+}
+
+#[test]
+fn swift_callback_and_local_transfers_are_only_suggestions_even_after_another_hop() {
+    use super::support::{describe, file_id, offset_of};
+    let src = r#"struct Row { var leaf: Leaf }
+struct Leaf { func draw() {} }
+struct Other { func draw() {} }
+func check(_ f: (Row) -> Void) {}
+func run(_ rows: [Row], _ item: Row) {
+    let alias = item
+    alias.leaf.draw()
+    rows.filter { row in row.leaf.draw(); return true }.first?.leaf.draw()
+    rows.forEach { $0.leaf.draw() }
+    check { arg in arg.leaf.draw() }
+}
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let file = file_id(&now, "A.swift");
+    for quote in ["alias.leaf.|draw", "row.leaf.|draw", "first?.leaf.|draw", "$0.leaf.|draw", "arg.leaf.|draw"] {
+        let mut roles = now.facts(file).unwrap().uses_at(offset_of("A.swift", src, quote));
+        let target = roles.find_map(|id| now.likely(file, id));
+        assert_eq!(target.map(|r| describe(&now, file, r)).as_deref(), Some("A.swift:2:20 draw"), "{quote}");
+    }
+    assert!(!everything(&now).iter().any(|line| line.ends_with("Calls A.swift:2:20 draw")));
+    let target = declared_in(&now, "A.swift", src, "Leaf { func |draw");
+    assert!(references(&now, target, Purpose::Read, 1).sites.is_empty());
+}
+
+#[test]
+fn swift_matches_literal_constraints_only_inside_the_same_extended_owner() {
+    let src = r#"struct Box<T> {}
+extension Box { func take() {} }
+extension Box where T: Equatable { func take() {} }
+extension Box where T: Equatable, T: Hashable { func apply() { take() } }
+func outside(_ box: Box<Int>) { box.take() }
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let get = |word| ask(&now, "A.swift", src, word);
+    assert_eq!(get("apply() { |take"), get("Equatable { func |take"));
+    assert_ne!(get("box.|take"), get("Equatable { func |take"));
+}
+
+#[test]
+fn swift_overloaded_comparisons_do_not_lend_one_operand_to_the_other() {
+    let src = r#"enum Left { case warm }
+enum Right { case warm }
+func compare(_ lhs: Left) -> Bool { lhs == .warm }
+func reversed(_ rhs: Right) -> Bool { .warm == rhs }
+"#;
+    let op = "func == (lhs: Left, rhs: Right) -> Bool { true }\n";
+    let member = format!("extension Right {{ static {op} }}\n");
+    let mut files = Fixture::new(&[("A.swift", src)]);
+    for overload in [None, Some(op), Some(member.as_str()), None] {
+        files.edit("Op.swift", overload);
+        let now = files.now();
+        for (quote, expected) in [("== .|warm", "A.swift:1:18 warm"), (".|warm ==", "A.swift:2:19 warm")] {
+            let answer = ask(&now, "A.swift", src, quote);
+            if overload.is_none() {
+                assert_eq!(answer, [expected]);
+            } else {
+                assert!(!answer[0].starts_with("A.swift:"), "{answer:?}");
+            }
+        }
+        assert_eq!(everything(&now), everything(&files.fresh()));
+    }
+}
+
+#[test]
+fn swift_an_implicit_catch_error_shadows_the_parameter_but_not_inner_locals() {
+    let src = r#"struct Row { func use() {} }
+func work(_ error: Row) {
+    do { try f() } catch {
+        error.use()
+        let error = Row()
+        error.use()
+    }
+    do { try f() } catch let other { error.use() }
+    error.use()
+}
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let get = |quote| ask(&now, "A.swift", src, quote);
+    assert!(get("catch {\n        |error")[0].starts_with("Unresolved"));
+    assert!(get("catch {\n        error.|use")[0].starts_with("Unresolved"));
+    assert_eq!(get("Row()\n        |error"), ["A.swift:5:13 error"]);
+    assert_eq!(get("other { |error"), ["A.swift:2:13 error"]);
+    assert_eq!(get("}\n    |error.use()"), ["A.swift:2:13 error"]);
+}
+
+#[test]
+fn swift_collection_iteration_and_array_literals_can_have_different_elements() {
+    use super::support::{describe, file_id, offset_of};
+    let src = r#"enum Input { case red; var code: Int { 0 } }
+struct Output { let code: Int }
+struct Rows: ExpressibleByArrayLiteral, Sequence {
+    typealias Element = Output
+    init(arrayLiteral items: Input...) {}
+}
+let rows: Rows = [.red]
+for row in rows { print(row.code) }
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    assert_eq!(ask(&now, "A.swift", src, ".|red"), ["A.swift:1:19 red"]);
+    let file = file_id(&now, "A.swift");
+    let mut at = now.facts(file).unwrap().uses_at(offset_of("A.swift", src, "row.|code"));
+    let target = at.find_map(|id| now.likely(file, id));
+    assert_eq!(target.map(|r| describe(&now, file, r)).as_deref(), Some("A.swift:2:21 code"));
+}
+
+#[test]
+fn swift_a_selected_metatype_remains_a_likely_static_receiver_through_a_guard() {
+    use super::support::{describe, file_id, offset_of};
+    let src = r#"protocol Command { static var title: String { get } }
+func run(_ commands: [Command.Type]) {
+    guard let command = commands.last else { return }
+    print(command.title, commands.first?.title)
+}
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let file = file_id(&now, "A.swift");
+    for word in ["command.|title", "first?.|title"] {
+        let mut at = now.facts(file).unwrap().uses_at(offset_of("A.swift", src, word));
+        let target = at.find_map(|id| now.likely(file, id));
+        assert_eq!(target.map(|r| describe(&now, file, r)).as_deref(), Some("A.swift:1:31 title"), "{word}");
+    }
+}
+
+#[test]
+fn swift_nested_element_extensions_and_catch_casts_keep_the_written_type() {
+    let src = r#"struct Outer { enum Element: Error { case failed } }
+extension Outer.Element { func explain() {} }
+func run(_ value: Outer.Element) {
+    value.explain()
+    do { throw value } catch let e as Outer.Element {
+        switch e { case .failed: e.explain() }
+    } catch { return }
+}
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    for quote in ["value.|explain", "e.|explain"] {
+        assert_eq!(ask(&now, "A.swift", src, quote), ["A.swift:2:32 explain"], "{quote}");
+    }
+    assert_eq!(ask(&now, "A.swift", src, ".|failed"), ["A.swift:1:43 failed"]);
+}
+
+#[test]
+fn swift_a_concrete_type_does_not_choose_between_inherited_protocol_defaults() {
+    let src = r#"protocol Read { associatedtype Item }
+extension Read { func take(from key: Int) {} }
+extension Read where Item: Equatable { func take(from key: Int) {} }
+struct Box<T: Equatable>: Read {
+    typealias Item = T
+    func run() { self.take(from: 1) }
+}
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    for quote in ["self.|take", "take(|from:"] {
+        let answer = ask(&now, "A.swift", src, quote);
+        assert!(!answer[0].starts_with("A.swift:"), "{quote}: {answer:?}");
+    }
+    assert!(!everything(&now).iter().any(|line| line.contains("run Calls A.swift:")));
+}
+
+#[test]
+fn swift_a_metatype_passes_through_a_collection_without_becoming_an_instance() {
+    let src = r#"protocol Command { static var title: String { get } }
+struct Other { var title: Int }
+func run(_ commands: [Command.Type], _ other: Other) {
+    for command in commands { print(command.title) }
+    print(other.title)
+}
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let get = |word| ask(&now, "A.swift", src, word);
+    assert_eq!(get("command.|title"), get("static var |title"));
+    assert_eq!(get("other.|title"), get("Other { var |title"));
+}
+
+#[test]
+fn swift_context_uses_the_payload_type_not_its_attributes_or_default() {
+    let src = r#"enum Mode { case plain(Int, debug: Bool = false), custom(@Sendable () -> Void) }
+struct Box {
+    let mode: Mode
+    static let normal = Self(mode: .plain(1))
+    static let loud = Self(mode: .plain(1, debug: true))
+}
+func work(_ action: @Sendable () -> Void) -> Mode { .custom(action) }
+func _start(by n: Int) {}
+func run() { _start(by: 2) }
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let get = |word| ask(&now, "A.swift", src, word);
+    assert_eq!(get(".|plain(1)"), get("case |plain"));
+    assert_eq!(get("1, |debug"), get("Int, |debug"));
+    assert_eq!(get(".|custom"), get("false), |custom"));
+    assert_eq!(get("_start(|by:"), get("_start(|by n"));
+}
+
+#[test]
+fn swift_switch_projects_dictionary_values_and_tuple_slots() {
+    let src = r#"enum Color { case red }
+enum Shade { case red }
+typealias Colors = [Int: Color]
+func compare(_ a: Colors.Value, _ b: Shade) {
+    switch (a, b) {
+    case (.red, .red): break
+    }
+}
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let get = |word| ask(&now, "A.swift", src, word);
+    assert_eq!(get("(.|red"), get("Color { case |red"));
+    assert_eq!(get(", .|red"), get("Shade { case |red"));
+}
+
+#[test]
+fn swift_parenthesized_negation_does_not_drop_its_operand_or_hide_later_members() {
+    let src = "struct Limits { let size: Int; var next: Int { -(size + 1) - size } }\n";
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    for quote in ["-(|size", "- |size"] {
+        assert_eq!(ask(&now, "A.swift", src, quote), ["A.swift:1:21 size"]);
+    }
+}
+
+#[test]
+fn swift_suggests_static_extensions_of_unlisted_types_but_not_for_a_shadow() {
+    use super::support::{describe, file_id, offset_of};
+    let src = "func test() { Platform.run() }\nfunc unknown(_ Platform: Any) { Platform.run() }\nfunc conditional() { Platform.debug() }\n";
+    let extensions = "extension Platform { static func run() {} }\n#if DEBUG\nextension Platform { static func debug() {} }\n#endif\n";
+    let now = Fixture::new(&[("A.swift", src), ("Ext.swift", extensions)]).now();
+    let file = file_id(&now, "A.swift");
+    let likely = |quote| {
+        let mut roles = now.facts(file).unwrap().uses_at(offset_of("A.swift", src, quote));
+        roles.find_map(|id| now.likely(file, id)).map(|r| describe(&now, file, r))
+    };
+    assert_eq!(likely("test() { Platform.|run").as_deref(), Some("Ext.swift:1:34 run"));
+    assert_eq!(likely("Any) { Platform.|run"), None);
+    assert_eq!(likely("Platform.|debug"), None);
+}
+
+#[test]
+fn swift_projections_require_a_wrapper_and_never_replace_a_written_binding() {
+    use super::support::{describe, file_id, offset_of};
+    let src = r#"@propertyWrapper struct Field { var wrappedValue: Int; var projectedValue: Int { wrappedValue } }
+struct Record {
+    @Field var size: Int
+    var count: Int
+    func test() { print($size, _size.wrappedValue, _count); let _size = 0; print(_size) }
+}
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let file = file_id(&now, "A.swift");
+    let likely = |quote| {
+        let mut roles = now.facts(file).unwrap().uses_at(offset_of("A.swift", src, quote));
+        roles.find_map(|id| now.likely(file, id)).map(|r| describe(&now, file, r))
+    };
+    for quote in ["|$size", "|_size."] {
+        assert_eq!(likely(quote).as_deref(), Some("A.swift:3:16 size"), "{quote}");
+    }
+    assert_eq!(likely(".|wrappedValue").as_deref(), Some("A.swift:1:37 wrappedValue"));
+    assert_eq!(likely("|_count"), None);
+    assert_eq!(ask(&now, "A.swift", src, "print(|_size"), ask(&now, "A.swift", src, "let |_size"));
+}
+
+#[test]
 fn swift_parts_retarget_after_an_edit_delete_move_and_restore() {
     let owner = "public struct Card { public let size: Int }\n";
     let part = "extension Card { public func print(to n: Int) -> Int { self.size + n } }\n";

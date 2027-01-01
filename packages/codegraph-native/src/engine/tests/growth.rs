@@ -693,7 +693,7 @@ fn swift_extensions_do_not_scan_other_types_or_parts() {
     let reads = |n| {
         let files: Files = each(n, |at| file(&format!("T{at}.swift"), format!("struct T{at} {{ let key: Int }}")))
             .chain(each(n, |at| file(&format!("E{at}.swift"), format!("extension T{at} {{ func read() -> Int {{ key }} }}"))))
-            .chain(each(n, |at| file(&format!("U{at}.swift"), format!("func run{at}(_ x: T{at}) -> Int {{ x.read() }}"))))
+            .chain(each(n, |at| file(&format!("U{at}.swift"), format!("func run{at}(_ x: [T{at}]) -> Int {{ x[0].read() }}"))))
             .collect();
         let list: Vec<_> = files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
         let (edges, counts) = counted(|| {
