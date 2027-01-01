@@ -5,7 +5,7 @@
  */
 import path from "node:path";
 import { expect, onTestFinished } from "vitest";
-import { engineChoice } from "../../src/engine/choice.js";
+
 import { __setNativeTreeSitterBindingForTests, loadBinding } from "../../src/native/runtime.js";
 import type { EngineDifference } from "./engine-differences.js";
 
@@ -27,11 +27,11 @@ export const RUST_LANGUAGES: Readonly<Record<string, { hasOlderRules: boolean }>
   ts: { hasOlderRules: false },
   tsx: { hasOlderRules: false },
   vue: { hasOlderRules: false },
+  zig: { hasOlderRules: true },
 };
 
 /** Whether the Rust engine reads a language in this run. */
 export function isInRust(language: string): boolean {
-  if (language === "zig") return ZIG_TRIAL;
   const known = RUST_LANGUAGES[language];
   return !!known && (PREFERS_RUST || !known.hasOlderRules);
 }
@@ -124,7 +124,7 @@ export async function withTypeScriptEngine<T>(
 type DifferenceAfterEdit =
   /** What a name most likely means is opened with low confidence, although nobody can prove it. */
   | "a likely definition"
-  | "a Zig declaration, including a field or a local import alias"
+
   /** What the source proves has high confidence, also a member or a star import. */
   | "the confidence of a proof"
   /** The JavaScript grammar hides the last word of `export { name as default }`. */
@@ -176,9 +176,3 @@ type DifferenceAfterEdit =
 export function byEngine<T, R = T>(_difference: EngineDifference | DifferenceAfterEdit, typescript: T, rust: R): T | R {
   return PREFERS_RUST ? rust : typescript;
 }
-
-export const ZIG_TRIAL = byEngine(
-  "a Zig declaration, including a field or a local import alias",
-  false,
-  engineChoice().trials.has("zig"),
-);

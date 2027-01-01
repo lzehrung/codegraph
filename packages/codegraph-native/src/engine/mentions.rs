@@ -50,6 +50,8 @@ pub(crate) enum About<'a> {
     Makes(Family),
     /// It belongs to the family, and one of its imports leads nowhere.
     Misses(Family),
+    /// It imports code that was found but not read by this engine.
+    Reaches(Family),
     /// The same for an import that finds no package, while a relative path at least says where it leads.
     Strays(Family),
     /// It has the word in a text that no rule took, where it can name anything.
@@ -97,11 +99,14 @@ impl Source {
             keys.push(About::Replaced(self.family).into());
         }
         if let Some(leads) = &self.leads {
-            keys.extend(renamed_in_clauses(facts, leads).map(|(known, ..)| KeyHash::from(About::Renames(known))));
-            clauses(facts, leads, |about| keys.push(about.into()));
+            if facts.rules().renames_imports || facts.rules().takes_text {
+                keys.extend(renamed_in_clauses(facts, leads).map(|(known, ..)| KeyHash::from(About::Renames(known))));
+                clauses(facts, leads, |about| keys.push(about.into()));
+            }
             let mut targets = leads.targets.iter().chain(leads.exports.iter().flatten());
             let is_lost = targets.any(|target| *target == ImportTarget::Missing);
             keys.extend(is_lost.then(|| KeyHash::from(About::Misses(self.family))));
+            keys.extend((!leads.reached.is_empty()).then(|| KeyHash::from(About::Reaches(self.family))));
         }
         keys.sort_unstable();
         keys.dedup();
