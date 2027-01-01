@@ -126,11 +126,13 @@ export const duplicateImportStatementQueries: Readonly<Record<string, string>> =
   ts: "(import_statement) @stmt",
   tsx: "(import_statement) @stmt",
   zig: `
-    (variable_declaration
+    (variable_declaration ["var" "const"] . (comment)* . (identifier) @local "=" . (comment)* .
       (builtin_function (builtin_identifier) @fn (arguments (string) @mod) (#eq? @fn "@import"))
+      (#not-eq? @local "_")
     ) @stmt
-    (variable_declaration
+    (variable_declaration ["var" "const"] . (comment)* . (identifier) @local "=" . (comment)* .
       (builtin_function (builtin_identifier) @fn (arguments) (#eq? @fn "@cImport"))
+      (#not-eq? @local "_")
     ) @stmt
   `,
 };

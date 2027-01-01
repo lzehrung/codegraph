@@ -1,0 +1,1 @@
+Zig selector calls through written local receivers and captures can reach their container methods.

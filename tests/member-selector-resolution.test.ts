@@ -220,7 +220,7 @@ function fixture(row: Row, decoy: Decoy) {
 }
 
 const PARTIAL_FUNCTIONS = new Set(["java", "csharp", "c", "ruby", "swift"]);
-const FUNCTION_SELECTOR_DOUBTS = new Set(["go", "js", "rust", "ts", "tsx"]);
+const FUNCTION_SELECTOR_DOUBTS = new Set(["go", "js", "rust", "ts", "tsx", "zig"]);
 const POSITION_RENAME_LIMITS: Readonly<Record<string, readonly Decoy[]>> = {
   php: ["local", "parameter"],
   ruby: ["parameter"],
@@ -241,10 +241,8 @@ async function checkMatrix(index: ProjectIndex, root: string, file: string, lang
   const snapshot = await snapshotOf(root, index);
   const graph = snapshot.symbolGraph;
   const outcomes = [];
-  // Known gaps: C++ export-macro parsing blocks the wider rule for locals and functions. Zig also keeps file-container fallback.
-  const containerFallback = language === "zig" && !ZIG_TRIAL && decoy === "function";
-  const cppFallback = language === "cpp" && decoy !== "parameter";
-  const legacyFallback = (cppFallback || containerFallback) && sites.declaration;
+  // C++ export-macro parsing blocks the wider rule for locals and functions.
+  const legacyFallback = language === "cpp" && decoy !== "parameter" && sites.declaration;
   for (const { form, line, column } of sites.selectors) {
     const result = await goToDefinition(index, { file, line, column });
     if (legacyFallback && form !== "call") {
@@ -274,7 +272,7 @@ async function checkMatrix(index: ProjectIndex, root: string, file: string, lang
   expect(readPosition(references.definition.range.start)).toEqual(sites.declaration);
   const expectedSites = [sites.declaration, sites.bare];
   if (legacyFallback && decoy === "function") {
-    expectedSites.push(...sites.selectors.filter(({ form }) => containerFallback || form !== "call").map(readPosition));
+    expectedSites.push(...sites.selectors.filter(({ form }) => form !== "call").map(readPosition));
   }
   const kotlinDoubt =
     language === "kotlin" &&
@@ -291,7 +289,12 @@ async function checkMatrix(index: ProjectIndex, root: string, file: string, lang
     FUNCTION_SELECTOR_DOUBTS.has(language) &&
     `${path.basename(file)}:${read.line}:${read.column}`;
   if (doubt) expectReferenceDoubt(references.referenceCoverage, root, doubt);
-  else expect(references.referenceCoverage.state).toBe(expectedPartial ? "partial" : "complete");
+  else {
+    expect(
+      references.referenceCoverage.state,
+      `${language}/${decoy}: ${JSON.stringify(references.referenceCoverage)}`,
+    ).toBe(expectedPartial ? "partial" : "complete");
+  }
   const bare = await goToDefinition(index, { file, ...sites.bare });
   expect(bare.status === "ok" && readPosition(bare.definition.range.start)).toEqual(sites.declaration);
 
@@ -468,6 +471,68 @@ it.each([
   }
 });
 
+it("keeps Zig method references complete for written receivers and single captures", async () => {
+  const root = await mkTmpDir("cg-zig-written-receiver-proof-");
+  const file = path.join(root, "rows.zig");
+  const lines = [
+    "const Row = struct {",
+    "    const Self = @This();",
+    "    fn area(self: *const Self) u32 { _ = self; return 1; }",
+    "    fn nested(self: *const Self) u32 { return self.area(); }",
+    "    fn direct(self: @This()) u32 { return self.area(); }",
+    "    fn init() Self { return .{}; }",
+    "};",
+    "fn typed(row: *const Row) u32 { return row.area(); }",
+    "fn constructed() u32 { const row = Row{}; return row.area(); }",
+    "fn initialized() u32 { const row = Row.init(); return row.area(); }",
+    "fn cast() u32 { const row = @as(Row, .{}); return row.area(); }",
+    "fn captured(rows: []const Row) u32 { for (rows) |row| { return row.area(); } return 0; }",
+    "fn optional(row: ?Row) u32 { if (row) |found| { return found.area(); } return 0; }",
+    "const Limits = struct { const len = 3; };",
+    "fn size(text: []const u8) usize { return text.len + Limits.len; }",
+  ];
+  try {
+    await writeFile(file, lines.join("\n"));
+    const index = await buildProjectIndex(root, { cache: "off", threads: 1, logLevel: "silent" });
+    const snapshot = await snapshotOf(root, index);
+    const requests = await Promise.all(
+      [3, 4, 5, 8, 9, 10, 11, 12, 13].map((line) => requestAt(root, { file: "rows.zig", line, token: "area" })),
+    );
+    const target = requests[0]!;
+    for (const use of requests.slice(1)) {
+      const result = await goToDefinition(index, use);
+      expect(result.status === "ok" && readPosition(result.definition.range.start), `line ${use.line}`).toEqual(
+        readPosition(target),
+      );
+    }
+    const references = await findReferences(index, target);
+    if (references.status !== "ok") throw new Error("Missing area references");
+    expect(references.referenceCoverage.state).toBe("complete");
+    const positions = requests.map(readPosition);
+    expect(references.references.map(({ range }) => readPosition(range.start))).toEqual(positions);
+    const rename = await previewRenameInSnapshot(snapshot, {
+      root,
+      handle: `rows.zig:${target.line}:${target.column}`,
+      newName: "measure",
+    });
+    expect(rename.safe).toBe(true);
+    expect(rename.edits.map(({ range }) => readPosition(range.start))).toEqual(positions);
+    expect(
+      snapshot.symbolGraph.edges
+        .filter((edge) => edge.label === "calls" && edge.to === defNodeId(references.definition))
+        .map((edge) => edge.site?.range.start.line)
+        .sort((left, right) => (left ?? 0) - (right ?? 0)),
+    ).toEqual([4, 5, 8, 9, 10, 11, 12, 13]);
+    const length = await requestAt(root, { file: "rows.zig", line: 14, token: "len" });
+    const unknown = await requestAt(root, { file: "rows.zig", line: 15, token: "len" });
+    const lenRefs = await findReferences(index, length);
+    if (lenRefs.status !== "ok") throw new Error("Missing len references");
+    expectReferenceDoubt(lenRefs.referenceCoverage, root, `rows.zig:${unknown.line}:${unknown.column}`);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it("keeps Zig file-container methods and leading-dot syntax on their existing paths", async () => {
   const root = await mkTmpDir("cg-zig-file-container-selector-");
   const file = path.join(root, "host.zig");
@@ -496,7 +561,7 @@ it("keeps Zig file-container methods and leading-dot syntax on their existing pa
     const invoked = await requestAt(root, { file: "host.zig", line: 9, token: "magnitude" });
     const references = await findReferences(index, magnitude);
     if (references.status !== "ok") throw new Error("Missing file-container method");
-    expect(references.referenceCoverage.state).toBe("complete");
+    expect(references.referenceCoverage.state, JSON.stringify(references.referenceCoverage)).toBe("complete");
     expect(references.references.map(({ range }) => readPosition(range.start))).toEqual([
       readPosition(magnitude),
       readPosition(invoked),

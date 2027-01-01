@@ -17,6 +17,7 @@ pub(crate) mod jvm;
 mod python;
 mod ruby;
 mod rust;
+mod sql;
 mod terraform;
 mod zig;
 
@@ -53,6 +54,7 @@ impl Family {
             Self::Cpp => &cpp::RULES,
             Self::Ruby => &ruby::RULES,
             Self::Terraform => &terraform::RULES,
+            Self::Sql => &sql::RULES,
             Self::Zig => &zig::RULES,
         }
     }

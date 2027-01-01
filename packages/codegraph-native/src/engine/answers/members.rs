@@ -30,14 +30,14 @@ use super::things::{is_of_outside, same};
 use super::{is_type, name_in, Declared};
 use crate::engine::facts::{
     of_name, of_values, Base, BaseKind, Decl, DeclId, DeclKind, Family, FileFacts, Flags, Meaning, Place, ScopeKind,
-    Term, TermId, TypePath, Typing, Usage, UseId, EXPORTS_PATH,
+    Term, TermId, TypePath, Typing, Usage, UseId, DATA, EXPORTS_PATH,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
 use crate::engine::resolve::Resolution;
 use crate::engine::rules::DeclRole;
-use crate::engine::tables::{FileId, DATA};
+use crate::engine::tables::FileId;
 use crate::engine::work::{count, Work};
 
 /// A type by its file and its path there. Not every type has a declaration.

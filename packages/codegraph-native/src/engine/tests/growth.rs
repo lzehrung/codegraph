@@ -35,7 +35,27 @@ fn file(path: &str, text: impl Into<String>) -> (String, String) {
     (path.into(), text.into())
 }
 
-const SHAPES: [Shape; 50] = [
+const SHAPES: [Shape; 52] = [
+    Shape {
+        name: "SQL: migrations of one table, and a query for each",
+        edited: "1_a.sql",
+        files: |n| {
+            let add = |at| format!("alter table bills add column c{at} int;\n");
+            let ask = |at| (format!("q{at}.sql"), format!("select b.c{at}, id from bills b;\n"));
+            let first = file("1_a.sql", "create table bills (id int);\n");
+            std::iter::once(first).chain(each(n, |at| (format!("{}_b.sql", at + 2), add(at)))).chain(each(n, ask)).collect()
+        },
+        faster: &[],
+    },
+    Shape {
+        name: "SQL: statements that follow each other",
+        edited: "1_a.sql",
+        files: |n| {
+            let one = |at| format!("create table t{at} (id int);\nselect t.id from t{at} t;\ndrop table t{at};\ncreate table t{at} (id int);\n");
+            vec![file("1_a.sql", many(n, one))]
+        },
+        faster: &[],
+    },
     Shape {
         name: "Terraform: each module with a file of values",
         edited: "m1/main.tf",

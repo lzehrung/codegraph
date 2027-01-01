@@ -340,7 +340,9 @@ export type ReceiverHooks = Readonly<{
    * extension body, may likewise name a member of the implicit receiver.
    */
   lambdaReceiverThis?: true;
-  resolveAccess?: (context: ReceiverAccessContext) => Promise<GoToResult | null | undefined>;
+  resolveAccess?: (
+    context: ReceiverAccessContext,
+  ) => GoToResult | null | undefined | Promise<GoToResult | null | undefined>;
 }>;
 
 type OwnerMemberHidden = (useFile: string, member: SymbolDef, context: ParsedFileContext) => boolean;
@@ -439,6 +441,8 @@ export type GraphHookContext = {
 
 /** Language-specific graph facts at declaration, owner, and resolved-call events. */
 export type GraphHooks = Readonly<{
+  /** A nonidentifier expression that names the exports of an indexed file. */
+  literalNamespace?: (index: ProjectIndex, file: FileId, object: SyntaxNodeLike) => FileId | undefined;
   callableBindingGroups?: "canonical-name" | "equivalent-signature";
   callableNameForm?: "case-folded" | "normalized";
   aliasExportOptions?: ImportNameResolutionOptions;
@@ -641,7 +645,12 @@ export type MemberLookupPolicy = {
     hasReference: (file: FileId, range: Range) => boolean,
     deps: MemberLookupDeps,
     isRename: boolean,
-  ): Promise<FileId | Pick<Reference, "file" | "range"> | undefined>;
+    findSameFileName: (test: (node: SyntaxNodeLike) => boolean) => SyntaxNodeLike | undefined,
+  ):
+    | FileId
+    | Pick<Reference, "file" | "range">
+    | Promise<FileId | Pick<Reference, "file" | "range"> | undefined>
+    | undefined;
   /** An import token excluded from the ordinary occurrence walk may itself name the member. */
   unprovenMemberImport?(index: ProjectIndex, file: FileId, definition: SymbolDef, name: SyntaxNodeLike): boolean;
   /** A bounded receiver scan, including extra sites of a declaration that is otherwise lexical. */
