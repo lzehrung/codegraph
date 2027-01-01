@@ -181,9 +181,10 @@ impl<'g> Resolver<'g> {
         let set = self.type_key(self.file, read_from(name));
         let mut is_open = set.is_some_and(|set| !self.bases(set).is_empty());
         if let Some(of) = below {
-            let below = self.ruby_below(of);
-            is_open |= below.is_cut || below.before.len() + below.after.len() > MAX_WRITERS;
-            modules.extend(below.before.iter().chain(&below.after).filter(|_| !is_open));
+            let below = self.ruby_below_within(of, MAX_WRITERS);
+            let below = below.filter(|below| !below.is_cut && below.before.len() + below.after.len() <= MAX_WRITERS);
+            is_open |= below.is_none();
+            modules.extend(below.iter().flat_map(|below| below.before.iter().chain(&below.after)).filter(|_| !is_open));
         }
         let writes = modules.into_iter().flat_map(|module| self.reader.members(module, Meaning::VALUE, name).found);
         let found: (Rc<[Symbol]>, bool) = (writes.map(|each| each.symbol).collect(), is_open);

@@ -105,7 +105,7 @@ pub(super) fn in_turn<T: Send>(
         let part = ask(&generation, file);
         // Nobody waits for the others. A view that has opened much goes with the last file that still reads it.
         let mut latest = latest();
-        if let Some(next) = generation.settled().filter(|_| Arc::ptr_eq(&latest, &generation)) {
+        if let Some(next) = generation.settled_after(file).filter(|_| Arc::ptr_eq(&latest, &generation)) {
             *latest = Arc::new(next);
         }
         (place, part)

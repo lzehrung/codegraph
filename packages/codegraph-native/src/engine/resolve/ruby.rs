@@ -36,14 +36,14 @@ const MAX_PARTS: usize = 4;
 pub(crate) struct Memory {
     /// Whether others than the project declare constants in a module.
     filled: RefCell<HashedMap<ThingKey, bool>>,
-    /// The modules that have more above them than anybody follows.
-    crowded: RefCell<HashedSet<ThingKey>>,
+    /// The clauses of a module that bring it constants, see [`Resolver::ruby_clauses_above`].
+    clauses: RefCell<HashedMap<ThingKey, Rc<[(usize, bool)]>>>,
     /// Whether a method runs its block as the code around it.
     calling: RefCell<HashMap<Resolution, bool>>,
     /// What the name of a module with many parts means here.
     spaces: RefCell<HashedMap<(ThingKey, Name), Resolution>>,
     /// Whether a name is declared in another module than the text says.
-    elsewhere: RefCell<HashMap<Name, Rc<[Misnamed]>>>,
+    elsewhere: RefCell<HashedMap<Name, Rc<[Misnamed]>>>,
     /// What writes a variable, and whether more does than anybody follows.
     pub(super) writes: RefCell<HashMap<(ThingKey, Name, bool), (Rc<[Symbol]>, bool)>>,
     /// The files that this one requires itself.
@@ -52,6 +52,8 @@ pub(crate) struct Memory {
     pub(super) steps: Cell<usize>,
     orders: RefCell<HashedMap<ThingKey, Rc<Order>>>,
     below: RefCell<HashedMap<ThingKey, Rc<Below>>>,
+    /// The modules that have more than this many below them.
+    many: RefCell<HashedMap<ThingKey, usize>>,
 }
 
 /// A definition such as `class Kit::Box` whose text does not say where it belongs: `Kit` is another name of a module, or one
@@ -503,10 +505,9 @@ impl<'g> Resolver<'g> {
         let Some(of) = of.filter(|of| key != key.of_name() && self.ruby_is_mixin(of.thing().and_then(|(_, symbol)| symbol))) else {
             return self.ruby_or_outside(self.ruby_find_after(&ask, plain, key, Some(key)));
         };
-        let below = self.ruby_below(&of);
-        if below.is_cut || below.heirs.len() > MAX_INCLUDERS {
+        let Some(below) = self.ruby_below_within(&of, MAX_INCLUDERS).filter(|below| !below.is_cut) else {
             return Said::Unread(Reason::TooFar);
-        }
+        };
         let (mut found, mut is_open) = (Vec::new(), false);
         for (heir, _) in below.heirs.iter().filter(|(_, symbol)| !self.ruby_is_mixin(Some(*symbol))) {
             let said = self.ruby_find_after(&ask, plain, *heir, Some(key));
@@ -626,6 +627,16 @@ impl<'g> Resolver<'g> {
         (each.symbol.file != self.file, !loaded.contains(&each.symbol.file))
     }
 
+    /// What [`Self::bases`] says, worked out once.
+    fn ruby_bases(&self, key: ThingKey) -> Rc<[FoundBase<'g>]> {
+        if let Some(known) = self.known_bases.borrow().get(&key) {
+            return known.clone();
+        }
+        let bases: Rc<[_]> = self.bases(key).into();
+        self.known_bases.borrow_mut().insert(key, bases.clone());
+        bases
+    }
+
     pub(super) fn ruby_order(&self, key: ThingKey) -> Rc<Order> {
         if let Some(known) = self.memory.ruby.orders.borrow().get(&key) {
             return known.clone();
@@ -640,7 +651,7 @@ impl<'g> Resolver<'g> {
     fn ruby_ordered(&self, key: ThingKey) -> Order {
         let is_class = key == key.of_name();
         let mut order = Order::default();
-        let bases = self.bases(ThingKey(key.0 & !1));
+        let bases = self.ruby_bases(ThingKey(key.0 & !1));
         if bases.iter().filter(|base| base.kind != BaseKind::Reads).count() > MAX_ABOVE {
             order.modules.push(key);
             order.stop();
@@ -689,7 +700,7 @@ impl<'g> Resolver<'g> {
             }
         }
         if is_class {
-            let own = self.bases(key);
+            let own = self.ruby_bases(key);
             for (base, is_sure) in self.ruby_clauses(&own).filter(|(base, _)| base.kind == BaseKind::Prepends) {
                 self.ruby_take_in(&mut order, &mut before, &[], (&self.eval_value(base.written), is_sure));
             }
@@ -738,7 +749,7 @@ impl<'g> Resolver<'g> {
         let Some((key, Some(symbol))) = of.thing().filter(|(key, _)| seen.insert(*key)) else { return };
         let given = self.ruby_given_by(symbol);
         // A concern leaves those that it includes itself to the class, and they come first.
-        for (base, is_always) in self.ruby_clauses(&self.bases(key)).filter(|(base, _)| base.kind == BaseKind::Embeds && is_concern(&given)) {
+        for (base, is_always) in self.ruby_clauses(&self.ruby_bases(key)).filter(|(base, _)| base.kind == BaseKind::Embeds && is_concern(&given)) {
             let inner = self.eval_value(base.written);
             if inner.thing().and_then(|(_, symbol)| symbol).is_some_and(|inner| is_concern(&self.ruby_given_by(inner))) {
                 self.bounded((), || self.ruby_handed_on(order, to, above, (&inner, is_sure && is_always), seen));
@@ -761,17 +772,26 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    fn ruby_given_by(&self, module: Symbol) -> Vec<FoundBase<'g>> {
+    fn ruby_given_by(&self, module: Symbol) -> Rc<[FoundBase<'g>]> {
         let given = self.item_of(module).and_then(|item| self.type_key(module.file, given_by(item.path)));
-        given.map(|key| self.bases(key)).unwrap_or_default()
+        given.map(|key| self.ruby_bases(key)).unwrap_or_default()
     }
 
     /// All that stands below a class or a module: classes that extend it, whoever includes it, and so on.
     pub(super) fn ruby_below(&self, of: &Ty<'g>) -> Rc<Below> {
-        let Some((key, Some(symbol))) = of.clone().value().thing() else { return Rc::default() };
+        self.ruby_below_within(of, MAX_BELOW).unwrap_or_default()
+    }
+
+    /// The same if there are no more than `most` of them. A base class can have a thousand, and to order what each of them has
+    /// takes longer than all other questions of a file.
+    pub(super) fn ruby_below_within(&self, of: &Ty<'g>, most: usize) -> Option<Rc<Below>> {
+        let Some((key, Some(symbol))) = of.clone().value().thing() else { return Some(Rc::default()) };
         let key = if matches!(of, Ty::TypeName(_)) { key.of_name() } else { key };
         if let Some(known) = self.memory.ruby.below.borrow().get(&key) {
-            return known.clone();
+            return (known.heirs.len() <= most).then(|| known.clone());
+        }
+        if self.memory.ruby.many.borrow().get(&key).is_some_and(|more_than| most <= *more_than) {
+            return None;
         }
         let mut below = Below::default();
         // With each class, how far below it stands.
@@ -805,6 +825,10 @@ impl<'g> Resolver<'g> {
                 if found.len() == MAX_BELOW || depth == MAX_ABOVE {
                     below.is_cut = true;
                 } else if known.insert(heir) {
+                    if found.len() > most {
+                        self.memory.ruby.many.borrow_mut().insert(key, most);
+                        return None;
+                    }
                     found.push((heir, symbol, depth + 1));
                 }
             }
@@ -828,7 +852,7 @@ impl<'g> Resolver<'g> {
         below.heirs = found[1..].iter().map(|(heir, symbol, _)| (*heir, *symbol)).collect();
         let below = Rc::new(below);
         self.memory.ruby.below.borrow_mut().insert(key, below.clone());
-        below
+        Some(below)
     }
 
     /// What a module declares itself, in whichever files.
@@ -941,14 +965,28 @@ impl<'g> Resolver<'g> {
         }
     }
 
+    /// Where the clauses that bring a module constants stand among its bases, the one that is asked first in front, and
+    /// whether each of them always runs.
+    fn ruby_clauses_above(&self, key: ThingKey, bases: &[FoundBase<'g>]) -> Rc<[(usize, bool)]> {
+        if let Some(known) = self.memory.ruby.clauses.borrow().get(&key) {
+            return known.clone();
+        }
+        let in_branches: HashSet<_> = bases.iter().filter(|base| base.kind == BaseKind::Reads).map(|base| base.written.id()).collect();
+        let brings = |(_, base): &(usize, &FoundBase)| !matches!(base.kind, BaseKind::Singleton | BaseKind::Reads);
+        let mut clauses: Vec<_> = bases.iter().enumerate().filter(brings).rev().collect();
+        clauses.sort_by_key(|(_, base)| base.kind == BaseKind::Extends);
+        let clauses: Rc<[_]> = clauses.into_iter().map(|(at, base)| (at, !in_branches.contains(&base.written.id()))).collect();
+        self.memory.ruby.clauses.borrow_mut().insert(key, clauses.clone());
+        clauses
+    }
+
     fn ruby_above(&self, ask: &Ask, key: ThingKey, seen: &mut Vec<ThingKey>) -> Said {
         let too_far = Said::Unread(Reason::TooFar);
-        if seen.len() > MAX_ABOVE || self.memory.ruby.crowded.borrow().contains(&key) {
+        if seen.len() > MAX_ABOVE {
             return too_far;
         }
-        let mut bases = self.bases(key);
+        let bases = self.ruby_bases(key);
         if bases.len() > MAX_ABOVE {
-            self.memory.ruby.crowded.borrow_mut().insert(key);
             return too_far;
         }
         // The name in such a clause only knows the clauses before it.
@@ -958,14 +996,10 @@ impl<'g> Resolver<'g> {
                 _ => None,
             };
             let Term::Name(last) = base.written.term() else { return false };
-            base.written.is_own() && ask.id.is_some_and(|asked| std::iter::successors(Some(last), before).any(|id| id == asked))
+            ask.id.is_some_and(|asked| std::iter::successors(Some(last), before).any(|id| id == asked))
         };
-        let in_branches: HashSet<_> = bases.iter().filter(|base| base.kind == BaseKind::Reads).map(|base| base.written.id()).collect();
-        bases.truncate(bases.iter().position(is_asked).unwrap_or(bases.len()));
-        bases.retain(|base| !matches!(base.kind, BaseKind::Singleton | BaseKind::Reads));
-        bases.reverse();
-        bases.sort_by_key(|base| base.kind == BaseKind::Extends);
-        let line = |base: &FoundBase<'g>, seen: &mut Vec<ThingKey>| match self.eval_value(base.written) {
+        let end = bases.iter().position(|base| base.written.is_own() && is_asked(base)).unwrap_or(bases.len());
+        let line = |at: usize, seen: &mut Vec<ThingKey>| match self.eval_value(bases[at].written) {
             Ty::Outside(origin) if origin != Origin::Handed => Said::No,
             of => match of.thing() {
                 Some((above, _)) => self.bounded(too_far, || self.ruby_line(ask, above, seen)),
@@ -973,23 +1007,26 @@ impl<'g> Resolver<'g> {
                 None => Said::Unread(Reason::Unsupported),
             },
         };
-        for (at, base) in bases.iter().enumerate() {
-            let mut way = seen.clone();
-            let said = line(base, &mut way);
+        let clauses = self.ruby_clauses_above(key, &bases);
+        for (nth, &(at, is_sure)) in clauses.iter().enumerate().filter(|(_, (at, _))| *at < end) {
+            let asked = seen.len();
+            let said = line(at, seen);
             let Said::Here(found) = said else {
                 if said == Said::No {
-                    *seen = way;
                     continue;
                 }
                 return said;
             };
-            if in_branches.contains(&base.written.id()) {
+            if !is_sure {
                 return Said::Perhaps(found);
             }
             // A module that an earlier clause has brought already is not added again, and then comes later.
-            let is_other = |base: &&FoundBase<'g>| ![Said::No, said].contains(&line(base, &mut seen.clone()));
-            let other = bases[at + 1..].iter().find(is_other);
-            let Some((other, base)) = other.and_then(|other| self.eval_value(other.written).thing().zip(self.eval_value(base.written).thing())) else {
+            let other = clauses[nth + 1..].iter().map(|(at, _)| *at).filter(|at| *at < end).find(|at| {
+                seen.truncate(asked);
+                ![Said::No, said].contains(&line(*at, seen))
+            });
+            let thing = |at: usize| self.eval_value(bases[at].written).thing();
+            let Some((other, base)) = other.and_then(|other| thing(other).zip(thing(at))) else {
                 return said;
             };
             let (other, base) = (self.ruby_order(other.0), base.0);
