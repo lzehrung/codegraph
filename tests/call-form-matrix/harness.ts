@@ -60,7 +60,7 @@ import { PREFERS_RUST, useTypeScriptEngine } from "../helpers/engine.js";
 import { mkTmpDir } from "../helpers/filesystem.js";
 import { elsewhereDecoyFiles } from "./decoys.js";
 import { scenarioCells, type PlacedScenario } from "./scenarios/cells.js";
-import { RUST_ENGINE_CELLS, scenarioGaps } from "./scenarios/rust-engine-gaps.js";
+import { cellsOf, RUST_ENGINE_CELLS, scenarioGaps } from "./scenarios/rust-engine-gaps.js";
 import type {
   Language,
   LanguageScenarios,
@@ -749,7 +749,7 @@ export async function runMovedVariant(cell: MatrixCell, moved: MovedVariant): Pr
  * Metamorphic checks only run once the primary answer is correct.
  */
 export function registerMatrixSuite(cells: readonly MatrixCell[]): void {
-  for (const cell of cells) {
+  for (const cell of cellsOf(cells, PREFERS_RUST)) {
     describe(cell.id, () => {
       const difference = RUST_ENGINE_CELLS[cell.id];
       const checkCell = (): Promise<void> => {

@@ -25,7 +25,7 @@ Status key:
 | C++        | Covered   | Covered                  | Covered               | Known gap            | Known gap            | Known gap    | Covered               | Covered                    | Covered          | Covered         | Known gap       | Covered    | Covered         | Omitted              | Covered         | Covered    | Covered           | Covered     | Known gap      |
 | C#         | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Covered              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | Kotlin     | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Covered              | Covered         | Covered    | Covered           | Covered     | Covered        |
-| Ruby       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Omitted               | Omitted                    | Covered          | Covered         | Omitted         | Known gap  | Known gap       | Omitted              | Known gap       | Omitted    | Covered           | Covered     | Covered        |
+| Ruby       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Omitted               | Omitted                    | Covered          | Covered         | Omitted         | Known gap  | Known gap       | Omitted              | Covered         | Omitted    | Covered           | Covered     | Covered        |
 | Rust       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Omitted                    | Covered          | Omitted         | Covered         | Omitted    | Covered         | Omitted              | Omitted         | Omitted    | Covered           | Covered     | Covered        |
 | Swift      | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Omitted              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | Zig        | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Omitted                    | Omitted          | Omitted         | Covered         | Omitted    | Known gap       | Omitted              | Omitted         | Omitted    | Covered           | Known gap   | Omitted        |
@@ -107,12 +107,12 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | C++        | 51    | 6          |
 | C#         | 182   | 0          |
 | Kotlin     | 67    | 0          |
-| Ruby       | 53    | 3          |
+| Ruby       | 53    | 2          |
 | Rust       | 36    | 0          |
 | Swift      | 56    | 0          |
 | Zig        | 13    | 2          |
 
-Total: 725 cells across 15 languages, 17 known gaps.
+Total: 725 cells across 15 languages, 16 known gaps.
 
 ## Moved-declaration coverage
 
@@ -173,13 +173,6 @@ The moved-declaration metamorphic check only runs for a cell that sets a `moved`
   Repro: class Host
   def repo; Repo.new; end
   def run; self.repo.save; end
-  end
-- `ruby/inherited-field` (common-code miss): The receiver does not reach its declared member.
-  Repro: class Base
-  def initialize; @repo = Repo.new; end
-  end
-  class Host < Base
-  def run; @repo.save; end
   end
 - `zig/this-field` (common-code miss): The receiver does not reach its declared member.
   Repro: const Host = struct { repo: Repo, fn run(self: Host) void { self.repo.save(); } };
