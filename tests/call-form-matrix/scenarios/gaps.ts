@@ -738,11 +738,6 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "cautious: rename st to name: says unsafe",
     ],
   },
-  "swift/type-and-value": {
-    frequency: "rare",
-    reason: "An enum case named like a struct is merged with it: renaming the struct renames the case.",
-    failures: ["wrong: references cls: lists u1", "wrong: rename cls to Branch: says safe but edits [cls, t1, u1, u2]"],
-  },
   "swift/override-rename": {
     frequency: "everyday",
     reason: "Renaming a method with implementations in the project is refused instead of renaming the family.",
