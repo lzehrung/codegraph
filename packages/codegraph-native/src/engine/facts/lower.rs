@@ -11,7 +11,7 @@ use crate::parser_pool::parse_source;
 
 /// The size the TypeScript side accepts too (`DEFAULT_NATIVE_SOURCE_MAX_BYTES`). It bounds every count and offset of
 /// the facts far below 32 bits.
-const MAX_BYTES: usize = 8 * 1024 * 1024;
+pub(super) const MAX_BYTES: usize = 8 * 1024 * 1024;
 
 /// Why only the words of a text are known.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,6 +73,12 @@ impl Beside {
 /// things, nothing else of it has the language.
 pub(crate) fn lower(language: Language, path: &str, source: &str, script: Option<&Script>) -> (FileFacts, Option<LowerError>) {
     let language = language.of_text(source);
+    if let Some(lower) = language.secretive() {
+        let mut builder = Builder::new(language, source);
+        builder.path = path;
+        lower(source, &mut builder);
+        return (builder.finish(), None);
+    }
     let read = match script {
         Some(script) => read(script.language, path, &script.text, Some(script)),
         None => read(language, path, source, None),
@@ -146,7 +152,9 @@ pub(crate) fn words_of(language: Language, source: &str, script: Option<&Script>
     let mut builder = Builder::new(script.map_or(language, |script| script.language), source);
     builder.facts.note = script.and_then(|script| script.note.clone());
     builder.facts.is_opaque = true;
-    (language.rules().skim)(source, &mut builder);
-    builder.read_tree(Tokens::of_text(source), |_| {});
+    if language.secretive().is_none() {
+        (language.rules().skim)(source, &mut builder);
+        builder.read_tree(Tokens::of_text(source), |_| {});
+    }
     builder.finish()
 }

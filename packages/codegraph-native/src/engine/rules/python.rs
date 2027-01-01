@@ -103,6 +103,7 @@ pub(super) static RULES: Rules = Rules {
     files_behind: |_, _, _| Vec::new(),
     held: Some(answers::python::held),
     // Code can use a module as a value, and no object holds the names of all files.
+    taken_whole: None,
     global_objects: Some(&NO_OBJECTS),
     given_names: python_names::given,
     roles: python::roles,

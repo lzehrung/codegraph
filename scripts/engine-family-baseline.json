@@ -7,6 +7,9 @@
       "settles": "`instance_variable_set` can give any `@near` a value.",
       "reaches": "`class Own < Base`, and both give `@near` a value."
     },
+    "sql": {
+      "taken_whole": "`select * from orders` reads every column and names none."
+    },
     "kotlin": {
       "conditions": "A source set decides which files a build has."
     },

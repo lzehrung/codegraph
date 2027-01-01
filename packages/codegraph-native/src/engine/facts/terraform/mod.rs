@@ -4,6 +4,8 @@
 //! reference writes it: `variable "region"` as `var.region`, and `resource "aws_vpc" "main"` as `aws_vpc.main`. So one table
 //! has room for all kinds, and things of two kinds never have one name. The text of the name stays `region`.
 
+pub(crate) mod values;
+
 use std::ops::Range;
 
 use tree_sitter::Node;
@@ -113,8 +115,14 @@ impl Object {
     }
 }
 
+/// Stands for each variable that a text can set which nobody can read. No text can write such a name.
+pub(crate) const ANY_VARIABLE: &str = "var.";
+
+/// Stands for each output of a module that is a value as a whole, as in `value = module.net`.
+pub(crate) const ANY_OUTPUT: &str = "output.";
+
 /// What a module call says to Terraform. Every other argument is a variable of the module.
-const OF_CALL: [&str; 7] = ["count", "depends_on", "for_each", "lifecycle", "providers", "source", "version"];
+pub(crate) const OF_CALL: [&str; 7] = ["count", "depends_on", "for_each", "lifecycle", "providers", "source", "version"];
 
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
     // All files of a folder belong together, and none says so.
@@ -263,8 +271,9 @@ impl<'s> Terraform<'_, 's> {
                 self.declare(*name, object, Typing::Written(ty));
             }
             (None, [name]) if !is_top && text == "dynamic" => return self.dynamic(node, *name, body),
-            // No rule reads the names of providers yet.
-            _ if is_top => {}
+            // What a block declares that nobody here knows stays open. No rule finds providers yet, but nothing else has
+            // their names.
+            _ if is_top && text != "provider" => {}
             _ => labels.into_iter().for_each(|label| self.describe(label)),
         }
         self.around = inside;
@@ -288,7 +297,7 @@ impl<'s> Terraform<'_, 's> {
         let name = self.b.name_as(&known, &text);
         // Only these two are for the code around the module.
         let is_shown = matches!(object.block, "variable" | "output");
-        let flags = Flags::OPEN_USES | if is_shown { Flags::EXPORTED } else { Flags::INTERNAL } | object.mark;
+        let flags = if is_shown { Flags::EXPORTED } else { Flags::INTERNAL } | object.mark;
         let (scope, container) = (self.b.scope(), self.b.container());
         let decl = self.b.declare_at(node, name, DeclKind::Variable, flags, scope, container);
         self.b.facts.decls[decl].typing = typing;
@@ -396,14 +405,21 @@ impl<'s> Terraform<'_, 's> {
         let root = texts.first().copied().unwrap_or_default();
         // What `for` and `dynamic` name comes before everything else.
         let is_variable = self.b.declaring_scope(root).is_some();
+        let is_call = !is_variable && !self.is_address && root == "module";
         let objects = if is_variable { vec![(0, root.to_string())] } else { self.objects(&texts) };
         let mut objects = objects.into_iter().peekable();
-        let mut last = None;
+        // What stands before the next name, how many words behind a call can still be an output, and where the path ends.
+        let (mut last, mut outputs, mut end) = (None, 0, 0);
         for (at, step) in steps.into_iter().enumerate() {
             let (text, range) = match step {
                 Step::Word(text, range) => (text, range),
                 Step::Index(index) => {
-                    last = last.filter(|_| objects.peek().is_some()).map(|of| self.instance(of, index.is_none()));
+                    let part = if index.is_none() { Part::Each } else { Part::Value };
+                    if let (Some(of), Some(index), true, 2) = (last, index, is_call, at) {
+                        self.output_in(of, index);
+                    }
+                    last = last.map(|of| if is_call { self.instance(of, part) } else { of });
+                    end = index.map_or(end, |index| self.b.span(index).end);
                     let is_address = std::mem::take(&mut self.is_address);
                     self.each(index);
                     self.is_address = is_address;
@@ -411,26 +427,58 @@ impl<'s> Terraform<'_, 's> {
                 }
             };
             let span = self.b.byte_span(&range);
-            if let Some((_, known)) = objects.next_if(|(object, _)| *object == at) {
+            end = span.end;
+            let mut known = objects.next_if(|(object, _)| *object == at).map(|(_, known)| known);
+            if known.is_none() && outputs > 0 {
+                known = Some(format!("output.{text}"));
+                outputs -= 1;
+            }
+            if let Some(known) = known {
                 let name = self.b.name_as(&known, text);
                 let id = self.b.push_use(name, span, last.map_or(Place::Bare, Place::Member), Usage::Read);
-                last = Some(self.b.term(Term::Name(id)));
-                // An address without a key means all instances.
-                if self.is_address && objects.peek().is_some() {
-                    last = last.map(|of| self.instance(of, false));
-                }
+                let named = self.b.term(Term::Name(id));
+                last = match last {
+                    // With `for_each`, the first word is the key of an instance, and the second one its output.
+                    Some(of) if is_call => (outputs > 0).then(|| self.instance(of, Part::Key)),
+                    _ if is_call => {
+                        outputs = 2;
+                        Some(named)
+                    }
+                    // An address can leave out the key, and then means all instances.
+                    _ => self.is_address.then(|| self.instance(named, Part::Rest)),
+                };
             } else if at > 0 || !matches!(root, "count" | "each" | "self") {
                 let name = self.b.name(text);
                 self.b.push_use(name, span, Place::Excluded(Exclusion::Description), Usage::Read);
             }
         }
+        if let Some(whole) = last.filter(|_| is_call) {
+            self.takes_whole(whole, end);
+        }
     }
 
-    /// `module.net["a"]` is one instance of a list or a map. A splat goes through a list, takes a single module as a list of
-    /// one, and a map as one thing, so what stands behind that is a key. An address can leave the key out.
-    fn instance(&mut self, of: TermId, is_splat: bool) -> TermId {
-        let one = self.b.term(Term::Element { of, part: if is_splat { Part::Each } else { Part::Value } });
-        if is_splat || self.is_address { self.b.term(Term::Either(one, of)) } else { one }
+    fn takes_whole(&mut self, module: TermId, at: u32) {
+        let name = self.b.name(ANY_OUTPUT);
+        self.b.push_use(name, Span { start: at, end: at }, Place::Key(module), Usage::Read);
+    }
+
+    /// `module.net["id"]` is the output of a single module. Any other index than a plain string can give each of them.
+    fn output_in<'t>(&mut self, module: TermId, index: Node<'t>) {
+        let inside = |node: &Node<'t>| first_part(*node).filter(|_| parts(*node).count() == 1);
+        let text = std::iter::successors(Some(index), inside).find(|node| node.kind() == "string_lit");
+        if let Some(range) = text.and_then(|text| quoted(text, self.b.source)) {
+            let text = &self.b.source[range.clone()];
+            let (name, span) = (self.b.name_as(&format!("output.{text}"), text), self.b.byte_span(&range));
+            self.b.push_use(name, span, Place::Member(module), Usage::Read);
+        } else {
+            let (single, start) = (self.instance(module, Part::Nth(0)), self.b.span(index).start);
+            self.takes_whole(single, start);
+        }
+    }
+
+    /// See [`Resolver::terraform_part`].
+    fn instance(&mut self, of: TermId, part: Part) -> TermId {
+        self.b.term(Term::Element { of, part })
     }
 
     /// Which words of a path name something, and as what the tables know it. Each stands in the folder that the one before it
@@ -442,7 +490,6 @@ impl<'s> Terraform<'_, 's> {
             at += 2;
             at += texts[at..].iter().take_while(|text| text.is_empty()).count();
             if !self.is_address {
-                found.extend(texts.get(at).map(|output| (at, format!("output.{output}"))));
                 return found;
             }
         }
@@ -482,7 +529,7 @@ impl<'s> Terraform<'_, 's> {
             }
             for each in parts(part) {
                 match each.kind() {
-                    "identifier" => self.bind(scope, each),
+                    "identifier" => self.bind(scope, each, Properties::default()),
                     // What is repeated does not know the variable.
                     _ => self.each([each]),
                 }
@@ -498,13 +545,13 @@ impl<'s> Terraform<'_, 's> {
         if named.is_some() {
             self.describe(label);
         } else if is_name(label, self.b.source) {
-            self.bind(scope, label);
+            self.bind(scope, label, marks::BLOCK.into());
         }
         for part in body.into_iter().flat_map(parts) {
             match named.filter(|word| part.byte_range().contains(&word.start_byte()) && part.kind() == "attribute") {
                 Some(word) => {
                     first_part(part).into_iter().for_each(|name| self.describe(name));
-                    self.bind(scope, word);
+                    self.bind(scope, word, Properties::default());
                 }
                 None if part.kind() == "block" => {
                     self.inside(scope, |terraform| {
@@ -524,9 +571,9 @@ impl<'s> Terraform<'_, 's> {
         self.b.stand_in(outer);
     }
 
-    fn bind(&mut self, scope: ScopeId, name: Node) {
+    fn bind(&mut self, scope: ScopeId, name: Node, flags: Properties) {
         self.inside(scope, |terraform| {
-            terraform.b.declare(name, DeclKind::Variable, Flags::OPEN_USES);
+            terraform.b.declare(name, DeclKind::Variable, flags);
         });
     }
 }

@@ -318,6 +318,8 @@ pub(crate) struct Rules {
     /// Where does code use one of these modules as a value, or one that takes one of the names from there, so that others can
     /// have the names behind any dot? Nobody asks where a module only gives what a clause of it says.
     pub held: Option<fn(&Generation, &[FileId], &HashedSet<Name>) -> Option<Doubt>>,
+    /// Where does code take all names of what holds a declaration at once, so that nobody sees whether it uses this one?
+    pub taken_whole: Option<fn(&Generation, Declared) -> Option<Doubt>>,
     /// Which names does the platform use for the object that holds all global names? Nothing if code cannot use that object
     /// or a module as a value, and take any name from there.
     pub global_objects: Option<&'static LazyLock<HashedSet<Name>>>,
@@ -397,6 +399,7 @@ impl Rules {
         overloads: None,
         files_behind: |_, _, _| Vec::new(),
         held: None,
+        taken_whole: None,
         global_objects: None,
         given_names: |_| &[],
         roles: |_, _, _| Some(Roles::ANY),
