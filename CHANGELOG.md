@@ -9,6 +9,40 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 ## [Unreleased]
 
+## [3.19.1] - 2027-01-01
+
+### Fixed
+
+- An older version of Codegraph keeps working after a newer one is published. Codegraph 3.18.0 and 3.18.1 accept any later native addon, so a new installation of them now gets one that does not fit and fails with "The installed native addon does not match this version of Codegraph". From this version on, each release installs exactly the addon it was built with. If you see this error, install the latest version.
+- In Swift, renaming a variable, function or type no longer changes an argument label of the same name: with `func area(size s: Int)`, renaming a variable `size` left the callers of `area` broken. Rename previews in Swift and C++ also warn about names that the language itself looks for, such as `wrappedValue`, `callAsFunction`, or `begin` in C++.
+- Swift and PHP rename previews no longer mark a method safe to rename on its own when it overrides or implements a same-named method in the project. PHP references are also marked incomplete when a string may name the function, method, or class at runtime, so the rename preview does not silently leave it behind.
+- Renaming an SCSS selector such as `.card` or `#panel` no longer looks safe when Codegraph cannot check its uses in HTML, templates, or scripts. Reference lists mark these selectors as partial, and the rename preview tells you where to check for uses by hand, including CSS Modules composition rules.
+- Zig assignments now refer to the original variable instead of creating a new symbol. For example, renaming `total` also changes `total += 2` and the assignment target in `const first, total = pair()`, but not a field key such as `.total`. Repeated or commented import aliases keep their references, and `_ = @import("api.zig").name` refers to the imported `name`. Rename previews keep proven method calls such as `self.area()` with `self: *const Self`, but warn when a selector's owner is unclear or different containers in one file declare the same name.
+
+### Security
+
+- `codegraph file`, `codegraph explore` and the MCP tools `get_file` and `explore` no longer show what a `.tfvars`, `.tfvars.json` or `.tfstate` file contains when you ask for exactly that file. They can hold passwords. To see the values, pass `--allow-sensitive` (`allowSensitive: true`), as for `.env` files. The list of names that is shown for a `.env` file no longer contains the last line of a key that is written over several lines.
+
+### Internal
+
+- The Rust rules for C and C++ now say which reference lists are complete and which renames are safe, and list every `#include`. They stay switched off, so answers for C and C++ files do not change. With these rules the symbol graph no longer has an import node for every name that an `#include` brings; calls and dependencies between files are still in it.
+- The Rust rules for C and C++ now follow values: what a function returns, what `std::vector`, `std::unique_ptr` and other standard types hold, which overload a call runs, and what a C++20 module exports. They stay switched off, so answers for C and C++ files do not change. The checker that compares these answers with Clang no longer counts a name as wrong if only a macro declares it.
+- Bundle PostgreSQL and PL/pgSQL parsers in the native addon for future SQL navigation work. The existing SQL parser and its answers are unchanged.
+- Review ledgers now replay up to 3,000 changed answers per project by default, preserving rare kinds where the limit allows. Reports distinguish replayed answers from changes counted only in snapshots. Long replays log progress and give up their shared machine lock between turns so queued timing runs can proceed.
+- The Rust rules for Ruby now follow the elements of lists and the methods that library words make, call a list of references complete when every written use is accounted for, and offer a rename as safe when nothing else depends on the name. Templates such as `.erb` and files such as `Rakefile` are listed with them. They stay switched off, so answers for Ruby files do not change.
+- The answer checkers for C and C++, Ruby, SQL and Terraform now score the build that is named. A build of a checkout was taken for the last release, because only `index.js` was compared, and that file is equal in both.
+- Added an independent checker that compares go-to-definition, reference lists, and rename previews with Dart Sass and CSS Modules.
+- With `CODEGRAPH_RUST_SQL=1`, the Rust engine now reads the bodies of SQL and PL/pgSQL functions and of `DO` blocks: parameters, variables, records, cursors, `NEW` and `OLD`. It also follows the columns of a view to the tables behind it, across files. Lists of references can be complete, and a rename is safe for what ends with its statement or function: an alias, a query in `WITH`, a variable. Tables, columns, functions and parameters are not safe to rename, because a database that has run the file keeps the old name.
+- Repaired the SQL answer checker: a rename of a name that is also a word of SQL, such as `name` or `key`, no longer looks unsafe. A rename that touches a place the database has not explained counts as undecided.
+- Prepared the Rust engine for SQL. It follows migrations in the order of their numbers, so a name means the table, column, index or function that has it when the file runs, also after a rename or a drop. It reads `FROM`, `WITH`, aliases and the columns of a query. SQL files are still read by the existing rules unless a developer sets `CODEGRAPH_RUST_SQL=1`.
+- Added a Swift compiler checker for go-to-definition, reference lists, call edges, and applied rename previews.
+- Repaired the Terraform answer checker: a project whose providers are configured elsewhere no longer makes every rename look unsafe. Terraform then reports one error that names another resource each time.
+- With `CODEGRAPH_RUST_TERRAFORM=1`, the Rust engine now gives complete lists of references and safe renames for Terraform. It reads only the keys of `.tfvars`, `.tfvars.json` and `terragrunt.hcl` files, so a word inside a value no longer counts as a use, and no value is stored.
+- Prepared the Rust engine for Terraform: it finds variables, locals, outputs, module calls, resources, data sources and the variables of `for` and `dynamic`. These files are still read by the existing rules unless a developer sets `CODEGRAPH_RUST_TERRAFORM=1`; with the switch set, no list of references is complete and no rename is safe.
+- Added a Zig checker for Codegraph's go-to-definition, reference lists, and rename previews, using the Zig compiler and Zig Language Server as independent evidence.
+- Corrected the Zig answer checker's treatment of fields and tags named like primitive types or values, so these names are checked against their declarations.
+- With `CODEGRAPH_RUST_ZIG=1`, Zig reference lists can now be complete and a rename can be marked safe. For example, renaming `run` in `const start = @import("lib.zig").run;` changes the selector, not the alias. A selector on an unknown receiver or a field read through reflection can still make the list partial. The default reader is unchanged.
+
 ## [3.19.0] - 2026-12-31
 
 ### Changed
@@ -1652,7 +1686,8 @@ GitHub Releases remain the certified publish record. This file summarizes every 
 
 See the [GitHub Releases](https://github.com/lzehrung/codegraph/releases) page for certified package versions, native package counterparts, checksums, and standalone preview assets.
 
-[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.19.0...HEAD
+[Unreleased]: https://github.com/lzehrung/codegraph/compare/v3.19.1...HEAD
+[3.19.1]: https://github.com/lzehrung/codegraph/releases/tag/v3.19.1
 [3.19.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.19.0
 [3.18.1]: https://github.com/lzehrung/codegraph/releases/tag/v3.18.1
 [3.18.0]: https://github.com/lzehrung/codegraph/releases/tag/v3.18.0
