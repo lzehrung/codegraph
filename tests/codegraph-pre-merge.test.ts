@@ -111,6 +111,7 @@ type ReviewOptions = {
   gapKind?: "missing-consumer" | "missing-parity" | "additional-coverage" | "observed-regression";
   misrouteParityGoal?: boolean;
   changedAnswers?: boolean;
+  cappedLedger?: boolean;
   fixtureAnswers?: { name: string; base: string; head: string };
   reviewFinding?: Omit<Finding, "lane">;
   extraPythonPin?: boolean;
@@ -225,6 +226,13 @@ export function buildProjectIndexIncremental() {
       },
     ],
     summary: {
+      ...(options.cappedLedger
+        ? {
+            replayCoverage: [
+              { message: "asked 3000 of 9000 changed answers in cpython", omittedByKind: { "goto-lost": 6000 } },
+            ],
+          }
+        : {}),
       timeouts: {
         base: { batch: 0, solo: 0 },
         head: { batch: 0, solo: Number(options.ledgerQueryFailure === "timeout") },
@@ -347,6 +355,7 @@ if (abort) {
     const name = path.basename(argv[0]);
     const value = (flag: string) => argv[argv.indexOf(flag) + 1];
     if (argv.includes("--help")) {
+      if (name === "answer-ledger.mjs") return { stdout: options.cappedLedger ? "  --heavy-lock FILE\n" : "" };
       if (name === "graph-edge-snapshot.mjs")
         return { stdout: options.missingTool === "graph-dist" ? "  --dir PATH" : "  --dir PATH\n  --dist PATH" };
       return { stdout: options.noFamilyFlag ? "--jobs N" : "--jobs N\n--families CSV" };
@@ -721,6 +730,23 @@ it("reads changed fixture and CPython ledgers and snapshot diffs without a repla
   expect(prompt).toContain("Investigate and classify every ledger row marked regression or unclear");
   expect(prompt).not.toMatch(/do not sample or cap|cover every project|complete that comparison yourself/i);
   expect(result.answerChanges).toMatchObject({ added: 2, removed: 2 });
+});
+
+it("passes capped replay evidence to the report and lanes even when the ledger is cached", async () => {
+  const harness = await reviewHarness({ changedAnswers: true, cappedLedger: true, realQuietCommands: true });
+  const first = await harness.run({ heavyLock: harness.heavyLock });
+  const rerun = await harness.run({ heavyLock: harness.heavyLock });
+  const message = "asked 3000 of 9000 changed answers in cpython";
+  expect(first.report).toContain(message);
+  expect(rerun.report).toContain(message);
+  expect(rerun.snapshots.ledgers.map(({ cache }) => cache)).toEqual(["hit", "hit"]);
+  expect(harness.prompts.get("regression")).toContain(message);
+  const replays = harness.commands.filter(({ name }) => name === "answer-ledger.mjs");
+  expect(replays).toHaveLength(2);
+  for (const { args } of replays) {
+    expect(args[0]).toBe(path.join(harness.source, "scripts", "answer-ledger.mjs"));
+    expect(args.slice(-2)).toEqual(["--heavy-lock", harness.heavyLock]);
+  }
 });
 
 it.each([
