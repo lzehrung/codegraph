@@ -21,6 +21,18 @@ it("keeps a typed call, a capture, and a dependent call separate", () => {
   expect(unresolved[0].targets).toEqual([]);
 });
 
+it("keeps the named underscore field but excludes the discard", () => {
+  const file = data.files.indexOf("primitive.zig");
+  const sites = data.sites.filter((site) => site.at[0] === file);
+  const underscores = sites.filter((site) => site.name === "_");
+  const lines = input.files["primitive.zig"].split("\n");
+  const written = (text: string) => lines.findIndex((line: string) => line.trimStart().startsWith(text)) + 1;
+
+  expect(underscores.map(({ at }) => at[1])).toEqual([written("_: usize"), written("._ = 2"), written("if (box.true")]);
+  expect(underscores[0].declares).toBe(true);
+  expect(sites.find((site) => site.name === "@sizeOf")?.role).toBe("builtin");
+});
+
 it.each(Object.entries(mutants(data)))("rejects planted mistake: %s", (_, wrong) => {
   expect(verify(input, wrong)).toHaveLength(1);
 });

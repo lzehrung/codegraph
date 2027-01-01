@@ -1,4 +1,4 @@
-FROM codegraph-zig-judge:0.17.1
+FROM codegraph-zig-judge:0.17.1-r2
 WORKDIR /opt/release
 RUN npm install --ignore-scripts --no-audit --no-fund @lzehrung/codegraph@3.19.0 \
     && cd node_modules/@lzehrung \

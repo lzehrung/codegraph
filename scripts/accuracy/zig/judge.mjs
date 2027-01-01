@@ -60,7 +60,7 @@ function census(file, text, index, toolchain, root) {
   const strings = [];
   const generic = [];
   for (const line of lines) {
-    const [offset, length, tag, member] = line.split(" ").map(Number);
+    const [offset, length, tag, flags] = line.split(" ").map(Number);
     if (tag === 7) generic.push([offset, length]);
     if (tag > string) continue;
     while (nextLine >= 0 && nextLine < offset) {
@@ -73,11 +73,20 @@ function census(file, text, index, toolchain, root) {
       strings.push(token.slice(1, -1));
       continue;
     }
-    if (token === "_") continue;
     const name = token.startsWith('@"') ? token.slice(2, -1) : token;
     const col = buffer.toString("utf8", start, offset).length + 1;
-    const dependent = !!member && generic.some(([from, to]) => offset >= from && offset <= to);
-    sites.push({ at: [index, row, col + Number(tag === importPath)], name, tag, member: !!member, token, dependent });
+    const member = !!(flags & 1);
+    const fieldDeclaration = !!(flags & 2);
+    const dependent = member && generic.some(([from, to]) => offset >= from && offset <= to);
+    sites.push({
+      at: [index, row, col + Number(tag === importPath)],
+      name,
+      tag,
+      member,
+      fieldDeclaration,
+      token,
+      dependent,
+    });
   }
   return { sites, strings, parseErrors, faults };
 }
@@ -180,7 +189,8 @@ async function collect(project, root, config) {
           semantic.get(KEY(site.at.slice(1))) ??
           (site.token.startsWith('@"') && semantic.get(`${site.at[1]}:${site.at[2] + 2}`));
         site.role = turn(hint?.kind, hint?.declares, site);
-        if (hint?.declares && site.tag === identifier && !faults.has(site.at[1])) declarations.add(KEY(site.at));
+        if ((hint?.declares || site.fieldDeclaration) && site.tag === identifier && !faults.has(site.at[1]))
+          declarations.add(KEY(site.at));
       }
       const probes = sites.filter(
         ({ tag, at, dependent }) =>
