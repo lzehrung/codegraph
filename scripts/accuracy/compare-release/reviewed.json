@@ -398,5 +398,65 @@
     "cause": "answer changed",
     "digest": "ba32f923aee9d0b7b29c5e62a8ccf8846d563ba98fdd84057a0b2db8db68486e",
     "reason": "The two calls to coerceInMemoryAllowedErrorSets use the parameter ip, written as a pointer to InternPool."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "mixed",
+    "phase": "before",
+    "surface": "rename",
+    "cause": "answer changed",
+    "digest": "764e94c351edf541c56783d4cd5f70412ef868e9863a6cd4d129ab3f06814d8d",
+    "reason": "The edits stay the same. The preview refuses to call an SCSS selector rename safe and explains where to look for unchecked uses."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "mixed",
+    "phase": "after",
+    "surface": "rename",
+    "cause": "answer changed",
+    "digest": "9deaf2753a9157a50bfa63f1fb64d5c18264f79f371db14c06375f8fc4275d5e",
+    "reason": "The edits stay the same. The preview refuses to call an SCSS selector rename safe and explains where to look for unchecked uses."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "mixed",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference coverage complete -> partial",
+    "digest": "fb3148fff7ea811b258f82363cf9c137b020590026d359521bf3d82e4c4c6c39",
+    "reason": "The sites stay the same. SCSS selector references are partial because HTML, templates, and scripts can use the names in ways the reference list does not check."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "mixed",
+    "phase": "after",
+    "surface": "refs",
+    "cause": "reference coverage complete -> partial",
+    "digest": "0ebc0ddde115fb585e82863cf7a62c8cf6d8c936721547dffbbfbe0274e8bbc1",
+    "reason": "The sites stay the same. SCSS selector references are partial because HTML, templates, and scripts can use the names in ways the reference list does not check."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "mixed",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "answer changed",
+    "digest": "7cc068cb9fb70c12b0d5a22fc56e39f67eb715bbd288415d94622685c761d0ec",
+    "reason": "The sites stay the same. The partial list adds a reason for unchecked selector uses and retains its previous reason for the unresolved import binding."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "mixed",
+    "phase": "after",
+    "surface": "refs",
+    "cause": "answer changed",
+    "digest": "ba878965a715ab7b2e467b67518f1565aa49023634fad1a3b76ad656fc689bd7",
+    "reason": "The sites stay the same. The partial list adds a reason for unchecked selector uses and retains its previous reason for the unresolved import binding."
   }
 ]
