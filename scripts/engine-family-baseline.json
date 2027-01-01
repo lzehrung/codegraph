@@ -2,7 +2,6 @@
   "schemaVersion": 1,
   "waiting": {
     "ruby": {
-      "files_behind": "`require_relative \"kit\"` finds `kit.rb`.",
       "held": "`Kit.public_send(name)`, and a module as a value.",
       "settles": "`instance_variable_set` can give any `@near` a value.",
       "reaches": "`class Own < Base`, and both give `@near` a value."
@@ -19,6 +18,10 @@
       "in_build": "Code under `#ifdef DEBUG` calls the function that the same build has.",
       "is_decided": "Only a flag says whether `#ifdef TRACE` holds.",
       "globs": "`using enum Color;` imports the enumerators of Color, not every name in the header."
+    },
+    "php": {
+      "takes_text": "`include \"kit.php\"` runs the text of the file where it stands.",
+      "parts": "Two programs of a project can each have a function `size`, and only `require` says which files belong together."
     }
   },
   "sites": []
