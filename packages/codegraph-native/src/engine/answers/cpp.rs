@@ -170,6 +170,21 @@ fn announced(generation: &Generation, reader: &Reader, (symbol, own): (Symbol, &
     all.into_iter().filter_map(|each| Declared::of_symbol(generation, each.symbol)).collect()
 }
 
+/// The name of a declaration with the namespaces and classes around it, and with those that stand in front of it.
+pub(crate) fn exported_as(facts: &FileFacts, id: DeclId) -> Option<String> {
+    let (decl, uses) = (&facts.decls[id], facts.uses.as_slice());
+    let mut names = vec![facts.text(decl.name)];
+    let mut at = facts.declaring_use(id).filter(|_| marks::outside(decl.flags)).map_or(0, |own| own.index());
+    while let Some(before) = at.checked_sub(1).filter(|before| uses[*before].span.end + 2 == uses[at].span.start && uses[*before].usage == Usage::Qualifier) {
+        names.push(facts.text(uses[before].name));
+        at = before;
+    }
+    let around = facts.scopes_from(decl.scope).filter(|(_, scope)| matches!(scope.kind, ScopeKind::Namespace | ScopeKind::Type));
+    names.extend(around.filter_map(|(_, scope)| scope.decl).filter(|_| decl.container != MACROS).map(|around| facts.text(facts.decls[around].name)));
+    names.reverse();
+    (names.len() > 1).then(|| names.join("::"))
+}
+
 /// Whether no rule took the path of an `#include`. No other word of C has such a sign.
 fn has_lost_path(facts: &FileFacts) -> bool {
     facts.uses.iter().any(|(_, each)| each.can_declare() && facts.text(each.name).contains(['.', '/']))
