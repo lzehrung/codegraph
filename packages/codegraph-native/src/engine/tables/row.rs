@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::{directory_of, join, FileId, Key, KeyHash, Manifest, PathKey, PathRules, Symbol, ThingKey, UnitId};
 use crate::engine::facts::{
-    has_parts, is_reachable, name_in, BaseKind, BuildTag, Decl, DeclKind, ExportTarget, FileFacts, Flags, Import, ImportKind,
+    has_parts, is_reachable, name_in, BaseKind, BuildTag, Decl, DeclKind, ExportTarget, Family, FileFacts, Flags, Import, ImportKind,
     ImportShape, Language, Meaning, Place, Print, Properties, Scope, ScopeKind, Standing, TypePath, Typing, Usage,
     GLOBAL_PATH,
 };
@@ -127,25 +127,25 @@ struct Rows<'a> {
 }
 
 /// Under which name a directory or package gives this file to imports.
-fn module_rows(path: &str, module: ModuleName, rules: &PathRules, rows: &mut Vec<(KeyHash, Row)>) {
+fn module_rows(family: Family, path: &str, module: ModuleName, rules: &PathRules, rows: &mut Vec<(KeyHash, Row)>) {
     let (directory, name, rank) = match module {
         ModuleName::Directory { directory, name, rank } => (directory, name, rank),
         ModuleName::Qualified(name, _) => {
-            rows.push((Key::QualifiedModule(name).into(), Row::Open));
+            rows.push((Key::QualifiedModule(family, name).into(), Row::Open));
             return;
         }
         ModuleName::Relative(_) => return,
     };
     let inside = directory_of(path).filter(|own| *own != directory).map(|own| rules.key(own));
     let name = Name::new(name);
-    rows.push((Key::Module(rules.key(directory), name).into(), Row::Module { rank, inside }));
-    rows.push((Key::AnyModule(name).into(), Row::Open));
+    rows.push((Key::Module(family, rules.key(directory), name).into(), Row::Module { rank, inside }));
+    rows.push((Key::AnyModule(family, name).into(), Row::Open));
     for each in rules.upwards(directory_of(path).unwrap_or_default()).filter(|each| each.len() > rules.root.len()) {
         let (Some(around), own) = (directory_of(each), rules.key(each)) else { continue };
         let name = Name::new(&each[around.len() + 1..]);
-        rows.push((Key::Space(rules.key(around), name).into(), Row::Space(own)));
+        rows.push((Key::Space(family, rules.key(around), name).into(), Row::Space(own)));
         rows.push((Key::SpacePath(own).into(), Row::SpaceEnd(each.len())));
-        rows.push((Key::AnyModule(name).into(), Row::Open));
+        rows.push((Key::AnyModule(family, name).into(), Row::Open));
     }
 }
 
@@ -168,30 +168,34 @@ impl Row {
             (Key::Location(file).into(), Row::Location(path.into())),
         ];
         let mut module_type = None;
-        if let Some(module) = language.and_then(|language| (language.rules().module_name)(path, facts)) {
+        if let Some((language, module)) = language.and_then(|language| Some((language, (language.rules().module_name)(path, facts)?))) {
             if let ModuleName::Qualified(_, ty) = module {
                 module_type = Some(ty);
             }
-            module_rows(path, module, rules, &mut rows);
+            module_rows(language.family(), path, module, rules, &mut rows);
         }
         let directory = rules.key(directory_of(path).unwrap_or_default());
         let Some(facts) = facts else {
             // It could belong to any package of its directory, or be a script whose names are global.
-            let place = language.and_then(|language| match language.rules().sharing {
-                Sharing::Package => Some(directory),
-                Sharing::Scripts => Some(rules.key(&rules.root)),
-                Sharing::Program | Sharing::File => None,
+            let place = language.and_then(|language| {
+                let place = match language.rules().sharing {
+                    Sharing::Package => directory,
+                    Sharing::Scripts => rules.key(&rules.root),
+                    Sharing::Program | Sharing::File => return None,
+                };
+                Some(Key::Unread(language.family(), place))
             });
-            rows.extend(place.map(|place| (Key::Unread(place).into(), Row::Open)));
+            rows.extend(place.map(|key| (key.into(), Row::Open)));
             let program = language.filter(|language| language.rules().sharing == Sharing::Program);
             let program = program.map(|language| UnitId::program(language.family()));
             rows.extend(program.map(|unit| (Key::Damaged(unit).into(), Row::File { language })));
             return Contribution::new(rows);
         };
         let package = facts.package.map(|name| facts.name(name));
+        let family = facts.language.family();
         let unit = match facts.rules().sharing {
-            Sharing::Package => UnitId::package(directory, package.unwrap_or(Name::new(""))),
-            Sharing::Program => UnitId::program(facts.language.family()),
+            Sharing::Package => UnitId::package(family, directory, package.unwrap_or(Name::new(""))),
+            Sharing::Program => UnitId::program(family),
             Sharing::Scripts | Sharing::File => UnitId::file(file),
         };
         let conditions = (facts.rules().conditions)(path, facts.build_tag.as_ref());
@@ -218,17 +222,17 @@ impl Row {
             let source = join(directory_of(path).unwrap_or_default(), &import.from);
             let (around, last) = source.rsplit_once('/').unwrap_or(("", &source));
             let clause = Row::Import(Arc::new(facts.import_shape(id)));
-            contribution.push(Key::Source(rules.key(around), rules.key(last)), clause);
+            contribution.push(Key::Source(family, rules.key(around), rules.key(last)), clause);
         }
         match (facts.rules().sharing, package) {
             (Sharing::Program, Some(package)) => contribution.push(Key::Package(unit, package), Row::Open),
             // Nobody can import what is only there for tests.
             (Sharing::Package, Some(package)) if !contribution.conditions.contains(&BuildTag::Test) => {
                 let is_conditional = !contribution.conditions.is_empty();
-                contribution.push(Key::Directory(directory), Row::Importable { unit, package, is_conditional });
+                contribution.push(Key::Directory(family, directory), Row::Importable { unit, package, is_conditional });
             }
             (Sharing::Package, None) if facts.uses.len() > 0 => {
-                contribution.push(Key::Unread(directory), Row::Open);
+                contribution.push(Key::Unread(family, directory), Row::Open);
             }
             _ => {}
         }

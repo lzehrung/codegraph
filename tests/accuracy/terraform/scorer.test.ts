@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { terraformForms } from "../../../scripts/accuracy/combos/terraform-forms.mjs";
 import { terraformPlaces } from "../../../scripts/accuracy/combos/terraform-places.mjs";
 import { contradictions, markedDeclarations, markersOf } from "../../../scripts/accuracy/python/markers.mjs";
 import type { Site } from "../../../scripts/accuracy/shared/sealed.mjs";
@@ -86,6 +87,7 @@ describe("Terraform answers", () => {
 
   it("cover every place of the generator", () => {
     const programs = manifest.sets.filter(({ id }: { id: string }) => id.startsWith("program-"));
-    expect(programs.map(({ id }: { id: string }) => id)).toEqual([...terraformPlaces()].map(({ id }) => id).sort());
+    const written = [...terraformPlaces(), ...terraformForms].map(({ id }) => id);
+    expect(programs.map(({ id }: { id: string }) => id)).toEqual(written.sort());
   });
 });

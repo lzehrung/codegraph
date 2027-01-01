@@ -84,7 +84,7 @@ fn in_text(generation: &Generation, target: Declared) -> Option<Doubt> {
     let class = facts.scopes[decl.scope].decl.filter(|_| is_member);
     let class = class.map(|class| facts.text(facts.decls[class].name));
     let reader = generation.reader();
-    let is_way = |outer: &str| Some(outer) == class || !is_member && reader.has_module(Name::new(outer));
+    let is_way = |outer: &str| Some(outer) == class || !is_member && reader.has_module(crate::engine::facts::Family::Python, Name::new(outer));
     let is_it = |file, text: &str| match text.split_once('.') {
         Some((outer, last)) => !is_inner && last == name && is_way(outer),
         None if is_shown && file == target.file => text.strip_prefix('{').unwrap_or(text) == name,

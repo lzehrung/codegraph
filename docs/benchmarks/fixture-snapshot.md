@@ -6,7 +6,7 @@ Scope: this counts only the dedicated per-language smoke files, not a language's
 
 Regenerate with `npm run bench:fixtures`. Verify it is current with `npm run bench:fixtures:check`.
 
-Total across the 29 language suites: 1908 tests, 0 failed.
+Total across the 29 language suites: 1909 tests, 0 failed.
 The tests/languages run also executed 123 tests in cross-language files that are not attributed to a language: `tests/languages/callable-consumer-matrix.test.ts`, `tests/languages/chunk-sfc.test.ts`, `tests/languages/cpp-module-incremental.test.ts`, `tests/languages/graph-captures.test.ts`, `tests/languages/import-from-captures.test.ts`, `tests/languages/query-hygiene.test.ts`.
 
 | Language         | Status  | Tests | Test file(s)                         |
@@ -35,7 +35,7 @@ The tests/languages run also executed 123 tests in cross-language files that are
 | SQL              | passing | 89    | `tests/languages/sql.test.ts`        |
 | Svelte           | passing | 14    | `tests/languages/svelte.test.ts`     |
 | Swift            | passing | 42    | `tests/languages/swift.test.ts`      |
-| Terraform        | passing | 53    | `tests/languages/terraform.test.ts`  |
+| Terraform        | passing | 54    | `tests/languages/terraform.test.ts`  |
 | TSX              | passing | 16    | `tests/languages/tsx.test.ts`        |
 | TypeScript       | passing | 35    | `tests/languages/typescript.test.ts` |
 | Vue              | passing | 15    | `tests/languages/vue.test.ts`        |

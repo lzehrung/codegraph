@@ -1,3 +1,4 @@
+import fs from "node:fs/promises";
 import path from "node:path";
 import { getCompilationUnitPeers } from "../../indexer/compilation-units.js";
 import {
@@ -6,9 +7,12 @@ import {
   rethrowStaleQuerySource,
 } from "../../indexer/parsed-cache.js";
 import type { ModuleIndex, ProjectIndex, SymbolDef } from "../../indexer/types.js";
-import { supportForFileWithoutHeaderSample } from "../../languages.js";
+import { supportForFileWithoutHeaderSample, TERRAFORM_SUPPORT } from "../../languages.js";
+import { TERRAFORM_VALUES_DEF } from "../definitions/terraform-values.js";
+import { isTerraformIgnoredBasename } from "./files.js";
 import { isNativeRequiredUnavailableError } from "../../native/runtime.js";
 import type { FileId, Range } from "../../types.js";
+import { directoryListingPath, isMissingPathError } from "../../util/errors.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { terraformLocalModuleDirectory } from "../../util/resolution/terraform.js";
 import {
@@ -88,7 +92,9 @@ export function terraformFactsForFile(index: ProjectIndex, file: FileId): Promis
 
 /** Indexed Terraform files of the module (directory) that contains `file`, including `file`. */
 export function terraformModuleFiles(index: ProjectIndex, file: FileId): FileId[] {
-  return [...getCompilationUnitPeers(index, file).files]
+  // The peers compare files by their spelling, and a request can have backslashes.
+  const own = index.byFile.get(fileIdentityKey(file))?.file ?? file;
+  return [...getCompilationUnitPeers(index, own).files]
     .filter((peer) => isTerraformFile(index, peer))
     .sort((left, right) => compareStrings(left, right));
 }
@@ -122,6 +128,8 @@ function indexedTerraformFileInDirectory(index: ProjectIndex, directory: string)
 export function terraformValuesCanReach(index: ProjectIndex, def: SymbolDef): (entry: { file: FileId }) => boolean {
   const moduleKey = fileIdentityKey(path.dirname(def.file));
   return ({ file }) => {
+    // A module call in JSON can set the variables of any module.
+    if (/\.tf\.json$/iu.test(file)) return true;
     const namesModule = path.extname(file).toLowerCase() === ".hcl";
     for (let directory = path.dirname(file); ; directory = path.dirname(directory)) {
       if (indexedTerraformFileInDirectory(index, directory)) return fileIdentityKey(directory) === moduleKey;
@@ -291,6 +299,54 @@ export async function resolveTerraformTarget(
   return match.status === "ok" ? { status: "ok", def: match.def } : match;
 }
 
+/**
+ * The files beside a declaration or one of its uses that the index cannot account for. Only their names are read.
+ * Terraform JSON is never read as configuration. Unindexed HCL and values files can also belong to the declaring module.
+ */
+export async function unreadTerraformFiles(
+  index: ProjectIndex,
+  target: SymbolDef,
+  references: readonly { file: FileId }[],
+  isInput: boolean,
+): Promise<string[]> {
+  const owner = path.dirname(target.file);
+  const ownerKey = fileIdentityKey(owner);
+  const directories = new Map([[ownerKey, owner]]);
+  for (const { file } of references) {
+    const directory = path.dirname(file);
+    directories.set(fileIdentityKey(directory), directory);
+  }
+  const unread = await Promise.all(
+    Array.from(directories, async ([key, directory]) => {
+      const files: string[] = [];
+      const entries = await fs
+        .readdir(directoryListingPath(directory), { withFileTypes: true })
+        .catch((error: unknown) => {
+          // A missing use already makes the preview unsafe. No other files remain beside it.
+          if (isMissingPathError(error)) return [];
+          throw error;
+        });
+      for (const entry of entries) {
+        if (entry.isDirectory()) continue;
+        if (/\.tf\.json$/iu.test(entry.name)) {
+          if (!isTerraformIgnoredBasename(entry.name)) files.push(path.join(directory, entry.name));
+          continue;
+        }
+        if (key !== ownerKey) continue;
+        const language = supportForFileWithoutHeaderSample(entry.name)?.id;
+        if (language !== TERRAFORM_SUPPORT.id && !(isInput && language === TERRAFORM_VALUES_DEF.id)) continue;
+        const file = path.join(directory, entry.name);
+        const indexed = index.byFile.has(fileIdentityKey(file));
+        if (!indexed || supportForFileWithoutHeaderSample(file, index.languageExtensions)?.id !== language) {
+          files.push(file);
+        }
+      }
+      return files;
+    }),
+  );
+  return unread.flat().sort(compareStrings);
+}
+
 /** The Terraform declaration that an indexed definition names, if any. */
 export async function terraformDeclarationForDefinition(
   index: ProjectIndex,
@@ -357,13 +413,10 @@ export async function terraformScopedDataCaptures(
  * The addresses of a resource or a module call before and after a rename. Terraform keeps what it
  * created under this address, so it replaces everything there when the address changes.
  */
-export async function terraformAddressChange(
-  index: ProjectIndex,
-  def: SymbolDef,
+export function terraformAddressChange(
+  declaration: TerraformDeclaration | undefined,
   newName: string,
-): Promise<{ kind: "resource" | "module"; from: string; to: string } | undefined> {
-  if (!isTerraformFile(index, def.file)) return undefined;
-  const declaration = await terraformDeclarationForDefinition(index, def);
+): { kind: "resource" | "module"; from: string; to: string } | undefined {
   if (declaration?.kind !== "resource" && declaration?.kind !== "module") return undefined;
   if (declaration.name === newName) return undefined;
   const type = declaration.kind === "module" ? "module" : declaration.type;
@@ -374,6 +427,7 @@ export async function terraformAddressChange(
 const RESERVED_INPUT_NAMES = new Set([
   "source",
   "version",
+  "provider",
   "providers",
   "count",
   "for_each",

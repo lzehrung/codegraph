@@ -22,7 +22,7 @@ import * as navigationModule from "../src/indexer/navigation.js";
 import { buildProjectIndexFromFiles } from "../src/indexer/build-index.js";
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
 import { expectRenameDoubt } from "./helpers/coverage-witness.js";
-import { byEngine, useTypeScriptEngine, ZIG_TRIAL } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine, isInRust } from "./helpers/engine.js";
 import { isSymlinkUnavailable, mkTmpDir } from "./helpers/filesystem.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { setAfterConfinedPathVerifiedForTests } from "../src/util/confined-file.js";
@@ -5821,7 +5821,7 @@ describe("names that are not plain identifiers", () => {
       form: "Zig quoted",
       file: "a.zig",
       name: '@"a b"',
-      handle: ZIG_TRIAL ? "a b" : undefined,
+      handle: isInRust("zig") ? "a b" : undefined,
       newName: "other",
       lines: ["// quoted", 'const @"a b" = 1;', "const ab = 2;", 'pub fn f() u8 { return @"a b" + ab; }'],
     },
