@@ -153,6 +153,17 @@ fn a_likely_answer_rules_nobody_out() {
 }
 
 #[test]
+fn a_method_that_a_mixin_calls_keeps_its_uses() {
+    // `evaluate_branch_nodes` and `calculate_node` of RuboCop: the module calls what it takes from whoever includes it.
+    let module = "module Discount\n  def |calculate(node) = evaluate(node)\n  def evaluate(node) = super\nend\n";
+    let class = "class Size\n  prepend Discount\n  def go = visit { |child| calculate(child) }\n  def visit = yield(1)\n  \
+        def calculate(node) = evaluate(node)\n  def evaluate(node) = 1\nend\n";
+    assert_eq!(listed(module, class), ["main.rb:3:28 calculate"]);
+    let evaluate = module.replace('|', "").replacen("def evaluate", "def |evaluate", 1);
+    assert_eq!(listed(&evaluate, class), ["kit.rb:2:25 evaluate", "main.rb:5:25 evaluate"]);
+}
+
+#[test]
 fn keys_can_reach_a_method_without_a_call_that_spells_them() {
     let go = "def go(|size:) = size\n";
     assert!(is_safe(&format!("{go}go(size: 1)\ndef to(size:) = size\nto(**all)\n"), "fresh"));

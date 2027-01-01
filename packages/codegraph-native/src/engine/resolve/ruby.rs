@@ -577,11 +577,14 @@ impl<'g> Resolver<'g> {
         } else {
             self.reader.members(key, meaning, ask.name)
         };
-        let has_many = all.found.len() > MAX_PARTS && all.found.iter().all(|each| each.flags.has(Flags::PART));
-        if has_many {
-            // The part of this file comes first, and then those with members of their own.
-            let rank = |each: &Found| (each.symbol.file != self.file, marks::nests(each.flags));
+        // The part of this file comes first, and then those with members of their own.
+        let rank = |each: &Found| (each.symbol.file != self.file, marks::nests(each.flags));
+        let are_parts = all.found.iter().all(|each| each.flags.has(Flags::PART));
+        if are_parts {
             all.found.sort_by_key(rank);
+        }
+        let has_many = are_parts && all.found.len() > MAX_PARTS;
+        if has_many {
             let telling = all.found.iter().take_while(|each| rank(each) != (true, true)).count();
             all.found.truncate(telling.clamp(2, MAX_PARTS));
         }

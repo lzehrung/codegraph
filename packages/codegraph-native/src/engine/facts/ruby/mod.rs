@@ -562,9 +562,10 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         let is_block = |each: Node| {
             each.kind() == "block_argument" && first_part(each).is_none_or(|block| block.kind() == "identifier")
         };
-        if arguments.is_some_and(|list| parts(list).any(is_block)) {
-            match called.filter(|_| is_own) {
+        if is_own && arguments.is_some_and(|list| parts(list).any(is_block)) {
+            match called {
                 Some(called) => self.hands_to.push(called),
+                // `super(&block)`
                 None => self.hands_on = true,
             }
         }

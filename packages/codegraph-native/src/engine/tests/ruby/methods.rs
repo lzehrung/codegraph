@@ -430,6 +430,7 @@ end
         ("near { |size", "main.rb:3:7 size"),
         ("twice { |size", "main.rb:3:7 size"),
         ("far { |size", "one of main.rb:3:7 size"),
-        ("foreign { |size", "one of main.rb:3:7 size"),
+        // As `rows.each { size }` does.
+        ("foreign { |size", "main.rb:3:7 size"),
     ]);
 }

@@ -180,7 +180,9 @@ impl Ruby<'_, '_, '_> {
         if self.b.declaring_scope(self.b.text(node)).is_some() {
             let variable = self.variable(node);
             self.b.add_use(node, Place::Bare, Usage::Write);
-            variable.into_iter().filter(|_| is_new).for_each(|variable| self.b.write_again(variable, node));
+            // A parameter is in no outline, and what the code writes into it is.
+            let again = variable.filter(|_| is_new);
+            again.into_iter().for_each(|variable| self.b.write_again(variable, node, Flags::LOCAL.into()));
             return variable;
         }
         Some(self.b.declare(node, DeclKind::Variable, Flags::LOCAL))
@@ -209,7 +211,7 @@ impl Ruby<'_, '_, '_> {
             let place = of.map_or(Place::Bare, |of| Place::Member(self.b.term(of)));
             self.b.name_term(node, place, Usage::Write);
             if is_new {
-                self.b.write_again(known, node);
+                self.b.write_again(known, node, self.b.facts.decls[known].flags);
             }
             return Some(known);
         }

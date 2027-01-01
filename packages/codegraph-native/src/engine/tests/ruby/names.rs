@@ -167,8 +167,8 @@ case left when Box, ::Box then 1 end
     check(&[("kit.rb", kit)], main, &[
         ("class |Box", "main.rb:1:7 Box"),
         ("; |LID", "kit.rb:2:6 LID"),
-        ("when |Box", "kit.rb:1:7 Box + main.rb:1:7 Box"),
-        ("::|Box", "kit.rb:1:7 Box + main.rb:1:7 Box"),
+        ("when |Box", "main.rb:1:7 Box + kit.rb:1:7 Box"),
+        ("::|Box", "main.rb:1:7 Box + kit.rb:1:7 Box"),
         ("(|MODE", "kit.rb:3:1 MODE + main.rb:2:1 MODE"),
         ("Alias::|LID", "kit.rb:2:6 LID"),
         ("LID, |Point", "main.rb:3:1 Point + main.rb:7:7 Point"),
@@ -319,4 +319,22 @@ fn a_module_that_another_file_names_has_what_stands_above_it() {
         ("go = |size", "kit.rb:1:29 size"),
         ("Kit::|Part", "kit.rb:1:19 Part"),
     ]);
+}
+
+#[test]
+fn a_module_leads_to_its_part_in_the_file_first() {
+    let part = |name: &str| format!("module Kit\n  {name} = 1\nend\n");
+    let (one, two) = (part("ONE"), part("TWO"));
+    let nests = "module Kit\n  class Deep; end\nend\n";
+    let main = "module Kit\n  THREE = 1\nend\nKit.go\n";
+    let first = |files: &[(&str, &str)], text: &str| {
+        let all: Vec<_> = files.iter().copied().chain([("main.rb", text)]).collect();
+        ask(&Fixture::new(&all).now(), "main.rb", text, "|Kit.go").join(" ")
+    };
+    let all = [("a.rb", nests), ("b.rb", &*one), ("z.rb", &*two)];
+    assert!(first(&all, main).contains("main.rb:1:8 Kit"), "{}", first(&all, main));
+    assert!(first(&all, main).split("main.rb").next().unwrap().len() < 10, "{}", first(&all, main));
+    // Elsewhere one with members of its own says more than one that only holds others.
+    let elsewhere = first(&all, "Kit.go\n");
+    assert!(elsewhere.find("b.rb") < elsewhere.find("a.rb"), "{elsewhere}");
 }
