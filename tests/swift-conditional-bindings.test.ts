@@ -5,6 +5,7 @@ import { buildProjectIndex, buildProjectIndexIncremental } from "../src/index.js
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { normalizePath } from "../src/util/paths.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
+import { SWIFT_TRIAL, useTypeScriptEngine } from "./helpers/engine.js";
 import { coldSnapshot, probeAnswers, requestAt, snapshotOf, writeFiles, type Site } from "./helpers/warm-builds.js";
 
 const file = "Bindings.swift";
@@ -113,7 +114,11 @@ it("separates Swift condition, pattern, and catch bindings from the same outer n
       const target = await key(root, declaration);
       expectedGotos.push(target, ...reads.map(() => target));
       const sites = [target, ...(await Promise.all(reads.map((read) => key(root, read))))].sort();
-      expect(answers.references[index], target).toEqual({ coverage: partial ? "partial" : "complete", sites });
+      expect(answers.references[index], target).toEqual({
+        coverage: partial ? "partial" : "complete",
+        sites,
+        ...(partial && SWIFT_TRIAL && { unaccountedOccurrence: target }),
+      });
       const rename = answers.renames[index];
       if (partial) expect(rename, target).toMatchObject({ safe: false });
       else expect(rename, target).toEqual({ safe: true, sites });
@@ -195,6 +200,7 @@ it("keeps Swift accessor guard bindings inside their own bodies", async () => {
 });
 
 it("does not claim rename safety for shorthand names or unproven pattern alternatives", async () => {
+  useTypeScriptEngine("a Swift capture declaration");
   const root = await mkTmpDir("cg-swift-conditional-limits-");
   const shorthand = site(2);
   const shorthandUse = site(3);
@@ -288,7 +294,13 @@ it("uses the optional binding's type in Swift if-let and guard-let member calls"
     const targets = edges.map((edge) => [edge.site?.range.start.index, edge.to] as const);
     expect
       .soft(targets.sort(([a], [b]) => a! - b!).map(([_, target]) => target))
-      .toEqual([innerId, outerId, outerId, innerId]);
+      .toEqual([
+        ...(SWIFT_TRIAL ? [`${normalizePath(path.join(root, file))}::Outer::${source.indexOf("Outer")}`] : []),
+        innerId,
+        outerId,
+        outerId,
+        innerId,
+      ]);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
@@ -331,7 +343,7 @@ it.each([
     form: "forced-cast bindings",
     parameters: "_ v: Decoy, _ w: Any",
     body: "if let v = w as! Helper? { v.run() }",
-    unproven: true,
+    unproven: !SWIFT_TRIAL,
   },
 ])("keeps Swift member answers scoped for $form", async ({ parameters, body, caller, unproven }) => {
   const root = await mkTmpDir("cg-swift-receiver-form-");
@@ -388,15 +400,31 @@ it("does not type unproven Swift receivers from shadowed locals in branches, loo
     const snapshot = await coldSnapshot(root);
     const answers = await probeAnswers(root, snapshot, { uses, declarations: [declaration], rename: true });
     const target = await key(root, declaration);
-    expect.soft(answers.gotos).toEqual(["not_found", "not_found", "not_found", target, target]);
+    const inner = SWIFT_TRIAL ? await key(root, site(2, "use")) : "not_found";
+    expect.soft(answers.gotos).toEqual([inner, inner, "not_found", target, target]);
     const proven = [target, ...(await Promise.all(uses.slice(3).map((use) => key(root, use))))].sort();
-    expect.soft(answers.references).toEqual([{ coverage: "partial", sites: proven }]);
+    expect
+      .soft(answers.references)
+      .toEqual([
+        {
+          coverage: "partial",
+          sites: proven,
+          ...(SWIFT_TRIAL && { unaccountedOccurrence: await key(root, site(11, "use")) }),
+        },
+      ]);
     expect.soft(answers.renames).toEqual([{ safe: false, sites: proven }]);
     const edges = snapshot.symbolGraph.edges.filter(
       (edge) => edge.label === "calls" && snapshot.symbolGraph.nodes.get(edge.to)?.name === "use",
     );
     const outerId = `${normalizePath(path.join(root, file))}::use::${source.indexOf("use")}`;
+    const innerId = `${normalizePath(path.join(root, file))}::use::${source.indexOf("use", source.indexOf("\n"))}`;
     expect.soft(edges.map((edge) => [edge.site?.range.start.line, edge.to])).toEqual([
+      ...(SWIFT_TRIAL
+        ? [
+            [9, innerId],
+            [10, innerId],
+          ]
+        : []),
       [12, outerId],
       [12, outerId],
     ]);
@@ -444,9 +472,9 @@ it("keeps rebound Swift receiver answers equal in warm memory and disk after edi
       const queries = { uses: target ? [use] : [], declarations, rename: true };
       const expected = await probeAnswers(root, await coldSnapshot(root), queries);
       expect.soft(expected.gotos, phase).toEqual(target ? [await key(root, target)] : []);
-      expect
-        .soft(expected.calls, phase)
-        .toEqual(target ? [`${file}:check -> ${target.file}:use @${await key(root, use)}`] : []);
+      const calls = target ? [`${file}:check -> ${target.file}:use @${await key(root, use)}`] : [];
+      if (target && SWIFT_TRIAL) calls.push(`${file}:check -> Outer.swift:Outer @${await key(root, site(2, "Outer"))}`);
+      expect.soft(expected.calls, phase).toEqual(calls.sort());
       const warmMemory = await buildProjectIndexIncremental(root, memory);
       const warmDisk = await buildProjectIndexIncremental(diskRoot, disk);
       expect(await probeAnswers(root, await snapshotOf(root, warmMemory), queries), phase).toEqual(expected);
