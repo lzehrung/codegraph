@@ -3,7 +3,7 @@
   "tools": {
     "swift": "Swift version 6.4.4 (swift-6.4.4-RELEASE)\nTarget: x86_64-unknown-linux-gnu"
   },
-  "judgeSha256": "f614dc50a220de90d8db73c048889357404ea4d4d77fbc3e769e442aedbaffaf",
+  "judgeSha256": "cfbbc00738361268639d0d9061a8b9c32604499e34b83f7d0f7934a8b306e697",
   "sets": [
     {"id":"edge-closure-parameter-shadow","inputSha256":"d69dc4b70cd1b1607ddfd5b427769376b47bf6a5a1e0467170bad699aa85ee3f","answerSha256":"ae101f53ca4d6fa74c7e66729d24f3d923db082ed62ecca2f615d9f583b36f16","files":1,"names":46,"declarations":0,"unknown":46,"outside":0,"disagreements":0,"errors":1},
     {"id":"edge-cross-file-receivers","inputSha256":"2ef4f8c66189729709c1ee4c17a585726797d4bf47349993429e961c579f9869","answerSha256":"c1eaf6d3322c0b4c0545823d650beadcee69fb26ff3f63fab966cc5a8ea6a506","files":3,"names":89,"declarations":32,"unknown":3,"outside":17,"disagreements":0,"errors":0},

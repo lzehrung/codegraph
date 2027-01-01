@@ -8,6 +8,7 @@ export function invoke(command, args, options = {}) {
     maxBuffer: 48 * 1024 * 1024,
     timeout: 75_000,
     ...options,
+    windowsHide: true,
   });
   if (result.error) throw result.error;
   if (result.status === null) throw new Error(`${command} exited with ${result.signal}`);
