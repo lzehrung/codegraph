@@ -15,7 +15,7 @@ import type { LanguageDefinition } from "../languages/types.js";
 import { fileIdentityKey } from "./paths.js";
 import crypto from "node:crypto";
 
-export const JAVA_UNICODE_ESCAPE_BLOOM_TOKEN = "__codegraph_java_unicode_escape__";
+export const UNICODE_ESCAPE_BLOOM_TOKEN = "__codegraph_java_unicode_escape__";
 
 /**
  * Calculate optimal bloom filter parameters for a target false positive rate.
@@ -219,7 +219,7 @@ export function bloomFilterMayContainName(
   names: Iterable<string>,
 ): boolean {
   if (!filter) return true;
-  if ((!support || support.bloomSourceTokens) && filter.mightContain(JAVA_UNICODE_ESCAPE_BLOOM_TOKEN)) return true;
+  if ((!support || support.bloomSourceTokens) && filter.mightContain(UNICODE_ESCAPE_BLOOM_TOKEN)) return true;
   if ((!support || support.bloomUnprobeableIdentifiers) && filter.mightContain(UNPROBEABLE_IDENTIFIER_BLOOM_TOKEN)) {
     return true;
   }

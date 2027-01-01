@@ -251,6 +251,7 @@ export const MEMBER_ACCESS_ROWS: Record<string, MemberAccessRow> = {
   },
   "dotnet-markup": { omittedReason: "Razor and XAML document format; nothing parses the C# in it." },
   "terraform-values": { omittedReason: "Terraform variable values; nothing parses them." },
+  "terraform-json": { omittedReason: "Terraform in JSON; nothing parses it." },
   hbs: { omittedReason: "Handlebars document format; embedded scripts parse as their own language." },
   html: { omittedReason: "Document format; embedded scripts parse as their own language." },
   java: {

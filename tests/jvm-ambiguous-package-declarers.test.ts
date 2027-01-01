@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { buildProjectIndexIncremental } from "../src/index.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import type { BuildOptions } from "../src/indexer/types.js";
-import { JAVA_UNICODE_ESCAPE_BLOOM_TOKEN } from "../src/util/bloom-filter.js";
+import { UNICODE_ESCAPE_BLOOM_TOKEN } from "../src/util/bloom-filter.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import {
   answersAt,
@@ -1060,7 +1060,7 @@ describe("a package file whose Bloom filter holds the Java marker by chance", ()
     // Kotlin records no escape marker, so the filter's answer for it is a collision, as for okio's ExploreCharsets.kt.
     // If the filter's layout changes, this fixture needs another seed: change `c1f` until the marker answers again.
     const filter = snapshot.index.bloomFilters?.get(path.join(root, "samples/ExploreCharsets.kt"));
-    expect(filter?.mightContain(JAVA_UNICODE_ESCAPE_BLOOM_TOKEN)).toBe(true);
+    expect(filter?.mightContain(UNICODE_ESCAPE_BLOOM_TOKEN)).toBe(true);
     expect(filter?.mightContain("writeEnv")).toBe(false);
     const answers = await answersAt(root, snapshot, {
       uses: {},
@@ -1772,7 +1772,7 @@ describe("a bounded find-references of a name that two files of one package decl
     await writeFiles(root, { ...FILES, "samples/Maybe.kt": MAYBE });
     const filters = (await coldSnapshot(root)).index.bloomFilters;
     const collider = filters?.get(path.join(root, "samples/ExploreCharsets.kt"));
-    expect(collider?.mightContain(JAVA_UNICODE_ESCAPE_BLOOM_TOKEN)).toBe(true);
+    expect(collider?.mightContain(UNICODE_ESCAPE_BLOOM_TOKEN)).toBe(true);
     expect(collider?.mightContain("writeEnv")).toBe(false);
     expect(filters?.get(path.join(root, "samples/Quiet.kt"))?.mightContain("writeEnv")).toBe(false);
     expect(filters?.get(path.join(root, "samples/Maybe.kt"))?.mightContain("writeEnv")).toBe(true);

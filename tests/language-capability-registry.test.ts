@@ -29,6 +29,7 @@ const DOCUMENT_FORMAT_LANGUAGE_IDS: Record<string, true> = {
   rst: true,
   svelte: true,
   "terraform-values": true,
+  "terraform-json": true,
   vue: true,
 };
 

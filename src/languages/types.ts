@@ -294,6 +294,8 @@ export interface LanguageDefinition {
    * reads: Astro front matter, or a `<script>` in HTML. A use in it is never listed.
    */
   unreadScriptFamily?: string;
+  /** Whether a file of this language can name a declaration of that family at all. Without it, each of them can. */
+  unreadScriptReaches?: (file: string, definition: { file: string; kind: string }) => boolean;
 
   /** Set for files whose text can hold secrets. Search finds them by path and neither stores nor shows their text. */
   isTextHidden?: true;

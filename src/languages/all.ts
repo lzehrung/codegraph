@@ -27,5 +27,6 @@ import "./definitions/swift.js";
 import "./definitions/sql.js";
 import "./definitions/terraform.js";
 import "./definitions/terraform-values.js";
+import "./definitions/terraform-json.js";
 
 import "./definitions/zig.js";

@@ -54,6 +54,7 @@ import {
 } from "./session.js";
 import { definitionWithId } from "./symbol-lookup.js";
 import { newNameConflicts } from "./rename-new-name.js";
+import { unreadScriptUses } from "../indexer/unread-script.js";
 import {
   isTerraformFile,
   isTerraformReservedRename,
@@ -979,21 +980,36 @@ function isPlainName(support: LanguageSupport | undefined, def: SymbolDef, token
   return !!support && support.normalizeIdentifier(token) !== token;
 }
 
+/** Another file of a module, in either of its two languages. */
+const TERRAFORM_MODULE_FILE = /\.tf(?:\.json)?$/iu;
+
 /**
- * The values files beside the module of an input variable that the index does not have, or has as another language.
- * Nobody opens them: they can hold secrets.
+ * The files beside a declaration that Terraform reads and that the index does not have, or has as another language: parts
+ * of the module, and for an input variable the files that set it. Nobody opens them: they can hold secrets.
  */
-async function unreadTerraformValues(index: ProjectIndex, target: SymbolDef): Promise<string[]> {
+async function unreadTerraformFiles(index: ProjectIndex, target: SymbolDef): Promise<string[]> {
   const declaration = await terraformDeclarationForDefinition(index, target);
-  if (declaration?.kind !== "variable") return [];
+  if (!declaration) return [];
+  const isMeant = (name: string): boolean =>
+    TERRAFORM_MODULE_FILE.test(name) ||
+    (declaration.kind === "variable" && !!supportForFileWithoutHeaderSample(name)?.isTextHidden);
   const directory = path.dirname(target.file);
   const isRead = (file: string): boolean =>
     index.byFile.has(fileIdentityKey(file)) &&
-    !!supportForFileWithoutHeaderSample(file, index.languageExtensions)?.isTextHidden;
+    supportForFileWithoutHeaderSample(file, index.languageExtensions)?.id ===
+      supportForFileWithoutHeaderSample(file)?.id;
   return (await fs.readdir(directory, { withFileTypes: true }))
-    .filter((entry) => !entry.isDirectory() && supportForFileWithoutHeaderSample(entry.name)?.isTextHidden)
+    .filter((entry) => !entry.isDirectory() && isMeant(entry.name))
     .map((entry) => path.join(directory, entry.name))
     .filter((file) => !isRead(file));
+}
+
+/** The JSON files of the module that hold the new name of a declaration. Nobody reads them, so it can be taken there. */
+function terraformFilesWithName(index: ProjectIndex, target: SymbolDef, newName: string): string[] {
+  const directory = fileIdentityKey(path.dirname(target.file));
+  return [...unreadScriptUses(index, { ...target, localName: newName }, { isRename: true })].filter(
+    (file) => TERRAFORM_MODULE_FILE.test(file) && fileIdentityKey(path.dirname(file)) === directory,
+  );
 }
 
 /** What a rename does beyond the files of the index: values that nobody has read, and what Terraform has created. */
@@ -1005,19 +1021,24 @@ async function addTerraformEffects(
   unsafeSites: RenameUnsafeSite[],
   provenance: SemanticProvenance,
 ): Promise<void> {
-  const unread = await unreadTerraformValues(snapshot.index, target);
-  if (unread.length) {
+  const unchecked: [string, string[]][] = [
+    [
+      "Terraform reads a file beside this one that is not in the index, for example because Git ignores it. It can use the name.",
+      await unreadTerraformFiles(snapshot.index, target),
+    ],
+    [
+      `Codegraph does not read Terraform in JSON, and this module has the word "${newName}" there. It can be taken.`,
+      terraformFilesWithName(snapshot.index, target, newName),
+    ],
+  ];
+  for (const [reason, files] of unchecked) {
+    if (!files.length) continue;
     unsafeSites.push({
       location: { file: normalizeAgentFilePath(snapshot.root, target.file), range: target.range },
       text: target.localName,
       reason: "unresolved_reference",
-      provenance: {
-        ...provenance,
-        confidence: "low",
-        reason:
-          "A values file beside the module is not in the index, for example because Git ignores it. It can set the variable.",
-      },
-      uncheckedFiles: unread.map((file) => normalizeAgentFilePath(snapshot.root, file)),
+      provenance: { ...provenance, confidence: "low", reason },
+      uncheckedFiles: files.map((file) => normalizeAgentFilePath(snapshot.root, file)),
     });
   }
   const change = await terraformAddressChange(snapshot.index, target, newName);

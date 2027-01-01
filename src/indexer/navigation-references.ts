@@ -121,7 +121,7 @@ import {
 } from "./types.js";
 import type { ImportBinding } from "./import-types.js";
 import { foldPhpIdentifierCase } from "../util/identifiers.js";
-import { JAVA_UNICODE_ESCAPE_BLOOM_TOKEN } from "../util/bloom-filter.js";
+import { UNICODE_ESCAPE_BLOOM_TOKEN } from "../util/bloom-filter.js";
 import { compareStrings } from "../util/strings.js";
 import { isJvmLanguage } from "../util/syntax-tree.js";
 import { referenceRulesFor } from "./name-lookup-policies/reference-rules.js";
@@ -1961,7 +1961,7 @@ export function getCachedReferenceCandidateFiles(
             !canProbeRoot ||
             !canProbeName ||
             (filter.mightContain(rootProbe) && filter.mightContain(nameProbe)) ||
-            (!!jvmModule.support.bloomSourceTokens && filter.mightContain(JAVA_UNICODE_ESCAPE_BLOOM_TOKEN))
+            (!!jvmModule.support.bloomSourceTokens && filter.mightContain(UNICODE_ESCAPE_BLOOM_TOKEN))
           ) {
             candidates.set(jvmModule.key, jvmModule.file);
           }

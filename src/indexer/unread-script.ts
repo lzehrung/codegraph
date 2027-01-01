@@ -68,7 +68,8 @@ export function* unreadScriptUses(
     // The engine has a doubt of its own about a text that nobody can parse. Without a text it knows nothing of the file.
     if (!support || (isEngineModule(module) && module.nativeOutcome)) continue;
     const mayUse = isUnspelled || bloomFilterMayContainName(index.bloomFilters?.get(key), support, names);
-    if (mayUse && reaches(entry)) yield file;
+    const canName = support.unreadScriptReaches?.(file, definition) ?? true;
+    if (mayUse && canName && reaches(entry)) yield file;
   }
   return undefined;
 }

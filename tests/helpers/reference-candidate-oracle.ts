@@ -15,7 +15,7 @@ import { sameDef } from "../../src/indexer/reference-context.js";
 import { withCsharpGlobalUsings } from "../../src/indexer/csharp-global-usings.js";
 import { csharpGlobalUsingReferenceMatcher } from "../../src/indexer/reference-query-index.js";
 import type { ProjectIndex, SymbolDef } from "../../src/indexer/types.js";
-import { JAVA_UNICODE_ESCAPE_BLOOM_TOKEN } from "../../src/util/bloom-filter.js";
+import { UNICODE_ESCAPE_BLOOM_TOKEN } from "../../src/util/bloom-filter.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
 
 /**
@@ -198,7 +198,7 @@ export function referenceCandidatesByFullScan(
         if (
           !filter ||
           (filter.mightContain(rootProbe) && filter.mightContain(nameProbe)) ||
-          (support.id === "java" && filter.mightContain(JAVA_UNICODE_ESCAPE_BLOOM_TOKEN))
+          (support.id === "java" && filter.mightContain(UNICODE_ESCAPE_BLOOM_TOKEN))
         ) {
           candidates.set(fileKey, moduleIndex.file);
         }

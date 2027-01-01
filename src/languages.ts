@@ -57,6 +57,7 @@ export type LanguageSupport = {
   referenceRange?: LanguageDefinition["referenceRange"];
   bloomProbeName?: (name: string) => string;
   unreadScriptFamily?: string;
+  unreadScriptReaches?: LanguageDefinition["unreadScriptReaches"];
   isTextHidden?: true;
   rustEngineManifests?: LanguageDefinition["rustEngineManifests"];
   bloomUnprobeableIdentifiers?: boolean;
@@ -107,6 +108,7 @@ function adaptDefinition(def: LanguageDefinition): LanguageSupport {
     ...(def.referenceRange ? { referenceRange: def.referenceRange } : {}),
     ...(def.bloomProbeName ? { bloomProbeName: def.bloomProbeName } : {}),
     ...(def.unreadScriptFamily ? { unreadScriptFamily: def.unreadScriptFamily } : {}),
+    ...(def.unreadScriptReaches ? { unreadScriptReaches: def.unreadScriptReaches } : {}),
     ...(def.isTextHidden ? { isTextHidden: def.isTextHidden } : {}),
     get rustEngineManifests() {
       return def.rustEngineManifests;

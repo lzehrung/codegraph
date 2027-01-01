@@ -282,6 +282,7 @@ export const IMPORT_RESOLUTION_ROWS: Record<string, ImportResolutionRow> = {
     },
   },
   "terraform-values": { omittedReason: "Terraform variable values; nothing parses them." },
+  "terraform-json": { omittedReason: "Terraform in JSON; nothing parses it." },
   swift: {
     resolvesImportsFromDeclarationsOmittedReason:
       "An import names a module; same-module declarations are visible without resolving that import to a file.",

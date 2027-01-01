@@ -9,7 +9,17 @@ const defaultRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const familyMap = {
   isJsTsLanguage: ["js", "ts", "tsx"],
   isJvmLanguage: ["java", "kotlin"],
-  isGraphOnlyLanguage: ["markdown", "mdx", "astro", "hbs", "rst", "adoc", "dotnet-markup", "terraform-values"],
+  isGraphOnlyLanguage: [
+    "markdown",
+    "mdx",
+    "astro",
+    "hbs",
+    "rst",
+    "adoc",
+    "dotnet-markup",
+    "terraform-values",
+    "terraform-json",
+  ],
   graphOnlyLanguageSupportsImportAliases: ["mdx", "astro"],
 };
 const namedSets = {
@@ -35,7 +45,17 @@ const namedSets = {
     "tsx",
     "zig",
   ],
-  GRAPH_ONLY_LANGUAGE_IDS: ["markdown", "mdx", "astro", "hbs", "rst", "adoc", "dotnet-markup", "terraform-values"],
+  GRAPH_ONLY_LANGUAGE_IDS: [
+    "markdown",
+    "mdx",
+    "astro",
+    "hbs",
+    "rst",
+    "adoc",
+    "dotnet-markup",
+    "terraform-values",
+    "terraform-json",
+  ],
   GRAPH_ONLY_ALIAS_LANGUAGE_IDS: ["mdx", "astro"],
   STYLESHEET_LANGUAGE_IDS: ["css", "scss", "less"],
   jsFamilyLanguageIds: ["js", "ts", "tsx"],
