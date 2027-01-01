@@ -291,6 +291,7 @@ impl Ruby<'_, '_, '_> {
         (own.opening, own.decl) = (None, Some(decl));
         self.stand_for(Around { itself, is_body: false, is_meta: false, is_made: false, callee: None, ..around });
         let outer_hands_on = std::mem::take(&mut self.hands_on);
+        let outer_hands_to = std::mem::take(&mut self.hands_to);
         let outer_passes_all = std::mem::take(&mut self.passes_all);
         self.b.enter_value(self.b.facts.decls[decl].path);
         self.parameters(node.child_by_field_name("parameters"));
@@ -310,8 +311,14 @@ impl Ruby<'_, '_, '_> {
             Some(signature) => self.b.facts.signatures[signature].results = self.b.list(&[value]),
             None => self.b.facts.decls[decl].typing = Typing::Value(value),
         }
+        let hands_to = std::mem::replace(&mut self.hands_to, outer_hands_to);
         if std::mem::replace(&mut self.hands_on, outer_hands_on) {
             self.b.facts.decls[decl].flags |= marks::HANDS_ON;
+        } else {
+            for call in hands_to {
+                let call = self.b.term(Term::Name(call));
+                self.b.base(handed_to(self.b.facts.decls[decl].path), BaseKind::Reads, call, None);
+            }
         }
         if std::mem::replace(&mut self.passes_all, outer_passes_all) {
             self.b.facts.decls[decl].flags |= marks::PASSES_ALL;

@@ -17,7 +17,7 @@ use std::sync::LazyLock;
 
 use super::*;
 use crate::engine::facts::flags::ruby as marks;
-use crate::engine::facts::ruby::{below, below_unnamed, of_main, read_from, CLASS_METHODS};
+use crate::engine::facts::ruby::{below, below_unnamed, handed_to, of_main, read_from, CLASS_METHODS};
 use crate::engine::facts::{is_own_file, name_in, of_values, path_of, ROOT_PATH};
 use crate::engine::name::{names, HashedSet};
 use crate::engine::tables::{directory_of, join, Candidates, FoundBase, Item};
@@ -38,6 +38,8 @@ pub(crate) struct Memory {
     filled: RefCell<HashedMap<ThingKey, bool>>,
     /// The modules that have more above them than anybody follows.
     crowded: RefCell<HashedSet<ThingKey>>,
+    /// Whether a method runs its block as the code around it.
+    calling: RefCell<HashMap<Resolution, bool>>,
     /// What the name of a module with many parts means here.
     spaces: RefCell<HashedMap<(ThingKey, Name), Resolution>>,
     /// What writes a variable, and whether more does than anybody follows.
@@ -260,12 +262,31 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    /// Whether the method of a call runs its block as the code around it. Nobody knows that of one from outside.
+    /// Whether the method of a call runs its block as the code around it, or hands it to others of the project that do. Nobody
+    /// knows that of one from outside.
     fn ruby_only_calls(&self, call: UseId) -> bool {
-        let (targets, rest) = self.parted(std::iter::once(self.resolve(call)));
-        let only_calls =
-            |target: Target| self.item_behind(target.into()).is_some_and(|item| !marks::hands_on(item.flags));
-        rest.is_empty() && !targets.is_empty() && targets.into_iter().all(only_calls)
+        let found = self.resolve(call);
+        if let Some(known) = self.memory.ruby.calling.borrow().get(&found) {
+            return *known;
+        }
+        let (mut open, mut seen) = (vec![found], HashedSet::default());
+        let mut only_calls = true;
+        while let (true, Some(found)) = (only_calls, open.pop()) {
+            let (targets, rest) = self.parted(std::iter::once(found));
+            only_calls = rest.is_empty() && !targets.is_empty() && seen.len() < MAX_ABOVE;
+            for target in targets.into_iter().filter(|target| seen.insert(*target)) {
+                let Some(item) = self.item_behind(target.into()) else { return false };
+                only_calls &= !marks::hands_on(item.flags);
+                let key = self.type_key(item.symbol.file, handed_to(item.path));
+                let calls = key.map(|key| self.bases(key)).unwrap_or_default();
+                open.extend(calls.iter().filter_map(|call| match call.written.term() {
+                    Term::Name(id) => Some(self.meaning(call.written, id)),
+                    _ => None,
+                }));
+            }
+        }
+        self.memory.ruby.calling.borrow_mut().insert(found, only_calls);
+        only_calls
     }
 
     /// What an object of a class can have, which can also be one of a class below it.

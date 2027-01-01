@@ -486,7 +486,11 @@ fn exported<'g>(
             !hidden && !kept && decl.narrows.is_none()
         };
         for (id, decl) in facts.decls.iter().filter(|(_, decl)| shared(decl)) {
-            rows.extend([0, shown(facts, decl, strings) + 1, id.index() as u32 + 1, 0, 0, 0, 0, 0]);
+            let name = match facts.rules().exported_as.and_then(|whole| whole(facts, id)) {
+                Some(whole) => strings.add_owned(whole),
+                None => shown(facts, decl, strings),
+            };
+            rows.extend([0, name + 1, id.index() as u32 + 1, 0, 0, 0, 0, 0]);
         }
         return;
     }
@@ -796,7 +800,8 @@ pub fn engine_edge_labels() -> Vec<String> {
         Extends => "extends",
         Implements => "implements",
         Decorates => "decorates",
+        Mixin => "mixin",
     };
-    let all = [Calls, Uses, Instantiates, MemberOf, Extends, Implements, Decorates];
+    let all = [Calls, Uses, Instantiates, MemberOf, Extends, Implements, Decorates, Mixin];
     all.map(|each| label(each).to_string()).to_vec()
 }

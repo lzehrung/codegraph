@@ -26,7 +26,7 @@ use std::sync::LazyLock;
 
 use tree_sitter::Node;
 
-use super::answers::{Declared, Doubt, DoubtKind, Related, Site};
+use super::answers::{Declared, Doubt, DoubtKind, Related, Site, EdgeLabel};
 use super::facts::{
     is_inner, Binder, BuildTag, Builder, Decl, DeclId, DeclKind, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Meaning, Mended,
     Part, Properties, Roles, TermId, Usage, UseId,
@@ -286,6 +286,10 @@ pub(crate) struct Rules {
     /// What does a call of a function of the language itself give? Nothing if the callee is another one.
     pub built_in_call: for<'g> fn(&Resolver<'g>, Written<'g>, TermId, List) -> Option<Ty<'g>>,
     pub member_edges: MemberEdges,
+    /// What does the graph call it that a type takes in the members of another one?
+    pub embeds: EdgeLabel,
+    /// The name of a declaration for the public surface, if it holds the names around it: `Kit::Box`.
+    pub exported_as: Option<fn(&FileFacts, DeclId) -> Option<String>>,
     /// Can an import or an export give a declaration another name?
     pub renames_imports: bool,
     /// What can a name lead to because of where it stands? A place that is not listed can lead to anything. A bare name
@@ -381,6 +385,8 @@ impl Rules {
         outside: |_, _, _, _, _| Ty::Unknown,
         built_in_call: |_, _, _, _| None,
         member_edges: MemberEdges::None,
+        embeds: EdgeLabel::Implements,
+        exported_as: None,
         renames_imports: false,
         reach: &[],
         related: None,

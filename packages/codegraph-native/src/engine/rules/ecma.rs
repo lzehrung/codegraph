@@ -83,6 +83,8 @@ pub(super) static RULES: Rules = Rules {
     built_in_call: |resolver, at, callee, args| resolver.ecma_call(at.at(callee), args),
     // A property may hold any of several functions.
     member_edges: MemberEdges::None,
+    embeds: crate::engine::answers::EdgeLabel::Implements,
+    exported_as: None,
     renames_imports: true,
     reach: &[
         (At::Bare, &[Reach::Shown, Reach::Hidden, Reach::Global]),

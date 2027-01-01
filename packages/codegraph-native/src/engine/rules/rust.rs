@@ -87,6 +87,8 @@ pub(super) static RULES: Rules = Rules {
     built_in_call: |r, at, callee, args| r.rust_call(at, callee, args),
     element: Some(|r, at, of, part| r.rust_part(at, of, part)),
     member_edges: MemberEdges::InlineUnits,
+    embeds: crate::engine::answers::EdgeLabel::Implements,
+    exported_as: None,
     renames_imports: true,
     reach: &[
         (At::Key, &[Reach::Member]),

@@ -63,6 +63,8 @@ pub(super) static RULES: Rules = Rules {
     outside: |resolver, at, id, before, given| resolver.csharp_outside(at, id, before, given),
     built_in_call: |resolver, at, callee, args| Some(resolver.csharp_called(at, callee, args)),
     member_edges: MemberEdges::None,
+    embeds: answers::EdgeLabel::Implements,
+    exported_as: None,
     renames_imports: false,
     reach: &[(At::Key, &[Reach::Member]), (At::Label, &[Reach::Parameter])],
     related: Some(answers::csharp::related),

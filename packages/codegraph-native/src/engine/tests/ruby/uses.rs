@@ -142,6 +142,7 @@ fn a_likely_answer_rules_nobody_out() {
     // Every object has what stands outside of all classes.
     assert!(!is_safe(&format!("{kit}def size = 3\n"), "fresh"));
     // A library has the class already, and nobody here sees who calls its methods.
+    assert!(!is_safe("class Box; def |size = 1; end\ngo(1 1)\nBox.new.size\n", "fresh"));
     let library = "class HTTP; def |start = 1; end\n";
     assert!(is_safe(library, "fresh"));
     assert!(!is_safe(&format!("require 'net/http'\n{library}"), "fresh"));

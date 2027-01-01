@@ -10,7 +10,6 @@ pub(super) static RULES: Rules = Rules {
     runs_variables: false,
     kinds: &[
         (Kind::NO_NAME, ruby::NOT_NAMES),
-        (Kind::OF_PARENT, &["constant", "identifier"]),
         (Kind::STRING, &["simple_symbol", "bare_symbol"]),
         (Kind::TEXT, &["string_content", "heredoc_content"]),
     ],
@@ -32,5 +31,7 @@ pub(super) static RULES: Rules = Rules {
     key: |resolver, _, name, of| resolver.ruby_label(name, of),
     built_in_call: |resolver, at, callee, args| Some(resolver.ruby_call(at, callee, args)),
     depends: crate::engine::resolve::ruby::depends,
+    embeds: answers::EdgeLabel::Mixin,
+    exported_as: Some(answers::ruby::exported_as),
     ..Rules::OPEN
 };

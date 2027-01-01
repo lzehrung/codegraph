@@ -69,6 +69,8 @@ pub(super) const RULES: Rules = Rules {
     outside: |resolver, at, id, receiver, given| resolver.jvm_outside(at, id, receiver, given),
     built_in_call: |resolver, at, callee, args| Some(resolver.jvm_called(at, callee, args)),
     member_edges: super::MemberEdges::None,
+    embeds: crate::engine::answers::EdgeLabel::Implements,
+    exported_as: None,
     renames_imports: false,
     reach: &[(At::Label, &[])],
     related: Some(names::related),

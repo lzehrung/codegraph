@@ -110,6 +110,7 @@ pub(crate) const CLASS_METHODS: &str = "ClassMethods";
 /// Tokens with a kind of their own that spell no name.
 pub(crate) const NOT_NAMES: &[&str] = &[
     "character",
+    "comment",
     "encoding",
     "escape_sequence",
     "false",
@@ -156,6 +157,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         read: HashSet::new(),
         methods: HashMap::new(),
         hands_on: false,
+        hands_to: Vec::new(),
         passes_all: false,
         given: BTreeMap::new(),
         locals: HashMap::new(),
@@ -189,6 +191,11 @@ pub(crate) fn read_from(module: Name) -> TypePath {
 /// Where to find whatever has a module of this name directly above it. The kind of the base says how.
 pub(crate) fn below(module: Name) -> TypePath {
     of_values(path_of(path_of(EXPORTS_PATH, module), Name::new("<")))
+}
+
+/// Where to find the calls to which a method with this path hands its block.
+pub(crate) fn handed_to(method: TypePath) -> TypePath {
+    of_values(path_of(method, Name::new("&")))
 }
 
 /// The same for a class without a name, which only its own file knows, by its identity.
@@ -274,8 +281,10 @@ struct Ruby<'b, 's, 't> {
     read: HashSet<(TypePath, &'s str)>,
     /// The last definition of each method so far, by the path of the name.
     methods: HashMap<TypePath, DeclId>,
-    /// Whether the method around the place hands its block on.
+    /// Whether the method around the place hands its block on to what nobody follows.
     hands_on: bool,
+    /// The calls of its own object that get its block.
+    hands_to: Vec<UseId>,
     /// Whether it has a `super` without arguments.
     passes_all: bool,
     /// What the writes of each variable give it, by the number of its declaration.
@@ -324,10 +333,7 @@ impl<'s> Lowering<'s> for Ruby<'_, 's, '_> {
             "method" | "singleton_method" => self.method(node),
             "lambda" => self.lambda(node),
             "pair" => return self.pair(node),
-            "block_argument" => {
-                self.hands_on |= first_part(node).is_none_or(|block| block.kind() == "identifier");
-                self.children(node);
-            }
+            "block_argument" => self.children(node),
             "simple_symbol" | "bare_symbol" => self.symbol(node),
             // `%w[size].each { |name| row.public_send(name) }`
             "bare_string" if symbol(node, self.b.source).is_some() => {
@@ -551,6 +557,15 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             match called {
                 Some(called) => self.takes_any(called),
                 None => self.passes_all |= method.is_some_and(|method| method.kind() == "super"),
+            }
+        }
+        let is_block = |each: Node| {
+            each.kind() == "block_argument" && first_part(each).is_none_or(|block| block.kind() == "identifier")
+        };
+        if arguments.is_some_and(|list| parts(list).any(is_block)) {
+            match called.filter(|_| is_own) {
+                Some(called) => self.hands_to.push(called),
+                None => self.hands_on = true,
             }
         }
         self.hands_on |= HANDING_ON.contains(&name);

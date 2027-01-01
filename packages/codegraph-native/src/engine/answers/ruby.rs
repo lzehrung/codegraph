@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use super::references::roles;
 use super::{is_type, Declared, Doubt, DoubtKind, Site};
 use crate::engine::facts::ruby::ANY_KEY;
-use crate::engine::facts::{flags::ruby as marks, Decl, FileFacts, Flags, Meaning, ScopeId, UseId, ROOT_PATH};
+use crate::engine::facts::{flags::ruby as marks, Decl, DeclId, FileFacts, Flags, Meaning, ScopeId, Usage, UseId, ROOT_PATH};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
@@ -71,6 +71,28 @@ pub(crate) fn unlisted(generation: &Generation, target: Declared) -> Option<Doub
     at(generation, DoubtKind::Linked, Declared::of_symbol(generation, other)?)
 }
 
+/// The name of a class, a module or a constant with those of the modules around it, as in `RuboCop::Cop::Base`.
+pub(crate) fn exported_as(facts: &FileFacts, id: DeclId) -> Option<String> {
+    let decl = Some(&facts.decls[id]).filter(|decl| is_type(decl.kind) || decl.meaning == Meaning::TYPE)?;
+    let around = facts.scopes_from(decl.scope).filter_map(|(_, scope)| scope.decl.filter(|around| is_type(facts.decls[*around].kind)));
+    let mut names: Vec<_> = std::iter::once(id).chain(around).map(|each| written(facts, each)).collect();
+    names.reverse();
+    Some(names.concat().join("::"))
+}
+
+/// The parts of a name as a definition writes it: `class Kit::Box`.
+fn written<'f>(facts: &'f FileFacts, id: DeclId) -> Vec<&'f str> {
+    let uses = facts.uses.as_slice();
+    let mut names = vec![facts.text(facts.decls[id].name)];
+    let mut at = facts.declaring_use(id).map_or(0, |own| own.index());
+    while let Some(before) = at.checked_sub(1).filter(|before| uses[*before].span.end + 2 == uses[at].span.start && uses[*before].usage == Usage::Type) {
+        names.push(facts.text(uses[before].name));
+        at = before;
+    }
+    names.reverse();
+    names
+}
+
 pub(crate) fn new_name_obstacle(
     generation: &Generation,
     target: Declared,
@@ -81,6 +103,11 @@ pub(crate) fn new_name_obstacle(
     let (facts, decl) = (generation.facts(target.file)?, target.get(generation)?);
     let text = facts.text(decl.name);
     let refused = |kind| at(generation, kind, target);
+    // Nobody can tell what a text means that the parser does not understand.
+    let mut files = sites.iter().map(|site| site.file).chain([target.file]);
+    if let Some(file) = files.find(|file| generation.facts(*file).is_none_or(|facts| !facts.errors.is_empty())) {
+        return Some(Doubt { kind: DoubtKind::SyntaxError, file, at: None });
+    }
     // `f(size:)` is a keyword and a variable, as is `in {size:}`, and `size += 1` runs two methods.
     let places = sites.iter().map(|site| (site.file, site.at)).chain(facts.declaring_use(target.decl).map(|own| (target.file, own)));
     let is_shared = |(file, at): &(FileId, UseId)| generation.facts(*file).is_some_and(|facts| roles(facts, *at).len() > 1);
@@ -114,7 +141,9 @@ fn is_of_library(generation: &Generation, class: &str) -> bool {
     let class = plain(class);
     let loads = |from: &FileId| {
         let (facts, leads) = (generation.facts(*from)?, generation.imports(*from)?);
-        let mut named = facts.imports.iter().filter(|(_, import)| import.from.rsplit('/').next().map(plain).as_ref() == Some(&class));
+        // The second one only loads the first.
+        let loaded = |from: &str| if from == "net/https" { plain("http") } else { plain(from.rsplit('/').next().unwrap_or(from)) };
+        let mut named = facts.imports.iter().filter(|(_, import)| loaded(&import.from) == class);
         named.find(|(id, _)| leads.targets_of(*id).any(|target| target == ImportTarget::Outside))
     };
     generation.listed().iter().any(|from| loads(from).is_some())
