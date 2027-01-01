@@ -295,6 +295,9 @@ export interface LanguageDefinition {
    */
   unreadScriptFamily?: string;
 
+  /** Whether such script names what other files declare without an import: markup of .NET, and templates of Ruby. */
+  unreadScriptSharesNames?: true;
+
   /** Set for files whose text can hold secrets. Search finds them by path and neither stores nor shows their text. */
   isTextHidden?: true;
 

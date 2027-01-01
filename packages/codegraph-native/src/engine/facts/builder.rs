@@ -417,6 +417,13 @@ impl<'s> Builder<'s> {
         }
     }
 
+    /// Takes note of a later write of a variable, which a reader is shown for the uses behind it.
+    pub(crate) fn write_again(&mut self, decl: DeclId, node: Node, flags: Properties) {
+        let span = self.spelled_range(node);
+        let again = Decl { doc: None, span, visible_from: span.start, flags, narrows: Some(decl), ..self.facts.decls[decl] };
+        self.facts.decls.push(again);
+    }
+
     /// Declares `decl` again in the current scope with a narrower type. It has no token of its own.
     pub(crate) fn narrow(&mut self, decl: DeclId, typing: Typing, visible_from: u32) {
         let of = &self.facts.decls[decl];

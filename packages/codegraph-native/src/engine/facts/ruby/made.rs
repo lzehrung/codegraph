@@ -5,32 +5,62 @@ use super::*;
 /// What a word makes.
 #[derive(Clone, Copy)]
 pub(super) struct Makes {
-    /// Whether each argument names a method, or only the first one.
-    each: bool,
+    /// Which arguments name a method.
+    names: Names,
     /// Whether the methods belong to the class itself.
     is_of_class: bool,
     /// Whether there is a method that reads, and one that writes.
     reads: bool,
     writes: bool,
-    /// Whether they read and write `@name`.
-    is_variable: bool,
+    gives: Gives,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Names {
+    First,
+    Each,
+    /// Each but the first one, which says who has the methods.
+    Others,
+    Last,
+}
+
+/// What the methods read.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Gives {
+    /// Nobody follows it here.
+    Unknown,
+    /// `@name`
+    Variable,
+    /// A value of the class with the name.
+    One,
+    Many,
+    /// A list of values of the class around the word.
+    Own,
 }
 
 /// `Struct.new(:size)` and `Data.define(:size)`
 pub(super) const fn fields(writes: bool) -> Makes {
-    Makes { each: true, is_of_class: false, reads: true, writes, is_variable: false }
+    Makes { names: Names::Each, is_of_class: false, reads: true, writes, gives: Gives::Unknown }
 }
 
 pub(super) fn by_word(word: &str) -> Option<Makes> {
-    let is_variable = word.starts_with("attr");
-    let made = |each, is_of_class, reads, writes| Some(Makes { each, is_of_class, reads, writes, is_variable });
+    let made = |names, reads, writes, gives| Some(Makes { names, is_of_class: false, reads, writes, gives });
+    let of_class = |writes| Some(Makes { is_of_class: true, ..fields(writes) });
     match word {
-        "attr" | "attr_reader" => made(true, false, true, false),
-        "attr_writer" => made(true, false, false, true),
-        "attr_accessor" => made(true, false, true, true),
-        "cattr_reader" | "mattr_reader" => made(true, true, true, false),
-        "cattr_accessor" | "mattr_accessor" | "thread_mattr_accessor" | "class_attribute" => made(true, true, true, true),
-        "alias_method" | "define_method" | "let" | "let!" | "subject" => made(false, false, true, false),
+        "attr" | "attr_reader" => made(Names::Each, true, false, Gives::Variable),
+        "attr_writer" => made(Names::Each, false, true, Gives::Variable),
+        "attr_accessor" => made(Names::Each, true, true, Gives::Variable),
+        "cattr_reader" | "mattr_reader" => of_class(false),
+        "cattr_accessor" | "mattr_accessor" | "thread_mattr_accessor" | "class_attribute" => of_class(true),
+        "alias_method" | "define_method" | "let" | "let!" | "subject" | "given" | "given!" | "def_node_matcher" | "def_node_search" => {
+            made(Names::First, true, false, Gives::Unknown)
+        }
+        "delegate" => made(Names::Each, true, false, Gives::Unknown),
+        "def_delegators" | "def_instance_delegators" => made(Names::Others, true, false, Gives::Unknown),
+        "def_delegator" | "def_instance_delegator" => made(Names::Last, true, false, Gives::Unknown),
+        "belongs_to" | "has_one" => made(Names::First, true, true, Gives::One),
+        "has_many" | "has_and_belongs_to_many" => made(Names::First, true, true, Gives::Many),
+        "scope" => Some(Makes { is_of_class: true, ..made(Names::First, true, false, Gives::Own)? }),
         _ => None,
     }
 }
@@ -39,22 +69,46 @@ impl Ruby<'_, '_, '_> {
     /// Declares what a word makes out of its arguments, and gives the last of it.
     pub(super) fn make(&mut self, arguments: Node, makes: Makes) -> Option<DeclId> {
         let mut last = None;
+        // `delegate :name, to: :owner, prefix: true` makes `owner_name`.
+        let class = match (makes.gives, self.option(arguments, "class_name"), self.option(arguments, "prefix")) {
+            (_, _, Some(_)) => {
+                self.children(arguments);
+                return None;
+            }
+            (Gives::One | Gives::Many, Some(class), _) => Some(self.b.text(class).trim_matches(['"', '\''])),
+            _ => None,
+        };
+        let count = parts(arguments).filter(|argument| argument.kind() == "simple_symbol").count();
+        let is_named = |at: usize| match makes.names {
+            Names::First => at == 0,
+            Names::Each => true,
+            Names::Others => at > 0,
+            Names::Last => at + 1 == count.max(2),
+        };
         for (at, argument) in parts(arguments).enumerate() {
             match argument.kind() {
-                "splat_argument" | "symbol_array" | "string_array" if makes.each => {
+                "splat_argument" | "symbol_array" | "string_array" if is_named(at) && makes.names != Names::First => {
                     let list = first_part(argument).filter(|_| argument.kind() == "splat_argument").unwrap_or(argument);
                     match list.kind() {
                         "symbol_array" | "string_array" => {
-                            parts(list).for_each(|each| last = self.made(each, makes));
+                            parts(list).for_each(|each| last = self.made(each, makes, class));
                         }
                         _ => {
                             self.node(argument);
                         }
                     }
                 }
-                "simple_symbol" | "string" if makes.each || at == 0 => last = self.made(argument, makes),
+                "simple_symbol" | "string" if is_named(at) => last = self.made(argument, makes, class),
                 // `alias_method :new, :old`
-                "simple_symbol" if at == 1 && !makes.each => self.names_method(argument, self.around.is_meta),
+                "simple_symbol" if at == 1 && makes.names == Names::First => self.names_method(argument, self.around.is_meta),
+                // `delegate :size, to: :box`
+                "pair" if self.option(arguments, "to").is_some_and(|to| {
+                    to.kind() == "simple_symbol" && argument.child_by_field_name("value") == Some(to)
+                }) => {
+                    let (key, to) = (argument.child_by_field_name("key"), argument.child_by_field_name("value"));
+                    key.into_iter().for_each(|key| self.unknown_key(key));
+                    to.into_iter().for_each(|to| self.names_method(to, self.around.is_meta));
+                }
                 _ => {
                     self.node(argument);
                 }
@@ -63,7 +117,14 @@ impl Ruby<'_, '_, '_> {
         last
     }
 
-    pub(super) fn made(&mut self, node: Node, makes: Makes) -> Option<DeclId> {
+    /// The value of a key in the arguments of a call.
+    fn option<'n>(&self, arguments: Node<'n>, key: &str) -> Option<Node<'n>> {
+        let mut pairs = parts(arguments).filter(|argument| argument.kind() == "pair");
+        let pair = pairs.find(|pair| pair.child_by_field_name("key").is_some_and(|name| self.b.text(name) == key))?;
+        pair.child_by_field_name("value")
+    }
+
+    pub(super) fn made(&mut self, node: Node, makes: Makes, class: Option<&str>) -> Option<DeclId> {
         // The text of a string is a token of its own.
         let token = if node.kind().ends_with("string") { first_part(node) } else { Some(node) };
         let Some(token) = token.filter(|token| matches!(token.kind(), "simple_symbol" | "bare_symbol" | "string_content")) else {
@@ -79,16 +140,26 @@ impl Ruby<'_, '_, '_> {
         let reader = self.b.facts.name(name);
         let method = if makes.reads { reader } else { Name::new(&format!("{}=", self.b.facts.text(name))) };
         let decl = self.define_as(token, name, method, makes.is_of_class, true);
-        if makes.is_variable {
-            let variable = format!("@{}", self.b.facts.text(name));
-            let of = self.b.term(Term::This { class: self.around.class, instance: !self.around.is_meta });
-            let value = self.held(&variable, of);
-            self.b.facts.decls[decl].typing = Typing::Value(value);
-            if makes.writes {
-                self.written.push(path_of(self.b.facts.decls[decl].container, Name::new(&variable)));
+        let text = self.b.facts.text(name).to_owned();
+        let value = match makes.gives {
+            Gives::Unknown => Builder::unknown(),
+            Gives::Variable => {
+                let variable = format!("@{text}");
+                let of = self.b.term(Term::This { class: self.around.class, instance: !self.around.is_meta });
+                if makes.writes {
+                    self.written.push(path_of(self.b.facts.decls[decl].container, Name::new(&variable)));
+                }
+                self.held(&variable, of)
             }
-        }
+            Gives::One | Gives::Many => {
+                let value = self.associated(&text, class, makes.gives == Gives::Many);
+                self.one_of(&[value, Builder::unknown()])
+            }
+            Gives::Own => self.own_list(),
+        };
+        self.b.facts.decls[decl].typing = Typing::Value(value);
         let flags = &mut self.b.facts.decls[decl].flags;
+        *flags |= marks::MADE;
         if makes.writes {
             *flags |= marks::WRITES;
         }
@@ -113,8 +184,13 @@ impl Ruby<'_, '_, '_> {
     fn define_as(&mut self, token: Node, name: NameId, method: Name, is_of_class: bool, is_plain: bool) -> DeclId {
         let is_of_class = is_of_class || self.around.is_meta;
         let class = self.around.class;
-        let (container, level) = if is_of_class { (of_name(class), Flags::STATIC) } else { (class, Flags::default()) };
-        let flags = Flags::MEMBER | Flags::METHOD | Flags::OPEN_USES | level;
+        let (container, level) = match is_of_class {
+            // The class that includes the module gets it, as it gets those of `ClassMethods`.
+            true if self.around.is_for_includers => (of_values(path_of(class, Name::new(CLASS_METHODS))), Flags::default()),
+            true => (of_name(class), Flags::STATIC),
+            false => (class, Flags::default()),
+        };
+        let flags = Flags::MEMBER | Flags::METHOD | level;
         let decl = self.b.declare_at(token, name, DeclKind::Function, flags, self.around.home, container);
         let path = path_of(container, method) | container & 1;
         if let Some(before) = self.methods.insert(path, decl).filter(|_| is_plain) {
