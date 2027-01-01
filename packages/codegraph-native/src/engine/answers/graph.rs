@@ -28,6 +28,7 @@ pub(crate) enum EdgeLabel {
     Extends,
     Implements,
     Decorates,
+    Mixin,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,7 +143,7 @@ impl<'g> FileGraph<'g> {
             let is_alias =
                 |target: Declared| target.file == self.file && facts.stands_for(&facts.decls[target.decl]).is_some();
             let policy = facts.rules().member_edges;
-            let attribute = matches!(policy, MemberEdges::Accesses | MemberEdges::InlineUnits)
+            let attribute = matches!(policy, MemberEdges::Accesses | MemberEdges::InlineUnits | MemberEdges::Every)
                 && matches!(each.usage, Usage::Read | Usage::Write)
                 && matches!(each.place, Place::Member(_));
             let chained = attribute
@@ -151,7 +152,9 @@ impl<'g> FileGraph<'g> {
             // Most names are neither called nor taken from another file, and leave no edge.
             let is_call = matches!(each.usage, Usage::Call(_) | Usage::Construct(_) | Usage::Literal | Usage::Decorator);
             let is_type_here = policy == MemberEdges::InlineUnits && each.usage == Usage::Type;
-            if is_from_here && !is_type_here && !chained && !is_call && !targets().next().is_some_and(is_alias) {
+            let is_every = policy == MemberEdges::Every;
+            let is_shown = is_every && matches!(resolved, Resolution::Target(_)) && !matches!(each.place, Place::Declaration(_) | Place::Hint(_));
+            if is_from_here && !is_type_here && !is_shown && !chained && !is_call && !targets().next().is_some_and(is_alias) {
                 continue;
             }
             // A pattern names a case of a type like a type: `Kind::Pair { id }`.
@@ -159,8 +162,8 @@ impl<'g> FileGraph<'g> {
                 is_type_here && target.get(self.generation).is_some_and(|decl| decl.kind == DeclKind::Class)
             };
             for target in targets() {
-                let is_read = attribute && each.usage == Usage::Read || is_case(&target);
-                let member_access = chained || is_read && target.file != self.file;
+                let is_read = attribute && (each.usage == Usage::Read || is_every) || is_case(&target);
+                let member_access = chained || is_read && (target.file != self.file || is_every);
                 self.usage(facts, results, id, target, member_access);
             }
             let is_wanted = self.extent == Extent::All && each.place == Place::Bare;
@@ -238,7 +241,7 @@ impl<'g> FileGraph<'g> {
             let Some(target) = target.filter(|target| !is_itself(target)) else { continue };
             let is_interface = |decl: &Decl| decl.kind == DeclKind::Interface;
             let label = match base.kind {
-                BaseKind::Embeds if !is_interface(decl) => EdgeLabel::Implements,
+                BaseKind::Embeds | BaseKind::Prepends | BaseKind::Singleton if !is_interface(decl) => facts.rules().embeds,
                 BaseKind::Implements => EdgeLabel::Implements,
                 // Where the clause does not say it, the interface itself does.
                 _ if !is_interface(decl) && target.get(self.generation).is_some_and(is_interface) => {
@@ -356,13 +359,14 @@ impl<'g> FileGraph<'g> {
             || decl.kind == DeclKind::Variable && decl.flags.has(Flags::MEMBER) && decl.flags.has(Flags::EXPORTED);
         let is_shared = facts.rules().sharing == Sharing::Program && shared && !is_unrun(facts, each.scope);
         let is_wanted = is_behind_module || (is_alias || is_shared) && self.extent == Extent::All;
-        if let Some(caller) = self.caller(facts, each.scope, true) {
+        let is_every = facts.rules().member_edges == MemberEdges::Every && label.is_none() && self.extent == Extent::All;
+        if let Some(caller) = self.caller(facts, each.scope, true).filter(|caller| *caller != target) {
             let unit = |scope| facts.scopes_from(scope).find(|(_, s)| s.kind == ScopeKind::Namespace).map(|(id, _)| id);
             let crosses = target.file == self.file && matches!(each.usage, Usage::Type | Usage::Qualifier)
                 && facts.rules().member_edges == MemberEdges::InlineUnits && unit(each.scope) != unit(decl.scope);
             if member_access && named.flags.has(Flags::MEMBER) {
                 self.push(caller, target, EdgeLabel::Uses, Some(at), false);
-            } else if crosses || is_wanted && !method_call && target.file != self.file {
+            } else if crosses || is_wanted && !method_call && target.file != self.file || is_every {
                 self.push(caller, target, EdgeLabel::Uses, None, false);
             }
         }

@@ -4,9 +4,23 @@
 use super::*;
 
 /// Methods that change what the class or the object before the dot has.
-const CHANGING: [&str; 14] = [
-    "class_eval", "class_exec", "define_method", "define_singleton_method", "extend", "include", "instance_eval", "instance_exec",
-    "instance_variable_set", "module_eval", "module_exec", "prepend", "remove_method", "undef_method",
+const CHANGING: [&str; 16] = [
+    "class_eval",
+    "class_exec",
+    "const_set",
+    "define_method",
+    "define_singleton_method",
+    "extend",
+    "include",
+    "instance_eval",
+    "instance_exec",
+    "instance_variable_set",
+    "local_variable_set",
+    "module_eval",
+    "module_exec",
+    "prepend",
+    "remove_method",
+    "undef_method",
 ];
 
 /// How many of the modules around a constant are asked for it when others change what it stands for.
@@ -45,8 +59,12 @@ impl<'s> Ruby<'_, 's, '_> {
             return;
         }
         match (word, name) {
-            // Whoever has such a variable can be the one.
-            ("instance_variable_set", Some(name)) => self.b.base(read_from(Name::new(name)), BaseKind::Reads, Builder::unknown(), None),
+            ("local_variable_set", Some(name)) => {
+                let variable = self.b.known(name).and_then(|name| self.b.meant(self.b.scope(), name).0);
+                self.give(variable, Builder::unknown());
+            }
+            // Whoever has such a variable or constant can be the one.
+            ("const_set" | "instance_variable_set", Some(name)) => self.b.base(read_from(Name::new(name)), BaseKind::Reads, Builder::unknown(), None),
             _ => match receiver {
                 Some(of) => self.change(of, name.filter(|_| is_by_name)),
                 None => self.change_module(self.around.class, name.filter(|_| is_by_name)),

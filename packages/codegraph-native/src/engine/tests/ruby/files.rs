@@ -1,6 +1,8 @@
 //! On which files a Ruby file depends: those that it loads, and those with what its names mean.
 
 use super::super::support::{depends, file_id, Fixture};
+use crate::engine::answers::ruby::exported_as;
+use crate::engine::answers::{graph, EdgeLabel, Extent};
 use crate::engine::resolve::ImportTarget;
 
 const KIT: &str = "$level = 1\nmodule Kit\n  def self.go = 1\nend\n";
@@ -112,4 +114,29 @@ fn loads(project: &Fixture, path: &str) -> Vec<String> {
     let targets = &now.imports(file_id(&now, path)).unwrap().targets;
     let files = targets.iter().filter_map(|target| if let ImportTarget::File(file) = target { Some(*file) } else { None });
     files.map(|file| now.file(file).path["/p/".len()..].to_string()).collect()
+}
+
+#[test]
+fn others_know_a_class_by_the_names_around_it() {
+    let main = "module Kit
+  class Deep::Box
+    LIMIT = 1
+    def size = 1
+  end
+  Row = Struct.new(:size)
+end
+";
+    let now = Fixture::new(&[("main.rb", main)]).now();
+    let facts = now.facts(file_id(&now, "main.rb")).unwrap();
+    let names: Vec<_> = facts.decls.ids().filter_map(|id| exported_as(facts, id)).collect();
+    assert_eq!(names, ["Kit", "Kit::Deep::Box", "Kit::Deep::Box::LIMIT", "Kit::Row"]);
+}
+
+#[test]
+fn the_graph_says_which_modules_a_class_takes_in() {
+    let main = "module Kit; end\nclass Base; end\nclass Box < Base\n  include Kit\n  extend Kit\n  prepend Kit\nend\n";
+    let now = Fixture::new(&[("main.rb", main)]).now();
+    let graph = graph(&now, now.listed(), Extent::All, 1);
+    let labels: Vec<_> = graph.edges.iter().filter(|edge| edge.label != EdgeLabel::MemberOf).map(|edge| edge.label).collect();
+    assert_eq!(labels, [EdgeLabel::Extends, EdgeLabel::Mixin, EdgeLabel::Mixin, EdgeLabel::Mixin]);
 }

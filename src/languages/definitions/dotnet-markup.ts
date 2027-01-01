@@ -9,6 +9,7 @@ const EXTENSION_PATTERN = new RegExp(`\\{\\s*(?:${NAME}:)?(${NAME})`, "gu");
 export const DOTNET_MARKUP_DEF = {
   ...htmlStubLanguage("dotnet-markup", [".razor", ".cshtml", ".xaml", ".axaml"]),
   unreadScriptFamily: "csharp",
+  unreadScriptSharesNames: true as const,
   // `[Authorize]` names `AuthorizeAttribute`, and `{local:Text}` names `TextExtension`.
   bloomSourceTokens: (source: string, add: (token: string) => void): void => {
     for (const [, name] of source.matchAll(ATTRIBUTE_PATTERN)) add(`${name}Attribute`);

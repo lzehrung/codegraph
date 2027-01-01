@@ -14,6 +14,8 @@ import {
   rubyUseSiteMethodName,
 } from "../../util/ruby-tree.js";
 import { isNameFieldOnParent } from "./shared.js";
+import { engineChoice } from "../../engine/choice.js";
+import { RUBY_FILE_NAMES } from "./ruby-template.js";
 
 export const RUBY_DEF: LanguageDefinition = {
   id: "ruby",
@@ -27,7 +29,13 @@ export const RUBY_DEF: LanguageDefinition = {
     // Minitest requires `test_`; test-unit also recognizes `test` followed by another character.
     discoveredTestNames: [{ files: /(?:^|\/)(?:test_[^/]*|[^/]*_test)\.rb$/, methods: /^test(?:_|(?=.))/ }],
   },
-  extensions: [".rb", ".rbw", ".rake", ".gemspec"],
+  extensions: [
+    ".rb",
+    ".rbw",
+    ".rake",
+    ".gemspec",
+    ...(engineChoice().trials.has("ruby") ? RUBY_FILE_NAMES.map((name) => name.toLowerCase()) : []),
+  ],
   structure: {
     blocks: [
       {

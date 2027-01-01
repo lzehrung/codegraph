@@ -407,3 +407,56 @@ Box.new(1); Odd.new; Bare.new; Gone.new; Lid.new
         ("class.|new", "one of main.rb:1:17 initialize + main.rb:6:22 initialize"),
     ]);
 }
+
+#[test]
+fn a_block_can_go_on_to_another_method_of_the_project() {
+    let main = "# A comment does not move the calls.
+class Page
+  def size = 1
+  def near(&block) = [run(1, &block), 2]
+  def run(_) = yield
+  def twice(&block) = block ? near(&block) : twice(&block)
+  def far(&block) = gone(&block)
+  def foreign(&block) = given.near(&block)
+  def go
+    near { size }
+    twice { size }
+    far { size }
+    foreign { size }
+  end
+end
+";
+    check(&[], main, &[
+        ("near { |size", "main.rb:3:7 size"),
+        ("twice { |size", "main.rb:3:7 size"),
+        ("far { |size", "one of main.rb:3:7 size"),
+        // As `rows.each { size }` does.
+        ("foreign { |size", "main.rb:3:7 size"),
+    ]);
+}
+
+#[test]
+fn a_block_of_a_module_can_define_for_whoever_includes_it() {
+    let main = "module Mail
+  included do
+    scope :open, -> { 1 }
+    def self.all = 2
+    def one = 3
+  end
+end
+class User; include Mail; end
+class Lid; end
+User.open
+User.all
+User.new.one
+Mail.open
+Lid.open
+";
+    check(&[], main, &[
+        ("User.|open", "main.rb:3:12 open"),
+        ("User.|all", "main.rb:4:14 all"),
+        ("new.|one", "main.rb:5:9 one"),
+        ("Mail.|open", "External"),
+        ("Lid.|open", "External"),
+    ]);
+}

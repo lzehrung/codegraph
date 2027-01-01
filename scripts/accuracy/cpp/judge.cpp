@@ -78,10 +78,21 @@ static std::string entity(const SourceManager &sm, const NamedDecl *d) {
     llvm::SmallString<128> usr;
     if (!generateUSRForDecl(d, usr)) {
       if (!p) return nowhere + usr.str().str();
+      // What a class holds belongs to that class, and two programs can each have one of the name.
+      const TagDecl *around = nullptr;
+      for (const auto *at = d->getDeclContext(); at && at->isRecord(); at = at->getParent()) around = cast<TagDecl>(at);
+      if (!around && isa<EnumConstantDecl>(d)) around = dyn_cast<TagDecl>(d->getDeclContext());
+      if (const auto *whole = around ? around->getDefinition() : nullptr)
+        if (const auto at = place(sm, whole->getLocation())) return usr.str().str() + '\1' + at.id();
       // Two separately built executables can each define the same external
       // name. Keep Clang's own canonical place until the project can join them.
       if (isa<FunctionDecl, VarDecl, FunctionTemplateDecl, VarTemplateDecl>(d))
         return usr.str().str() + '\0' + p.id();
+      if (const auto *tag = dyn_cast<TagDecl>(d)) {
+        const auto *whole = tag->getDefinition();
+        const auto at = whole ? place(sm, whole->getLocation()) : p;
+        if (at) return usr.str().str() + '\0' + at.id();
+      }
       return usr.str().str();
     }
   }
@@ -227,6 +238,23 @@ public:
   bool VisitCXXTemporaryObjectExpr(CXXTemporaryObjectExpr *made) { return names(made->getTypeSourceInfo()); }
   bool VisitCXXFunctionalCastExpr(CXXFunctionalCastExpr *made) { return names(made->getTypeInfoAsWritten()); }
   bool VisitCXXNewExpr(CXXNewExpr *made) { return names(made->getAllocatedTypeSourceInfo()); }
+  // Among the functions that a template could call, some do not take as many arguments.
+  bool VisitCallExpr(CallExpr *call) {
+    const auto *callee = dyn_cast<OverloadExpr>(call->getCallee()->IgnoreParens());
+    const auto packed = [](const Expr *arg) { return isa<PackExpansionExpr>(arg); };
+    if (!callee || llvm::any_of(call->arguments(), packed)) return true;
+    const auto at = place(sm, callee->getNameLoc());
+    for (const auto *each : callee->decls()) {
+      const auto *function = dyn_cast_or_null<FunctionDecl>(each->getUnderlyingDecl()->getAsFunction());
+      if (!at || !function) continue;
+      const bool most = function->isVariadic() ||
+                        llvm::any_of(function->parameters(), [](const ParmVarDecl *own) { return own->isParameterPack(); });
+      const auto count = call->getNumArgs();
+      if (count < function->getMinRequiredArguments() || (!most && count > function->getNumParams()))
+        emit({"N", at.file, at.offset, entity(sm, each->getUnderlyingDecl())});
+    }
+    return true;
+  }
   bool VisitLabelStmt(LabelStmt *labelStmt) {
     label(labelStmt->getIdentLoc(), labelStmt->getDecl(), "D");
     return true;

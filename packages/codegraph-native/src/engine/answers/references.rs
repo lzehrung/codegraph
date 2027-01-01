@@ -170,7 +170,13 @@ pub(crate) enum Purpose {
     Rename,
 }
 
-pub(crate) fn references(generation: &Generation, target: Declared, purpose: Purpose, threads: usize) -> References {
+pub(crate) fn references(generation: &Generation, asked: Declared, purpose: Purpose, threads: usize) -> References {
+    let target = asked.first(generation);
+    if target != asked {
+        let mut found = references(generation, target, purpose, threads);
+        found.twins.push(target);
+        return found;
+    }
     let ty = spelled_like(generation, target);
     let found = find(generation, ty.unwrap_or(target), purpose, threads, None, OnceCell::new());
     match ty {
@@ -224,7 +230,8 @@ pub(super) fn places(generation: &Generation, target: Declared) -> Vec<Site> {
 }
 
 pub(crate) fn rename_references(generation: &Generation, asked: Declared, name: &str, threads: usize) -> References {
-    let target = spelled_like(generation, asked).unwrap_or(asked);
+    let first = asked.first(generation);
+    let target = spelled_like(generation, first).unwrap_or(first);
     let mut found = find(generation, target, Purpose::Rename, threads, Some(name), OnceCell::new());
     if target != asked {
         found.twins.retain(|twin| *twin != asked);
@@ -276,6 +283,7 @@ fn find(
             let kind = DoubtKind::OpenUse(Reason::Unsupported);
             found.doubts.push(Doubt { kind, file: target.file, at: facts.declaring_use(target.decl) });
         }
+        found.doubts.extend(facts.rules().unlisted.and_then(|unlisted| unlisted(generation, target)));
         if purpose == Purpose::Rename {
             let others = together(generation, &targets, new_name.map(Name::new), threads);
             found.twins.extend(&others.members);
@@ -938,6 +946,7 @@ impl Search<'_> {
             // An unresolved call may invoke its local binding or a same-name
             // method. A key may denote a variable if it is not a field.
             let may_name_local = matches!(each.place, Place::KeyOrName(_))
+                || each.place == Place::Bare && rules.takes_text
                 || each.place == Place::Bare && matches!(each.usage, Usage::Call(_));
             let is_binding = may_name_local
                 && matches!(each.lexical, Lexical::Local(id) if self.targets.contains(&Declared { file, decl: id }));
@@ -948,7 +957,9 @@ impl Search<'_> {
                     || decl.meaning.overlaps(each.usage.meaning(rules))
             });
             let is_open = has_no_role || each.lexical == Lexical::Unsure || opened || is_among || is_binding;
-            let is_label = each.can_declare() || matches!(each.place, Place::Argument(_));
+            // Without a type for it, the key of an argument is one of a call.
+            let is_key = matches!(each.place, Place::Key(_)) && rules.lists(At::Key, Reach::Parameter);
+            let is_label = each.can_declare() || is_key || matches!(each.place, Place::Argument(_));
             let is_confined = !is_label || rules.confines(decl) || self.is_other_call(facts, each);
             return is_confined && (!is_open || !self.is_in_scope(decl, file, facts, each));
         }
@@ -993,11 +1004,20 @@ impl Search<'_> {
 
     /// Whether a label stands in a call that has another name than the function of the parameter.
     fn is_other_call(&self, facts: &FileFacts, each: &Use) -> bool {
-        let Place::Argument(call) = each.place else { return false };
-        let Term::Call { callee, .. } = facts.terms[call] else { return false };
+        let callee = match (each.place, |call| facts.terms[call]) {
+            (Place::Argument(call), term) if let Term::Call { callee, .. } = term(call) => callee,
+            // Nobody knows who gets a hash.
+            (Place::Key(callee), _) if facts.terms[callee] != Term::Unknown => callee,
+            _ => return false,
+        };
         let names = self.called.get_or_init(|| called_as(self.generation, &self.targets));
-        let called = name_in(facts, callee).map(|id| facts.name(facts.uses[id].name));
-        names.as_ref().is_some_and(|names| called.is_none_or(|called| !names.contains(&called)))
+        let called = name_in(facts, callee).map(|id| facts.uses[id].name);
+        // `Row.new(size: 1)` runs `initialize`.
+        let is_meant = |names: &HashSet<Name>, called| {
+            let others = facts.use_names.iter().filter(|(word, _)| *word == called).map(|(_, other)| *other);
+            others.chain([called]).any(|name| names.contains(&facts.name(name)))
+        };
+        names.as_ref().is_some_and(|names| called.is_none_or(|called| !is_meant(names, called)))
     }
 
     /// Whether what stands before the dot starts with a name that no rule understands, which can be the one of a module.
@@ -1078,7 +1098,7 @@ fn is_property(facts: &FileFacts, place: Place) -> bool {
 }
 
 /// All roles of the token of a use. `{ name }` for a value of a known type has three.
-fn roles(facts: &FileFacts, id: UseId) -> &[Use] {
+pub(super) fn roles(facts: &FileFacts, id: UseId) -> &[Use] {
     let (before, from) = facts.uses.as_slice().split_at(id.index());
     let is_one = |each: &&Use| each.span == from[0].span;
     let first = before.len() - before.iter().rev().take_while(is_one).count();

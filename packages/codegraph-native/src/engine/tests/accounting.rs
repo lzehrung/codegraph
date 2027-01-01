@@ -467,6 +467,8 @@ impl Whole {
             let is_same = |(used, was_claimed): &(BTreeSet<_>, _), now: &BTreeSet<_>, of_module: bool| {
                 // `Price.Companion` leads to the class only by the rule for its unnamed companion.
                 let is_hidden = what == "companion_object" && now.is_subset(used);
+                // The path of an `#include` is a plain string, so nobody knows then that a class stands in another file.
+                let is_hidden = is_hidden || what == "preproc_include" && purpose == Purpose::Rename && now.is_empty();
                 let is_same = used == now || is_hidden || of_module && hides_values && used.is_subset(now);
                 is_same && (*was_claimed || purpose == Purpose::Rename)
             };

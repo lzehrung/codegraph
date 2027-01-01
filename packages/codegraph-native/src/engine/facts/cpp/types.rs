@@ -281,9 +281,13 @@ impl Cpp<'_, '_> {
         let plain = self.b.name(self.b.text(own));
         let facts = &mut self.b.facts.decls[decl];
         let is_local = facts.flags.has(Flags::LOCAL);
-        (facts.name, facts.meaning) = (plain, if is_local { Meaning::ANY } else { Meaning::VALUE | Meaning::TYPE });
+        (facts.name, facts.meaning) = (plain, if is_local { Meaning::ANY } else { Meaning::VALUE | Meaning::TYPE | Meaning::NAMESPACE });
         if own != name {
             facts.flags |= marks::SPECIAL;
+        }
+        // In a function another one of the name counts up to here.
+        if is_local {
+            facts.visible_from = facts.span.end;
         }
         if let Some(arguments) = name.child_by_field_name("arguments") {
             self.children(arguments);
