@@ -198,6 +198,19 @@ import {
 }
 
 #[test]
+fn a_removed_address_cannot_reach_another_modules_names_through_a_gone_call() {
+    let app = "module \"logs\" { source = \"./logs\" }\n";
+    let main = "module \"app\" { source = \"./app\" }\n\
+                removed { from = module.old.module.logs.box_thing.gone }\n\
+                removed { from = module.app.module.logs.box_thing.gone }\n";
+    let now = Fixture::new(&[("main.tf", main), ("app/main.tf", app)]).now();
+    assert_eq!(ask(&now, "main.tf", main, "old.module.|logs"), ["External"]);
+    assert_eq!(ask(&now, "main.tf", main, "app.module.|logs"), ["app/main.tf:1:9 logs"]);
+    let logs = declared_in(&now, "app/main.tf", app, "|logs");
+    assert!(rename_references(&now, logs, "history", 1).is_complete());
+}
+
+#[test]
 fn a_variable_of_a_loop_comes_before_everything_else() {
     let main = "locals {
   a = [for var in local.size : var.size if var.far]

@@ -218,8 +218,10 @@ enum Around {
     Call(TermId),
     /// It can declare data sources for itself.
     Check,
-    /// `from` and `to` are addresses: `moved`, `import`, `removed`.
+    /// `from` and `to` are addresses: `moved`, `import`.
     Move,
+    /// A former address can start with a module that no longer exists.
+    Removed,
     Output,
     /// A resource, or whatever else a provider gives.
     Resource,
@@ -308,7 +310,8 @@ impl<'s> Terraform<'_, 's> {
             (Around::Top, "locals") => Around::Locals,
             (Around::Top, "check") => Around::Check,
             (Around::Top, "output") => Around::Output,
-            (Around::Top, "import" | "moved" | "removed") => Around::Move,
+            (Around::Top, "import" | "moved") => Around::Move,
+            (Around::Top, "removed") => Around::Removed,
             (Around::Top, "terraform") => Around::Settings,
             (Around::Settings, "required_providers") => Around::Providers,
             (Around::Resource, "lifecycle") => Around::Lifecycle,
@@ -419,7 +422,7 @@ impl<'s> Terraform<'_, 's> {
         }
         self.paths = match (self.around, text) {
             (Around::Call(_) | Around::Resource | Around::Output, "depends_on") => Paths::Dependencies,
-            (Around::Move, "from" | "to") => Paths::Addresses,
+            (Around::Move, "from" | "to") | (Around::Removed, "from") => Paths::Addresses,
             (Around::Resource | Around::Move, "provider")
             | (Around::Call(_), "providers")
             | (Around::Lifecycle, "ignore_changes")
@@ -535,8 +538,11 @@ impl<'s> Terraform<'_, 's> {
             }
             if let Some(known) = known {
                 let name = self.b.name_as(&known, text);
-                let id = self.b.push_use(name, span, last.map_or(Place::Bare, Place::Member), Usage::Read);
-                let call = known.starts_with("module.").then(|| self.call(id));
+                let is_module = known.starts_with("module.");
+                let former = is_module && matches!(self.around, Around::Removed) && self.paths == Paths::Addresses;
+                let usage = if former { Usage::Qualifier } else { Usage::Read };
+                let id = self.b.push_use(name, span, last.map_or(Place::Bare, Place::Member), usage);
+                let call = is_module.then(|| self.call(id));
                 last = match last {
                     // With `for_each`, the first word is the key of an instance, and the second one its output.
                     Some(of) if is_call => (outputs > 0).then(|| self.instance(of, Part::Key)),

@@ -40,7 +40,12 @@ pub(crate) fn whole_module(generation: &Generation, file: FileId, of: TermId) ->
 impl<'g> Resolver<'g> {
     /// What the folder of a file has under a name.
     pub(crate) fn terraform_own(&self, ask: &Ask) -> Said {
-        self.unit_of(ask.file).map_or(Said::No, |folder| self.terraform_in(folder, ask.file, ask.name))
+        let Some(folder) = self.unit_of(ask.file) else { return Said::No };
+        match self.terraform_in(folder, ask.file, ask.name) {
+            // In a removed address the missing call belonged to an earlier configuration.
+            Said::No if ask.usage == Usage::Qualifier => Said::Given,
+            found => found,
+        }
     }
 
     /// An output or a variable of the module behind a call.
