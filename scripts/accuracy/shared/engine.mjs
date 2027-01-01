@@ -7,12 +7,20 @@ import { positionKey } from "./scorer.mjs";
 
 const BUILD = { cache: "off", threads: 1, logLevel: "silent", useNativeWorkers: false };
 
+/** Refuses anything but the installed release. A checkout has the name and the version of the last one too. */
+export function requireRelease(dist, released) {
+  const manifest = JSON.parse(fs.readFileSync(path.resolve(dist, "..", "package.json"), "utf8"));
+  const isInstalled = path.basename(path.resolve(dist, "../../..")) === "node_modules";
+  if (!isInstalled || manifest.name !== "@lzehrung/codegraph" || manifest.version !== released)
+    throw new Error(
+      `Expected installed @lzehrung/codegraph ${released}. Leave out --released for a build of a checkout.`,
+    );
+}
+
 export async function openEngine(dist, { released } = {}) {
   const load = (name) => import(pathToFileURL(path.resolve(dist, name)).href);
   async function installedAddon() {
-    const manifest = JSON.parse(fs.readFileSync(path.resolve(dist, "..", "package.json"), "utf8"));
-    if (manifest.name !== "@lzehrung/codegraph" || manifest.version !== released)
-      throw new Error(`Expected installed @lzehrung/codegraph ${released}`);
+    requireRelease(dist, released);
     const { loadedEngineAddon, isOnlyInRust } = await load("engine/selection.js");
     const addon = loadedEngineAddon();
     if (!addon?.digest || !addon.layout) throw new Error("The release did not load its native addon.");

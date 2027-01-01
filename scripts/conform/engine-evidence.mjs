@@ -41,9 +41,16 @@ function digest(root, files) {
   return hash.digest("hex");
 }
 
+/** One digest for all code of a build. `index.js` alone only passes on what other files hold, so it is equal in many builds. */
+export function distDigest(dist) {
+  return digest(
+    dist,
+    filesUnder(dist, ["."]).filter((file) => file.endsWith(".js")),
+  );
+}
+
 function distReceipt(root, dist) {
-  const outputs = filesUnder(dist, ["."]).filter((file) => file.endsWith(".js"));
-  return { sources: digest(root, filesUnder(root, JS_INPUTS)), outputs: digest(dist, outputs) };
+  return { sources: digest(root, filesUnder(root, JS_INPUTS)), outputs: distDigest(dist) };
 }
 
 /** Written at build time, never by a scorer or test runner. */
@@ -52,7 +59,7 @@ export function writeDistReceipt(root) {
   fs.writeFileSync(path.join(dist, RECEIPT), JSON.stringify(distReceipt(root, dist)) + "\n");
 }
 
-function nativeSources(root) {
+export function nativeSources(root) {
   const native = path.join(root, "packages/codegraph-native");
   // FNV-1a in build.rs, using the same relative names and bytes, independent of the loaded addon.
   let hash = 0xcbf29ce484222325n;
@@ -75,7 +82,10 @@ function requireAddon(addon, digest, context) {
   }
 }
 
-/** Verify both built artifacts, and return what to require of each completed build: the addon, and the families only it reads. */
+/**
+ * Verify both built artifacts, and return what to require of each completed build: the addon, the families only it reads, and
+ * those that it reads on trial in this process.
+ */
 export async function verifyCheckout(dist) {
   dist = path.resolve(dist);
   const root = path.dirname(dist);
@@ -92,7 +102,9 @@ export async function verifyCheckout(dist) {
   requireAddon(addon, digest, dist);
   // The TypeScript engine of an older build reads every language.
   const onlyInRust = Object.keys(PORTED).filter((family) => isOnlyInRust?.(PORTED[family]));
-  return { ...addon, onlyInRust };
+  const choice = path.join(dist, "engine/choice.js");
+  const { engineChoice } = fs.existsSync(choice) ? await import(pathToFileURL(choice).href) : {};
+  return { ...addon, onlyInRust, trials: [...(engineChoice?.().trials ?? [])] };
 }
 
 /**
@@ -112,7 +124,8 @@ export function requireEngineReport(report, addon, mode, context, families = [])
     if (!Object.hasOwn(evidence.families, family)) throw new Error(`ENGINE_ROUTE ${context}: missing ${family} route`);
   }
   for (const [family, { engine, files, fallback }] of Object.entries(evidence.families)) {
-    const isPorted = mode === "rust" ? Object.hasOwn(PORTED, family) : addon.onlyInRust.includes(family);
+    const isRead = Object.hasOwn(PORTED, family) || addon.trials?.includes(family);
+    const isPorted = mode === "rust" ? isRead : addon.onlyInRust.includes(family);
     const isUnported = mode === "rust" && !isPorted;
     const isExplained = isUnported ? fallback?.reason === "unported-family" && fallback.files === files : !fallback;
     const isValid = engine === (isPorted ? "rust" : "typescript") && isExplained;

@@ -22,6 +22,8 @@ node scripts/accuracy/cpp/score.mjs <release-dist> <pinned> <scratch>/score.json
 node scripts/accuracy/cpp/audit.mjs <pinned> --answers <scratch>/answers --cache-dir <scratch>/cache
 ```
 
+To score a build of a checkout, name its `dist` and leave out `--released 3.17.0`. The container has only the release, so Codegraph then reads the projects outside of it. The judge and its renames stay inside.
+
 Use `-` for the pinned directory to work on the checked-in small projects or generated programs alone. The manifest keeps source and answer digests and counts, not the real-corpus answers. The only bundled answers are for the independently marked workspace, which the unit tests use without Docker. Canonical paths, source order and byte offsets come from the sealed Linux view; stored columns are UTF-16 to match Codegraph.
 
 ## Build views
