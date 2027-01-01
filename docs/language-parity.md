@@ -1038,6 +1038,7 @@ The following limits apply when the [TypeScript engine](#engines) reads Rust ins
 
 ### Coverage and rename
 
+- `findReferences` always reports SCSS classes (`.card`) and IDs (`#panel`) as `partial` (`untracked_selector_uses`). `previewRename` is unsafe even in a stylesheet-only project: check HTML, templates, scripts, and CSS Modules composition rules by hand. Sass placeholders (`%card`), variables, mixins, and functions do not have this restriction.
 - References are `partial` for an unreadable file, an unresolved `@use`/`@forward`/`@import` URL, a Vue or Svelte style block that may load the module, or a name declared twice.
 - When the SCSS grammar cannot parse a named argument, a recovered label does not count as a local read. If recovery cannot prove a local read or misses a read Sass syntax records, `findReferences` is `partial` and `previewRename` is unsafe. Sass module member references still come from Sass syntax.
 - Interpolated placeholders and `@extend` names (`%btn#{$suffix}`) are not static references: `partial` coverage, unsafe rename.

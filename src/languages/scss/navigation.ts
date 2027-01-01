@@ -39,6 +39,11 @@ type FindScssReferencesOptions = {
 
 export const UNPROVEN_SCSS_LOCAL_READ_REASON = "SCSS local use occurs in unparsed syntax";
 
+/** A class or ID can be named by consumers that the stylesheet index does not read. */
+export function scssSelectorUsesUntracked(node: SyntaxNodeLike | null | undefined): boolean {
+  return node?.type === "class_name" || node?.type === "id_name";
+}
+
 /**
  * Do not treat a recovered variable token as a read if the Sass facts did not find a use there.
  * The grammar can place a keyword label where it would put a variable expression.

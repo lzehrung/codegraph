@@ -110,6 +110,29 @@ describe("rename preview MCP tool", () => {
     expect(await fs.readFile(consumerFile, "utf8")).toBe(beforeConsumer);
   });
 
+  it("reports partial references and unsafe SCSS selector renames", async () => {
+    const project = await mkTmpDir("cg-mcp-scss-selector-");
+    await fs.writeFile(path.join(project, "view.scss"), ".card { color: red }\n$color: red;\n");
+    await fs.writeFile(path.join(project, "view.html"), '<div class="card"></div>\n');
+    const session = createAgentSession({ root: project, buildOptions: { cache: "off" } });
+    try {
+      const handlers = createCodegraphMcpHandlers({ root: project, session, readOnly: true });
+      const { symbols } = await workspaceSymbolsWithSession(session, { root: project, query: "card" });
+      const selector = symbols.find(({ name }) => name === "card");
+      if (!selector) throw new Error("SCSS class was not indexed");
+      expect(await handlers.refs({ handle: selector.handle })).toMatchObject({
+        referenceCoverage: { state: "partial", reasons: ["untracked_selector_uses"] },
+      });
+      expect(await handlers.rename_preview({ handle: selector.handle, newName: "tile" })).toMatchObject({
+        safe: false,
+        edits: [{ file: "view.scss", oldText: "card", newText: "tile" }],
+        unsafeSites: [{ provenance: { reason: expect.stringContaining("HTML, templates, and scripts") } }],
+      });
+    } finally {
+      session.invalidate();
+    }
+  });
+
   it("refuses a new name that hides a test from its runner", async () => {
     const project = await mkTmpDir("cg-mcp-rename-test-name-");
     await fs.writeFile(path.join(project, "val_test.go"), "package a\n\nfunc TestVal() {}\n");

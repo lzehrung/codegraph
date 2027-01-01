@@ -871,6 +871,63 @@ async function previewScssRename(
   }
 }
 
+it("keeps CSS selectors partial and Sass-only names complete after reopening the index", async () => {
+  await withScssProject(
+    {
+      "view.scss": [
+        ".card { color: red; }",
+        "#panel { color: red; }",
+        "$tone: red;",
+        "%card { color: $tone; }",
+        "@mixin paint { color: $tone; }",
+        "@function size() { @return 1px; }",
+        "aside { @extend .card; @extend %card; @include paint; width: size(); }",
+      ].join("\n"),
+    },
+    async (project) => {
+      const { root } = project;
+      const file = "view.scss";
+      const verify = async (index: ProjectIndex) => {
+        const snapshot = await snapshotOf(root, index);
+        for (const [needle, offset, name, newName, partial, lines] of [
+          [".card", 1, "card", "tile", true, [1]],
+          ["#panel", 1, "panel", "banner", true, [2]],
+          ["$tone", 0, "$tone", "$shade", false, [3, 4, 5]],
+          ["%card", 1, "card", "tile", false, [4, 7]],
+          ["@mixin paint", 7, "paint", "brush", false, [5, 7]],
+          ["@function size", 10, "size", "widthValue", false, [6, 7]],
+        ] as const) {
+          const position = project.position(file, needle, 0, offset);
+          const refs = await findReferences(index, position);
+          if (refs.status !== "ok") throw new Error(refs.reason);
+          expect(refs.definition.localName).toBe(name);
+          expect(refs.references.map(({ range }) => range.start.line)).toEqual(lines);
+          expect(refs.referenceCoverage).toEqual(
+            partial
+              ? { scope: "indexed_candidates", state: "partial", reasons: ["untracked_selector_uses"] }
+              : { scope: "indexed_candidates", state: "complete" },
+          );
+          const handle = `${file}:${position.line}:${position.column}`;
+          const preview = await previewRenameInSnapshot(snapshot, { root, handle, newName });
+          expect(preview.safe, needle).toBe(!partial);
+          expect(preview.edits.map(({ range }) => range.start.line)).toEqual(lines);
+        }
+      };
+
+      await verify(project.index);
+      await buildProjectIndex(root, { cache: "disk", logLevel: "silent" });
+      await fsp.writeFile(path.join(root, "page.html"), '<div id="panel" class="card"></div>\n');
+      closeDiskCacheDatabase(root);
+      clearMemoryCache();
+      try {
+        await verify(await buildProjectIndexIncremental(root, { cache: "disk", logLevel: "silent" }));
+      } finally {
+        closeDiskCacheDatabase(root);
+      }
+    },
+  );
+});
+
 describe("SCSS module navigation: lexing, scopes, forwards, imports, and coverage", () => {
   const native = isNativeTreeSitterAvailable();
 
