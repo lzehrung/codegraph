@@ -1062,6 +1062,7 @@ On the Zig Language Server (ZLS) project, indexing was three times as fast and b
 
 - `findReferences` always reports SCSS classes (`.card`) and IDs (`#panel`) as `partial` (`untracked_selector_uses`). `previewRename` is unsafe even in a stylesheet-only project: check HTML, templates, scripts, and CSS Modules composition rules by hand. Sass placeholders (`%card`), variables, mixins, and functions do not have this restriction.
 - References are `partial` for an unreadable file, an unresolved `@use`/`@forward`/`@import` URL, a Vue or Svelte style block that may load the module, or a name declared twice.
+- In the SCSS trial, an invalid property outside a rule or a forwarded built-in module with unknown members can keep references partial and block a rename.
 - When the SCSS grammar cannot parse a named argument, a recovered label does not count as a local read. If recovery cannot prove a local read or misses a read Sass syntax records, `findReferences` is `partial` and `previewRename` is unsafe. Sass module member references still come from Sass syntax.
 - Interpolated placeholders and `@extend` names (`%btn#{$suffix}`) are not static references: `partial` coverage, unsafe rename.
 - Dynamic lookups (`meta.load-css`, `get-function`, `call`, `function-exists`, `variable-exists`, bare or via `sass:meta`) make references `partial` and rename unsafe; an earlier user function of that name owns the call.

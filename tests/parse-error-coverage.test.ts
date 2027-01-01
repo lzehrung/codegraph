@@ -14,7 +14,7 @@ import {
   __setNativeTreeSitterBindingForTests,
 } from "../src/native/tree-sitter-native.js";
 import { loadBinding } from "../src/native/runtime.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine, byStylesheetEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { createStubNativeSyntaxTree } from "./helpers/native.js";
 import * as filePrep from "../src/languages/file-prep.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
@@ -241,15 +241,39 @@ describe("parse-error reference coverage", () => {
     expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
   });
 
-  it("keeps the SCSS parse-error exemption", async () => {
+  it("keeps the proven SCSS use beside an invalid quoted mixin name", async () => {
     const language = languages[3];
-    const { result, parseErrorRanges, consumerFile } = await findCoverage(language, language.errorReference);
+    const { result, parseErrorRanges, consumerFile, definitionFile } = await findCoverage(
+      language,
+      language.errorReference,
+    );
 
     expect(parseErrorRanges.length).toBeGreaterThan(0);
     expect(result.status).toBe("ok");
     if (result.status !== "ok") return;
-    expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
-    expect(result.references.some((reference) => reference.file === consumerFile)).toBe(true);
+    expect(result.referenceCoverage).toEqual(
+      byStylesheetEngine(
+        "a Sass parser error at a mixin name",
+        { scope: "indexed_candidates", state: "complete" },
+        {
+          scope: "indexed_candidates",
+          state: "partial",
+          reasons: ["parse_error"],
+          affectedFiles: [consumerFile],
+          unaccountedOccurrence: {
+            file: consumerFile,
+            range: {
+              start: { line: 2, column: 18, index: 41 },
+              end: { line: 2, column: 22, index: 45 },
+            },
+          },
+        },
+      ),
+    );
+    expect(result.references.map(({ file, range }) => [file, range.start.line])).toEqual([
+      [consumerFile, 3],
+      [definitionFile, 1],
+    ]);
   });
 
   it("marks SQL coverage parser-degraded when native parse-error projection is unavailable, including warm cache", async () => {

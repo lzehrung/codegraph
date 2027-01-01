@@ -2,6 +2,7 @@
 import { resolveSpecifierEdges } from "../graph-edge-collector.js";
 import type { GraphBuildOptions } from "../graphs/types.js";
 import { collectModuleSpecifiersFromSource } from "../graphs/specifiers.js";
+import { specifierExtractionPolicyFor } from "../graphs/specifiers/language-specifiers.js";
 import { BARE, KEY, MEMBER, SET, templateUses } from "../indexer/text-uses.js";
 import type { BuildOptions } from "../indexer/types.js";
 import { supportById } from "../languages.js";
@@ -46,6 +47,10 @@ export function scriptOf(
   const framework = sfcFrameworkForLanguage(language);
   if (!framework) {
     const found = guess(language, source);
+    // The language reader resolves modules, not assets such as url(...) or @value.
+    const policy = specifierExtractionPolicyFor(language).collect;
+    if (policy?.resolutionKind === "stylesheet")
+      policy.appendSpecifiers?.(supportById(language)!, source, { file }, found);
     if (!found.length) return undefined;
     const leads: Leads = { script: language, specifiers: [[language, found]], isDegraded: false };
     return { language, text: source, names: [], places: new Uint32Array(2), note: JSON.stringify(leads) };
@@ -137,7 +142,10 @@ export async function addBlocks(
   const written = new Set(edges.map(({ raw }) => raw));
   const sources = specifiers.flatMap(([language, found]) => {
     const block = { support: supportById(language)!, targetPolicy: specifierTargetPolicyFor(language) };
-    const added = found.filter((entry) => !isGuess(entry) || !written.has(entry.spec));
+    const added = found.filter(
+      (entry) =>
+        entry.resolutionKind === "document" || !written.has(entry.spec) || (language !== script && !isGuess(entry)),
+    );
     return added.map((entry) => ({ entry, ...block }));
   });
   const read = resolveSpecifierEdges(

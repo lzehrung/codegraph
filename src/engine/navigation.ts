@@ -17,6 +17,8 @@ import {
 import { readQuerySourceForIndexSync } from "../indexer/parsed-cache.js";
 import { findUnreadScriptUse, unreadScriptCoverage } from "../indexer/unread-script.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
+import { unreadStyles } from "../languages/scss/hosts.js";
+import { SCSS_LANGUAGE_ID } from "../languages/scss/syntax.js";
 import type { Range } from "../types.js";
 import { fileIdentityKey } from "../util/paths.js";
 import type { EngineDefinition, EngineReferences } from "./contracts.js";
@@ -76,12 +78,13 @@ const OPEN_REASONS: readonly string[] = [
 const LINKED = 3;
 
 /** The kinds of a doubt below 32; from 32 on it is an open use with a reason. */
-const DOUBT_REASONS: readonly ReferenceCoverageReason[] = [
-  "parser_degraded",
-  "parse_error",
-  "unresolved_import",
-  "strategy_unavailable",
-];
+const DOUBT_REASONS: Readonly<Record<number, ReferenceCoverageReason>> = {
+  0: "parser_degraded",
+  1: "parse_error",
+  2: "unresolved_import",
+  3: "strategy_unavailable",
+  26: "untracked_selector_uses",
+};
 
 /** Something that can depend on the name of a declaration without being a use of it. */
 export type RenameObstacle = {
@@ -145,7 +148,7 @@ const OBSTACLES: Readonly<Record<number, Omit<RenameObstacle, "file" | "range">>
   },
   24: { reason: "dynamic_access", message: "The program reads this name here while it runs." },
   25: { reason: "unsupported_syntax", message: "Renaming a block label is not supported." },
-  26: { reason: "unaccounted_occurrence", message: "A statement that Codegraph cannot read has this name." },
+  27: { reason: "unaccounted_occurrence", message: "A statement that Codegraph cannot read has this name." },
 };
 
 /** By the kind of a doubt: why the new name itself does not fit. */
@@ -451,6 +454,14 @@ function completeCoverage(
   const canHide = !definition.isMember && ![SymbolKind.Module, SymbolKind.TypeAlias].includes(definition.kind);
   const isHidden = canHide && !!exports.length && !isExported;
   const isParameter = owned.view.declarationsOf(file).is(decl, FLAG.parameter);
+  if (
+    !isParameter &&
+    !definition.functionScoped &&
+    supportForFileWithoutHeaderSample(definition.file, index.languageExtensions)?.id === SCSS_LANGUAGE_ID
+  ) {
+    const styles = unreadStyles(index, owned.view, definition.file);
+    if (styles) return styles;
+  }
   const unread = findUnreadScriptUse(index, definition, { isRename: mode === "rename", isHidden, isParameter });
   return unread ? unreadScriptCoverage(unread) : { scope: "indexed_candidates", state: "complete" };
 }
@@ -467,7 +478,8 @@ function readCoverage(
     const { file } = view.files.get(doubts[at + 1]!)!.module;
     const kind = doubts[at]!;
     reasons.add(DOUBT_REASONS[kind] ?? "unaccounted_occurrence");
-    affected.set(fileIdentityKey(file), file);
+    // A selector may be used in markup we cannot see. The sheet itself is not a missing reader.
+    if (DOUBT_REASONS[kind] !== "untracked_selector_uses") affected.set(fileIdentityKey(file), file);
     const range = readRange(doubts, at + 2);
     // A declaration that may belong to this one is no occurrence to look at. Every other doubt is about one.
     // Nobody shows a place in a file that can hold secrets.
