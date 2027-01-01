@@ -3,6 +3,7 @@
 mod files;
 mod methods;
 mod names;
+mod values;
 
 use super::support::{ask, Fixture};
 

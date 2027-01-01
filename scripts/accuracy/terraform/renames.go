@@ -129,10 +129,14 @@ func difference(old, now []string, restore func(string) string) string {
 	return ""
 }
 
+// Of all resources without a provider, Terraform names one with its provider, and another one each time. So only the kind
+// of the error says something.
+var byChance = regexp.MustCompile(`(?s)^(Provider configuration not present: ).*`)
+
 func (w *world) problems() []string {
 	out := []string{}
 	for _, p := range w.diags {
-		out = append(out, p.file+" "+p.text)
+		out = append(out, p.file+" "+byChance.ReplaceAllString(p.text, "$1"))
 	}
 	return out
 }

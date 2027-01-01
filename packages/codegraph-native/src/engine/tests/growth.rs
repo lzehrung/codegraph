@@ -35,7 +35,49 @@ fn file(path: &str, text: impl Into<String>) -> (String, String) {
     (path.into(), text.into())
 }
 
-const SHAPES: [Shape; 38] = [
+const SHAPES: [Shape; 50] = [
+    Shape {
+        name: "Terraform: each module with a file of values",
+        edited: "m1/main.tf",
+        files: |n| {
+            let module = |at| (format!("m{at}/main.tf"), "variable \"size\" {}\nlocals {\n  own = var.size\n}\n".into());
+            let values = |at| (format!("m{at}/a.tfvars"), format!("size = {at}\ngone = {at}\n"));
+            each(n, module).chain(each(n, values)).collect()
+        },
+        faster: &[],
+    },
+    Shape {
+        name: "Terraform: calls of one module as a whole value",
+        edited: "m1/main.tf",
+        files: |n| {
+            let text = "module \"box\" {\n  source = \"../box\"\n}\noutput \"all\" {\n  value = [module.box, module.box.size]\n}\n";
+            let calls = each(n, |at| (format!("m{at}/main.tf"), text.into()));
+            calls.chain([file("box/main.tf", "output \"size\" {\n  value = 1\n}\n")]).collect()
+        },
+        faster: &[],
+    },
+    Shape {
+        name: "Terraform: modules in a row",
+        edited: "m1/main.tf",
+        files: |n| {
+            let text = |at: usize| {
+                let call = format!("module \"next\" {{\n  source = \"../m{}\"\n  size = var.size\n}}\n", at + 1);
+                let own = format!("locals {{\n  l{at} = module.next.size\n}}\n");
+                format!("variable \"size\" {{}}\noutput \"size\" {{\n  value = local.l{at}\n}}\n{call}{own}")
+            };
+            each(n, |at| (format!("m{at}/main.tf"), text(at))).collect()
+        },
+        faster: &[],
+    },
+    Shape {
+        name: "Terraform: one folder with many files",
+        edited: "f1.tf",
+        files: |n| {
+            let text = |at| format!("variable \"v{at}\" {{}}\nlocals {{\n  l{at} = [var.v{}, var.v0, var.gone]\n}}\n", (at + 1) % n);
+            each(n, |at| (format!("f{at}.tf"), text(at))).collect()
+        },
+        faster: &[],
+    },
     Shape {
         name: "Ruby: classes below each other",
         edited: "a1.rb",
@@ -80,6 +122,27 @@ const SHAPES: [Shape; 38] = [
         files: |n| {
             let base = "class Base\n  def go = [run, stop, @kept]\n  def stop = 1\nend\n";
             let below = |at| format!("class A{at} < Base\n  def run = stop\n  def mine = run\nend\n");
+            each(n, |at| (format!("a{at}.rb"), below(at))).chain([file("base.rb", base)]).collect()
+        },
+        faster: &[],
+    },
+    Shape {
+        name: "Ruby: values that come from each other",
+        edited: "a.rb",
+        files: |n| {
+            let methods = many(n, |at| format!("  def m{}(x) = @v{at} = x ? m{at}(x) : @v{}\n", at + 1, at / 2));
+            let variables = many(n, |at| format!("v{} = v{at}.twin || Row.new\n", at + 1));
+            let calls = many(n, |at| format!("v{at}.m{at}(v{at}).m0\n"));
+            vec![file("a.rb", format!("class Row\n  def twin = self\n  def m0(x) = Row.new\n{methods}end\nv0 = Row.new\n{variables}{calls}"))]
+        },
+        faster: &[],
+    },
+    Shape {
+        name: "Ruby: a variable that every class below writes",
+        edited: "base.rb",
+        files: |n| {
+            let base = "class Base\n  def go = @row.go\n  def self.make = new\nend\n";
+            let below = |at| format!("class A{at} < Base\n  def initialize = @row = A{at}.make\n  def run = @row.run\nend\n");
             each(n, |at| (format!("a{at}.rb"), below(at))).chain([file("base.rb", base)]).collect()
         },
         faster: &[],
@@ -444,6 +507,70 @@ const SHAPES: [Shape; 38] = [
         faster: &[],
     },
     Shape {
+        name: "C: files that include one header",
+        edited: "kit.h",
+        files: |n| {
+            let user = |at| (format!("u{at}.c"), format!("#include \"kit.h\"\nint f{at}(void) {{ return size({at}) + SIZE; }}\n"));
+            each(n, user).chain([file("kit.h", "int size(int by);\n#define SIZE 3\n")]).collect()
+        },
+        faster: &[],
+    },
+    Shape {
+        name: "C++: a chain of headers",
+        edited: "h0.h",
+        files: |n| {
+            let text = |at: usize| format!("#include \"h{}.h\"\nnamespace kit {{ int k{at}(); }}\nint u{at} = kit::k0();\n", at - 1);
+            let first = file("h0.h", "namespace kit { int k0(); }\n");
+            each(n - 1, |at| (format!("h{}.h", at + 1), text(at + 1))).chain([first]).collect()
+        },
+        // Each file sees all before it.
+        faster: &[
+            ("resolve", Work::TableReads),
+            ("resolve", Work::RowsSeen),
+            ("resolve", Work::ClausesSeen),
+        ],
+    },
+    Shape {
+        name: "C++: parts of one namespace",
+        edited: "h1.hpp",
+        files: |n| {
+            let part = |at| (format!("h{at}.hpp"), format!("namespace kit {{ int k{at}(int by); }}\n"));
+            let includes = many(n, |at| format!("#include \"h{at}.hpp\"\n"));
+            let calls = many(n, |at| format!("int u{at} = kit::k{at}({at});\n"));
+            each(n, part).chain([file("main.cpp", includes + &calls)]).collect()
+        },
+        faster: &[],
+    },
+    Shape {
+        name: "C++: one large file",
+        edited: "a.cpp",
+        files: |n| {
+            let calls = many(n, |at| format!("KIT_API int f{at}(int by) KIT_END {{ return f{}(by); }}\n", at * 7 % n));
+            vec![file("a.cpp", format!("#define KIT_API\n#define KIT_END\n{calls}"))]
+        },
+        faster: &[],
+    },
+    Shape {
+        name: "C++: classes in a row",
+        edited: "a.hpp",
+        files: |n| {
+            let link = |at, next| format!("struct T{at} : T{next} {{ void m{at}() {{ this->m{next}(); }} }};\n");
+            let links = many(n, |at| link(n - at - 1, n - at));
+            vec![file("a.hpp", format!("struct T{n} {{ void m{n}() {{}} }};\n{links}"))]
+        },
+        faster: &[],
+    },
+    Shape {
+        name: "C++: functions of one name",
+        edited: "a.cpp",
+        files: |n| {
+            let each = many(n, |at| format!("struct T{at} {{}};\nint size(T{at} by) {{ return size(by); }}\n"));
+            vec![file("a.cpp", each)]
+        },
+        // Each use looks at every function.
+        faster: &[("resolve", Work::RowsSeen), ("resolve again", Work::RowsSeen)],
+    },
+    Shape {
         name: "TypeScript: uses of one local name",
         edited: "a.ts",
         files: |n| {
@@ -464,6 +591,7 @@ fn measure(files: &Files, edited: &str) -> Vec<Counts> {
     let word = match edited.rsplit_once('.').map(|(_, ext)| ext) {
         Some("go") => "func",
         Some("kt") => "fun",
+        Some("h" | "hpp" | "cpp") => "void",
         _ => "export function",
     };
     let resolve = |project: &Fixture| {

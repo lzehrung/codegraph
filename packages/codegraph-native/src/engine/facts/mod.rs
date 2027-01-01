@@ -23,6 +23,7 @@ pub(crate) mod rust;
 mod shape;
 mod spelling;
 mod stored;
+pub(crate) mod terraform;
 mod tokens;
 
 use std::collections::HashMap;
@@ -37,7 +38,7 @@ pub(crate) use builder::{first_part, parts, Builder, EXPORTS_PATH, GLOBAL_PATH, 
 pub(crate) use flags::{Flags, Properties};
 pub(crate) use language::{Family, Language, JSON_GRAMMAR, LANGUAGES};
 pub(crate) use lexical::{bound_around, has_parts};
-pub(crate) use lower::{in_other_build, lower, words_of, Beside, LowerError, Script};
+pub(crate) use lower::{in_other_build, lower, words_of, Beside, LowerError, Mended, Script};
 pub(crate) use shape::{Bound, ImportShape, NameShape, Print, GENERIC};
 use stored::Later;
 pub(crate) use stored::{AtRest, Bytes, Stored};
@@ -500,7 +501,7 @@ pub(crate) enum Usage {
     Type,
     /// Before the dot in a written type.
     Qualifier,
-    /// Named in an import or export clause, which takes everything that has the name.
+    /// Named in an import or export clause, which takes everything that has the name, or as a whole, with everything in it.
     Either,
     /// The name of an element that refers to a value, not a built-in tag.
     ElementName,

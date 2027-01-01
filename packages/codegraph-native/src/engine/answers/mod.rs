@@ -17,6 +17,7 @@ mod new_names;
 pub(crate) mod python;
 mod references;
 mod renames;
+pub(crate) mod terraform;
 mod things;
 
 use super::facts::{

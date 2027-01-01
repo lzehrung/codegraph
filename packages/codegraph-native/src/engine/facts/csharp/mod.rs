@@ -173,6 +173,14 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
 /// Nothing outside the syntax says where the names of a text belong.
 pub(crate) fn skim(_: &str, _: &mut Builder) {}
 
+/// The name of a generic type with another text says as well how many types it is given.
+pub(crate) fn known_as(facts: &FileFacts, id: DeclId, text: &str) -> Option<String> {
+    let own = facts.decls[id].name;
+    let is_longer = facts.name(own) != Name::new(facts.text(own));
+    let count = if is_longer { facts.type_parameters(id) } else { 0 };
+    (count > 0).then(|| format!("{text}`{count}"))
+}
+
 /// The names of the members that stand in the body of a type.
 fn written_members<'t, 's>(ty: Node<'t>, source: &'s str) -> impl Iterator<Item = &'s str> + use<'t, 's> {
     let members = ty.child_by_field_name("body").into_iter().flat_map(parts);

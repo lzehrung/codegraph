@@ -59,12 +59,25 @@ static bool has(SymbolRoleSet roles, SymbolRole role) { return roles & static_ca
 static std::string entity(const SourceManager &sm, const NamedDecl *d) {
   if (!d) return "";
   d = cast<NamedDecl>(d->getCanonicalDecl());
-  const auto p = place(sm, d->getLocation());
+  auto p = place(sm, d->getLocation());
+  const bool byMacro = !p && place(sm, sm.getExpansionLoc(d->getLocation()));
+  // The project can declare once more what a system header or a macro has declared: `struct Box;`. Another part of a
+  // namespace is not a place for the first one.
+  if (!p && !isa<NamespaceDecl>(d)) {
+    for (const auto *again : d->redecls()) {
+      const auto *named = dyn_cast<NamedDecl>(again);
+      if (!named || !place(sm, named->getLocation())) continue;
+      d = named;
+      p = place(sm, d->getLocation());
+      break;
+    }
+  }
+  const std::string nowhere = byMacro ? "macro:" : "outside:";
   if (!p || (d->isExternallyVisible() &&
       (d->getASTContext().getLangOpts().CPlusPlus || isa<FunctionDecl, VarDecl>(d)))) {
     llvm::SmallString<128> usr;
     if (!generateUSRForDecl(d, usr)) {
-      if (!p) return "outside:" + usr.str().str();
+      if (!p) return nowhere + usr.str().str();
       // Two separately built executables can each define the same external
       // name. Keep Clang's own canonical place until the project can join them.
       if (isa<FunctionDecl, VarDecl, FunctionTemplateDecl, VarTemplateDecl>(d))
@@ -72,7 +85,7 @@ static std::string entity(const SourceManager &sm, const NamedDecl *d) {
       return usr.str().str();
     }
   }
-  return p ? p.id() : "outside:";
+  return p ? p.id() : nowhere;
 }
 
 static const char *kind(const NamedDecl *d, SymbolRoleSet roles) {
@@ -105,6 +118,13 @@ public:
     if (!p) return true;
     const bool definition = has(roles, SymbolRole::Declaration) || has(roles, SymbolRole::Definition);
     if (has(roles, SymbolRole::Implicit) || (definition && d->isImplicit())) return true;
+    // Nobody writes the name of a constructor in front of a value that is turned into another one on its way. For
+    // `kit::Row(1)` Clang reports it at `kit`.
+    if (const auto *made = dyn_cast_or_null<CXXConstructExpr>(node.OrigE)) {
+      if (made->getNumArgs() && made->getArg(0)->getBeginLoc() == made->getBeginLoc()) return true;
+      const auto next = Lexer::findNextToken(written(sm, loc), sm, ctx->getLangOpts());
+      if (next && next->is(tok::coloncolon)) return true;
+    }
     const auto *value = dyn_cast<ValueDecl>(d);
     if (d->isInvalidDecl() || (node.OrigD && node.OrigD->isInvalidDecl()) ||
         (node.OrigE && (node.OrigE->containsErrors() || badType(node.OrigE->getType()))) ||
@@ -193,6 +213,20 @@ public:
     }
     return true;
   }
+  // `Row(1, 2)` names the class, or another name of it, as much as the constructor.
+  bool names(const TypeSourceInfo *written) {
+    TypeLoc loc = written->getTypeLoc().getUnqualifiedLoc();
+    if (const auto elaborated = loc.getAs<ElaboratedTypeLoc>()) loc = elaborated.getNamedTypeLoc();
+    const NamedDecl *named = written->getType()->getAsCXXRecordDecl();
+    if (const auto *special = dyn_cast_or_null<ClassTemplateSpecializationDecl>(named)) named = special->getSpecializedTemplate();
+    if (const auto alias = loc.getAs<TypedefTypeLoc>()) named = alias.getTypedefNameDecl();
+    const auto at = place(sm, loc.getBeginLoc());
+    if (at && named) emit({"U", at.file, at.offset, entity(sm, named), "type"});
+    return true;
+  }
+  bool VisitCXXTemporaryObjectExpr(CXXTemporaryObjectExpr *made) { return names(made->getTypeSourceInfo()); }
+  bool VisitCXXFunctionalCastExpr(CXXFunctionalCastExpr *made) { return names(made->getTypeInfoAsWritten()); }
+  bool VisitCXXNewExpr(CXXNewExpr *made) { return names(made->getAllocatedTypeSourceInfo()); }
   bool VisitLabelStmt(LabelStmt *labelStmt) {
     label(labelStmt->getIdentLoc(), labelStmt->getDecl(), "D");
     return true;

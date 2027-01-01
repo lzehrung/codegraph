@@ -57,6 +57,8 @@ import { newNameConflicts } from "./rename-new-name.js";
 import {
   isTerraformFile,
   isTerraformReservedRename,
+  terraformAddressChange,
+  terraformDeclarationForDefinition,
   terraformRenameCollisions,
   terraformScopedDataCaptures,
 } from "../languages/terraform/resolution.js";
@@ -116,7 +118,14 @@ export type RenameUnsafeSite = {
 export type RenameConflict = {
   file: string;
   location?: SemanticLocation;
-  reason: "name_collision" | "shadowing" | "duplicate_export" | "invalid_identifier" | "case_only_filesystem_risk";
+  reason:
+    | "name_collision"
+    | "shadowing"
+    | "duplicate_export"
+    | "invalid_identifier"
+    | "case_only_filesystem_risk"
+    /** Terraform deletes the resource and creates it again, unless a `moved` block names both addresses. */
+    | "recreates_resource";
   existingHandle?: string;
   message: string;
 };
@@ -971,6 +980,61 @@ function isPlainName(support: LanguageSupport | undefined, def: SymbolDef, token
 }
 
 /**
+ * The values files beside the module of an input variable that the index does not have, or has as another language.
+ * Nobody opens them: they can hold secrets.
+ */
+async function unreadTerraformValues(index: ProjectIndex, target: SymbolDef): Promise<string[]> {
+  const declaration = await terraformDeclarationForDefinition(index, target);
+  if (declaration?.kind !== "variable") return [];
+  const directory = path.dirname(target.file);
+  const isRead = (file: string): boolean =>
+    index.byFile.has(fileIdentityKey(file)) &&
+    !!supportForFileWithoutHeaderSample(file, index.languageExtensions)?.isTextHidden;
+  return (await fs.readdir(directory, { withFileTypes: true }))
+    .filter((entry) => !entry.isDirectory() && supportForFileWithoutHeaderSample(entry.name)?.isTextHidden)
+    .map((entry) => path.join(directory, entry.name))
+    .filter((file) => !isRead(file));
+}
+
+/** What a rename does beyond the files of the index: values that nobody has read, and what Terraform has created. */
+async function addTerraformEffects(
+  snapshot: AgentProjectSnapshot,
+  target: SymbolDef,
+  newName: string,
+  conflicts: RenameConflict[],
+  unsafeSites: RenameUnsafeSite[],
+  provenance: SemanticProvenance,
+): Promise<void> {
+  const unread = await unreadTerraformValues(snapshot.index, target);
+  if (unread.length) {
+    unsafeSites.push({
+      location: { file: normalizeAgentFilePath(snapshot.root, target.file), range: target.range },
+      text: target.localName,
+      reason: "unresolved_reference",
+      provenance: {
+        ...provenance,
+        confidence: "low",
+        reason:
+          "A values file beside the module is not in the index, for example because Git ignores it. It can set the variable.",
+      },
+      uncheckedFiles: unread.map((file) => normalizeAgentFilePath(snapshot.root, file)),
+    });
+  }
+  const change = await terraformAddressChange(snapshot.index, target, newName);
+  if (change) {
+    const { kind, from, to } = change;
+    const file = normalizeAgentFilePath(snapshot.root, target.file);
+    const what = kind === "module" ? `every resource in ${from}` : from;
+    conflicts.push({
+      file,
+      location: { file, range: target.range },
+      reason: "recreates_resource",
+      message: `Terraform deletes ${what} and creates it again as ${to}, unless you add a "moved" block with from = ${from} and to = ${to}.`,
+    });
+  }
+}
+
+/**
  * Terraform keeps one namespace per declaration kind (and per type for resources and data
  * sources) across the module directory, so the generic same-file and export checks do not apply.
  */
@@ -1084,9 +1148,11 @@ async function addScopeConflicts(
   // Scope checks parse indexed source. A failed verified load already reports
   // an unsafe site and must not be followed by parsing the replaced text.
   if ((await loadSource(target.file)) === null) return;
+  const isTerraform = isTerraformFile(snapshot.index, target.file);
+  if (isTerraform) await addTerraformEffects(snapshot, target, newName, conflicts, unsafeSites, provenance);
   // The Rust engine has looked at the new name where it found the uses.
   if (engineFileOf(snapshot.index, target.file)) return;
-  if (isTerraformFile(snapshot.index, target.file)) {
+  if (isTerraform) {
     await addTerraformConflicts(snapshot, target, newName, references, conflicts);
     return;
   }

@@ -7,6 +7,8 @@
 mod calls;
 mod collections;
 pub(crate) mod cpp;
+mod cpp_calls;
+mod cpp_library;
 pub(crate) mod csharp;
 mod csharp_members;
 mod csharp_platform;
@@ -30,8 +32,10 @@ pub(crate) mod python_members;
 pub(crate) mod python_modules;
 pub(crate) mod python_names;
 pub(crate) mod ruby;
+mod ruby_values;
 pub(crate) mod rust;
 mod search;
+pub(crate) mod terraform;
 /// It reads what only the resolver sees, like the rules of a language.
 #[cfg(test)]
 #[path = "../tests/trial_rules.rs"]
@@ -683,7 +687,7 @@ impl<'g> Resolver<'g> {
     fn look_up(&self, id: UseId) -> Resolution {
         let (each, name) = (&self.facts.uses[id], self.name_of(id));
         match each.place {
-            Place::Declaration(decl) => self.declared(decl),
+            Place::Declaration(decl) => self.picked(id, self.declared(decl)),
             Place::Excluded(_) => Resolution::NotAReference,
             Place::Unplaced if self.reader.is_trusting => self.despite_words(id, name),
             Place::Hint(None) if self.reader.is_trusting => self.bare(id, name),

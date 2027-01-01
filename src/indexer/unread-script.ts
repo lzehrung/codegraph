@@ -1,3 +1,4 @@
+import { isEngineModule } from "../engine/modules.js";
 import { fileIdentityKey } from "../util/paths.js";
 import { bloomFilterMayContainName } from "../util/bloom-filter.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
@@ -24,17 +25,24 @@ export function reachesDefinition(
   };
 }
 
+type UnreadScriptOptions = {
+  isRename?: boolean;
+  isHidden?: boolean;
+  isParameter?: boolean;
+  canReach?: (entry: Pick<ReferenceModuleEntry, "file" | "key" | "module">) => boolean;
+};
+
 /**
- * A file that can use `definition` in script that no parser reads (`LanguageDefinition.unreadScriptFamily`): it spells
+ * The files that can use `definition` in script that no parser reads (`LanguageDefinition.unreadScriptFamily`): each spells
  * a name of it, and its imports reach the declaration. No list of references to the definition is complete then.
  * Markup names what C# declares without any import, and the parameters that it calls something with. `isHidden` says that
- * the module of the definition does not export it.
+ * the module of the definition does not export it, and `canReach` replaces the imports in a language that has none.
  */
-export function findUnreadScriptUse(
+export function* unreadScriptUses(
   index: ProjectIndex,
   definition: SymbolDef,
-  { isRename = false, isHidden = false, isParameter = false } = {},
-): FileId | undefined {
+  { isRename = false, isHidden = false, isParameter = false, canReach }: UnreadScriptOptions = {},
+): Generator<FileId, undefined> {
   const language = supportForFileWithoutHeaderSample(definition.file, index.languageExtensions)?.id;
   const family = language && dependencyFamilyOfLanguage(language);
   if (!family) return undefined;
@@ -43,7 +51,7 @@ export function findUnreadScriptUse(
   if (isShared ? definition.functionScoped && !isParameter : isHidden) return undefined;
   const scripts = referenceModuleTable(index).unreadScripts.get(family);
   if (!scripts) return undefined;
-  const reaches = isShared ? () => true : reachesDefinition(index, definition);
+  const reaches = canReach ?? (isShared ? () => true : reachesDefinition(index, definition));
   // A clause can give it another name on the way, which a rename leaves alone. The loop also reaches what it adds.
   const names = new Set([definition.localName]);
   const modules = isRename ? [] : reverseReachableModules(index, [definition.file]).modules;
@@ -56,12 +64,18 @@ export function findUnreadScriptUse(
   // The address of a module need not spell its name, and neither does the import of a default.
   const isUnspelled = definition.kind === SymbolKind.Module || names.has("default");
   for (const entry of scripts) {
-    const { file, key, support } = entry;
-    if (!support) continue;
+    const { file, key, module, support } = entry;
+    // The engine has a doubt of its own about a text that nobody can parse. Without a text it knows nothing of the file.
+    if (!support || (isEngineModule(module) && module.nativeOutcome)) continue;
     const mayUse = isUnspelled || bloomFilterMayContainName(index.bloomFilters?.get(key), support, names);
-    if (mayUse && reaches(entry)) return file;
+    if (mayUse && reaches(entry)) yield file;
   }
   return undefined;
+}
+
+/** The first of `unreadScriptUses`. */
+export function findUnreadScriptUse(...args: Parameters<typeof unreadScriptUses>): FileId | undefined {
+  return unreadScriptUses(...args).next().value;
 }
 
 export function unreadScriptCoverage(file: FileId): ReferenceCoverage {

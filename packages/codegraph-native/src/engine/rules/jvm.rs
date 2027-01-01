@@ -5,7 +5,7 @@ use crate::engine::facts::{
     jvm::{self, kotlin},
     Kind, Meaning, Roles,
 };
-use crate::engine::resolve::{Reason, Resolution};
+use crate::engine::resolve::{Reason, Resolution, Ty};
 use crate::engine::tables::Passes;
 
 pub(super) const RULES: Rules = Rules {
@@ -25,6 +25,7 @@ pub(super) const RULES: Rules = Rules {
     symbols: None,
     quoted: |_, _| None,
     documented: Some(jvm::names_in_comment),
+    known_as: None,
     normal: Some(jvm::normal),
     type_names: Some(Meaning::TYPE),
     applies_types: true,
@@ -42,6 +43,7 @@ pub(super) const RULES: Rules = Rules {
     constructor: None,
     telling_decls: usize::MAX,
     import_target: |resolver, id, from| resolver.jvm_import(id, from),
+    loaded: |_, _, _| Ty::Unknown,
     imported: |resolver, at, id, usage| {
         if resolver.reads_kotlin(at.file()) {
             resolver.kotlin_imported(at, id, usage)
@@ -77,6 +79,7 @@ pub(super) const RULES: Rules = Rules {
     overloads: Some(super::OverloadOwner::StaticImports),
     files_behind: |_, _, _| Vec::new(),
     held: None,
+    taken_whole: None,
     global_objects: None,
     given_names: |_| &[],
     roles: |node, around, source| {

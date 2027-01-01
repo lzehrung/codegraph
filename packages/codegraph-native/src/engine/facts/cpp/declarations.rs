@@ -1,0 +1,443 @@
+//! Declarations, and the statements that hold them.
+
+use super::declarators::{Form, Front};
+use super::*;
+
+impl Cpp<'_, '_> {
+    /// Reads a node that declares something. False for any other one.
+    pub(super) fn declaration(&mut self, node: Node) -> bool {
+        match node.kind() {
+            kind @ ("declaration" | "field_declaration") => match body_apart(node, self.b.source) {
+                Some(body) => self.function(node, Some(body)),
+                None if kind == "declaration" && self.is_inside_code() && self.is_bare_call(node) => {}
+                None => self.names(node, Form::Variable),
+            },
+            "type_definition" => self.names(node, Form::Alias),
+            "function_definition" if self.class_apart(node).is_some() => {}
+            "function_definition" => self.function(node, None),
+            "class_specifier" | "struct_specifier" | "union_specifier" => drop(self.class(node, true)),
+            "enum_specifier" => drop(self.enumeration(node)),
+            "alias_declaration" | "namespace_alias_definition" => self.alias(node),
+            "template_declaration" => self.template(node),
+            // It makes the code of a template that stands elsewhere.
+            "template_instantiation" => {
+                for part in parts(node) {
+                    if part.kind().ends_with("_specifier") { self.ty(part) } else { self.node(part) };
+                }
+            }
+            "friend_declaration" => self.friend(node),
+            "concept_definition" => {
+                if let Some(name) = node.child_by_field_name("name") {
+                    self.b.declare_in(name, DeclKind::Variable, self.marks(), Builder::module_scope(), of_values(self.b.container()));
+                }
+                for part in parts(node).skip(1) {
+                    self.node(part);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// What the words in front of a declaration say about it.
+    fn front(&mut self, node: Node) -> Properties {
+        let mut flags = self.marks();
+        let is_member = self.owner.is_some();
+        for part in parts(node).filter(|part| matches!(part.kind(), "storage_class_specifier" | "type_qualifier")) {
+            match self.b.text(part) {
+                "const" => flags |= marks::FIXED,
+                // In a class it says that the name belongs to the class, and nothing about who sees it.
+                "static" if is_member => flags |= Properties::from(marks::BODILESS) | Flags::STATIC,
+                "static" => flags |= marks::INTERNAL,
+                "extern" => flags |= marks::BODILESS,
+                _ => {}
+            }
+        }
+        flags
+    }
+
+    /// Whether a type stands in front of what is declared. `KIT_END` alone in the line before `KIT_TEST(first) {}` is none.
+    fn is_typed(&self, node: Node) -> bool {
+        let field = |name| node.child_by_field_name(name);
+        let Some(ty) = field("type") else { return false };
+        let name = field("declarator").and_then(function_name).filter(|name| is_loud(self.b.text(*name)));
+        let is_above = |name: Node| ty.end_position().row < name.start_position().row;
+        !(is_loud(self.b.text(ty)) && name.is_some_and(is_above))
+    }
+
+    /// Reads a declaration of variables, functions without a body, or other names for a type.
+    fn names(&mut self, node: Node, form: Form) {
+        // `friend class kit::Box;` in broken text.
+        let mut first = self.b.text(node).split_whitespace();
+        if first.next() == Some("friend") && matches!(first.next(), Some("class" | "struct" | "union")) {
+            let (mut names, mut of) = (Vec::new(), None);
+            each_node(node, |part| {
+                if part.kind().ends_with("identifier") && part.child_count() == 0 && !matches!(self.b.text(part), "class" | "friend" | "struct" | "union") {
+                    names.push(part);
+                }
+            });
+            for (at, name) in names.iter().enumerate() {
+                let usage = if at + 1 == names.len() { Usage::Type } else { Usage::Qualifier };
+                of = Some(self.b.name_term(*name, of.map_or(Place::Bare, Place::Member), usage));
+            }
+            return;
+        }
+        // `int Box::*size;` as a field, which the grammar reads as the bits of a field `Box`.
+        let bits = parts(node).last().filter(|bits| bits.kind() == "bitfield_clause" && node.has_error()).and_then(first_part);
+        let bits = bits.map(|bits| bits.child_by_field_name("left").unwrap_or(bits)).filter(|bits| bits.kind() == "pointer_expression");
+        if let (Some(bits), Some(class)) = (bits, node.child_by_field_name("declarator")) {
+            let ty = node.child_by_field_name("type").map_or(Builder::unknown(), |ty| self.ty(ty));
+            self.path(class, None, Usage::Qualifier);
+            let front = Front { ty, flags: self.front(node), form, from: None, is_typed: true };
+            bits.child_by_field_name("argument").and_then(|name| self.declarator(name, front));
+            return;
+        }
+        if self.is_behind_macro(node, form) {
+            return;
+        }
+        let mut flags = self.front(node);
+        if flags.has(Flags::STATIC) || marks::bodiless(flags) {
+            flags |= Flags::VARIANT;
+        }
+        let is_alone = node.child_by_field_name("declarator").is_none();
+        let is_typed = self.is_typed(node);
+        let (mut ty, mut last) = (Builder::unknown(), None);
+        let around = std::mem::take(&mut self.entered);
+        for (field, part) in fields(node) {
+            match field {
+                "type" if part.kind().ends_with("_specifier") && has_members(part) => ty = self.class(part, is_alone),
+                "type" => ty = self.ty(part),
+                "declarator" => last = self.declarator(part, Front { ty, flags, form, from: None, is_typed }),
+                "default_value" | "value" => self.initializer(part, last),
+                _ => drop(self.node(part)),
+            }
+        }
+        self.leave_head(around);
+    }
+
+    /// Reads two forms in which the grammar takes a macro for the type: `class KIT_API Row {};`, and
+    /// `typedef KIT_PLAIN(Row) Plain;` with the name in what it could not read. False for any other one.
+    fn is_behind_macro(&mut self, node: Node, form: Form) -> bool {
+        let [ty, inner] = ["type", "declarator"].map(|field| node.child_by_field_name(field));
+        let (Some(ty), Some(inner)) = (ty, inner) else { return false };
+        let is_empty = |value: Node| value.kind() == "initializer_list" && value.named_child_count() == 0;
+        if ty.kind() == "class_specifier" && ty.child_by_field_name("body").is_none() && inner.child_by_field_name("value").is_some_and(is_empty) {
+            let [Some(name), Some(own)] = [ty.child_by_field_name("name"), inner.child_by_field_name("declarator")] else { return false };
+            let is_it = is_loud(self.b.text(name)) && !has_word(inner, "=") && own.kind().ends_with("identifier");
+            if is_it {
+                self.path(name, None, Usage::Read);
+                let around = (self.outside_of_heads(), of_values(self.b.container()));
+                let flags = self.marks() | Flags::VARIANT | self.membership();
+                self.declare_type(own, DeclKind::Class, flags, around);
+            }
+            return is_it;
+        }
+        let is_macro = is_loud(self.b.text(ty).trim_start_matches("typename").trim_start());
+        if form != Form::Alias || inner.kind() != "parenthesized_declarator" || !is_macro {
+            return false;
+        }
+        // The name is broken, or stands in the next node as if it were the type of something.
+        let broken = parts(node).last().filter(|last| last.is_error());
+        let next = node.next_named_sibling().filter(|next| broken.is_none() && next.named_child_count() == 1);
+        let Some(name) = broken.or(next).and_then(first_part).filter(|name| name.kind().ends_with("identifier")) else { return false };
+        self.done = self.done.max(next.map_or(0, |next| next.end_byte()));
+        self.path(ty, None, Usage::Call(None));
+        self.opaque(inner);
+        self.declarator(name, Front { ty: Builder::unknown(), flags: self.marks(), form, from: None, is_typed: true });
+        true
+    }
+
+    /// `iterate(rows) { }` for a macro that is written like a function. The grammar takes it for a variable of a type.
+    fn is_bare_call(&mut self, node: Node) -> bool {
+        let ty = node.child_by_field_name("type").filter(|ty| ty.kind() == "type_identifier");
+        let value = node.child_by_field_name("declarator").filter(|value| value.kind() == "init_declarator");
+        let (Some(ty), Some(value)) = (ty, value) else { return false };
+        let list = value.child_by_field_name("declarator").filter(|list| list.kind() == "parenthesized_declarator");
+        let Some(name) = list.and_then(first_part).filter(|name| name.kind() == "identifier") else { return false };
+        self.path(ty, None, Usage::Call(None));
+        self.path(name, None, Usage::Read);
+        for part in parts(value).filter(|part| Some(*part) != list) {
+            self.node(part);
+        }
+        true
+    }
+
+    /// Reads a function with a body, which can stand apart from its head.
+    fn function(&mut self, node: Node, body: Option<Node>) {
+        // `Box() : size_(0) {}` outside of any class: the parser has lost the one around it, and what follows is in there too.
+        let is_bare = part(node, "declarator").and_then(function_name).is_some_and(|name| name.kind() == "identifier");
+        let is_made = is_bare && parts(node).any(|part| part.kind() == "field_initializer_list");
+        self.state.is_chosen |= is_made && self.owner.is_none() && !self.is_inside_code();
+        let flags = self.front(node);
+        let is_typed = self.is_typed(node);
+        let ty = part(node, "type").filter(|ty| ty.kind() == "type_identifier" && is_loud(self.b.text(*ty)));
+        let given = part(node, "declarator").filter(|list| list.kind() == "parenthesized_declarator");
+        // `Box::~Box() KIT_LOCKS(&mutex) {}`: the parser passes over the head, and takes the macro for a type.
+        if let (Some(ty), Some(list)) = (ty, given) {
+            self.of_call(ty, None, Form::Body);
+            self.arguments(list);
+            part(node, "body").into_iter().for_each(|body| self.children(body));
+            self.leave_head(0);
+            return;
+        }
+        // `void lock() KIT_LOCKS(mutex) {}` in a class: the parser passes over the head, and takes the macro for it.
+        let passed = parts(node).find(|part| part.is_error() && part.named_child_count() == 1).and_then(first_part);
+        let is_loud = |head: Node| function_name(head).is_some_and(|name| is_loud(self.b.text(name)));
+        let passed = passed.filter(|head| head.kind() == "function_declarator" && part(node, "declarator").is_some_and(is_loud));
+        let around = (self.this, std::mem::take(&mut self.entered));
+        let mut ty = Builder::unknown();
+        for (field, part) in fields(node) {
+            match (field, part.kind()) {
+                ("type", _) => ty = self.ty(part),
+                ("declarator", _) if passed.is_some() => self.macro_behind(part),
+                ("declarator", _) => {
+                    self.declarator(part, Front { ty, flags, form: Form::Body, from: None, is_typed });
+                    self.end_head(body.unwrap_or(node));
+                    self.this = self.object().or(around.0);
+                }
+                _ if let Some(head) = passed.filter(|_| part.is_error()) => {
+                    self.declarator(head, Front { ty, flags, form: Form::Body, from: None, is_typed: true });
+                    self.end_head(node);
+                }
+                (_, "field_initializer_list") => self.children(part),
+                // Its names stand beside the parameters.
+                ("body", "compound_statement") => self.children(part),
+                _ => drop(self.node(part)),
+            }
+        }
+        if let Some(body) = body {
+            let mut between = node.next_named_sibling();
+            while let Some(part) = between.filter(|part| part.end_byte() <= body.start_byte()) {
+                self.node(part);
+                between = part.next_named_sibling();
+            }
+            if let Some(behind) = between.filter(|part| *part != body).and_then(|around| part(around, "declarator")) {
+                self.macro_behind(behind);
+            }
+            self.children(body);
+            self.done = body.end_byte();
+        }
+        self.this = around.0;
+        self.leave_head(around.1);
+    }
+
+    /// Reads a macro with arguments behind the head of a function, which the grammar takes for a head.
+    fn macro_behind(&mut self, node: Node) {
+        if let Some(name) = function_name(node) {
+            self.path(name, None, Usage::Call(None));
+            part(node, "parameters").into_iter().for_each(|list| self.arguments(list));
+        }
+    }
+
+    /// `class KIT_API Row { .. };` with a macro in it that ends no line: then the grammar takes it for a function.
+    fn class_apart(&mut self, node: Node) -> Option<()> {
+        let ty = part(node, "type").filter(|ty| has_members(*ty) && part(*ty, "body").is_none())?;
+        let (word, name) = (part(ty, "name")?, part(node, "declarator").filter(|name| name.kind() == "identifier")?);
+        let body = part(node, "body").filter(|_| is_loud(self.b.text(word)))?;
+        self.path(word, None, Usage::Read);
+        let around = (self.outside_of_heads(), of_values(self.b.container()));
+        let flags = self.marks() | Flags::VARIANT | self.membership();
+        let own = self.declare_type(name, DeclKind::Class, flags, around)?;
+        let path = self.b.facts.decls[own].path;
+        self.class_body(body, path, Some(own), around);
+        Some(())
+    }
+
+    /// The type of `this` in a function that stands outside of its class. It is known by the name in front of the function.
+    pub(super) fn object(&self) -> Option<TermId> {
+        let mut scopes = self.b.facts.scopes_from(self.b.scope()).take(self.entered);
+        scopes.find_map(|(_, scope)| match scope.opening {
+            Some(Opening::MembersOf(of)) => Some(of),
+            _ => None,
+        })
+    }
+
+    /// `using Near = kit::Box;` and `namespace near = kit::inner;`
+    fn alias(&mut self, node: Node) {
+        let Some(name) = node.child_by_field_name("name") else { return };
+        let is_space = node.kind() == "namespace_alias_definition";
+        let front = Front { ty: Builder::unknown(), flags: self.marks(), form: Form::Alias, from: None, is_typed: true };
+        let mut decl = None;
+        for part in parts(node) {
+            let ty = match part.kind() {
+                _ if part == name => {
+                    decl = self.declarator(name, front);
+                    continue;
+                }
+                "nested_namespace_specifier" | "namespace_identifier" if is_space => self.space(part),
+                _ => self.ty(part),
+            };
+            if let (Some(decl), true) = (decl, ty != Builder::unknown()) {
+                self.b.facts.decls[decl].typing = Typing::Written(ty);
+            }
+        }
+    }
+
+    /// The namespace that a path names.
+    fn space(&mut self, node: Node) -> TermId {
+        let mut of = None;
+        for name in names_in(node) {
+            of = Some(self.path(name, of, Usage::Qualifier));
+        }
+        of.unwrap_or(Builder::unknown())
+    }
+
+    fn template(&mut self, node: Node) {
+        self.b.enter(ScopeKind::Head, self.b.span(node));
+        let is_function = parts(node).last().is_some_and(|part| matches!(part.kind(), "declaration" | "function_definition"));
+        for (field, part) in fields(node) {
+            if field == "parameters" {
+                parts(part).for_each(|parameter| self.template_parameter(parameter));
+                let asked: String = self.b.text(part).split_whitespace().collect();
+                self.asked = if is_function && asked.to_lowercase().contains("enable_if") { asked } else { String::new() };
+            } else {
+                self.node(part);
+            }
+        }
+        self.asked.clear();
+        self.b.leave();
+    }
+
+    pub(super) fn template_parameter(&mut self, node: Node) {
+        if !node.kind().contains("type_parameter") && node.kind() != "template_template_parameter_declaration" {
+            let (mut ty, kind) = (Builder::unknown(), node.kind());
+            for (field, part) in fields(node) {
+                match field {
+                    "type" => ty = self.ty(part),
+                    "declarator" if kind.ends_with("parameter_declaration") && !part.kind().starts_with("abstract_") => {
+                        self.declarator(part, Front { ty, flags: Flags::LOCAL.into(), form: Form::Parameter, from: None, is_typed: true });
+                    }
+                    _ => drop(self.node(part)),
+                }
+            }
+            return;
+        }
+        for (field, part) in fields(node) {
+            match part.kind() {
+                "type_identifier" if field != "default_type" => {
+                    let decl = self.b.declare(part, DeclKind::Type, Flags::TYPE_PARAMETER | Flags::UNLISTED);
+                    self.b.facts.decls[decl].meaning = Meaning::ANY;
+                }
+                "template_parameter_list" => {
+                    self.b.enter(ScopeKind::Head, self.b.span(part));
+                    parts(part).for_each(|parameter| self.template_parameter(parameter));
+                    self.b.leave();
+                }
+                _ if field == "default_type" => drop(self.ty(part)),
+                kind if kind.contains("type_parameter") => self.template_parameter(part),
+                _ => drop(self.node(part)),
+            }
+        }
+    }
+
+    /// A friend belongs to the namespace around the class, and a class only mentions it.
+    fn friend(&mut self, node: Node) {
+        let around = (self.owner.take(), self.b.scope());
+        for part in parts(node) {
+            match part.kind() {
+                "declaration" | "function_definition" => {
+                    let scopes = self.b.facts.scopes_from(around.1);
+                    let outside = scopes.filter(|(_, scope)| matches!(scope.kind, ScopeKind::Module | ScopeKind::Namespace));
+                    let outside = outside.map(|(id, scope)| (id, scope.container)).next();
+                    let (scope, container) = outside.unwrap_or((Builder::module_scope(), ROOT_PATH));
+                    // It sees the names of the class, and other code finds it beside the class.
+                    self.friend_of = Some((scope, of_values(container)));
+                    self.node(part);
+                    self.friend_of = None;
+                }
+                _ => drop(self.ty(part)),
+            }
+        }
+        self.owner = around.0;
+    }
+
+    /// Reads a statement with names of its own. False for any other node.
+    pub(super) fn statement(&mut self, node: Node) -> bool {
+        match node.kind() {
+            "catch_clause" | "compound_statement" | "do_statement" | "for_statement" | "if_statement"
+            | "switch_statement" | "while_statement" => {
+                self.b.enter(ScopeKind::Block, self.b.span(node));
+                for part in parts(node) {
+                    if part.kind() == "parameter_list" {
+                        self.parameters(part);
+                    } else {
+                        self.node(part);
+                    }
+                }
+                self.b.leave();
+            }
+            "for_range_loop" => self.range_loop(node),
+            "expression_statement" if self.function_pointer(node).is_some() => {}
+            "labeled_statement" => {
+                for (field, part) in fields(node) {
+                    if field == "label" {
+                        self.b.declare(part, DeclKind::Label, Flags::default());
+                    } else {
+                        self.node(part);
+                    }
+                }
+            }
+            "goto_statement" => self.b.add_name(node.child_by_field_name("label"), Place::Label, Usage::Read),
+            _ => return false,
+        }
+        true
+    }
+
+    /// `Row (*make)() = other;`, which the grammar takes for calls.
+    fn function_pointer(&mut self, node: Node) -> Option<()> {
+        let whole = first_part(node)?;
+        let is_set = whole.kind() == "assignment_expression";
+        let outer = if is_set { whole.child_by_field_name("left")? } else { whole };
+        let inner = Some(outer).filter(|outer| outer.kind() == "call_expression").and_then(|outer| part(outer, "function"))?;
+        let ty = Some(inner).filter(|inner| inner.kind() == "call_expression").and_then(|inner| part(inner, "function"))?;
+        let star = part(inner, "arguments").filter(|list| list.named_child_count() == 1).and_then(first_part)?;
+        let name = Some(star).filter(|star| star.kind() == "pointer_expression" && has_word(*star, "*"))?;
+        let name = part(name, "argument").filter(|name| name.kind() == "identifier")?;
+        let ty = self.ty(ty);
+        let results = self.b.list(&[ty]);
+        let signature = self.b.facts.signatures.push(Signature { results, ..Signature::default() });
+        let ty = self.b.term(Term::Function(signature));
+        let front = Front { ty, flags: Properties::default(), form: Form::Variable, from: None, is_typed: true };
+        let decl = self.declarator(name, front);
+        for given in part(outer, "arguments").into_iter().flat_map(parts) {
+            self.ty(given);
+        }
+        if let Some(value) = part(whole, "right").filter(|_| is_set) {
+            self.initializer(value, decl);
+        }
+        Some(())
+    }
+
+    fn range_loop(&mut self, node: Node) {
+        self.b.enter(ScopeKind::Block, self.b.span(node));
+        let from = node.child_by_field_name("right").map(|right| self.b.span(right).end);
+        let (mut ty, mut decl) = (Builder::unknown(), None);
+        for (field, part) in fields(node) {
+            match field {
+                "type" => ty = self.ty(part),
+                "declarator" => {
+                    let flags = self.front(node);
+                    decl = self.declarator(part, Front { ty, flags, form: Form::Variable, from, is_typed: true });
+                }
+                "right" => {
+                    let of = self.node(part);
+                    let each = self.b.term(Term::Element { of, part: Part::Each });
+                    if let Some(decl) = decl.filter(|_| ty == Builder::unknown()) {
+                        self.b.facts.decls[decl].typing = Typing::Value(each);
+                    }
+                    self.bind(each);
+                }
+                _ => drop(self.node(part)),
+            }
+        }
+        self.b.leave();
+    }
+}
+
+fn has_members(node: Node) -> bool {
+    matches!(node.kind(), "class_specifier" | "struct_specifier" | "union_specifier")
+}
+
+fn part<'t>(of: Node<'t>, field: &str) -> Option<Node<'t>> {
+    of.child_by_field_name(field)
+}

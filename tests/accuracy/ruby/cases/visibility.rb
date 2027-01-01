@@ -1,7 +1,8 @@
 class Account
   attr_accessor :owner # @def owner
   attr_writer :limit # @def limit
-  attr_reader "currency"
+  attr_reader "currency" # @def currency
+  def shown = currency # @goto currency
 
   def self.secret = 1 # @def secret
   private_class_method :secret # @goto secret

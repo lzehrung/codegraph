@@ -4,7 +4,7 @@ use super::{At, MemberEdges, Reach, Rules, Sharing, Undeclared};
 use crate::engine::answers;
 use crate::engine::facts::{csharp, Kind, Meaning};
 use crate::engine::resolve::csharp::relation;
-use crate::engine::resolve::{ImportTarget, Lead, Reason, Resolution};
+use crate::engine::resolve::{ImportTarget, Lead, Reason, Resolution, Ty};
 use crate::engine::tables::Passes;
 
 pub(super) static RULES: Rules = Rules {
@@ -24,6 +24,7 @@ pub(super) static RULES: Rules = Rules {
     // No string is a name.
     quoted: |_, _| None,
     documented: Some(csharp::names_in_comment),
+    known_as: Some(csharp::known_as),
     normal: Some(csharp::normal),
     // `new Size()` makes a type, also where a property has the name.
     type_names: Some(Meaning::TYPE),
@@ -41,6 +42,7 @@ pub(super) static RULES: Rules = Rules {
     telling_decls: usize::MAX,
     // A `using` is no import: it names a namespace or a type, whichever files have parts of it.
     import_target: |_, _, _| Lead::only(ImportTarget::Missing),
+    loaded: |_, _, _| Ty::Unknown,
     imported: |_, _, _, _| Resolution::Unresolved(Reason::Unsupported),
     ordered: None,
     in_build: None,
@@ -71,6 +73,7 @@ pub(super) static RULES: Rules = Rules {
     overloads: Some(super::OverloadOwner::Scope),
     files_behind: |_, _, _| Vec::new(),
     held: None,
+    taken_whole: None,
     global_objects: None,
     given_names: |_| &[],
     roles: csharp::roles,

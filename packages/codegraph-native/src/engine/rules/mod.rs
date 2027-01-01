@@ -17,6 +17,7 @@ pub(crate) mod jvm;
 mod python;
 mod ruby;
 mod rust;
+mod terraform;
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -27,8 +28,8 @@ use tree_sitter::Node;
 
 use super::answers::{Declared, Doubt, DoubtKind, Related, Site};
 use super::facts::{
-    is_inner, Binder, BuildTag, Builder, Decl, DeclKind, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Meaning, Part, Properties,
-    Roles, TermId, Usage, UseId,
+    is_inner, Binder, BuildTag, Builder, Decl, DeclId, DeclKind, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Meaning, Mended,
+    Part, Properties, Roles, TermId, Usage, UseId,
 };
 use super::generation::Generation;
 use super::name::{HashedSet, Name};
@@ -50,6 +51,7 @@ impl Family {
             Self::Jvm => &jvm::RULES,
             Self::Cpp => &cpp::RULES,
             Self::Ruby => &ruby::RULES,
+            Self::Terraform => &terraform::RULES,
         }
     }
 }
@@ -140,6 +142,7 @@ pub(crate) enum Reach {
 /// What the lookups of each family keep while one file is resolved.
 #[derive(Default)]
 pub(crate) struct Memory {
+    pub cpp: resolve::cpp::Memory,
     pub go: resolve::go::Memory,
     pub ecma: resolve::ecma_modules::Memory,
     pub python: resolve::python_modules::Memory,
@@ -193,7 +196,7 @@ pub(crate) struct Rules {
     /// How the declaration is presented across the Node binding, if not as written.
     pub presentation: Option<fn(&Decl) -> DeclPresentation>,
     /// What does the parser read where the grammar takes a text wrongly? A text of the same length, so every place stays.
-    pub mended: Option<fn(&str, Node) -> Option<String>>,
+    pub mended: Option<fn(&str, Node) -> Option<Mended>>,
     /// Takes from a text that nobody can parse what still says where its names belong.
     pub skim: fn(&str, &mut Builder),
     /// Which kinds of nodes matter before any rule reads the tree? Every named token that is not listed is a name.
@@ -204,6 +207,8 @@ pub(crate) struct Rules {
     pub quoted: fn(Node, &str) -> Option<Range<usize>>,
     /// The names in a comment that the compiler looks up like those in code, in their order.
     pub documented: Option<fn(&str) -> Vec<Range<usize>>>,
+    /// Under which name do the tables know a declaration with this text, if they know it by more than its text?
+    pub known_as: Option<fn(&FileFacts, DeclId, &str) -> Option<String>>,
     /// What is the one spelling of a name that can be written with other characters?
     pub normal: Option<fn(Cow<'_, str>) -> Cow<'_, str>>,
     /// Do types have names of their own, so that a value of the same spelling is something else? Then this is which of the
@@ -234,6 +239,8 @@ pub(crate) struct Rules {
     pub telling_decls: usize,
     /// Where does an import lead, in every build? Without one, an export clause names the module.
     pub import_target: fn(&Resolver, Option<ImportId>, &str) -> Lead<ImportTarget>,
+    /// What is the module that an expression loads as a whole? The term is one from the file with the import.
+    pub loaded: for<'g> fn(&Resolver<'g>, Written<'g>, ImportId) -> Ty<'g>,
     /// What does a name mean that an import binds, or that an import clause takes? The term is one from the same file.
     pub imported: for<'g> fn(&Resolver<'g>, Written<'g>, ImportId, Usage) -> Resolution,
     /// Of several bindings in a file, which one does the usual build have at a use? It gives their results in the order for a
@@ -305,6 +312,8 @@ pub(crate) struct Rules {
     /// Where does code use one of these modules as a value, or one that takes one of the names from there, so that others can
     /// have the names behind any dot? Nobody asks where a module only gives what a clause of it says.
     pub held: Option<fn(&Generation, &[FileId], &HashedSet<Name>) -> Option<Doubt>>,
+    /// Where does code take all names of what holds a declaration at once, so that nobody sees whether it uses this one?
+    pub taken_whole: Option<fn(&Generation, Declared) -> Option<Doubt>>,
     /// Which names does the platform use for the object that holds all global names? Nothing if code cannot use that object
     /// or a module as a value, and take any name from there.
     pub global_objects: Option<&'static LazyLock<HashedSet<Name>>>,
@@ -338,6 +347,7 @@ impl Rules {
         symbols: None,
         quoted: |_, _| None,
         documented: None,
+        known_as: None,
         normal: None,
         type_names: None,
         applies_types: false,
@@ -351,6 +361,7 @@ impl Rules {
         constructor: None,
         telling_decls: usize::MAX,
         import_target: |_, _, _| Lead::only(ImportTarget::Missing),
+        loaded: |_, _, _| Ty::Unknown,
         imported: |_, _, _, _| Resolution::Unresolved(Reason::Unsupported),
         ordered: None,
         in_build: None,
@@ -380,6 +391,7 @@ impl Rules {
         overloads: None,
         files_behind: |_, _, _| Vec::new(),
         held: None,
+        taken_whole: None,
         global_objects: None,
         given_names: |_| &[],
         roles: |_, _, _| Some(Roles::ANY),

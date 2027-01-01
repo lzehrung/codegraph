@@ -1,5 +1,6 @@
 //! The languages that the engine reads, and which of them belong together.
 
+use super::Builder;
 use crate::engine::rules::Rules;
 
 /// The languages this engine owns. Each has one grammar and one lowering.
@@ -19,6 +20,9 @@ pub(crate) enum Language {
     /// A `.h` that nobody has mapped to one of the two. Its text says which it is ([`Language::of_text`]).
     CHeader,
     Ruby,
+    Terraform,
+    /// `.tfvars` and `terragrunt.hcl`, which give the variables of a module their values.
+    TerraformValues,
 }
 
 /// Languages whose files can refer to each other. Shared code only compares families with each other. How one differs
@@ -33,6 +37,7 @@ pub(crate) enum Family {
     Jvm,
     Cpp,
     Ruby,
+    Terraform,
 }
 
 /// The grammar that also reads JSON with comments, by its id.
@@ -69,7 +74,7 @@ mod tests {
     }
 }
 
-pub(crate) const LANGUAGES: [Language; 13] = [
+pub(crate) const LANGUAGES: [Language; 15] = [
     Language::Go,
     Language::JavaScript,
     Language::TypeScript,
@@ -83,6 +88,8 @@ pub(crate) const LANGUAGES: [Language; 13] = [
     Language::Cpp,
     Language::CHeader,
     Language::Ruby,
+    Language::Terraform,
+    Language::TerraformValues,
 ];
 
 impl Language {
@@ -105,6 +112,8 @@ impl Language {
             Self::Cpp => "cpp",
             Self::CHeader => "c-header",
             Self::Ruby => "ruby",
+            Self::Terraform => "terraform",
+            Self::TerraformValues => "terraform-values",
         }
     }
 
@@ -118,6 +127,7 @@ impl Language {
             Self::Java | Self::Kotlin => Family::Jvm,
             Self::C | Self::Cpp | Self::CHeader => Family::Cpp,
             Self::Ruby => Family::Ruby,
+            Self::Terraform | Self::TerraformValues => Family::Terraform,
         }
     }
 
@@ -127,6 +137,11 @@ impl Language {
             Self::CHeader => super::cpp::of_header(source),
             _ => self,
         }
+    }
+
+    /// Reads a text that can hold secrets, so nobody may keep more of it than this takes. Nothing for any other text.
+    pub(super) fn secretive(self) -> Option<fn(&str, &mut Builder)> {
+        matches!(self, Self::TerraformValues).then_some(super::terraform::values::lower)
     }
 
     pub(crate) fn rules(self) -> &'static Rules {

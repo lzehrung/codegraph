@@ -599,6 +599,14 @@ impl<'g> Item<'g> {
         facts.scopes[scope].decl.map(|owner| Symbol { stable: facts.decls[owner].stable, ..self.symbol })
     }
 
+    /// What each value of the type has at a place among its fields.
+    pub(crate) fn nth_field(&self, at: usize) -> Option<Self> {
+        let facts = self.place.facts;
+        let is_field = |decl: &Decl| decl.kind == DeclKind::Variable && !decl.flags.has(crate::engine::facts::Flags::STATIC);
+        let mut own = facts.decls.iter().filter(|(_, decl)| decl.container == crate::engine::facts::of_values(self.path) && is_field(decl));
+        own.nth(at).map(|(id, _)| Self { place: self.place, ..Self::own(self.symbol.file, facts, id) })
+    }
+
     pub(crate) fn written(&self, term: TermId) -> Written<'g> {
         self.place.at(term)
     }

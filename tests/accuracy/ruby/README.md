@@ -45,6 +45,8 @@ node scripts/accuracy/ruby/score.mjs <release-dist> <pinned> <scratch>/score.jso
 node scripts/accuracy/ruby/audit.mjs <pinned> --answers <scratch>/answers --cache-dir <scratch>/cache
 ```
 
+To score a build of a checkout, name its `dist` and leave out `--released 3.18.0`. The container has only the release, so Codegraph then reads the projects outside of it. The judge and its renames stay inside.
+
 Use `-` for the pinned directory to work on the small projects and generated programs alone. `RUBY_CORPUS=<file>` names another list of projects in the format of `corpus.json`. Git holds the answers of the marked workspace only; for the others the manifest has digests and counts.
 
 ## What the referees decide

@@ -12,6 +12,8 @@ class Census < Prism::Visitor
   Context = Struct.new(:kind, :node, :parent, :call, :constant)
 
   NAME = /\A[\p{L}_][\p{L}\p{M}\p{N}_]*[?!]?\z/
+  # Words whose first arguments name the methods that they make.
+  MAKERS = %i[define_method define_singleton_method alias_method attr attr_reader attr_writer attr_accessor].freeze
   attr_reader :sites, :contexts, :by_node, :errors, :comments
 
   def initialize(file, text)
@@ -187,6 +189,14 @@ class Census < Prism::Visitor
     add(at, text, role, node, symbol: form || :plain, outer: call) if text.match?(/\A(?:@@?|\$)?[\p{L}_][\p{L}\p{M}\p{N}_]*[?!]?\z/)
   end
 
+  # `attr_reader "size"` makes the same method as `attr_reader :size`.
+  def visit_string_node(node)
+    form, call = @symbols[node]
+    text = node.unescaped
+    at = node.content_loc
+    add(at, text, "symbol", node, symbol: form, outer: call) if form && at.slice == text && text.match?(NAME)
+  end
+
   # `f(name:)` and `in {name:}` write a variable and a symbol with one token: the variable is the site.
   def visit_implicit_node(node)
     @implicit = true
@@ -286,6 +296,7 @@ class Census < Prism::Visitor
   def mark(argument, call)
     case argument
     when Prism::SymbolNode then @symbols[argument] = [:argument, call]
+    when Prism::StringNode then @symbols[argument] = [:argument, call] if call.is_a?(Prism::CallNode) && MAKERS.include?(call.name)
     when Prism::ArrayNode then argument.elements.each { |element| mark(element, call) }
     when Prism::SplatNode then mark(argument.expression, call)
     when Prism::KeywordHashNode

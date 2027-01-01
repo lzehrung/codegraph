@@ -2,12 +2,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { ParsedCodegraphConfig } from "./config-schema.js";
-import {
-  isLiteralLanguageExtension,
-  isRemappableLanguageExtension,
-  normalizeLanguageExtensions,
-  supportById,
-} from "./languages.js";
+import { isLiteralLanguageExtension, isRemappableLanguageExtension, normalizeLanguageExtensions } from "./languages.js";
 import type { LanguageExtensionMap } from "./languages.js";
 import type { GraphBuildOptions } from "./graphs/types.js";
 import { normalizeResolutionHints } from "./util/paths.js";
@@ -112,7 +107,7 @@ function normalizeConfigLanguageExtensions(
     if (!isRemappableLanguageExtension(key)) {
       throw new Error(`Invalid ${CODEGRAPH_CONFIG_FILE}: languages.extensions key "${rawKey}" cannot be remapped.`);
     }
-    if (!supportById(languageId)) {
+    if (!normalizeLanguageExtensions({ [key]: languageId })) {
       throw new Error(
         `Invalid ${CODEGRAPH_CONFIG_FILE}: languages.extensions["${rawKey}"] references unknown language "${languageId}".`,
       );

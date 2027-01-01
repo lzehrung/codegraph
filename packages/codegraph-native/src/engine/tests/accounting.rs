@@ -48,7 +48,7 @@ const RESERVED: [&str; 26] = [
 ];
 
 /// Tokens whose text is no code.
-const TEXT: [&str; 36] = [
+const TEXT: [&str; 37] = [
     "character_literal_content",
     "comment",
     "escape_sequence",
@@ -56,6 +56,7 @@ const TEXT: [&str; 36] = [
     "float_literal",
     "format_specifier",
     "hash_bang_line",
+    "heredoc_identifier",
     "html_character_reference",
     "html_comment",
     "imaginary_literal",
@@ -130,7 +131,7 @@ fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
         Family::Ecma if leaf.kind() == "undefined" => leaf.parent().is_some_and(|up| up.kind() == "literal_type"),
         Family::Ecma => !is_name && RESERVED.contains(&word),
         Family::Rust => !is_name && !matches!(leaf.kind(), "self" | "crate" | "super"),
-        Family::Python | Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby => {
+        Family::Python | Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby | Family::Terraform => {
             // The parser skipped what stands directly in an error, or in the file itself.
             let is_skipped = leaf.child_count() > 0 && (leaf.is_error() || leaf.parent().is_none());
             !is_name && !is_skipped
@@ -233,14 +234,23 @@ fn every_name_in_a_text_is_accounted_for() {
         let (mut missing, mut invented_names) = (Vec::new(), Vec::new());
         for path in &files {
             let language = path.to_str().and_then(language_of).unwrap();
+            // Its rules leave out most of the text on purpose.
+            if language == Language::TerraformValues {
+                continue;
+            }
             let text = std::fs::read_to_string(path).unwrap();
             let language = language.of_text(&text);
             let grammar = language_for_id(language.id()).unwrap();
             let (facts, problem) = lower(language, path.to_str().unwrap(), &text, None);
             // Of what a build leaves out, each word is an open name.
             let text = read_arms(language, &text);
-            let tree = parse_source(&text, language.id(), &grammar).unwrap();
+            let mut tree = parse_source(&text, language.id(), &grammar).unwrap();
             assert_eq!(problem, None, "{}", path.display());
+            // Macros stand as words in a text that the parser got without them.
+            let raw = to_account_for(&text, tree.root_node(), language);
+            if let Some(mended) = language.rules().mended.and_then(|mended| mended(&text, tree.root_node())) {
+                tree = parse_source(&mended.text, language.id(), &grammar).unwrap();
+            }
             let bytes: Vec<_> =
                 text.char_indices().flat_map(|(at, each)| std::iter::repeat_n(at, each.len_utf16())).collect();
             let byte = |at: u32| bytes.get(at as usize).copied().unwrap_or(text.len());
@@ -274,7 +284,10 @@ fn every_name_in_a_text_is_accounted_for() {
                         && node.byte_range() == (start..end)
                 };
                 leaf.is_some_and(|leaf| {
-                    matches!(leaf.kind(), "comment" | "block_comment" | "string_content" | "preproc_arg")
+                    matches!(
+                        leaf.kind(),
+                        "comment" | "block_comment" | "string_content" | "preproc_arg" | "system_lib_string" | "template_literal"
+                    )
                         || language == Language::Rust
                             && matches!(leaf.kind(), "doc_comment" | "[" | "?" | "integer_literal")
                         || is_name(leaf)
@@ -293,7 +306,7 @@ fn every_name_in_a_text_is_accounted_for() {
             let is_known = |(start, end): &&(usize, usize)| {
                 is_blank(*start, *end) || is_quoted(*start) || is_text(*start, *end) || makes_value(*start, *end)
             };
-            let invented = accounted.difference(&expected).filter(|at| !is_known(at));
+            let invented = accounted.difference(&expected).filter(|at| !is_known(at) && !raw.contains(at));
             missing.extend(show(expected.difference(&accounted).collect()));
             invented_names.extend(show(invented.collect()));
         }
@@ -330,7 +343,7 @@ fn lists(generation: &Generation, purpose: Purpose) -> BTreeMap<String, (BTreeSe
         let imports: Vec<_> = match facts.language.family() {
             Family::Go => facts.imports.ids().map(Some).collect(),
             Family::Ecma | Family::Python | Family::Rust => vec![None],
-            Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby => Vec::new(),
+            Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby | Family::Terraform => Vec::new(),
         };
         for import in imports {
             let found = module_references(generation, ModuleName { file, import }, 1);
@@ -483,6 +496,10 @@ fn a_missing_rule_costs_answers_and_never_makes_a_wrong_one() {
     check_all(Whole::all(), |project| {
         let mut kinds = BTreeSet::new();
         for (_, language, text) in project.sources() {
+            // No rule belongs to one kind of its nodes.
+            if language == Language::TerraformValues {
+                continue;
+            }
             let language = language.of_text(text);
             let tree = parse_source(text, language.id(), &language_for_id(language.id()).unwrap()).unwrap();
             kinds_in(tree.root_node(), &mut kinds);

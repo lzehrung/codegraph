@@ -4,7 +4,7 @@ import { positionKey } from "./scorer.mjs";
 
 export const FORMAT_VERSION = 1;
 export const ANSWER_LIMIT = 64 * 1024 * 1024;
-const FLAGS = ["unknown", "refusalOk", "declares", "imported", "module"];
+const FLAGS = ["unknown", "refusalOk", "declares", "imported", "module", "gotoOnly", "gotoModule"];
 const DECLARATION_FIELDS = ["optional", "strings", "dropped", "renameAdded", "renameDropped", "rename", "linked"];
 
 /**
@@ -18,7 +18,7 @@ export function usesByDeclaration(sites) {
     if (site.role === "decl" || site.module) continue;
     const own = positionKey(site.at);
     const seen = new Set([own]);
-    for (const list of [site.targets, site.alternates]) {
+    for (const list of [site.targets, site.gotoOnly ? [] : site.alternates]) {
       for (const target of list) {
         const key = positionKey(target);
         if (seen.has(key)) continue;
