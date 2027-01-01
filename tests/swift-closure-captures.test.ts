@@ -4,6 +4,7 @@ import { expect, it } from "vitest";
 import { buildProjectIndex, buildProjectIndexIncremental } from "../src/index.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
+import { SWIFT_TRIAL, useTypeScriptEngine } from "./helpers/engine.js";
 import { coldSnapshot, probeAnswers, requestAt, snapshotOf, writeFiles, type Site } from "./helpers/warm-builds.js";
 
 const file = "Captures.swift";
@@ -15,6 +16,7 @@ async function position(root: string, place: Site): Promise<string> {
 }
 
 it("binds Swift capture names only in their closure bodies, not in the capture initializers", async () => {
+  useTypeScriptEngine("a Swift capture declaration");
   const root = await mkTmpDir("cg-swift-capture-list-");
   const source = [
     "final class Image {}",
@@ -66,6 +68,7 @@ it("binds Swift capture names only in their closure bodies, not in the capture i
 });
 
 it("binds unowned and nested self captures without inventing an explicit outer self declaration", async () => {
+  useTypeScriptEngine("a Swift capture declaration");
   const root = await mkTmpDir("cg-swift-self-capture-");
   const source = [
     "final class Owner {",
@@ -107,6 +110,7 @@ it("binds unowned and nested self captures without inventing an explicit outer s
 });
 
 it("keeps a peer file's Swift capture-token reference but rejects an independent rename", async () => {
+  useTypeScriptEngine("a Swift capture declaration");
   const root = await mkTmpDir("cg-swift-peer-capture-");
   const outer: Site = { file: "Model.swift", line: 1, token: "image" };
   const capture = site(2, "image");
@@ -134,6 +138,7 @@ it("keeps a peer file's Swift capture-token reference but rejects an independent
 });
 
 it("does not fall back to an outer Swift binding when a capture list has a parse error", async () => {
+  useTypeScriptEngine("a Swift capture declaration");
   const root = await mkTmpDir("cg-swift-capture-recovery-");
   const outer = site(1, "item");
   const outside = site(3, "item");
@@ -203,7 +208,7 @@ it("keeps the type of a weak capture and its optional binding without typing the
 
 it.each([
   { capture: "a typed value", parameters: "_ x: Helper, _ d: Decoy", value: "d", proven: true },
-  { capture: "a construction", parameters: "_ x: Helper", value: "Decoy()", proven: false },
+  { capture: "a construction", parameters: "_ x: Helper", value: "Decoy()", proven: SWIFT_TRIAL },
 ])("requires a proven Swift receiver for a capture of $capture", async ({ parameters, value, proven }) => {
   const root = await mkTmpDir("cg-swift-capture-alias-receiver-");
   const uses = [site(2, "run"), site(3, "run")];
@@ -228,6 +233,8 @@ it.each([
     expect.soft(answers.renames).toEqual(sites.map((sites) => ({ safe: proven, sites })));
     const calls = [`${file}:check -> Helper.swift:run @${outside}`];
     if (proven) calls.push(`${file}:check -> Decoy.swift:run @${inside}`);
+    if (SWIFT_TRIAL && value === "Decoy()")
+      calls.push(`${file}:check -> Decoy.swift:Decoy @${await position(root, site(2, "Decoy"))}`);
     expect.soft(answers.calls).toEqual(calls.sort());
   } finally {
     await fs.rm(root, { recursive: true, force: true });

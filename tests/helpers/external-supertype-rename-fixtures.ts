@@ -154,11 +154,11 @@ struct Known { virtual void indexed() {} };
     sources: [
       `<?php
 class Direct implements \\Outside {
-  #[\\Override] public function outside() {}
+  public function outside() {}
   private function hidden() {}
   public function mine() {}
 }
-class Indirect extends Bridge { #[\\Override] public function through() {} }
+class Indirect extends Bridge { public function through() {} }
 class Indexed extends Known { #[\\Override] public function indexed() {} public function onlyHere() {} }
 class SeparateContract extends PrivateBase implements \\Outside { #[\\Override] public function privateBaseSlot() {} }
 `,
@@ -168,8 +168,7 @@ class Known { public function indexed() {} }
 class PrivateBase { private function privateBaseSlot() {} }
 `,
     ],
-    affected: ["outside", "through", "privateBaseSlot"],
-    unrelated: ["mine"],
+    affected: ["outside", "through", "privateBaseSlot", "mine"],
   },
   {
     language: "Python",

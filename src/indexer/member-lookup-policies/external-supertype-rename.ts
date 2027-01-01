@@ -8,11 +8,12 @@ import {
   isSwiftCrossFileHiddenSharedOwnerMember,
   isSwiftFileHiddenSharedOwnerMember,
 } from "../declaration-visibility.js";
-import { canonicalPhpReferenceNames } from "../navigation-php.js";
+import { canonicalPhpReferenceNames, phpTraitUseDeclarations, phpTraitUseNames } from "../navigation-php.js";
 import { moduleLocalDefinitionsNamed } from "../navigation-resolve.js";
 import { ignoreQueryParseFailure } from "../parsed-cache.js";
 import { referenceModuleTable } from "../reference-query-index.js";
-import { SymbolKind } from "../types.js";
+import { phpNamespaceSymbolIndexFor, resolvePhpTraitUse } from "../php-namespace-symbols.js";
+import { SymbolKind, type ProjectIndex, type SymbolDef } from "../types.js";
 import type { MemberLookupPolicy, MemberOwnerRef } from "./types.js";
 
 type RenameHook = NonNullable<MemberLookupPolicy["renameCompanions"]>;
@@ -30,12 +31,21 @@ type Rules = {
   indexedMethods?: "php" | "swift";
   hidden?: (name: SyntaxNodeLike, owner: MemberOwnerRef) => boolean;
   unmarked?: false | ((base: string, owner: MemberOwnerRef, member: string, declaration: SyntaxNodeLike) => boolean);
+  unresolvedBase?(
+    index: ProjectIndex,
+    spelling: string,
+    owner: MemberOwnerRef,
+    target: SymbolDef,
+  ): { name: string; project?: true } | undefined;
+  composedBases?(
+    args: Parameters<RenameHook>[0],
+    owner: MemberOwnerRef,
+    unresolved: (spelling: string) => void,
+  ): Promise<readonly MemberOwnerRef[]>;
 };
 
 const childrenOf = (node: SyntaxNodeLike | null | undefined, type: string) =>
   node?.namedChildren.find((child) => child.type === type)?.namedChildren;
-const hasModifier = (name: SyntaxNodeLike, type: string, text: string) =>
-  name.parent?.namedChildren.some((node) => node.type === type && node.text === text) ?? false;
 function overrideModifier(name: SyntaxNodeLike) {
   let declaration = name.parent;
   while (declaration?.type === "pattern" || declaration?.type === "variable_declaration")
@@ -207,13 +217,24 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
       for (const peer of peers) todo.push({ owner: peer, ancestor });
     }
     let unresolved: { spelling: string; simpleName: string | undefined }[] | undefined;
+    const report = (spelling: string, simpleName?: string) => {
+      if (marked || mayImplement) (unresolved ??= []).push({ spelling, simpleName });
+    };
     const bases = await deps.baseOwnersOf(index, part, {
       classOnly: !!(rules.classOnly || isStatic),
-      unresolved(spelling, simpleName) {
-        if (marked || mayImplement) (unresolved ??= []).push({ spelling, simpleName });
-      },
+      unresolved: report,
     });
+    const composed = await rules.composedBases?.(args, part, report);
     for (const { spelling, simpleName } of unresolved ?? []) {
+      if (rules.unresolvedBase) {
+        const base = rules.unresolvedBase(index, spelling, part, target);
+        if (base?.project) return projectContract(base.name);
+        if (base) {
+          outside ??= base.name;
+          if (mayImplement) return outsideContract(base.name);
+        }
+        continue;
+      }
       let projectType: string | undefined;
       if (simpleName) {
         for (const file of referenceModuleTable(index).entries) {
@@ -239,6 +260,7 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
       }
     }
     for (const base of bases) todo.push({ owner: base, ancestor: true });
+    if (composed) for (const base of composed) todo.push({ owner: base, ancestor: true });
   }
   if (!marked && rules.virtualMember?.(name)) {
     const offset = container.childForFieldName("name")?.startIndex;
@@ -273,6 +295,65 @@ const javaEmpty = ["Object", "Cloneable", "java.lang.Object", "java.io.Serializa
 const javaMarkers = ["Override", "java.lang.Override"];
 const phpMarker = (node: SyntaxNodeLike) =>
   ["override", "\\override"].includes(foldPhpIdentifierCase(node.namedChildren[0]?.text ?? ""));
+// The members that known supertypes outside the index declare for others to fill.
+const PHPUNIT_HOOKS =
+  "setup teardown setupbeforeclass teardownafterclass assertpreconditions assertpostconditions " +
+  "onnotsuccessfultest run runtest runbare count tostring getname $backupglobals $backupglobalsblacklist " +
+  "$backupglobalsexcludelist $backupstaticattributes $preserveglobalstate $runtestinseparateprocess";
+const PHP_THROWABLE_METHODS = "getmessage getcode getfile getline gettrace getprevious gettraceasstring __tostring";
+const PHP_KNOWN_MEMBERS = new Map([
+  ["stdclass", ""],
+  ["countable", "count"],
+  ["traversable", ""],
+  ["iterator", "current key next rewind valid"],
+  ["iteratoraggregate", "getiterator"],
+  ["arrayaccess", "offsetexists offsetget offsetset offsetunset"],
+  ["jsonserializable", "jsonserialize"],
+  ["stringable", "__tostring"],
+  ["throwable", PHP_THROWABLE_METHODS],
+  ["exception", `${PHP_THROWABLE_METHODS} __construct __wakeup $message $code $file $line`],
+  ["phpunit\\framework\\testcase", PHPUNIT_HOOKS],
+]);
+
+function phpPrivate(name: SyntaxNodeLike): boolean {
+  let parent = name.parent;
+  if (parent?.type === "variable_name") parent = parent.parent;
+  if (parent?.type === "const_element" || parent?.type === "property_element") parent = parent.parent;
+  return !!parent?.namedChildren.some((node) => node.type === "visibility_modifier" && node.text === "private");
+}
+
+const phpUnresolvedBase: NonNullable<Rules["unresolvedBase"]> = (index, spelling, owner, target) => {
+  const { source, tree } = owner.context;
+  const [name] = canonicalPhpReferenceNames(spelling, source, tree, owner.container, {
+    imports: owner.module.imports,
+    role: "class",
+  });
+  if (!name) return;
+  const key = foldPhpIdentifierCase(name);
+  if (phpNamespaceSymbolIndexFor(index)?.classes.has(key)) return { name, project: true };
+  const members = PHP_KNOWN_MEMBERS.get(key);
+  if (members === undefined) {
+    // A runner finds a test by its name. No base asks for it.
+    const discovered = owner.context.sup.identifierValidation?.discoveredTestNames;
+    const isTest = discovered?.some(({ files, methods }) => files.test(target.file) && methods?.test(target.localName));
+    return isTest ? undefined : { name };
+  }
+  if (` ${members} `.includes(` ${foldPhpIdentifierCase(target.localName)} `)) return { name };
+};
+
+const phpComposedBases: NonNullable<Rules["composedBases"]> = async ({ index, deps }, owner, unresolved) => {
+  const refs: MemberOwnerRef[] = [];
+  for (const use of phpTraitUseDeclarations(owner.container)) {
+    for (const name of phpTraitUseNames(use)) {
+      const def = resolvePhpTraitUse(index, owner.module, owner.context, name);
+      const ref = def && (await deps.keywordClassRefFromDef(index, def).catch(ignoreQueryParseFailure));
+      if (ref) refs.push(ref);
+      else unresolved(name.text);
+    }
+  }
+  return refs;
+};
+
 const swift: Rules = {
   properties: true,
   sharedParts: true,
@@ -318,20 +399,13 @@ export const externalSupertypeRenames = {
   }),
   kotlin: withOutsideSupertype({ properties: true, unmarked: false, marked: overrideModifier, implicitBase: "Any" }),
   php: withOutsideSupertype({
+    properties: true,
     constructorName: "__construct",
     indexedMethods: "php",
     marked: (name) => childrenOf(name.parent, "attribute_list")?.some((group) => group.namedChildren.some(phpMarker)),
-    hidden: (name) => hasModifier(name, "visibility_modifier", "private"),
-    // Countable has exactly one requirement. Unknown interfaces do not prove an unmarked method is a witness.
-    unmarked(base, { context, container, module }, member) {
-      if (foldPhpIdentifierCase(member) !== "count") return false;
-      const { source, tree } = context;
-      const [canonical] = canonicalPhpReferenceNames(base, source, tree, container, {
-        imports: module.imports,
-        role: "class",
-      });
-      return !!canonical && foldPhpIdentifierCase(canonical) === "countable";
-    },
+    hidden: phpPrivate,
+    unresolvedBase: phpUnresolvedBase,
+    composedBases: phpComposedBases,
   }),
   ruby: withOutsideSupertype({ constructorName: "initialize", hidden: rubyPrivate, classOnly: true }),
   swift: (existing: RenameHook) => withOutsideSupertype(swift, existing),

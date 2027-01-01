@@ -11,6 +11,7 @@ export type EngineChoice = {
 const TRIALS: Readonly<Record<string, string>> = {
   ruby: "CODEGRAPH_RUST_RUBY",
   sql: "CODEGRAPH_RUST_SQL",
+  swift: "CODEGRAPH_RUST_SWIFT",
 };
 
 /**

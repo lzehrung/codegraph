@@ -26,7 +26,7 @@ const pick = (value, keys) => Object.fromEntries(keys.map((key) => [key, value[k
  * @param checker {{
  *   language: string, folder: string, judge: string, tool: string, release: string, answers: string, extra: string[],
  *   projects: Function, projectInput: Function, inputSha: Function, judgeSha: () => string, runJudge: Function,
- *   scoreRelease: Function, planViews: Function, finishViews: Function, verify: Function, count?: Function, hasUnseen?: boolean, named?: boolean, calls?: boolean,
+ *   scoreRelease: Function, planViews: Function, finishViews: Function, verify: Function, count?: Function, hasUnseen?: boolean, named?: boolean | "prefixes" | "schemas", calls?: boolean,
  * }}
  * `extra` names what the judge says beside the answers. `verify` returns what contradicts a generated program.
  * `count` adds numbers of the language to a report. `hasUnseen`: the project uses names in places that the judge has no site for. `named`: a definition of the engine can
@@ -247,7 +247,12 @@ export function createChecker(checker) {
       }
       engine ??= await openEngine(dist, { released: values.released });
       const isReal = !!project.commit;
-      const asked = { ...options, hidden: isReal && values.hidden, large: isReal };
+      const asked = {
+        ...options,
+        hidden: isReal && values.hidden,
+        large: isReal,
+        indexedSupport: project.indexedSupport,
+      };
       pending.push(...(await checker.planViews(engine, input, data, asked)));
       if (isReal || pending.length >= 8) await flush();
     }
