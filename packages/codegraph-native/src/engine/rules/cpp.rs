@@ -6,11 +6,17 @@ use tree_sitter::Node;
 
 use super::{At, MemberEdges, ModuleName, OverloadOwner, Relation, Rules, Sharing, Undeclared};
 use crate::engine::answers;
-use crate::engine::facts::{cpp, Kind, Meaning, Roles};
+use crate::engine::facts::{cpp, DeclKind, Kind, Meaning, Roles};
 use crate::engine::resolve::{Lead, Resolution};
 
 pub(super) static RULES: Rules = Rules {
     lower: cpp::lower,
+    // Lists have no word for a namespace.
+    presentation: Some(|decl| super::DeclPresentation {
+        kind: if decl.kind == DeclKind::Namespace { DeclKind::Class } else { decl.kind },
+        expression_local: false,
+        own: 0,
+    }),
     mended: Some(cpp::mended),
     kinds: &[
         (Kind::NO_NAME, cpp::NOT_NAMES),

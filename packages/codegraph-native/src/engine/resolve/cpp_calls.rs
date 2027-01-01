@@ -277,7 +277,7 @@ impl<'g> Resolver<'g> {
     fn cpp_fit_behind(&self, one: &Ty<'g>, other: &Ty<'g>) -> Fit {
         match (one, other) {
             (_, Ty::Parameter { .. }) => Fit::Any,
-            (Ty::Unknown, _) | (_, Ty::Unknown) => Fit::Unknown,
+            (Ty::Unknown | Ty::Parameter { .. } | Ty::PerBuild(_), _) | (_, Ty::Unknown | Ty::PerBuild(_)) => Fit::Unknown,
             _ if one.is_same(other) => Fit::Same,
             (_, Ty::Outside(Origin::Named(name))) if *name == Name::new("void") => Fit::Changed,
             _ if is_number(one) || is_number(other) => Fit::No,

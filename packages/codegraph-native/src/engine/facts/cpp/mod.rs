@@ -189,6 +189,9 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         if is_silent || around.contains(&decl.scope) && decl.flags.has(Flags::LOCAL) {
             decl.flags |= Flags::OPEN_USES;
         }
+        if marks::internal(decl.flags) && !decl.flags.has(Flags::MEMBER) {
+            decl.flags |= Flags::INTERNAL;
+        }
         if decl.kind == DeclKind::Namespace && decl.span.start < own {
             decl.flags |= marks::FIRST;
         }

@@ -118,3 +118,29 @@ fn a_name_from_outside_is_no_proof_where_the_text_is_odd() {
     let inner = "int use(void) { int size(void); return size(); }\n";
     assert_eq!(doubt("inner.c", inner, "int |size"), "Linked inner.c:1:21 size, OpenUse(Unsupported) inner.c:1:21 size");
 }
+
+#[test]
+fn a_body_that_lost_its_class_keeps_the_lists_open() {
+    let files = [("kit.h", "namespace { struct Box { static int size; }; }\nint Box::size = 0;\nstruct Row { static int size; int by; };\n")];
+    assert!(listed(&files, "kit.h", "static int |size; }; }").contains("Linked"));
+    assert_eq!(listed(&files, "kit.h", "|by"), "");
+    let lost = [("kit.h", "namespace kit { int fill(int by); int wide(int by); }\n"), ("kit.cpp", "#include \"kit.h\"\nnamespace kit { int a() { ) } }\nint fill(int by) { return by; }\n}\n")];
+    assert!(listed(&lost, "kit.h", "|fill").contains("Linked"));
+    assert_eq!(listed(&lost, "kit.h", "|wide"), "");
+}
+
+#[test]
+fn a_friend_and_its_body_are_one_function() {
+    let files = [("kit.h", "namespace kit { class Box { friend int fill(int by); int all; }; inline int fill(int by) { return by; } int use() { return fill(1); } }\n")];
+    for quote in ["friend int |fill", "inline int |fill"] {
+        assert_eq!(listed(&files, "kit.h", quote), "kit.h:1:124 fill", "{quote}");
+    }
+}
+
+#[test]
+fn a_value_among_the_types_of_a_template_is_a_use() {
+    let main = "namespace kit { template <class T> constexpr int count() { return 1; } struct Box { static const int size = 2; }; }\ntemplate <int N> struct Shelf {};\nShelf<kit::count<int>()> one;\nShelf<kit::Box::size> two;\n";
+    let files = [("main.cpp", main)];
+    assert_eq!(listed(&files, "main.cpp", "int |count"), "main.cpp:3:12 count");
+    assert_eq!(listed(&files, "main.cpp", "int |size"), "main.cpp:4:17 size");
+}

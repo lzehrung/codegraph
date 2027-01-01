@@ -2,7 +2,7 @@
 //! its body somewhere else. Nothing but the name and the place of both says so, and many programs of a project can each have
 //! one. What one file sees together is one thing.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::members::{of_token, Related};
 use super::references::{Doubt, DoubtKind};
@@ -39,6 +39,9 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
             || [own, each].iter().all(|each| each.kind == DeclKind::Function) && (marks::plain(own.flags) || marks::plain(each.flags));
         each.container == own.container && is_type(each.kind) == is_type(own.kind) && is_alias(each) == is_alias(own) && is_one && !each.flags.has(Flags::LOCAL)
     });
+    // Behind something that the parser could not read, nothing is sure to stand where it seems to.
+    let is_lost = |facts: &FileFacts, decl: &Decl| facts.errors.iter().any(|error| error.start < decl.span.start);
+    let (is_own_lost, mut homes, mut strays) = (is_lost(facts, own), HashSet::new(), Vec::new());
     let mut all: Vec<(Declared, &Decl)> = Vec::new();
     for file in files.iter().copied().filter(|file| !is_macro || *file == target.file) {
         let Some(facts) = generation.facts(file) else { continue };
@@ -48,8 +51,24 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
         let is_inner = |each: &Decl| each.kind == own.kind && each.flags.has(Flags::LOCAL) && marks::bodiless(each.flags);
         let inner = named.iter().filter(|(_, each)| !is_type(own.kind) && is_inner(each));
         found.doubts.extend(inner.map(|(decl, _)| doubt(DoubtKind::Linked, Declared { file, decl: *decl })));
-        all.extend(named.into_iter().filter(&is_it).map(|(decl, each)| (Declared { file, decl }, each)));
+        for (decl, each) in named {
+            let at = Declared { file, decl };
+            if is_it(&(decl, each)) {
+                all.push((at, each));
+            } else if each.kind == own.kind && !each.flags.has(Flags::LOCAL) && !is_macro {
+                strays.push((at, each, is_own_lost || is_lost(facts, each)));
+            }
+            if !marks::outside(each.flags) {
+                homes.insert(each.path);
+            }
+        }
     }
+    // `int Box::size;` whose class nobody finds belongs to some class with such a member, and so does a function whose
+    // parameters are written in another way than in the class.
+    let is_homeless = |each: &Decl| marks::outside(each.flags) && !homes.contains(&each.path);
+    let is_member = own.flags.has(Flags::MEMBER);
+    let stray = strays.into_iter().find(|(_, each, is_lost)| *is_lost || is_member && (is_homeless(own) || is_homeless(each)));
+    found.doubts.extend(stray.map(|(at, ..)| doubt(DoubtKind::Linked, at)));
     if is_macro {
         // Each `#define` is one of its own, which counts up to the next.
         all.retain(|(each, _)| *each == target);
@@ -156,6 +175,14 @@ fn overlooked(generation: &Generation, file: FileId, target: Declared, is_macro:
                 _ => false,
             }
     };
+    // A call of a macro that the grammar takes for the head of a function.
+    let is_head = |id: UseId, each: &Use| {
+        let Place::Declaration(decl) = each.place else { return false };
+        is_macro && (Declared { file, decl }) != target && Declared::all(generation, file, results, id).any(|each| each == target)
+    };
+    if let Some((at, _)) = facts.uses.iter().find(|(id, each)| facts.name(each.name) == name && is_head(*id, each)) {
+        return Some(Doubt { kind: DoubtKind::OpenUse(Reason::Unsupported), file, at: Some(at) });
+    }
     let mut named = facts.uses.iter().filter(|(_, each)| facts.name(each.name) == name);
     let (at, _) = named.find(|(id, each)| can_mean(*id, each) && Declared::all(generation, file, results, *id).all(|each| each != target))?;
     Some(Doubt { kind: DoubtKind::OpenUse(Reason::UnknownName), file, at: Some(at) })

@@ -903,10 +903,16 @@ impl<'g> Resolver<'g> {
         let ask = Ask { file: self.file, id: Some(id), name: self.name_of(id), usage: self.facts.uses[id].usage, scope: None };
         let found = if self.is_bare(&ask) { self.cpp_beside(&ask, found) } else { found };
         match self.cpp_macro(&ask, false) {
-            // Nothing else has the name, so it is the macro in a place where the grammar has lost the brackets.
-            None if found == Resolution::External && ask.usage == Usage::Type => {
+            // No type has the name, so it is a value: `first<kit::size>()`. Or it is the macro in a place where the grammar
+            // has lost the brackets.
+            None if ask.usage == Usage::Type && matches!(found, Resolution::External | Resolution::Unresolved(Reason::NoSuchMember)) => {
+                let value = Ask { usage: Usage::Read, ..ask };
                 let own = self.cpp_macro(&Ask { usage: Usage::Call(None), ..ask }, false);
-                own.map_or(found, |(own, _)| self.perhaps(own))
+                match (own, self.facts.uses[id].place) {
+                    (Some((own, _)), _) => self.perhaps(own),
+                    (None, Place::Member(of)) => self.answer(self.cpp_has(&value, &self.eval_value(self.own(of))), found),
+                    _ => found,
+                }
             }
             // A constructor of what the other name stands for.
             None if matches!(ask.usage, Usage::Call(_))
