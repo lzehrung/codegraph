@@ -127,3 +127,135 @@ fn class_methods_need_a_reason_to_reach_the_class() {
         assert!(ask(&now, "main.rb", &main, "\nBox.|label")[0].starts_with("one of "), "{reason}");
     }
 }
+
+#[test]
+fn the_class_itself_has_constants_of_its_own() {
+    let main = "MODE = 0
+class Box
+  MODE = 1
+  class << self
+    MODE = 2
+    LID = 3
+    def go = [MODE, LID, Box::MODE]
+  end
+  def go = [MODE]
+end
+class << Box
+  TOP = 4
+  def more = TOP
+end
+Box.more; Box::MODE
+";
+    check(&[], main, &[
+        ("go = [|MODE, LID", "main.rb:5:5 MODE"),
+        ("MODE, |LID", "main.rb:6:5 LID"),
+        ("LID, Box::|MODE", "main.rb:3:3 MODE"),
+        ("go = [|MODE]", "main.rb:3:3 MODE"),
+        ("more = |TOP", "main.rb:12:3 TOP"),
+        ("Box.|more", "main.rb:13:7 more"),
+        ("Box::|MODE\n", "main.rb:3:3 MODE"),
+    ]);
+}
+
+#[test]
+fn a_definition_can_stand_in_another_module_than_its_text_says() {
+    let found = |main: &str| ask(&Fixture::new(&[("main.rb", main)]).now(), "main.rb", main, "= Kit::|Item").join("");
+    for text in [
+        "module Kit; end\nOther = Kit\nclass Other::Item; end\ngo = Kit::Item\n",
+        "module Kit; end\nmodule Shop; class Kit::Item; end; end\ngo = Kit::Item\n",
+        "module Kit; end\nOther = Kit\nclass Other::Item; end\nclass Item; end\nmodule Kit; go = Kit::Item; end\n",
+    ] {
+        assert!(found(text).starts_with("Unresolved"), "{text}: {}", found(text));
+    }
+    let apart = "module Kit; end\nmodule Shop; module Kit; end; class Kit::Item; end; end\ngo = Kit::Item\n";
+    assert_eq!(found(apart), "External");
+}
+
+#[test]
+fn a_private_method_is_out_of_reach_for_others() {
+    let main = "class Box
+  def size = 1
+  def near = self.size
+  private
+  def far = 2
+  attr_reader :lid
+  def initialize = 3
+  public
+  def wide = far
+  private def deep = 4
+  def high = self.deep
+  def flat = 5
+  private :flat
+  def self.low = 6
+  private_class_method :low
+end
+Box.new.far; Box.new.size; Box.new.wide; Box.new.deep; Box.new.lid; Box.new.flat; Box.low
+Box.new.send(:far); Box.new.public_send(:far)
+";
+    check(&[], main, &[
+        ("new.|far", "one of main.rb:5:7 far"),
+        ("new.|size", "main.rb:2:7 size"),
+        ("new.|wide", "main.rb:9:7 wide"),
+        ("new.|deep", "one of main.rb:10:15 deep"),
+        ("new.|lid", "one of main.rb:6:16 lid"),
+        ("new.|flat", "one of main.rb:12:7 flat"),
+        ("Box.|low", "one of main.rb:14:12 low"),
+        ("wide = |far", "main.rb:5:7 far"),
+        ("self.|deep", "main.rb:10:15 deep"),
+        ("send(:|far", "main.rb:5:7 far"),
+        ("public_send(:|far", "one of main.rb:5:7 far"),
+    ]);
+}
+
+#[test]
+fn a_module_has_only_the_functions_that_it_names() {
+    let main = "module Base; def before = 0; def other = 0; end
+module Kit
+  extend Base
+  def before = 1
+  module_function
+  def after = 2
+end
+module Lid
+  extend Base
+  def size = 3
+  def other = 4
+  module_function :size
+  def size = 5
+end
+Kit.before; Kit.after; Lid.size; Lid.other
+";
+    check(&[], main, &[
+        ("Kit.|before", "main.rb:1:18 before"),
+        ("Kit.|after", "main.rb:6:7 after"),
+        ("Lid.|size", "main.rb:10:7 size"),
+        ("Lid.|other", "main.rb:1:34 other"),
+    ]);
+}
+
+#[test]
+fn what_others_do_to_a_class_leaves_its_methods_only_likely() {
+    let box_ = "class Box; def size = 1; def other = 2; end\n";
+    let size = |text: &str| {
+        let main = format!("{box_}{text}\nBox.new.size\nBox.new.other\n");
+        let now = Fixture::new(&[("main.rb", &main)]).now();
+        ["new.|size", "new.|other"].map(|quote| !ask(&now, "main.rb", &main, quote)[0].starts_with("one of"))
+    };
+    for text in [
+        "module Fine; refine Box do; def size = 3; end; end",
+        "Box.alias_method(:size, :other)",
+        "Box.__send__('alias_method', :size, :other)",
+        "Box.send(:remove_method, :size)",
+        "Box.define_method(:size) { 3 }",
+    ] {
+        assert_eq!(size(text), [false, true], "{text}");
+    }
+    for text in ["class Box; %w[size].each { |name| define_method(name) { 3 } }; end", "Box.define_method(pick) { 3 }", "class Box; alias_method pick, :other; end"] {
+        assert_eq!(size(text), [false, false], "{text}");
+    }
+    assert_eq!(size("class Box; define_method(:third) { 3 }; end"), [true, true]);
+    let limit = "class Base; SIZE = 1; end\nclass Box < Base; SIZE = 2; end\nBox.send(:remove_const, :SIZE)\nBox::SIZE\n";
+    assert!(ask(&Fixture::new(&[("main.rb", limit)]).now(), "main.rb", limit, "Box::|SIZE")[0].starts_with("one of"));
+    let bare = "def size = 1\nclass Box < BasicObject; def method_missing(*) = 2; def go = size; end\n";
+    assert!(ask(&Fixture::new(&[("main.rb", bare)]).now(), "main.rb", bare, "go = |size")[0].starts_with("Unresolved"));
+}

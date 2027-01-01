@@ -4,7 +4,8 @@
 use super::*;
 
 /// Methods that change what the class or the object before the dot has.
-const CHANGING: [&str; 16] = [
+const CHANGING: [&str; 18] = [
+    "alias_method",
     "class_eval",
     "class_exec",
     "const_set",
@@ -19,6 +20,7 @@ const CHANGING: [&str; 16] = [
     "module_eval",
     "module_exec",
     "prepend",
+    "remove_const",
     "remove_method",
     "undef_method",
 ];
@@ -34,7 +36,7 @@ impl<'s> Ruby<'_, 's, '_> {
         let mut word = word;
         let is_sent = SENDING.contains(&word);
         if is_sent {
-            word = first.map_or("", |first| self.b.text(first).trim_start_matches(':'));
+            word = first.map_or("", |first| self.b.text(first).trim_matches([':', '"', '\'']));
             first = given.next();
         }
         if !CHANGING.contains(&word) {
@@ -42,20 +44,26 @@ impl<'s> Ruby<'_, 's, '_> {
         }
         // The only name that changes, if the text says which one.
         let name = first.filter(|first| matches!(first.kind(), "simple_symbol" | "string"));
-        let name = name.map(|name| self.b.text(name).trim_matches([':', '"', '\'']));
-        let is_by_name = matches!(word, "define_method" | "define_singleton_method" | "remove_method" | "undef_method");
+        let name = name.map(|name| self.b.text(name).trim_matches([':', '"', '\''])).filter(|name| !name.contains("#{"));
+        let is_by_name = matches!(word, "alias_method" | "define_method" | "define_singleton_method" | "remove_method" | "undef_method");
         let is_own = receiver.is_none_or(|receiver| receiver.kind() == "self");
         let is_class = self.around.itself == Itself::Class;
         let is_known = match word {
             // Other rules read these in the body of a class.
-            "class_eval" | "class_exec" | "module_eval" | "module_exec" | "define_method" | "extend" if is_in_class && !is_sent => true,
+            "alias_method" | "define_method" if is_in_class && !is_sent => name.is_some(),
+            "class_eval" | "class_exec" | "module_eval" | "module_exec" | "extend" if is_in_class && !is_sent => true,
+            "remove_const" => {
+                if let Some(name) = name {
+                    self.b.base(headed(Name::new(name)), BaseKind::Reads, Builder::unknown(), None);
+                }
+                true
+            }
             // Of an object, `include(row)` is no word of Ruby, and `instance_eval(&block)` most often only reads. A block in the
             // body of a class can add a module to it.
             "include" | "prepend" if self.around.itself == Itself::Either && !self.around.is_group => false,
             "include" | "prepend" => is_own && (!is_class || is_in_class && !is_sent),
             "instance_eval" | "instance_exec" => is_own,
-            // A class makes methods of names that code works out, and these are hardly ever ones that it has.
-            _ => is_own && is_by_name && name.is_none(),
+            _ => false,
         };
         if is_known {
             return;
@@ -115,6 +123,28 @@ impl<'s> Ruby<'_, 's, '_> {
             None => Builder::unknown(),
         };
         self.b.base(path, BaseKind::Reads, what, None);
+    }
+
+    /// `refine Row do`: where a file uses the module, other methods come first.
+    pub(super) fn refine(&mut self, of: Node, block: Node) {
+        for part in block.child_by_field_name("body").into_iter().flat_map(parts) {
+            let name = part.child_by_field_name("name").filter(|_| part.kind() == "method").map(|name| self.b.text(name));
+            self.change(of, name);
+        }
+        self.block(block, Around { itself: Itself::Unknown, ..self.around }, None);
+    }
+
+    /// Says that a word which nobody here follows can make a method with the name of a symbol, as `class_attribute :size` does.
+    pub(super) fn may_make(&mut self, symbol: Node) {
+        let (class, text) = (self.around.class, self.b.text(symbol));
+        if class == ROOT_PATH || !self.read.insert((class, text)) {
+            return;
+        }
+        let text = text.trim_start_matches(':');
+        let name = self.b.name_as(text, text);
+        let named = self.b.term(Term::BuiltIn(name));
+        let made = self.b.term(Term::Cast(named));
+        self.b.base(class, BaseKind::Reads, made, None);
     }
 
     /// Says that whoever includes the module around the place gets the methods of its `ClassMethods`. Gives the path of that one.

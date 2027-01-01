@@ -15,6 +15,19 @@ pub(super) struct Makes {
     gives: Gives,
 }
 
+/// What else the arguments of the word say.
+#[derive(Clone, Copy, Default)]
+pub(super) struct More<'t> {
+    /// The class of what an association gives.
+    class: Option<&'t str>,
+    /// The object that runs the method of the same name.
+    target: Option<TermId>,
+    /// Whether the objects of a class have what the class gets.
+    is_shared: bool,
+    /// What the name of the method begins with.
+    before: &'t str,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Names {
     First,
@@ -58,6 +71,9 @@ pub(super) fn by_word(word: &str) -> Option<Makes> {
         "delegate" => made(Names::Each, true, false, Gives::Unknown),
         "def_delegators" | "def_instance_delegators" => made(Names::Others, true, false, Gives::Unknown),
         "def_delegator" | "def_instance_delegator" => made(Names::Last, true, false, Gives::Unknown),
+        "def_single_delegators" => Some(Makes { is_of_class: true, ..made(Names::Others, true, false, Gives::Unknown)? }),
+        "def_single_delegator" => Some(Makes { is_of_class: true, ..made(Names::Last, true, false, Gives::Unknown)? }),
+        "alias_attribute" => made(Names::First, true, true, Gives::Unknown),
         "belongs_to" | "has_one" => made(Names::First, true, true, Gives::One),
         "has_many" | "has_and_belongs_to_many" => made(Names::First, true, true, Gives::Many),
         "scope" => Some(Makes { is_of_class: true, ..made(Names::First, true, false, Gives::Own)? }),
@@ -69,15 +85,20 @@ impl Ruby<'_, '_, '_> {
     /// Declares what a word makes out of its arguments, and gives the last of it.
     pub(super) fn make(&mut self, arguments: Node, makes: Makes) -> Option<DeclId> {
         let mut last = None;
+        let is_handed = matches!(makes.names, Names::Others | Names::Last);
+        let to = if is_handed { first_part(arguments) } else { self.option(arguments, "to") };
+        let target = to.map(|to| self.delegated_to(to, makes.is_of_class));
         // `delegate :name, to: :owner, prefix: true` makes `owner_name`.
-        let class = match (makes.gives, self.option(arguments, "class_name"), self.option(arguments, "prefix")) {
-            (_, _, Some(_)) => {
-                self.children(arguments);
-                return None;
-            }
-            (Gives::One | Gives::Many, Some(class), _) => Some(self.b.text(class).trim_matches(['"', '\''])),
-            _ => None,
+        let before = match self.option(arguments, "prefix").map(|prefix| self.b.text(prefix)) {
+            Some("true") => to.map_or("", |to| self.b.text(to)),
+            Some("false") | None => "",
+            Some(prefix) => prefix,
         };
+        let class = self.option(arguments, "class_name").filter(|_| matches!(makes.gives, Gives::One | Gives::Many));
+        let class = class.map(|class| self.b.text(class).trim_matches(['"', '\'']));
+        // `class_attribute :size, instance_accessor: false`
+        let is_shared = !parts(arguments).any(|each| self.b.text(each).starts_with("instance_"));
+        let more = More { class, target, is_shared, before: before.trim_matches([':', '"', '\'', '@']) };
         let count = parts(arguments).filter(|argument| argument.kind() == "simple_symbol").count();
         let is_named = |at: usize| match makes.names {
             Names::First => at == 0,
@@ -91,14 +112,23 @@ impl Ruby<'_, '_, '_> {
                     let list = first_part(argument).filter(|_| argument.kind() == "splat_argument").unwrap_or(argument);
                     match list.kind() {
                         "symbol_array" | "string_array" => {
-                            parts(list).for_each(|each| last = self.made(each, makes, class));
+                            parts(list).for_each(|each| last = self.made(each, makes, more));
                         }
                         _ => {
                             self.node(argument);
                         }
                     }
                 }
-                "simple_symbol" | "string" if is_named(at) => last = self.made(argument, makes, class),
+                "simple_symbol" | "string" if is_named(at) => last = self.made(argument, makes, more),
+                // `def_delegator :box, :size, :width`
+                "simple_symbol" | "string" if is_handed && at < 2 && !self.b.text(argument).contains('@') => {
+                    let token = if argument.kind() == "string" { first_part(argument) } else { Some(argument) };
+                    match (token, target) {
+                        (Some(token), Some(target)) if at == 1 => _ = self.called(token, target, Usage::Call(None)),
+                        (Some(token), _) => self.names_method(token, makes.is_of_class),
+                        _ => {}
+                    }
+                }
                 // `alias_method :new, :old`
                 "simple_symbol" if at == 1 && makes.names == Names::First => self.names_method(argument, self.around.is_meta),
                 // `delegate :size, to: :box`
@@ -124,7 +154,25 @@ impl Ruby<'_, '_, '_> {
         pair.child_by_field_name("value")
     }
 
-    pub(super) fn made(&mut self, node: Node, makes: Makes, class: Option<&str>) -> Option<DeclId> {
+    /// The object to which `delegate :size, to: :box` hands the calls, as a value. Its name is read in its turn.
+    fn delegated_to(&mut self, to: Node, is_of_class: bool) -> TermId {
+        let text = self.b.text(to).trim_matches([':', '"', '\'']);
+        let of = self.b.term(Term::This { class: self.around.class, instance: !is_of_class });
+        let is_word = |text: &str| text.starts_with(|first: char| first.is_alphabetic() || first == '_') && !text.contains(['.', ':']);
+        match text.trim_start_matches("self.") {
+            "class" => self.b.term(Term::This { class: self.around.class, instance: false }),
+            variable if variable.starts_with('@') => self.held(variable, of),
+            method if is_word(method) => {
+                let name = self.b.name_as(method, method);
+                let named = self.b.term(Term::BuiltIn(name));
+                let (callee, args) = (self.b.term(Term::Element { of: named, part: Part::Key }), self.b.list(&[of]));
+                self.b.term(Term::Call { callee, args })
+            }
+            _ => Builder::unknown(),
+        }
+    }
+
+    pub(super) fn made(&mut self, node: Node, makes: Makes, more: More) -> Option<DeclId> {
         // The text of a string is a token of its own.
         let token = if node.kind().ends_with("string") { first_part(node) } else { Some(node) };
         let Some(token) = token.filter(|token| matches!(token.kind(), "simple_symbol" | "bare_symbol" | "string_content")) else {
@@ -136,10 +184,21 @@ impl Ruby<'_, '_, '_> {
             return None;
         }
         self.read_texts(token.start_byte());
-        let name = self.b.spelled(token).1;
+        let mut name = self.b.spelled(token).1;
+        let plain = self.b.facts.text(name).to_owned();
+        if !more.before.is_empty() {
+            name = self.b.name_as(&format!("{}_{plain}", more.before), &plain);
+        }
+        let is_of_both = makes.is_of_class && makes.gives == Gives::Unknown && more.target.is_none();
+        if is_of_both {
+            self.may_make(token);
+        }
         let reader = self.b.facts.name(name);
         let method = if makes.reads { reader } else { Name::new(&format!("{}=", self.b.facts.text(name))) };
         let decl = self.define_as(token, name, method, makes.is_of_class, true);
+        if let Some(target) = more.target {
+            self.called(token, target, Usage::Call(None));
+        }
         let text = self.b.facts.text(name).to_owned();
         let value = match makes.gives {
             Gives::Unknown => Builder::unknown(),
@@ -152,7 +211,7 @@ impl Ruby<'_, '_, '_> {
                 self.held(&variable, of)
             }
             Gives::One | Gives::Many => {
-                let value = self.associated(&text, class, makes.gives == Gives::Many);
+                let value = self.associated(&text, more.class, makes.gives == Gives::Many);
                 self.one_of(&[value, Builder::unknown()])
             }
             Gives::Own => self.own_list(),
@@ -160,6 +219,9 @@ impl Ruby<'_, '_, '_> {
         self.b.facts.decls[decl].typing = Typing::Value(value);
         let flags = &mut self.b.facts.decls[decl].flags;
         *flags |= marks::MADE;
+        if is_of_both && more.is_shared {
+            *flags |= marks::BOTH;
+        }
         if makes.writes {
             *flags |= marks::WRITES;
         }
@@ -182,6 +244,8 @@ impl Ruby<'_, '_, '_> {
 
     /// The same for a symbol that makes a method of another name. A plain definition takes the place of one before it.
     fn define_as(&mut self, token: Node, name: NameId, method: Name, is_of_class: bool, is_plain: bool) -> DeclId {
+        // `private` says nothing of `def self.size`.
+        let mode = if is_of_class { Mode::default() } else { self.mode };
         let is_of_class = is_of_class || self.around.is_meta;
         let class = self.around.class;
         let (container, level) = match is_of_class {
@@ -192,8 +256,14 @@ impl Ruby<'_, '_, '_> {
         };
         let flags = Flags::MEMBER | Flags::METHOD | level;
         let decl = self.b.declare_at(token, name, DeclKind::Function, flags, self.around.home, container);
-        if self.b.facts.name(name) != Name::new(self.b.facts.text(name)) {
+        if self.b.facts.name(name) == Name::new(&format!("{}=", self.b.facts.text(name))) {
             self.b.facts.decls[decl].flags |= marks::SETS;
+        }
+        if mode.hides {
+            self.b.facts.decls[decl].flags |= marks::HIDDEN;
+        }
+        if mode.is_function {
+            self.b.facts.decls[decl].flags |= marks::FUNCTION;
         }
         let path = path_of(container, method) | container & 1;
         if let Some(before) = self.methods.insert(path, decl).filter(|_| is_plain) {

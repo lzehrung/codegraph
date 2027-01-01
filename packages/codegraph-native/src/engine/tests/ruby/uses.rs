@@ -251,3 +251,82 @@ fn a_method_that_ruby_calls_itself_keeps_its_name() {
     }
     assert!(is_safe("class Box; def |digs = 1; end\n", "fresh"));
 }
+
+#[test]
+fn a_word_that_hands_calls_on_uses_the_method_of_the_other_object() {
+    let account = "class Account; def |tier = 1; end\nclass Other; def tier = 2; end\n";
+    for (words, column) in [
+        ("delegate :tier, to: :account", 11),
+        ("delegate :tier, to: :@account", 11),
+        ("delegate :tier, to: :account, prefix: true", 11),
+        ("def_delegators :account, :tier", 27),
+        ("def_delegator :account, :tier, :plan", 26),
+        ("def_delegator 'account', 'tier', 'plan'", 27),
+    ] {
+        let user = format!("class User\n{words}\ndef initialize = @account = Account.new\ndef account = Account.new\nend\n");
+        assert_eq!(listed(account, &user), [format!("main.rb:2:{column} tier")], "{words}");
+        // The method of the user would change its name as well.
+        let now = Fixture::new(&[("kit.rb", &account.replace('|', "")), ("main.rb", &user)]).now();
+        let target = declared_in(&now, "kit.rb", &account.replace('|', ""), "Account; def |tier");
+        let found = rename_references(&now, target, "fresh", 1);
+        assert_eq!(found.obstacles.is_empty() && found.doubts.is_empty(), words == "def_delegator :account, :tier, :plan", "{words}");
+    }
+    // Nobody knows what this one gives.
+    assert!(is_open(&listed(account, "class User; delegate :tier, to: :account; end\n")));
+}
+
+#[test]
+fn a_key_in_quotes_is_a_keyword() {
+    let method = "def go(|width:) = width\n";
+    for call in ["go(\"width\": 1)\n", "go('width': 1)\n", "go(:width => 1)\n"] {
+        assert_eq!(listed(method, call), ["kit.rb:1:18 width", "main.rb:1:5 width"], "{call}");
+    }
+    assert!(is_open(&listed(method, "row = { \"width\": 1 }\ngo(**row)\n")));
+    assert_eq!(listed(method, "go(1 => 2, \"width\" => 1)\n"), ["kit.rb:1:18 width"]);
+}
+
+#[test]
+fn a_text_can_be_the_path_of_a_constant() {
+    let kit = "module Report; |MODE = 1; end\n";
+    for text in ["Object.const_get('Report::MODE')", "Report.const_get(:MODE)", "has_one :a, class_name: \"::MODE\"", "go(name: 'A::MODE::B')"] {
+        assert!(is_open(&listed(kit, &format!("{text}\n"))), "{text}");
+    }
+    for text in ["'Report::MODES'", "'The MODE'", "'report::MODE'", "'Report::MODE '"] {
+        assert!(!is_open(&listed(kit, &format!("{text}\n"))), "{text}");
+    }
+}
+
+#[test]
+fn a_class_attribute_belongs_to_the_class_and_to_its_objects() {
+    let base = "class Base; def size = 1; def self.size = 2; end\n";
+    for word in ["class_attribute :|size, default: 1", "cattr_accessor :|size", "mattr_accessor :|size"] {
+        let text = format!("class Box < Base\n{word}\nend\n");
+        let uses = listed(&text, &format!("{base}Box.size\nBox.new.size\nBox.new.size = 2\n"));
+        assert_eq!(uses, ["main.rb:2:5 size", "main.rb:3:9 size", "main.rb:4:9 size"], "{word}");
+    }
+    assert!(is_open(&listed("class Box < Base; class_attribute :|size, instance_reader: false; end\n", &format!("{base}Box.new.size\n"))));
+}
+
+#[test]
+fn a_text_names_a_method_where_a_symbol_does() {
+    let kit = "class Box; def |size = 1; end\n";
+    for text in ["Box.new.try('size')", "Box.new.send(\"size\")", "Box.instance_method('size')", "Box.instance_method(:size)", "class Box; private 'size'; end"] {
+        assert_eq!(listed(kit, &format!("{text}\n")).len(), 1, "{text}");
+    }
+    let main = "class Lid < Box; before_action 'size'; end\n";
+    assert!(is_open(&listed(kit, main)));
+    assert!(is_open(&listed("class Box; def |size = 1; def run(name) = public_send(name); end\nBox.new.run('size')\n", "")));
+    assert!(!is_open(&listed(kit, "puts 'size'\n")));
+}
+
+#[test]
+fn a_computed_name_keeps_the_names_of_the_class() {
+    let kit = "class Box; def |size = 1; end\n";
+    for text in ["class Box; def run(name) = public_send(name); end", "Box.new.send(pick)", "class Low < Box; def run(name) = try(name); end", "class Low < Box; end; Low.new.method(\"a#{1}\")"] {
+        assert!(!is_safe(&format!("{kit}{text}\n"), "fresh"), "{text}");
+    }
+    for text in ["pick.public_send(name)", "class Other; def run(name) = send(name); end", "class Box; def self.run(name) = send(name); end", "Box.new.respond_to?(name)"] {
+        assert!(is_safe(&format!("{kit}{text}\n"), "fresh"), "{text}");
+    }
+    assert!(!is_safe("def go(|size) = local_variables\n", "fresh"));
+}

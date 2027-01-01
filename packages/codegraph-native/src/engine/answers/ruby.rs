@@ -12,7 +12,7 @@ use std::collections::HashSet;
 
 use super::references::roles;
 use super::{is_type, Declared, Doubt, DoubtKind, Site};
-use crate::engine::facts::ruby::ANY_KEY;
+use crate::engine::facts::ruby::{sent_to, ANY_KEY};
 use crate::engine::facts::{flags::ruby as marks, Decl, DeclId, FileFacts, Flags, Meaning, Place, ScopeId, Usage, UseId, ROOT_PATH};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
@@ -54,7 +54,8 @@ const OF_RUBY: &str = "Array BasicObject Binding Class Comparable Complex Data D
     FalseClass Fiber File Float Hash IO Integer Kernel Marshal MatchData Math Method Module NilClass Numeric Object ObjectSpace Proc \
     Process Queue Random Range Rational Regexp Set StandardError String Struct Symbol Thread Time TrueClass";
 /// Calls by which code finds variables by their names, or hands all of them on.
-const LOOKING: [&str; 5] = ["binding", "eval", "instance_eval", "local_variable_get", "local_variable_set"];
+const LOOKING: [&str; 7] =
+    ["binding", "eval", "instance_eval", "local_variable_defined?", "local_variable_get", "local_variable_set", "local_variables"];
 
 fn at(generation: &Generation, kind: DoubtKind, at: Declared) -> Option<Doubt> {
     let own = generation.facts(at.file)?.declaring_use(at.decl);
@@ -93,6 +94,11 @@ pub(crate) fn unlisted(generation: &Generation, target: Declared) -> Option<Doub
     if !decl.flags.has(Flags::MEMBER) || decl.meaning == Meaning::TYPE {
         return None;
     }
+    // `run("size")` beside `public_send(action)`
+    let sends = |facts: &FileFacts| facts.bases.iter().any(|base| base.of == sent_to());
+    if let Some(text) = Some(()).filter(|_| decl.flags.has(Flags::METHOD)).and_then(|_| quoted(generation, facts.name(decl.name), sends)) {
+        return Some(text);
+    }
     let kin = Kin::of(target.file, facts, generation.reader(), decl)?;
     if kin.is_for_others() {
         return at(generation, DoubtKind::Outside, target);
@@ -106,6 +112,9 @@ pub(crate) fn unlisted(generation: &Generation, target: Declared) -> Option<Doub
 pub(crate) fn exported_as(facts: &FileFacts, id: DeclId) -> Option<String> {
     let decl = Some(&facts.decls[id]).filter(|decl| is_type(decl.kind) || decl.meaning == Meaning::TYPE)?;
     let around = facts.scopes_from(decl.scope).filter_map(|(_, scope)| scope.decl.filter(|around| is_type(facts.decls[*around].kind)));
+    let mut around: Vec<_> = around.collect();
+    // `class << self` is a scope of the same class.
+    around.dedup();
     let mut names: Vec<_> = std::iter::once(id).chain(around).map(|each| written(facts, each)).collect();
     names.reverse();
     Some(names.concat().join("::"))
@@ -362,6 +371,9 @@ fn method(
     };
     if let Some(other) = kin.at_top(name) {
         return linked(generation, other);
+    }
+    if kin.gets_computed_calls() {
+        return refused(DoubtKind::Exposed);
     }
     if let Some(other) = kin.beside(Meaning::VALUE, name).into_iter().chain(kin.own(Meaning::VALUE, name)).find(|item| {
         !Declared::of_symbol(generation, item.symbol).is_some_and(|other| targets.contains(&other))

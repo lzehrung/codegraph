@@ -286,9 +286,9 @@ Kit.const_defined?(:LIMIT)
         ("before_action :|size", "one of main.rb:9:7 size"),
         ("only: :|go", "Unresolved(UnknownReceiver)"),
         ("unknown_word :|size", "Unresolved(UnknownReceiver)"),
-        ("defined?(:|LIMIT", "main.rb:2:3 LIMIT"),
-        ("new.public_send(:|size", "main.rb:9:7 size"),
-        ("Box.public_send(:|size", "main.rb:8:12 size"),
+        ("defined?(:|LIMIT", "Unresolved(UnknownReceiver)"),
+        ("new.public_send(:|size", "one of main.rb:9:7 size"),
+        ("Box.public_send(:|size", "one of main.rb:8:12 size"),
     ]);
 }
 
