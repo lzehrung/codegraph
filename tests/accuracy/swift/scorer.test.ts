@@ -19,13 +19,13 @@ it("keeps the receiver property distinct from its shadow and includes both writt
   if (!property || !local) return;
   const uses = usesByDeclaration(data.sites);
   const spellings = new Map(data.sites.map((s) => [positionKey(s.at), s.name]));
-  expect(uses.get(positionKey(property.at))?.map((at) => spellings.get(positionKey(at)))).toEqual([
+  expect(uses.get(positionKey(property.at))?.map((at: number[]) => spellings.get(positionKey(at)))).toEqual([
     "title",
     "$title",
     "_title",
     "title",
   ]);
-  expect(uses.get(positionKey(local.at))?.map((at) => spellings.get(positionKey(at)))).toEqual(["title"]);
+  expect(uses.get(positionKey(local.at))?.map((at: number[]) => spellings.get(positionKey(at)))).toEqual(["title"]);
 });
 
 it.each(Object.entries(mutants(data)))("rejects the planted Swift defect: %s", (_, altered) => {
@@ -43,5 +43,5 @@ it("does not count a swapped callee as a real call", () => {
   expect(good.wrong).toEqual([]);
   expect(swapped.right).toBe(0);
   expect(swapped.wrong).toHaveLength(1);
-  expect(swapped.missing.some((site: { at: [string, number, number] }) => site.at[1] === at[1])).toBe(true);
+  expect(swapped.missing.some((site) => site.at[1] === at[1])).toBe(true);
 });
