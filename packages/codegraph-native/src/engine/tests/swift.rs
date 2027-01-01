@@ -103,6 +103,65 @@ func run() { _ = Box.text(); _ = Box.draw(1); _ = Box.close(1) }
 }
 
 #[test]
+fn swift_defaults_read_the_outer_scope_before_binding_parameters() {
+    let src = r#"let size = 3
+func render(size: Int = size, copy: Int = size) -> Int { size + copy }
+struct Card {
+    static let size = 4
+    let size: Int
+    init(size: Int = size) { self.size = size }
+    func run(size: Int = size, make: () -> Int = { size }) -> Int { size + make() }
+}
+func outer(_ count: Int) {
+    func inner(count: Int = count) { print(count) }
+    inner()
+}
+"#;
+    let now = Fixture::new(&[("Main.swift", src)]).now();
+    let get = |quote| ask(&now, "Main.swift", src, quote);
+    for quote in ["render(size: Int = |size", "copy: Int = |size"] {
+        assert_eq!(get(quote), get("let |size = 3"), "{quote}");
+    }
+    for quote in ["init(size: Int = |size", "run(size: Int = |size", "Int = { |size"] {
+        assert_eq!(get(quote), get("static let |size"), "{quote}");
+    }
+    assert_eq!(get("count: Int = |count"), get("outer(_ |count"));
+    assert_eq!(get("print(|count"), get("inner(|count"));
+    assert_eq!(get("self.size = |size"), get("init(|size"));
+    assert_eq!(get("|size + copy"), get("render(|size"));
+    for (quote, sites) in [("let |size = 3", 2), ("static let |size", 3), ("render(|size", 1)] {
+        let target = declared_in(&now, "Main.swift", src, quote);
+        assert_eq!(references(&now, target, Purpose::Read, 1).sites.len(), sites, "{quote}");
+    }
+}
+
+#[test]
+fn swift_defaults_and_arguments_rename_only_their_own_tokens() {
+    let src = "let size = 3\nfunc render(size: Int = size) -> Int { size }\nprint(render(size: size))\n";
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    for (quote, expected) in [
+        ("let |size", ["A.swift:2:25 size", "A.swift:3:20 size"]),
+        ("render(|size", ["A.swift:2:40 size", "A.swift:3:14 size"]),
+    ] {
+        let edits = rename_references(&now, declared_in(&now, "A.swift", src, quote), "amount", 1);
+        assert!(edits.is_complete() && edits.obstacles.is_empty(), "{quote}");
+        assert_eq!(super::support::listed_as(&now, &edits), expected);
+    }
+}
+
+#[test]
+fn swift_defaults_can_use_type_parameters_but_not_parameters_with_the_same_name() {
+    let src = r#"let count = 3
+func save<T>(_ value: T, count: Int = count, type: T.Type = T.self) { print(value, count) }
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let get = |quote| ask(&now, "A.swift", src, quote);
+    assert_eq!(get("= |T.self"), get("save<|T"));
+    assert_eq!(get("= |count"), get("let |count"));
+    assert_eq!(get("value, |count"), get("|count: Int"));
+}
+
+#[test]
 fn swift_a_joint_parameter_and_its_labels_move_but_other_labels_do_not() {
     let lib = "func send(size: Int) -> Int { size }\nfunc next(size n: Int) -> Int { n }\n";
     let app = "let size = send(size: next(size: 2))\n";

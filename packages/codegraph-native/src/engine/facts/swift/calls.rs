@@ -86,6 +86,9 @@ impl Swift<'_, '_> {
         if flags.has(Flags::MEMBER) { flags |= Flags::METHOD; }
         if let Some(attrs) = child(node, "modifiers") { self.node(attrs); }
         let id = self.declare(name, DeclKind::Function, flags);
+        // Type parameters, unlike value parameters, are in scope in defaults.
+        let generic = child(node, "type_parameters").is_some();
+        let outer = if generic { self.scope(node, ScopeKind::Head) } else { self.b.scope() };
         let scope = self.scope(node, ScopeKind::Function);
         self.b.facts.scopes[scope].decl = Some(id);
         let path = self.b.facts.decls[id].path;
@@ -98,14 +101,25 @@ impl Swift<'_, '_> {
         for part in parts(node).filter(|part| *part != name && part.kind() != "modifiers") {
             match part.kind() {
                 "parameter" => params.push(self.parameter(part, subscript)),
-                "type_constraints" => self.bounds(part),
+                "type_parameters" | "type_constraints" => {
+                    self.b.stand_in(outer);
+                    if part.kind() == "type_parameters" { self.node(part); } else { self.bounds(part); }
+                    self.b.stand_in(scope);
+                }
                 _ if part.prev_sibling().is_some_and(|prev| prev.kind() == "->") => {
                     self.result = self.node(part);
                     result = Some(self.result);
                 }
                 _ if part.prev_sibling().is_some_and(|prev| prev.kind() == "=") => {
+                    // The caller supplies the value, before any parameter is in
+                    // scope. A method's default has no instance of the owner.
                     let ty = params.last().map_or(Builder::unknown(), |p| p.0);
+                    self.b.stand_in(outer);
+                    let method = self.is_static;
+                    self.is_static = before || flags.has(Flags::MEMBER);
                     self.expecting(part, ty);
+                    self.is_static = method;
+                    self.b.stand_in(scope);
                 }
                 "function_body" | "computed_property" => {
                     self.b.facts.scopes[scope].body = self.b.span(part).start;
@@ -130,6 +144,7 @@ impl Swift<'_, '_> {
         self.is_static = before;
         self.b.leave_container();
         self.b.leave();
+        if generic { self.b.leave(); }
     }
 
     pub(super) fn cases(&mut self, node: Node) {
