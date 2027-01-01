@@ -992,7 +992,7 @@ pub fn total(rows: []const Row) u32 {
 }
 ```
 
-On the Zig Language Server (ZLS) project, indexing was three times as fast and building the graph took 0.08 seconds instead of 1.8. To compare with the old answers, save the example as `rows.zig` and run `CODEGRAPH_ENGINE=typescript codegraph goto rows.zig:7:35`.
+On the Zig Language Server (ZLS) project, indexing was three times as fast and building the graph took 0.08 seconds instead of 1.8. Save the example as `rows.zig` and run `codegraph goto rows.zig:7:31` to find `row` at `|row|`. To get the old answers back, run `CODEGRAPH_ENGINE=typescript codegraph goto rows.zig:7:31`. It does not find the loop variable.
 
 - Codegraph looks for `@import("api.zig")` beside the file that imports it. With `const start = @import("api.zig").add;`, `goto` on `start()` opens `start`, but the call graph leads to `add`. Renaming one leaves the other alone. Only `pub` declarations at the top of a file count as exports.
 - An assignment writes to an existing variable. In `const first, total = pair()`, only `first` is new. In `.{ .total = total }`, the first `total` names a field and the second reads a local variable. A bare `_` discards a value.
