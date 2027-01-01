@@ -1,0 +1,29 @@
+[
+  {
+    "id": "clap",
+    "url": "https://github.com/Hejsil/zig-clap.git",
+    "commit": "16536116d63546662a96e7b8d6111334704206dc",
+    "license": "MIT",
+    "files": "^(clap\\.zig|clap/.*\\.zig)$",
+    "roots": ["clap.zig"]
+  },
+  {
+    "id": "zigup",
+    "url": "https://github.com/marler8997/zigup.git",
+    "commit": "659aa0024ad2139c5d45ad1f4663834f14972c67",
+    "license": "MIT-0",
+    "toolchain": "legacy",
+    "files": "^(?!build\\.zig$).*\\.zig$",
+    "roots": ["zigup.zig", "zip.zig"]
+  },
+  {
+    "id": "zls",
+    "url": "https://github.com/zigtools/zls.git",
+    "commit": "e0911cd1ca5a48060c209c242ea3775dcd2a74e2",
+    "license": "MIT",
+    "toolchain": "development",
+    "files": "^src/.*\\.zig$",
+    "roots": ["src/zls.zig", "src/main.zig"],
+    "modules": { "zls": "src/zls.zig" }
+  }
+]
