@@ -311,7 +311,7 @@ it("separates list completeness from compiler and shadowing restrictions", async
     },
   ]);
   const snapshot = await coldSnapshot(root);
-  const ask = (declarations: Site[], newName?: string) =>
+  const ask = (declarations: Site[], newName = "updated") =>
     probeAnswers(root, snapshot, { uses: [], declarations, rename: true, newName });
   const fixed = await ask([at(1, "abi"), at(2, "read"), at(3, "std_options"), at(7, "panic")]);
   expect(fixed.references.map((r) => typeof r !== "string" && r.coverage)).toEqual([

@@ -91,7 +91,7 @@ async function receiverAnswers(snapshot: AgentProjectSnapshot, { marks }: Fixtur
 type ContainerCase = {
   name: string;
   files: Record<string, string>;
-  target?: true;
+  target?: boolean;
   caller?: string;
   memberPartial?: true;
   decoyPartial?: true;
