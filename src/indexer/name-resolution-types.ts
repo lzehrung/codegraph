@@ -224,7 +224,10 @@ export type ReferenceHooks = Readonly<{
   /** Choose the identifier token from a normalized reference spelling bucket. */
   occurrenceNameNode?: (node: SyntaxNodeLike) => SyntaxNodeLike | undefined;
   /** Literal names can be runtime references even though positioned lookup cannot bind them. */
-  occurrenceLiterals?: (target: SymbolDef) =>
+  occurrenceLiterals?: (
+    target: SymbolDef,
+    declaration: ParsedFileContext,
+  ) =>
     | {
         probeName: string;
         firstUnlisted(parsed: ParsedFileContext, listed: (range: Range) => boolean): Range | undefined;

@@ -648,16 +648,29 @@ describe("indexed PHP and Swift method rename safety", () => {
 
 describe("PHP runtime names in string literals", () => {
   it.each([
-    ["function callback", "function zap($n) { return $n; }", "print_r(array_map('ZAP', [1]));"],
-    ["static callback", "class Callback { public static function zap() {} }", 'call_user_func("Callback::zap");'],
+    ["function callback", "zap", "function zap($n) { return $n; }", "print_r(array_map('ZAP', [1]));"],
+    ["registered hook", "my_init", "function my_init() {}", "add_action('init', 'my_init');"],
+    ["global class", "User", "class User {}", "$class = 'User'; new $class();"],
+    [
+      "static callback",
+      "zap",
+      "class Callback { public static function zap() {} }",
+      'call_user_func("Callback::zap");',
+    ],
     [
       "callable array",
+      "zap",
       "class Callback { public static function zap() {} }",
       "call_user_func([Callback::class, 'zap']);",
     ],
-    ["qualified class", "namespace App; class Zap {}", String.raw`$klass = '\\App\\Zap'; new $klass();`],
-  ])("does not claim complete references or a safe rename for a %s", async (_label, declaration, call) => {
-    const target = declaration.endsWith("Zap {}") ? "Zap" : "zap";
+    [
+      "qualified class",
+      "Service",
+      "namespace App; class Service {}",
+      String.raw`$class = 'app\service'; new $class();`,
+    ],
+    ["rooted function", "zap", "namespace App { function zap() {} }", String.raw`call_user_func('\\APP\\ZAP');`],
+  ])("does not claim complete references or a safe rename for a %s", async (_label, target, declaration, call) => {
     const files = { "decl.php": `<?php\n${declaration}\n`, "call.php": `<?php\n${call}\n` };
     await withBatch3Fixture("cg-rename-php-literal-", files, async ({ root }) => {
       const snapshot = await coldSnapshot(root);
@@ -685,6 +698,29 @@ describe("PHP runtime names in string literals", () => {
           }),
         ]),
       );
+    });
+  });
+
+  it.each([
+    ["global class with different case", "User", "class User {}", "'user'"],
+    ["namespaced class with different case", "User", "namespace App; class User {}", "'user'"],
+    ["namespaced class with a short name", "User", "namespace App; class User {}", "'User'"],
+    ["namespaced class with another namespace", "User", "namespace App; class User {}", String.raw`'Other\User'`],
+    ["namespaced function with a short name", "zap", "namespace App { function zap() {} }", "'zap'"],
+    ["method with different case", "zap", "class Callback { public function zap() {} }", "'ZAP'"],
+  ])("keeps a %s independent of a nonmatching string", async (_label, target, declaration, literal) => {
+    const files = { "decl.php": `<?php\n${declaration}\n`, "other.php": `<?php\n$label = ${literal};\n` };
+    await withBatch3Fixture("cg-rename-php-literal-decoy-", files, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const location = placeOf(files, { file: "decl.php", line: 2, token: target });
+      const references = await navigationModule.findReferences(snapshot.index, {
+        file: path.join(root, "decl.php"),
+        ...location,
+      });
+      expect(references).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+      const preview = await previewMember(snapshot, "decl.php", target);
+      expectProvenRename(preview);
+      expect(preview.edits.map((edit) => edit.file)).toEqual(["decl.php"]);
     });
   });
 

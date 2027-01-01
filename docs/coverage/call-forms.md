@@ -204,7 +204,7 @@ Situations that once went wrong in one language, asked of every language. Each c
 | 4. A variable holding one of two types           | right      | right   | right      | right   | WRONG   | right   | right   | n/a     | right   | right   | right\* | right   | right   | right\* | right\* |
 | 5. One name for a type and a value               | right      | right   | n/a        | miss    | miss    | right   | right   | right   | WRONG   | WRONG   | right\* | WRONG   | right   | WRONG\* | n/a     |
 | 6. Call on a receiver of unknown type            | right      | right   | right      | right   | right   | right   | right\* | n/a     | WRONG   | right\* | right\* | right   | right\* | right\* | right\* |
-| 7. Renaming an override or a required method     | miss       | miss    | right      | right   | WRONG   | miss    | right   | n/a     | miss    | miss    | right\* | right   | right   | miss\*  | right\* |
+| 7. Renaming an override or a required method     | miss       | miss    | right      | right   | miss    | miss    | right   | n/a     | miss    | miss    | right\* | right   | right   | miss\*  | right\* |
 | 8. Member redeclared in another form             | miss       | miss    | right      | right   | WRONG   | miss    | right   | n/a     | miss    | miss    | right\* | right   | right   | miss\*  | n/a     |
 | 9. Parameters, types and members with one name   | miss       | miss    | miss       | miss    | miss    | right   | miss    | miss    | WRONG   | right   | miss\*  | miss    | right   | miss\*  | miss\*  |
 | 10. Import a neighbouring file could satisfy     | miss       | miss    | miss       | right   | WRONG   | right   | miss    | miss    | miss    | miss    | miss\*  | WRONG   | right   | miss\*  | miss\*  |
@@ -229,7 +229,7 @@ Situations that once went wrong in one language, asked of every language. Each c
 | TSX        | 15    | 7    | 0     | 0   |
 | JavaScript | 16    | 4    | 0     | 2   |
 | Python     | 16    | 4    | 0     | 2   |
-| PHP        | 5     | 8    | 9     | 0   |
+| PHP        | 5     | 9    | 8     | 0   |
 | Go         | 18    | 3    | 0     | 1   |
 | Java       | 17    | 3    | 0     | 2   |
 | C          | 7     | 3    | 2     | 10  |
@@ -240,7 +240,7 @@ Situations that once went wrong in one language, asked of every language. Each c
 | Rust       | 18    | 1    | 1     | 2   |
 | Swift      | 11    | 10   | 1     | 0   |
 | Zig        | 8     | 4    | 2     | 8   |
-| Total      | 195   | 76   | 29    | 30  |
+| Total      | 195   | 77   | 28    | 30  |
 
 ### Why each situation matters
 
@@ -272,7 +272,6 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `php/header-bindings` (everyday): A loop variable inside a function is bound to the global of the same name, which the function cannot see.
 - `php/reassignment` (everyday): With `global`, each assignment is taken for a new variable: the global's list misses uses and is called complete.
 - `php/two-types` (everyday): A variable that may hold either class opens only the first, and renaming either method is called safe.
-- `php/override-rename` (everyday): Renaming only an implementation of an interface method is called safe.
 - `php/redeclared-member` (everyday): `$this->name` (a property) opens the method `name()`, and renaming the method rewrites the property read.
 - `c/build-variants` (everyday): A call with two `#ifdef` definitions opens the first one.
 - `c/unread-text` (everyday): A call in a macro body is not read, yet the list is called complete and the rename safe.
@@ -302,6 +301,7 @@ Situations that once went wrong in one language, asked of every language. Each c
 ### Misses today
 
 - `js/parameter-names` (everyday): A property that only a constructor assigns has no declaration, so its uses lead nowhere.
+- `php/override-rename` (everyday): Renaming an interface implementation is refused instead of renaming the whole family.
 - `php/parameter-names` (everyday): A named argument is missed by the parameter's references, so the list is partial.
 - `php/two-meanings` (everyday): A named argument to a promoted constructor parameter is not a use of the property.
 - `php/static-and-mixin` (everyday): Static calls through an object and trait methods are not found.

@@ -51,8 +51,8 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
   },
   "php/override-rename": {
     frequency: "everyday",
-    reason: "Renaming only an implementation of an interface method is called safe.",
-    failures: ["wrong: rename impl to size: says safe but edits [impl]"],
+    reason: "Renaming an interface implementation is refused instead of renaming the whole family.",
+    failures: ["cautious: rename impl to size: says unsafe"],
   },
   "php/redeclared-member": {
     frequency: "everyday",

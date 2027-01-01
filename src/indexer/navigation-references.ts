@@ -704,7 +704,7 @@ export async function findUnprovenNamedOccurrenceFile(
   checksStrings: boolean,
 ): Promise<ReferenceCoverage | undefined> {
   const family = dependencyFamilyOfLanguage(origin.sup.id);
-  const literals = referenceRulesFor(origin.sup.id).occurrenceLiterals?.(definition);
+  const literals = referenceRulesFor(origin.sup.id).occurrenceLiterals?.(definition, origin);
   const names = [definition.localName];
   if (literals && literals.probeName !== definition.localName) names.push(literals.probeName);
   const originKey = fileIdentityKey(definition.file);
@@ -779,7 +779,7 @@ export async function findUnprovenNamedOccurrenceFile(
       }
       const literal = literals?.firstUnlisted(parsed, (range) => hasReference(file, range));
       if (literal) return unaccountedAt(file, literal);
-      const strings = checksStrings ? stringsNaming(parsed, definition.localName) : [];
+      const strings = checksStrings && !literals ? stringsNaming(parsed, definition.localName) : [];
       const string = strings.map((node) => toRange(node)).find((range) => !hasReference(file, range));
       if (string) return unaccountedAt(file, string);
     } catch (error) {
