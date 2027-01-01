@@ -1,6 +1,9 @@
 //! Zig names. The declarations of a container are visible throughout it, not its fields.
 //! In code each new variable starts after its initializer. A payload lives in just one arm.
 
+mod readers;
+pub(crate) use readers::reads_tags;
+
 use tree_sitter::Node;
 
 use super::flags::zig as marks;
@@ -203,25 +206,11 @@ impl Zig<'_, '_> {
                 let mut parts = parts(node);
                 let Some(callee) = parts.next() else { return Builder::unknown() };
                 let context = if callee.kind() == "field_expression" { expected } else { Builder::unknown() };
-                let reads_fields = callee.child_by_field_name("member").is_some_and(|name| {
-                    let name = self.b.text(name);
-                    matches!(name, "stringToEnum" | "fieldNames" | "fields" | "stringify" | "fmt" | "jsonStringify")
-                        || name.starts_with("parseFrom")
-                        || matches!(name, "value" | "valueAlloc")
-                            && callee
-                                .child_by_field_name("object")
-                                .and_then(|owner| owner.child_by_field_name("member"))
-                                .is_some_and(|member| self.b.text(member) == "Stringify")
-                });
-                let callee = self.path(callee, prefixes, context);
-                let args: Vec<_> = parts.map(|arg| self.node(arg)).collect();
-                self.b.set_usage(callee, Usage::Call(count(args.len())));
+                let target = self.path(callee, prefixes, context);
+                let args = self.arguments(callee, target, parts);
+                self.b.set_usage(target, Usage::Call(count(args.len())));
                 let args = self.b.list(&args);
-                let call = self.b.term(Term::Call { callee, args });
-                if reads_fields {
-                    self.b.facts.derived.push(call);
-                }
-                call
+                self.b.term(Term::Call { callee: target, args })
             }
             "pointer_type" | "slice_type" | "array_type" | "nullable_type" | "error_union_type" => {
                 prefixes.push(node);
@@ -310,19 +299,23 @@ impl Zig<'_, '_> {
 
     fn literal(&mut self, list: Node, owner: TermId) {
         for entry in parts(list) {
-            let left = entry.child_by_field_name("left").filter(|_| entry.kind() == "assignment_expression");
-            let key = left
-                .filter(|field| field.child_by_field_name("object").is_none())
-                .and_then(|field| field.child_by_field_name("member"));
-            if let Some(word) = key {
-                let member = self.b.name_term(word, Place::Member(owner), Usage::Write);
-                if let Some(value) = entry.child_by_field_name("right") {
-                    self.expected(value, member);
-                }
-            } else {
-                self.node(entry);
-            }
+            self.literal_entry(entry, owner);
         }
+    }
+
+    fn literal_entry(&mut self, entry: Node, owner: TermId) -> TermId {
+        let left = entry.child_by_field_name("left").filter(|_| entry.kind() == "assignment_expression");
+        let key = left
+            .filter(|field| field.child_by_field_name("object").is_none())
+            .and_then(|field| field.child_by_field_name("member"));
+        if let Some(word) = key {
+            let member = self.b.name_term(word, Place::Member(owner), Usage::Write);
+            if let Some(value) = entry.child_by_field_name("right") {
+                return self.expected(value, member);
+            }
+            return Builder::unknown();
+        }
+        self.node(entry)
     }
 
     fn computed(&mut self, node: Node, kind: &str) {
@@ -362,15 +355,7 @@ impl Zig<'_, '_> {
         let mut args = parts(node);
         let Some(word) = args.next() else { return Builder::unknown() };
         let Some(args) = args.next() else { return Builder::unknown() };
-        if matches!(self.b.text(word), "@typeName" | "@tagName" | "@typeInfo") {
-            let callee = self.b.name_term(word, Place::Excluded(Exclusion::Description), Usage::Read);
-            let args = self.content(args);
-            let args = self.b.list(&[args]);
-            let call = self.b.term(Term::Call { callee, args });
-            self.b.facts.derived.push(call);
-            return Builder::unknown();
-        }
-        self.node(word);
+        let callee = self.b.name_term(word, Place::Excluded(Exclusion::Description), Usage::Read);
         if self.b.text(word) == "@src" {
             if let Some(id) = self.b.facts.scopes[self.b.function_scope()].decl {
                 self.b.facts.decls[id].flags |= marks::SOURCE;
@@ -406,32 +391,7 @@ impl Zig<'_, '_> {
             self.b.add_use(path, Place::Address(Some(id)), Usage::Read);
             return self.b.term(Term::Loaded(id));
         }
-        let reflected = match self.b.text(word) {
-            "@field" => Some(COMPUTED),
-            "@hasField" | "@FieldType" => Some(FIELDS),
-            "@hasDecl" => Some(DECLS),
-            _ => None,
-        };
-        if let Some(kind) = reflected {
-            let mut arguments = parts(args);
-            let owner = arguments.next().map(|arg| self.node(arg));
-            let key = arguments.next();
-            let literal = key.filter(|arg| arg.kind() == "string" && arg.named_child_count() == 1);
-            if let Some(text) = literal.and_then(first_part).filter(|c| c.kind() == "string_content") {
-                self.b.add_use(text, Place::Member(Builder::unknown()), Usage::Perhaps);
-            } else {
-                if let Some(key) = key {
-                    self.node(key);
-                }
-                let fields_only = kind == COMPUTED && owner.is_some_and(|term| self.pointer_parameter(term));
-                self.computed(node, if fields_only { FIELDS } else { kind });
-            }
-            for other in arguments {
-                self.node(other);
-            }
-        } else {
-            self.node(args);
-        }
+        self.builtin_read(word, callee, args);
         Builder::unknown()
     }
 

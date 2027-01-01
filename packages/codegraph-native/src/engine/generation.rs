@@ -183,6 +183,14 @@ pub(crate) enum ChangeKind {
     Gone,
 }
 
+/// A name a program reads as data, with one witness for each type or unresolved reader.
+#[derive(Default)]
+pub(crate) struct Observations {
+    pub named: HashedMap<ThingKey, (FileId, UseId)>,
+    pub local: HashedMap<FileId, (FileId, UseId)>,
+    pub public: Option<(FileId, UseId)>,
+}
+
 /// One immutable state of the project, in which all files are closed: most of what they say is only there as bytes.
 pub(crate) struct State {
     pub number: u64,
@@ -206,7 +214,7 @@ pub(crate) struct State {
     importers: OnceLock<Importers>,
     mentions: OnceLock<Mentions>,
     /// Runtime name reads depend on resolved type paths. Recompute after any edit.
-    pub observed: OnceLock<HashedMap<ThingKey, (FileId, UseId)>>,
+    pub observed: OnceLock<Observations>,
     /// What an earlier generation had there.
     outdated: Option<Outdated>,
 }
