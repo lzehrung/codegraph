@@ -94,6 +94,7 @@ import {
   importBindingReferenceSites,
   rangeIdentityKey,
   referenceSiteKey,
+  visitNamedNodeSpellings,
 } from "./navigation-references.js";
 import {
   csharpNamespaceImportDirectories,
@@ -1640,8 +1641,9 @@ async function findReferencesInternal(
     for (const candidate of [definition, ...equivalentDefinitions]) {
       for (const importer of getReverseNeighbors(adjacency, candidate.file)) {
         const key = fileIdentityKey(importer);
-        if (key === fileIdentityKey(definitionFile) || candidateFileKeys.has(key)) continue;
-        additionalCandidates.set(key, importer);
+        if (key === fileIdentityKey(definitionFile)) continue;
+        if (referenceRules.graphImporterOccurrence) unitPeerKeys.add(key);
+        if (!candidateFileKeys.has(key)) additionalCandidates.set(key, importer);
       }
     }
     // A star import can expose a namespace reexport rather than the member definition itself.
@@ -2174,7 +2176,7 @@ async function findReferencesInternal(
       }
     }
 
-    // Compilation-unit peers and qualified JVM paths may not have import bindings.
+    // Compilation-unit peers, qualified JVM paths, and literal import expressions may have no import binding.
     if (
       !definition.isMember &&
       fileKey !== fileIdentityKey(definitionFile) &&
@@ -2182,6 +2184,7 @@ async function findReferencesInternal(
       !hasReachedCollectionLimit()
     ) {
       scopedTypeScannedKeys?.add(fileKey);
+      const graphOccurrence = referenceRules.graphImporterOccurrence;
       const ranges = await collectVerifiedNamedNodeReferences(
         index,
         fileId,
@@ -2193,7 +2196,7 @@ async function findReferencesInternal(
         verifiedReferenceFilter(fileId),
         (unavailableFile) => receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
         equivalentDefinitions,
-        parameterFilter,
+        graphOccurrence ? { includes: graphOccurrence } : parameterFilter,
         parameterProbeName,
         parameterCallDigest,
         occurrenceScan,
@@ -2521,6 +2524,14 @@ async function findReferencesInternal(
         hasReference,
         memberLookupDeps,
         collectionMode === "rename",
+        (test) => {
+          let found: SyntaxNodeLike | undefined;
+          const name = parsedContext.sup.normalizeIdentifier(referenceDef.localName);
+          visitNamedNodeSpellings(index, definitionFile, parsedContext, name, undefined, (node) => {
+            if (!found && test(node)) found = node;
+          });
+          return found;
+        },
       );
     }
     if (gap) {

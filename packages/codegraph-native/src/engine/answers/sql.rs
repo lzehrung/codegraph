@@ -151,14 +151,23 @@ pub(crate) fn new_name_obstacle(
     })
 }
 
-/// Whether the parser takes a word for something else than a name.
+/// Words that SQLite keeps for itself, and PostgreSQL does not.
+const OF_SQLITE: &str =
+    "add alter autoincrement commit delete drop escape exists index insert set transaction update values";
+
+/// Whether the language keeps a word for itself, or it is no name at all.
 fn is_reserved(name: &str) -> bool {
-    let query = format!("select {name}.{name}, {name} as {name} from {name} as {name}");
-    let body = format!("declare {name} int; begin {name} := 1; end");
-    let is_broken = |text: &str, grammar: Option<(&'static str, tree_sitter::Language)>| {
-        let tree = grammar.and_then(|(id, grammar)| parse_source(text, id, &grammar).ok());
-        tree.is_none_or(|tree| tree.root_node().has_error())
+    let read = |text: &str, grammar: Option<(&'static str, tree_sitter::Language)>| {
+        let tree = grammar.and_then(|(id, grammar)| parse_source(text, id, &grammar).ok())?;
+        let root = tree.root_node();
+        (!root.has_error()).then(|| root.to_sexp())
     };
+    // Where any word can stand, the parser says which kind it has.
+    let query = read(&format!("select {name}.a, 1 as {name} from b as {name}"), Language::Sql.grammar());
+    let kept = ["(reserved_keyword", "(type_func_name_keyword"];
+    let is_kept = query.is_none_or(|query| kept.iter().any(|kind| query.contains(kind)));
     let plpgsql = grammar_for_id("plpgsql").map(|grammar| ("plpgsql", grammar));
-    is_broken(&query, Language::Sql.grammar()) || is_broken(&body, plpgsql)
+    let body = read(&format!("declare {name} int; begin {name} := 1; end"), plpgsql);
+    let word = name.to_lowercase();
+    is_kept || body.is_none_or(|body| !body.contains("(stmt_assign")) || OF_SQLITE.split(' ').any(|each| each == word)
 }

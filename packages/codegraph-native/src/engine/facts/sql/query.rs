@@ -9,7 +9,7 @@ use super::tree::{all, child, first, has, items, words};
 use super::{schema_path, Key, Named, Sql};
 use crate::engine::facts::builder::{parts, Builder};
 use crate::engine::facts::flags::sql as marks;
-use crate::engine::facts::{DeclId, DeclKind, Flags, Place, Term, TermId, Usage, UseId};
+use crate::engine::facts::{DeclId, DeclKind, Flags, Place, Roles, Term, TermId, Usage, UseId};
 use crate::engine::name::Name;
 
 /// The statements that give rows.
@@ -223,7 +223,7 @@ impl Sql<'_, '_> {
     fn among(&mut self, space: &str, node: Node, levels: &[&[Row]], late: Option<Known>) -> Option<Known> {
         let name = self.named(space, node);
         let known = self.known(name);
-        let mut asked = Vec::new();
+        let (mut asked, mut is_unread) = (Vec::new(), false);
         let mut last = late;
         for rows in levels {
             let said: Vec<_> = rows.iter().map(|row| self.known_in(row, known)).collect();
@@ -238,6 +238,7 @@ impl Sql<'_, '_> {
                 _ => None,
             });
             let terms: Vec<_> = terms.collect();
+            is_unread |= said.iter().any(|one| matches!(one, Known::Unread));
             let soft = said.iter().find(|one| matches!(one, Known::Soft(..)));
             last = soft.copied().filter(|_| late.is_none()).or(last);
             if !terms.is_empty() {
@@ -279,6 +280,9 @@ impl Sql<'_, '_> {
         let list = self.b.list(&asked);
         let of = self.b.term(Term::Union(list));
         let term = self.ask(node, name, of, hint, Usage::Read);
+        if is_unread && hint.is_none() {
+            self.unsure(term);
+        }
         self.same(term)
     }
 
@@ -706,14 +710,26 @@ impl Sql<'_, '_> {
                     // The column of each side.
                     let (left, right) = env.rows.split_at(env.rows.len().saturating_sub(1));
                     for name in all(part, &["name"]) {
+                        let before = self.b.facts.uses.len();
                         self.among("column", name, &[left], None);
                         self.among("column", name, &[right], None);
+                        self.excuse(name, before);
                     }
                 }
                 "join_qual" => self.walk(part, env),
                 _ => {}
             }
         }
+    }
+
+    /// Both sides of `USING` can name a table's column, or both one of the statement. Then no other kind is missing.
+    fn excuse(&mut self, name: Node, before: usize) {
+        let own = &self.b.facts.uses.as_slice()[before..];
+        let has_value = own.iter().any(|each| matches!(each.place, Place::Bare | Place::KeyOrName(_)));
+        let has_key = own.iter().any(|each| matches!(each.place, Place::Key(_) | Place::KeyOrName(_)));
+        let value = if has_value { Roles::default() } else { Roles::VALUE };
+        let key = if has_key { Roles::default() } else { Roles::KEY };
+        self.b.lacks(name, value | key);
     }
 
     fn table(&mut self, node: Node, env: &mut Env) {

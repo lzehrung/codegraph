@@ -45,7 +45,8 @@ const SHAPES: [Shape; 54] = [
             let call = |at| (format!("q{at}.sql"), "select f(1);\n".to_string());
             each(n, |at| (format!("{}_a.sql", at + 1), make(at))).chain(each(n, call)).collect()
         },
-        faster: &[],
+        // Each call looks at every version of the function.
+        faster: &[("resolve", Work::TableReads), ("resolve", Work::RowsSeen)],
     },
     Shape {
         name: "SQL: a body with many variables and queries",
@@ -922,7 +923,16 @@ fn a_question_costs_nothing_for_files_that_have_nothing_to_do_with_it() {
         ];
         each(n, |at| (format!("f{at}.ts"), other(at))).chain(kit).collect()
     };
-    let families: [(&dyn Fn(usize) -> Files, &[(&str, usize)]); 2] = [
+    let zig = |n: usize| -> Files {
+        let other = |at| file(&format!("f{at}.zig"), "fn use(run: u8) u8 { return run; }");
+        let kit = [
+            file("kit.zig", "pub fn run() void {}"),
+            file("app.zig", "const start = @import(\"kit.zig\").run; fn use() void { start(); }"),
+        ];
+        each(n, other).chain(kit).collect()
+    };
+    let families: [(&dyn Fn(usize) -> Files, &[(&str, usize)]); 3] = [
+        (&zig, &[("kit.zig", 0), ("app.zig", 0)]),
         (&go, &[("kit/pad_linux.go", 0), ("kit/open.go", 0), ("kit/row.go", 0), ("kit/row.go", 1)]),
         (&modules, &[("kit.ts", 0), ("pad.ts", 0), ("show.ts", 0)]),
     ];

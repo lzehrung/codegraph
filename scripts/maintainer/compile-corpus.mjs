@@ -310,6 +310,14 @@ const JUDGES = {
     prepare: "",
     command: ["python3", "-B", "judge.py"],
   },
+  scss: {
+    title: "Dart Sass",
+    image: "codegraph-scss-judge:2.3.0",
+    release: "codegraph-scss-release:3.19.0",
+    sources: ["judge.mjs", "modules.mjs", "renames.mjs", "hook.dart", "instrument.mjs", "census.dart"],
+    prepare: `sed -i 's/\\r$//' hook.dart instrument.mjs census.dart && sha256sum -c --status /opt/scss-sources && `,
+    command: ["node", "judge.mjs"],
+  },
   zig: {
     title: "Zig",
     image: "codegraph-zig-judge:0.17.1-r2",
@@ -379,6 +387,8 @@ export const runRubyJudge = (input, judge, options) => runJudged("ruby", input, 
 export const scoreRubyRelease = (input, judge, options) => runJudged("ruby", input, judge, { ...options, score: true });
 export const runSqlJudge = (input, judge, options) => runJudged("sql", input, judge, options);
 export const scoreSqlRelease = (input, judge, options) => runJudged("sql", input, judge, { ...options, score: true });
+export const runScssJudge = (input, judge, options) => runJudged("scss", input, judge, options);
+export const scoreScssRelease = (input, judge, options) => runJudged("scss", input, judge, { ...options, score: true });
 export const runZigJudge = (input, judge, options) => runJudged("zig", input, judge, options);
 export const scoreZigRelease = (input, judge, options) => runJudged("zig", input, judge, { ...options, score: true });
 export const runTerraformJudge = (input, judge, options) => runJudged("terraform", input, judge, options);

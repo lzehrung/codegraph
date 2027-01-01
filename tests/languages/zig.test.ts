@@ -8,6 +8,7 @@ import { parseFile } from "../../src/indexer.js";
 import { supportById } from "../../src/languages.js";
 import { fileIdentityKey, normalizePath } from "../../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "./callable-consumer-fixtures.js";
+import { ZIG_TRIAL } from "../helpers/engine.js";
 import { exportedNameOf } from "../helpers/narrow.js";
 import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
@@ -15,6 +16,8 @@ import { expectUnicodeSymbolRangeIdentity } from "./unicode-symbol-range.js";
 import { createTestIndexFromFiles } from "../test-utils.js";
 import type { SyntaxNodeLike } from "../../src/languages/types.js";
 import type { DetailedSymbolGraph } from "../../src/graphs/symbol-graph-detailed.js";
+import { previewRenameInSnapshot } from "../../src/agent/rename-preview.js";
+import { REOPENED, snapshotOf, WARM_BUILDS } from "../helpers/warm-builds.js";
 
 function findFirstNode(root: SyntaxNodeLike, type: string, text: string): SyntaxNodeLike | null {
   if (root.type === type && root.text === text) return root;
@@ -71,7 +74,6 @@ const definition: LanguageTestDefinition = {
             { name: "math", kind: "variable" },
             { name: "run", kind: "function" },
             { name: "value", kind: "variable" },
-            { name: "_", kind: "variable" },
             { name: "std", kind: "variable" },
             { name: "build_options", kind: "variable" },
           ],
@@ -148,6 +150,360 @@ it("captures @cImport but excludes unrelated builtins", () => {
   expect(specifiers.map((specifier) => specifier.spec)).toEqual(["@cImport"]);
 });
 
+it("keeps Zig writes and destructuring targets on their declared names through index updates", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "cg-zig-assignment-"));
+  const file = path.join(root, "main.zig");
+  const source = [
+    "const Row = struct { value: u32 };",
+    "fn pair() struct { u32, u32 } { return .{ 1, 2 }; }",
+    "fn run() u32 {",
+    "    var total: u32 = 0;",
+    "    total = total + 1;",
+    "    total += 2;",
+    "    const first, total = pair();",
+    "    total, const second = pair();",
+    "    const third, const fourth = pair();",
+    "    var row = Row{ .value = 0 };",
+    "    row.value = total;",
+    "    _ = row;",
+    "    return total + first + second + third + fourth;",
+    "}",
+  ];
+  try {
+    for (const [before, gone] of [
+      [true, false],
+      [false, false],
+      [false, true],
+      [false, false],
+      [true, false],
+    ] as const) {
+      if (gone) await rm(file);
+      else
+        await writeFile(
+          file,
+          source.map((line, i) => (!before && i === 5 ? "    total += 2; total *= 3;" : line)).join("\n"),
+        );
+      const builds = [
+        { build: () => buildProjectIndex(root, { cache: "off", logLevel: "silent" }) },
+        ...WARM_BUILDS,
+        REOPENED,
+      ];
+      for (const mode of builds) {
+        const index = await mode.build(root, { timings: {} });
+        const mod = index.byFile.get(fileIdentityKey(file));
+        if (gone) {
+          expect(mod).toBeUndefined();
+          continue;
+        }
+        const locals = mod?.locals.map(({ localName }) => localName);
+        const fields = ZIG_TRIAL ? ["value"] : [];
+        expect(locals).toEqual(["Row", ...fields, "pair", "run", "total", "first", "second", "third", "fourth", "row"]);
+        for (const [line, column] of [
+          [5, 5],
+          [5, 13],
+          [7, 18],
+          [8, 5],
+          [11, 17],
+        ] as const) {
+          const goto = await goToDefinition(index, { file, line, column });
+          expect(goto).toMatchObject({ status: "ok", definition: { range: { start: { line: 4 } } } });
+        }
+        const refs = await findReferences(index, { file, line: 4, column: 9 });
+        const lines = [4, 5, 5, 6, ...(!before ? [6] : []), 7, 8, 11, 13];
+        expect(refs).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+        expect(refs.status === "ok" && refs.references.map(({ range }) => range.start.line)).toEqual(lines);
+        const snap = await snapshotOf(root, index);
+        const rename = await previewRenameInSnapshot(snap, { root, handle: "main.zig:4:9", newName: "amount" });
+        expect(rename.safe).toBe(true);
+        expect(rename.edits.map(({ range }) => range.start.line)).toEqual(lines);
+        expect(await goToDefinition(index, { file, line: 12, column: 5 })).toMatchObject({ status: "not_found" });
+        expect(await findReferences(index, { file, line: 12, column: 5 })).toMatchObject({ status: "not_found" });
+      }
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("does not certify Zig rename edits that confuse fields, labels, or import aliases", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "cg-zig-rename-proof-"));
+  const file = path.join(root, "main.zig");
+  const source = [
+    'const imported = @import("leaf.zig");',
+    "entry: *imported.Row,",
+    "const Holder = struct { value: u32 };",
+    "fn go() Holder {",
+    "    const value: u32 = 1;",
+    "    const clean: u32 = 2;",
+    "    const result = result: { break :result clean; };",
+    "    return .{ .value = value + result };",
+    "}",
+    'const std = @import("std");',
+    "const math = std.math;",
+    "fn create() @This() { unreachable; }",
+    "fn use() @This() { return .create(); }",
+  ].join("\n");
+  try {
+    await writeFile(path.join(root, "leaf.zig"), "pub const Row = struct {};\n");
+    await writeFile(file, source);
+    const index = await buildProjectIndex(root, { cache: "off", logLevel: "silent" });
+    const snapshot = await snapshotOf(root, index);
+    for (const [line, column, use] of [
+      [1, 7, 2],
+      [7, 11, 7],
+      [11, 7, 11],
+    ] as const) {
+      const refs = await findReferences(index, { file, line, column });
+      if (!ZIG_TRIAL) {
+        expect(refs).toMatchObject({
+          status: "ok",
+          referenceCoverage: { state: "partial", unaccountedOccurrence: { range: { start: { line: use } } } },
+        });
+      } else expect(refs).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+      const rename = await previewRenameInSnapshot(snapshot, {
+        root,
+        handle: `main.zig:${line}:${column}`,
+        newName: "changed",
+      });
+      expect(rename.safe).toBe(ZIG_TRIAL);
+      if (ZIG_TRIAL) {
+        // The label and the imported selector are not uses of the local binding.
+        const edits = new Map([
+          [
+            1,
+            [
+              [1, 7],
+              [2, 9],
+            ],
+          ],
+          [
+            7,
+            [
+              [7, 11],
+              [8, 32],
+            ],
+          ],
+          [11, [[11, 7]]],
+        ]);
+        expect(rename.edits.map(({ range }) => [range.start.line, range.start.column])).toEqual(edits.get(line));
+      }
+    }
+    const key = await goToDefinition(index, { file, line: 8, column: 16 });
+    if (ZIG_TRIAL)
+      expect(key).toMatchObject({ status: "ok", definition: { range: { start: { line: 3, column: 25 } } } });
+    else expect(key.status).toBe("not_found");
+    expect(await goToDefinition(index, { file, line: 13, column: 28 })).toMatchObject({
+      status: "ok",
+      definition: { range: { start: { line: 12 } } },
+    });
+    const value = await previewRenameInSnapshot(snapshot, { root, handle: "main.zig:5:11", newName: "count" });
+    expect(value.safe).toBe(true);
+    expect(value.edits.map(({ range }) => [range.start.line, range.start.column])).toEqual([
+      [5, 11],
+      [8, 24],
+    ]);
+    const clean = await previewRenameInSnapshot(snapshot, { root, handle: "main.zig:6:11", newName: "amount" });
+    expect(clean.safe).toBe(true);
+    expect(clean.edits.map(({ range }) => range.start.line)).toEqual([6, 7]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("keeps repeated and commented Zig import bindings and follows unbound import reads", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "cg-zig-import-writes-"));
+  const main = path.join(root, "main.zig");
+  const leaf = path.join(root, "leaf.zig");
+  const lines = [
+    "fn one() u32 {",
+    "    const // before the local",
+    "        leaf: type = // before the RHS",
+    '        @import("leaf.zig");',
+    "    return leaf.take;",
+    "}",
+    'fn two() u32 { const leaf = @import("leaf.zig"); return leaf.take; }',
+    'test "a" { const leaf = @import("leaf.zig"); _ = leaf.take; }',
+    'test "b" { const leaf = @import("leaf.zig"); _ = leaf.take; }',
+    "const picked = // before a named import",
+    '    @import("leaf.zig").take;',
+    'test "writes" {',
+    "    var take: u32 = picked;",
+    '    _ = @import("leaf.zig").take;',
+    '    take = @import("leaf.zig").take;',
+    "    _ = &take;",
+    "}",
+  ];
+  try {
+    await writeFile(leaf, "pub var take: u32 = 1;\npub const neighbor: u32 = 2;\n");
+    await writeFile(main, 'const leaf = @import("leaf.zig");\nfn read() u32 { return leaf.take; }\n');
+    const warm = WARM_BUILDS.filter(({ name }) => name.endsWith("update"));
+    for (const mode of warm) await mode.build(root, { timings: {} });
+    const useLines = [5, 7, 8, 9, 11, 14, 15];
+    const uses = useLines.map((line) => [line, columnOf(lines, line, ".take") + 1] as const);
+    await writeFile(main, lines.join("\n"));
+    const moved = path.join(root, "moved.zig");
+    await fsp.rename(leaf, moved);
+    for (const mode of warm) {
+      const index = await mode.build(root, { timings: {} });
+      expect(
+        await goToDefinition(index, { file: main, line: 14, column: columnOf(lines, 14, ".take") + 1 }),
+      ).toMatchObject({ status: "not_found" });
+    }
+    await fsp.rename(moved, leaf);
+    const builds = [await buildProjectIndex(root, { cache: "off", logLevel: "silent" })];
+    for (const mode of [...warm, REOPENED]) builds.push(await mode.build(root, { timings: {} }));
+    for (const index of builds) {
+      for (const [line, column] of uses) {
+        const result = await goToDefinition(index, { file: main, line, column });
+        expect(result).toMatchObject({
+          status: "ok",
+          definition: { file: normalizePath(leaf), range: { start: { line: 1 } } },
+        });
+      }
+      const local = await goToDefinition(index, { file: main, line: 15, column: columnOf(lines, 15, "take") });
+      expect(local).toMatchObject({ status: "ok", definition: { range: { start: { line: 13 } } } });
+      const refs = await findReferences(index, { file: leaf, line: 1, column: 9 });
+      expect(refs, JSON.stringify(refs.status === "ok" ? refs.referenceCoverage : refs.reason)).toMatchObject({
+        status: "ok",
+        referenceCoverage: { state: "complete" },
+      });
+      expect(
+        refs.status === "ok" &&
+          refs.references
+            .filter((ref) => fileIdentityKey(ref.file) === fileIdentityKey(main))
+            .map(({ range }) => [range.start.line, range.start.column]),
+      ).toEqual(ZIG_TRIAL ? uses : [...uses.slice(0, 4), [10, 7], uses[4], [13, 21], ...uses.slice(5)]);
+      const snapshot = await snapshotOf(root, index);
+      const graph = snapshot.symbolGraph;
+      expect(
+        graph.edges
+          .filter(
+            (edge) =>
+              edge.label === "uses" &&
+              graph.nodes.get(edge.to)?.name === "take" &&
+              fileIdentityKey(graph.nodes.get(edge.to)!.file) === fileIdentityKey(leaf),
+          )
+          .map((edge) => graph.nodes.get(edge.from)?.name),
+      ).toEqual(expect.arrayContaining(["one", "two"]));
+      const rename = await previewRenameInSnapshot(snapshot, { root, handle: "leaf.zig:1:9", newName: "value" });
+      expect(rename.safe).toBe(true);
+      expect(
+        rename.edits
+          .filter((edit) => edit.file === "main.zig")
+          .map(({ range }) => [range.start.line, range.start.column]),
+      ).toEqual(uses);
+      const neighbor = await previewRenameInSnapshot(snapshot, { root, handle: "leaf.zig:2:11", newName: "other" });
+      expect(neighbor.safe).toBe(true);
+      expect(neighbor.edits.map((edit) => edit.file)).toEqual(["leaf.zig"]);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("distinguishes Zig file names from selectors and refuses competing container members", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "cg-zig-selector-proof-"));
+  const file = path.join(root, "main.zig");
+  const lines = [
+    "var level: u32 = 1;",
+    "const Packet = struct { level: u32 };",
+    "fn read(result: Packet) u32 {",
+    "    const item = result;",
+    "    if (@as(?Packet, result)) |captured| return captured.level;",
+    "    return result.level + item.level + level;",
+    "}",
+    "const First = struct { const shared = 1; };",
+    "const Second = struct { const shared = 2; };",
+    "const Limits = struct { const len: usize = 3; const spare: usize = 4; };",
+    "const Bounds = Limits;",
+    "fn length(text: []const u8) usize { return text.len + Limits.len + Bounds.spare; }",
+    "const shared = 3;",
+    "var clean: u32 = 0;",
+    "fn readClean() u32 { return clean; }",
+    "const Form = enum { brief };",
+    "const Tuple = struct { Form };",
+    'var @"budget": u32 = 0;',
+    "var balance: u32 = 0;",
+    'fn adjust() void { budget += 1; @"balance" += 1; }',
+  ];
+  try {
+    await writeFile(file, lines.join("\n"));
+    await buildProjectIndex(root, { cache: "disk", logLevel: "silent" });
+    for (const index of [
+      await buildProjectIndex(root, { cache: "off", logLevel: "silent" }),
+      await REOPENED.build(root, { timings: {} }),
+    ]) {
+      for (const [line, selector] of [
+        [5, "captured."],
+        [6, "result."],
+        [6, "item."],
+      ] as const) {
+        const field = await goToDefinition(index, {
+          file,
+          line,
+          column: columnOf(lines, line, selector) + selector.length,
+        });
+        if (ZIG_TRIAL)
+          expect(field).toMatchObject({ status: "ok", definition: { range: { start: { line: 2, column: 25 } } } });
+        else expect(field.status).toBe("not_found");
+      }
+      expect(await goToDefinition(index, { file, line: 6, column: lines[5]!.lastIndexOf("level") + 1 })).toMatchObject({
+        status: "ok",
+        definition: { range: { start: { line: 1 } } },
+      });
+      const tupleType = await goToDefinition(index, { file, line: 17, column: columnOf(lines, 17, "Form") });
+      expect(tupleType).toMatchObject({ status: "ok", definition: { range: { start: { line: 16, column: 7 } } } });
+      const tupleRefs = await findReferences(index, { file, line: 16, column: 7 });
+      expect(tupleRefs.status === "ok" && tupleRefs.references.map(({ range }) => range.start.line)).toEqual([16, 17]);
+
+      const snapshot = await snapshotOf(root, index);
+      for (const [line, name, olderState] of [
+        [1, "level", "partial"],
+        [8, "shared", "partial"],
+        [9, "shared", "partial"],
+        [10, "len", "partial"],
+        [13, "shared", "partial"],
+        [14, "clean", "complete"],
+        [16, "Form", "partial"],
+        [18, '@"budget"', "partial"],
+        [19, "balance", "partial"],
+      ] as const) {
+        const state = ZIG_TRIAL ? "complete" : olderState;
+        const column = columnOf(lines, line, name);
+        const refs = await findReferences(index, { file, line, column });
+        expect(
+          refs,
+          `${name}: ${JSON.stringify(refs.status === "ok" ? refs.referenceCoverage : refs.reason)}`,
+        ).toMatchObject({
+          status: "ok",
+          referenceCoverage: { state },
+        });
+        const rename = await previewRenameInSnapshot(snapshot, {
+          root,
+          handle: `main.zig:${line}:${column}`,
+          newName: "freshName",
+        });
+        expect(rename.safe).toBe(state === "complete");
+        if (line === 1) {
+          expect(rename.edits.map(({ range }) => range.start.column)).toEqual([5, lines[5]!.lastIndexOf("level") + 1]);
+        }
+      }
+      const spare = columnOf(lines, 10, "spare");
+      const owned = await goToDefinition(index, { file, line: 12, column: columnOf(lines, 12, ".spare") + 1 });
+      expect(owned).toMatchObject({ status: "ok", definition: { range: { start: { line: 10, column: spare } } } });
+      const rename = await previewRenameInSnapshot(snapshot, {
+        root,
+        handle: `main.zig:10:${spare}`,
+        newName: "extra",
+      });
+      expect(rename.safe).toBe(true);
+      expect(rename.edits.map(({ range }) => range.start.line)).toEqual([10, 12]);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 describe("Zig declaration classification and exports", () => {
   it("keeps typed values variable-classified and function locals private", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-zig-declarations-"));
@@ -217,7 +573,7 @@ describe("Zig variable_declaration initializer references", () => {
 });
 
 describe("Zig unqualified member lookup", () => {
-  it("does not resolve an unqualified call to a struct member", async () => {
+  it("checks an unqualified call inside the struct that declares the function", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-zig-member-scope-"));
     const file = path.join(root, "self.zig");
     const source = [
@@ -241,7 +597,8 @@ describe("Zig unqualified member lookup", () => {
         line: row + 1,
         column: column + 1,
       });
-      expect(result.status).toBe("not_found");
+      expect(result.status).toBe(ZIG_TRIAL ? "ok" : "not_found");
+      if (result.status === "ok") expect(result.definition.range.start.line).toBe(2);
       const references = await findReferences(index, {
         file,
         line: 2,
@@ -249,15 +606,20 @@ describe("Zig unqualified member lookup", () => {
       });
       expect(references.status).toBe("ok");
       if (references.status === "ok") {
-        expect(references.references.some((reference) => reference.range.start.line === 4)).toBe(false);
+        expect(references.references.some((reference) => reference.range.start.line === 4)).toBe(ZIG_TRIAL);
       }
       const graph = await buildSymbolGraphDetailed(index);
       expect(
-        graph.edges.filter(
-          (edge) =>
-            edge.label === "calls" && edge.site?.file === fileIdentityKey(file) && edge.site.range.start.line === 4,
-        ),
-      ).toEqual([]);
+        graph.edges
+          .filter(
+            (edge) =>
+              edge.label === "calls" &&
+              edge.site &&
+              fileIdentityKey(edge.site.file) === fileIdentityKey(file) &&
+              edge.site.range.start.line === 4,
+          )
+          .map((edge) => graph.nodes.get(edge.to)?.name),
+      ).toEqual(ZIG_TRIAL ? ["helper"] : []);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -285,7 +647,7 @@ describe("Zig symbol import aliases", () => {
       const resolved = await goToDefinition(index, { file: use, line: 2, column: columnOf(useLines, 2, "circleArea") });
       expect(resolved.status).toBe("ok");
       if (resolved.status === "ok") {
-        expect(normalizePath(resolved.definition.file)).toBe(source);
+        expect(normalizePath(resolved.definition.file)).toBe(ZIG_TRIAL ? use : source);
         expect(resolved.definition.range.start.line).toBe(1);
         expect(normalizePath(resolved.definition.file)).not.toBe(decoy);
       }
@@ -298,7 +660,11 @@ describe("Zig symbol import aliases", () => {
       if (references.status === "ok") {
         expect(
           references.references.some((site) => normalizePath(site.file) === use && site.range.start.line === 2),
-        ).toBe(true);
+        ).toBe(!ZIG_TRIAL);
+        if (ZIG_TRIAL)
+          expect(
+            references.references.some((site) => normalizePath(site.file) === use && site.range.start.line === 1),
+          ).toBe(true);
         expect(references.references.some((site) => normalizePath(site.file) === decoy)).toBe(false);
       }
       const graph = await buildSymbolGraphDetailed(index);

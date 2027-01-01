@@ -25,6 +25,7 @@ export function createMemberChainResolver(args: {
   aliasKey: (name: string) => string;
   resolveMemberPathFromModule: (startFile: string, names: string[]) => SymbolDef | null;
   resolveNamespaceAlias?: (alias: string, useNode: SyntaxNodeLike) => string | undefined;
+  resolveLiteralNamespace?: (object: SyntaxNodeLike) => string | undefined;
 }): MemberChainResolver {
   const memberExpressionType = memberExpressionTypeFor(args.sup);
   const propertyIdentifierTypes = memberPropertyIdentifierTypes(args.sup);
@@ -36,11 +37,16 @@ export function createMemberChainResolver(args: {
       source: args.source,
       chainNode,
     });
-    if (!chain || !isIdentifierType(args.sup, chain.base.type)) return null;
-    const alias = sliceText(chain.base, args.source);
-    const targetFile = args.resolveNamespaceAlias
-      ? args.resolveNamespaceAlias(alias, chain.base)
-      : args.aliasToTargetModule.get(args.aliasKey(alias));
+    if (!chain) return null;
+    let targetFile: string | undefined;
+    if (isIdentifierType(args.sup, chain.base.type)) {
+      const alias = sliceText(chain.base, args.source);
+      targetFile = args.resolveNamespaceAlias
+        ? args.resolveNamespaceAlias(alias, chain.base)
+        : args.aliasToTargetModule.get(args.aliasKey(alias));
+    } else {
+      targetFile = args.resolveLiteralNamespace?.(chain.base);
+    }
     if (!targetFile) return null;
     return args.resolveMemberPathFromModule(targetFile, chain.names);
   };

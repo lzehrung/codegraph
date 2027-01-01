@@ -58,6 +58,18 @@ pub(crate) const ODD_NAMES: &[&str] = &[
     "unreserved_keyword",
 ];
 
+/// What a name has to be because of where it stands.
+pub(crate) fn roles<'t>(_: Node<'t>, around: &mut dyn Iterator<Item = Node<'t>>, _: &str) -> Option<Roles> {
+    let around = around.map(|each| each.kind()).find(|kind| !matches!(*kind, "ColId" | "name" | "name_list"));
+    match around {
+        // The name of a language or a role is none of the project.
+        Some("NonReservedWord") => None,
+        // `USING (id)` names a column on both sides: one of a table, or one that the statement itself has made.
+        Some("join_qual") => Some(Roles::ANY | Roles::VALUE | Roles::KEY),
+        _ => Some(Roles::ANY),
+    }
+}
+
 /// The parser nests a list to the left, and the rules go through it in a loop.
 pub(crate) const LISTS: &[&str] = &["*_list", "*List", "*_cmds", "*_params", "values_clause", "stmtmulti"];
 
@@ -319,7 +331,15 @@ impl<'s> Sql<'_, 's> {
         let any = self.b.term(Term::OneOf(any));
         let any = self.b.list(&[any]);
         let any = self.b.term(Term::Union(any));
-        self.ask(node, name, any, None, Usage::Read);
+        let term = self.ask(node, name, any, None, Usage::Read);
+        self.unsure(term);
+    }
+
+    /// Says that a use can also mean something that only its statement or its function knows.
+    fn unsure(&mut self, term: TermId) {
+        if let Term::Name(id) = self.b.facts.terms[term] {
+            self.b.facts.uses[id].lexical = Lexical::Unsure;
+        }
     }
 
     /// Where a name is looked for, and the term that says so to other files.

@@ -846,20 +846,6 @@ export const SCENARIO_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "cautious: rename a to first: no symbol at the declaration",
     ],
   },
-  "zig/reassignment": {
-    frequency: "everyday",
-    reason: "Each assignment is taken for a new variable: the global's list misses uses and is called complete.",
-    failures: [
-      "wrong: definition w1: opens w1",
-      "wrong: definition r1: opens w1",
-      "wrong: definition w2: opens w2",
-      "wrong: definition r2: opens w2",
-      "wrong: definition r3: opens w2",
-      "wrong: references glob: misses w1, r1, says complete",
-      "wrong: references local: misses w2, r2, r3, says complete",
-      "wrong: rename glob to sum: says safe but edits [glob, r4]",
-    ],
-  },
   "zig/parameter-names": {
     frequency: "everyday",
     reason: "Fields in struct literals and `self.field` are not found.",

@@ -2,7 +2,7 @@
  * Zig call-form cells (docs/plans/2026-09-28-unified-name-resolution.md, Step 1). `zigOmissions`
  * below explains omitted forms.
  */
-import type { CallFormOmission, MatrixCell } from "../types.js";
+import type { CallFormOmission, MatrixCell, TokenAddress } from "../types.js";
 import { writtenReceivers } from "./written.js";
 
 const NO_INHERITANCE =
@@ -22,7 +22,12 @@ export const zigOmissions: readonly CallFormOmission[] = [
 ];
 
 export const zigCells: MatrixCell[] = [
-  ...written.cells,
+  ...written.cells.map((cell) => {
+    if (cell.expected === "not_found" || cell.expected.file !== cell.decoy.file) return cell;
+    const at = ({ file, line, token }: TokenAddress) =>
+      `${file}:${line}:${cell.files[file]!.split("\n")[line - 1]!.indexOf(token) + 1}`;
+    return { ...cell, targetOccurrence: at(cell.decoy), decoyOccurrence: at(cell.expected) };
+  }),
   {
     id: "zig/bare-call",
     language: "zig",

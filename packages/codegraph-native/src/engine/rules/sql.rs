@@ -1,18 +1,21 @@
 //! What SQL answers.
 
-use super::{At, Reach};
-use super::{Relation, Rules, Sharing};
+use super::{At, Reach, Relation, Rules, Sharing};
 use crate::engine::answers;
-use crate::engine::facts::{sql, Kind, Roles};
+use crate::engine::facts::{sql, Kind};
 
 pub(super) static RULES: Rules = Rules {
     lower: sql::lower,
     presentation: Some(sql::shown),
     mended: Some(sql::mended),
-    kinds: &[(Kind::NO_NAME, sql::NOT_NAMES), (Kind::LIST, sql::LISTS), (Kind::STRING, sql::ODD_NAMES)],
+    kinds: &[
+        (Kind::NO_NAME, sql::NOT_NAMES),
+        (Kind::LIST, sql::LISTS),
+        (Kind::STRING, sql::ODD_NAMES),
+        (Kind::ROLES, &["ColId"]),
+    ],
     quoted: |node, _| sql::ODD_NAMES.contains(&node.kind()).then(|| node.byte_range()),
-    // The name of a language or a role is none of the project.
-    roles: |_, around, _| around.next().is_none_or(|around| around.kind() != "NonReservedWord").then_some(Roles::ANY),
+    roles: sql::roles,
     // Every file works on the same database.
     sharing: Sharing::Program,
     relation: |_, _, _| Relation::Together,

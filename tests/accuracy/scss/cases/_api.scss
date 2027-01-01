@@ -1,0 +1,1 @@
+@forward 'core' as ui-* show $ui-amount, ui-decorate, ui-doubled; // @use amount=$ui-amount @use decorate=ui-decorate @use doubled=ui-doubled

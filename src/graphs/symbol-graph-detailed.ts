@@ -907,12 +907,14 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   }
   debug?.lap("declarations");
 
+  const literalNamespace = graphRules.literalNamespace;
   const memberResolver = createMemberChainResolver({
     sup,
     source: src,
     aliasToTargetModule,
     aliasKey,
     resolveMemberPathFromModule: inputs.resolveMemberPathFromModule,
+    ...(literalNamespace && { resolveLiteralNamespace: (object) => literalNamespace(index, file, object) }),
     resolveNamespaceAlias: (alias: string, useNode: SyntaxNodeLike): string | undefined => {
       const imported = scopedNamespaceImports
         ? innermostNamespaceImport(moduleEntry.imports, alias, useNode, sup.normalizeIdentifier)

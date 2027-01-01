@@ -146,9 +146,12 @@ fn a_rename_reaches_only_what_no_database_keeps() {
         ("declare |l", "id", "Captured"),
         ("declare |l", "x", "Captured"),
         ("with |u", "select", "Reserved"),
+        ("with |u", "left", "Reserved"),
+        ("with |u", "index", "Reserved"),
+        ("with |u", "total", ""),
         ("declare |l", "begin", "Reserved"),
         ("with |u", "Fresh", ""),
-        ("a \"|T", "Fresh", ""),
+        ("a |\"T", "Fresh", ""),
     ] {
         assert_eq!(ask("2_a.sql", quote, name).1, doubt, "{quote} {name}");
     }
@@ -190,7 +193,8 @@ fn a_quoted_name_that_nobody_reads_opens_the_list() {
         {
             let now = Fixture::new(&[("1_a.sql", first), ("2_a.sql", text)]).now();
             let found = uses_of(&now, "1_a.sql", first, quote, Purpose::Read);
-            assert_eq!(found.iter().any(|each| each.starts_with("OpenUse")), is_open, "{quote} {text}{found:?}");
+            let is_doubt = |each: &String| ["OpenUse", "SyntaxError"].iter().any(|kind| each.starts_with(kind));
+            assert_eq!(found.iter().any(is_doubt), is_open, "{quote} {text}{found:?}");
         }
     }
 }

@@ -3,7 +3,17 @@
  * New lookup rules belong in a policy here, never in a consumer (go-to-definition, references,
  * or the detailed graph), so every consumer answers the same way.
  */
-import { EXTERNAL_PACKAGE_SELECTOR_REASON, UNPROVEN_RUST_PATTERN_REASON } from "../ambiguous-resolution.js";
+import {
+  EXTERNAL_PACKAGE_SELECTOR_REASON,
+  NON_LEXICAL_SELECTOR_REASON,
+  UNPROVEN_RUST_PATTERN_REASON,
+} from "../ambiguous-resolution.js";
+import {
+  zigDeclarationContainer,
+  zigFieldDeclarationName,
+  zigInitializerFieldKey,
+  zigSelectorObject,
+} from "../../languages/definitions/zig.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { rustTokenTreeNameFollowsSeparator } from "../../util/member-access.js";
 import { fileIdentityKey } from "../../util/paths.js";
@@ -98,6 +108,30 @@ const rustLookupPolicy: NameLookupPolicy = {
 
 /** A Zig declaration initialized from an imported member names the source symbol. */
 const zigLookupPolicy: NameLookupPolicy = {
+  beforeLexical: ({ node, scopeIndex, parsed: { sup } }, name) => {
+    if (name === "_") return { status: "not_found", reason: "Zig discard does not bind a name" };
+    if (zigInitializerFieldKey(node) || zigFieldDeclarationName(node)) {
+      return { status: "not_found", reason: NON_LEXICAL_SELECTOR_REASON };
+    }
+    let receiver = zigSelectorObject(node);
+    while (receiver?.type === "field_expression") receiver = receiver.childForFieldName("object");
+    if (receiver?.type !== "identifier" || receiver.text === "Self") return undefined;
+    const target = findClosestScopeBinding(scopeIndex, name, node, sup)?.node;
+    if (!target || zigDeclarationContainer(target)?.type !== "source_file") return undefined;
+    const binding = findClosestScopeBinding(scopeIndex, receiver.text, receiver, sup);
+    if (binding && !binding.import && (!binding.node || !zigDeclarationContainer(binding.node))) {
+      return { status: "not_found", reason: NON_LEXICAL_SELECTOR_REASON };
+    }
+    for (let use = receiver.parent; use && use.type !== "function_declaration"; use = use.parent) {
+      const capture = use.namedChildren.find(
+        (child) => child.type === "payload" && child.endIndex <= receiver.startIndex,
+      );
+      if (capture?.namedChildren.some((child) => child.text === receiver.text)) {
+        return { status: "not_found", reason: NON_LEXICAL_SELECTOR_REASON };
+      }
+    }
+    return undefined;
+  },
   onLocal({ use, lookupName }, local) {
     const binding = use.mod.imports.find(
       (candidate) =>
