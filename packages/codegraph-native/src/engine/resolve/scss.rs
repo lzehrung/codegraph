@@ -85,7 +85,7 @@ fn unprefix<'s>(text: &'s str, prefix: &str) -> Option<Cow<'s, str>> {
     }
 }
 
-fn original<'s>(clause: &Forward, text: &'s str) -> Option<Cow<'s, str>> {
+pub(crate) fn original<'s>(clause: &Forward, text: &'s str) -> Option<Cow<'s, str>> {
     let written = text.strip_prefix('@').unwrap_or(text);
     let listed = clause.names.iter().any(|name| name.as_ref() == written);
     if clause.only != listed { return None; }
@@ -202,8 +202,8 @@ impl<'g> Resolver<'g> {
 
     // An old-style partial executes in its caller's scope. Only earlier loads can contribute.
     // A configured load path is evidence only for a likely answer.
-    fn from_importers(&self, text: &str, assigning: bool) -> Said {
-        let (sources, uncertain) = self.memory.scss.inherited.get_or_init(|| {
+    fn inherited_sheets(&self) -> &(Vec<FileId>, bool) {
+        self.memory.scss.inherited.get_or_init(|| {
             let mut uncertain = false;
             let mut visible = Vec::new();
             let mut prior = Vec::new();
@@ -255,7 +255,11 @@ impl<'g> Resolver<'g> {
             visible.retain(|file| unique.insert(*file));
             visible.extend(loaded);
             (visible, uncertain)
-        });
+        })
+    }
+
+    fn from_importers(&self, text: &str, assigning: bool) -> Said {
+        let (sources, uncertain) = self.inherited_sheets();
         let name = Name::new(text);
         let choices = sources.iter().filter_map(|file| {
             let mut known = self.reader.names(UnitId::file(*file), Meaning::VALUE, name);
@@ -263,7 +267,7 @@ impl<'g> Resolver<'g> {
             (!known.found.is_empty()).then(|| self.said(&known))
         });
         match self.equals(choices) {
-            Said::Here(found) if assigning || *uncertain || !text.starts_with('$') => Said::Here(self.unless_hidden(found)),
+            Said::Here(found) if assigning || *uncertain || !text.starts_with(['$', ':']) => Said::Here(self.unless_hidden(found)),
             other => other,
         }
     }
@@ -302,7 +306,7 @@ impl<'g> Resolver<'g> {
             if !visited.insert((file, private)) { continue; }
             let here = self.reader.names(UnitId::file(file), Meaning::VALUE, name);
             for item in here.found {
-                if private || !item.flags.has(Flags::PRIVATE) { targets.push(Target::Declaration(item.symbol)); }
+                if private || !item.flags.has(Flags::PRIVATE) { targets.push(item.symbol); }
             }
             for import in self.reader.imports(file) {
                 let old = import.kind == ImportKind::Whole;
@@ -313,7 +317,18 @@ impl<'g> Resolver<'g> {
                 }
             }
         }
-        self.several(targets.into_iter(), rest).or(rest).unwrap_or(Resolution::Unresolved(Reason::UnknownName))
+        let (earlier, uncertain) = self.inherited_sheets();
+        for &file in earlier {
+            if !visited.insert((file, true)) { continue; }
+            let here = self.reader.names(UnitId::file(file), Meaning::VALUE, name);
+            targets.extend(here.found.into_iter().map(|item| item.symbol));
+        }
+        if *uncertain && !earlier.is_empty() { rest = Some(Resolution::Unresolved(Reason::MayBeHidden)); }
+        // A local rule is a useful landing place. Without it no upstream rule takes precedence.
+        if targets.len() > 1 && targets[0].file != self.file {
+            return self.at_most(targets.into_iter(), Reason::SeveralMembers);
+        }
+        self.several(targets.into_iter().map(Target::Declaration), rest).or(rest).unwrap_or(Resolution::Unresolved(Reason::UnknownName))
     }
 
     // A file-level assignment can be a write to a slot declared by a partial. This includes a
@@ -350,9 +365,19 @@ impl<'g> Resolver<'g> {
     pub(crate) fn sass_bare(&self, ask: &Ask) -> Said {
         let Some(id) = ask.id else { return Said::No };
         let site = &self.facts.uses[id];
-        if site.usage == Usage::Qualifier { return Said::No; }
+        if site.usage == Usage::Qualifier {
+            return self.from_importers(&format!(":{}", self.facts.text(site.name)), false);
+        }
         let text = spelling(self.facts.text(site.name), ask.name);
-        self.before(&text, site.scope, site.span.start, None)
+        let found = self.before(&text, site.scope, site.span.start, None);
+        // A plain eager call with no function in scope emits CSS. A mixin can run later,
+        // and a partial can be given another function by a caller.
+        if matches!(found, Said::No) && matches!(ask.usage, Usage::Call(_)) && !text.starts_with('@')
+            && self.facts.enclosing_function(site.scope, true).is_none() && self.inherited_sheets().0.is_empty()
+        {
+            return Said::Given;
+        }
+        found
     }
 
     fn before(&self, text: &str, scope: ScopeId, at: u32, slot: Option<bool>) -> Said {

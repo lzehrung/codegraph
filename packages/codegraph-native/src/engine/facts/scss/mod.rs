@@ -41,7 +41,7 @@ pub(crate) fn lower(root: Node, b: &mut Builder) {
     let last = b.facts.imports.as_slice().iter().rev().find(|i| i.kind == ImportKind::Whole).map(|i| i.place);
     if let Some(last) = last {
         for decl in b.facts.decls.as_mut_slice().iter_mut().rev().take_while(|d| d.span.start > last) {
-            if decl.kind == DeclKind::Variable && decl.scope == Builder::module_scope() { decl.flags |= marks::AFTER_IMPORTS; }
+            if decl.scope == Builder::module_scope() { decl.flags |= marks::AFTER_IMPORTS; }
         }
     }
 }
@@ -95,6 +95,18 @@ impl<'s> Lowering<'s> for Sheet<'_, 's> {
                 let name = self.member(node, false);
                 self.b.add_use_as(node, name, Place::Bare, Usage::Read);
             }
+            // A selector() condition names CSS syntax. The same token in an expression can be a Sass call.
+            "selector_query" => {
+                let mut parent = node.parent();
+                while let Some(group) = parent.filter(|p| p.kind() == "query_group") { parent = group.parent(); }
+                let condition = parent.filter(|p| p.kind() == "query_statement").and_then(|p| p.child(0))
+                    .is_some_and(|word| self.b.text(word).eq_ignore_ascii_case("@supports"));
+                for part in parts(node) {
+                    if part.kind() != "function_name" { self.node(part); }
+                    else if condition { self.b.add_use(part, Place::Excluded(Exclusion::Description), Usage::Read); }
+                    else { self.b.add_use(part, Place::Bare, Usage::Call(Some(1))); }
+                }
+            }
             "call_expression" | "include_statement" => self.call(node),
             "member_expression" | "variable_declaration" => self.member_access(node),
             _ => self.children(node),
@@ -125,15 +137,19 @@ impl Sheet<'_, '_> {
 
     fn selector(&mut self, node: Node, sass: bool) {
         if node.has_error() { return self.children(node); }
-        if pattern(node) {
+        // A compound can put the adjacent interpolation in a separate tag.
+        let adjacent = |part: Node| part.kind() == "tag_selector" && parts(part).any(|p| p.kind() == "interpolation");
+        let fragment = node.kind() == "placeholder_selector" && node.parent().is_some_and(|p| p.kind() == "compound_selector")
+            && (node.prev_named_sibling().is_some_and(adjacent) || node.next_named_sibling().is_some_and(adjacent));
+        if pattern(node) || fragment {
             let text = self.b.text(node);
             let name = self.b.name_as(text, &text[1..]);
-            if self.extends {
-                if text.starts_with('%') {
-                    let dynamic = self.b.name("%");
-                    let span = self.b.span(node);
-                    self.b.facts.quotes.push((dynamic, span));
-                }
+            if text.starts_with('%') {
+                let dynamic = self.b.name("%");
+                let span = self.b.span(node);
+                self.b.facts.quotes.push((dynamic, span));
+            }
+            if self.extends || text.starts_with('%') {
                 self.b.add_use_as(node, name, Place::Unplaced, Usage::Perhaps);
             } else {
                 self.declare(node, name, DeclKind::Class, Builder::module_scope(), Flags::INTERNAL);
@@ -289,9 +305,9 @@ impl Sheet<'_, '_> {
         let flag = |name: &str| parts(node).any(|p| p.kind() == "flag" && self.b.text(p)[1..].trim() == name);
         let global = flag("global");
         let scope = if global { Builder::module_scope() } else { self.b.scope() };
-        let (previous, _) = self.b.meant(scope, name);
-        // A flow assignment can reach outside the block. An ordinary block instead shadows an outer variable.
-        if let Some(id) = previous.filter(|&id| self.flow.is_some() || self.b.facts.decls[id].scope == scope) {
+        let (previous, local) = self.b.meant(scope, name);
+        // Flow can update a global. Ordinary blocks update enclosing locals but shadow globals.
+        if let Some(id) = previous.filter(|_| local || self.flow.is_some() || scope == Builder::module_scope()) {
             if flag("default") && scope == Builder::module_scope() { self.b.facts.decls[id].flags |= Flags::OPTIONAL; }
             let site = self.b.add_use_as(word, name, Place::Bare, Usage::Write);
             self.b.facts.uses[site].lexical = Lexical::Local(id);
@@ -399,6 +415,11 @@ impl Sheet<'_, '_> {
                 word
             } else { path };
             let from = self.b.text(word).trim_matches(['\'', '"']);
+            // CSS imports leave an edge, not a shared Sass scope. A media condition after
+            // a path also makes the import CSS, even without a .css suffix.
+            let media = path.next_sibling().is_some_and(|next| !matches!(next.kind(), "," | ";" | "comment"));
+            let css = node.kind() == "query_statement" && (media || from.ends_with(".css"));
+            let kind = if css { ImportKind::Effect } else { kind };
             self.b.arrive(path);
             let id = self.b.import(Import::new(from.into(), kind, self.b.scope()));
             let name = self.b.name(from);
@@ -414,7 +435,7 @@ impl Sheet<'_, '_> {
                 let text = alias.map_or(inferred, |n| self.b.text(n));
                 let name = self.namespace(text);
                 let decl = self.b.declare_at(alias.unwrap_or(word), name, DeclKind::Namespace,
-                    Flags::LOCAL | Flags::ALIAS | Flags::OUTLINE_HIDDEN, self.b.scope(), self.b.container());
+                    Flags::PRIVATE | Flags::ALIAS | Flags::OUTLINE_HIDDEN, self.b.scope(), self.b.container());
                 self.b.facts.decls[decl].typing = Typing::Value(term);
                 self.b.facts.decls[decl].visible_from = self.b.span(node).end;
             }

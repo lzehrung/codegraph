@@ -26,7 +26,7 @@ pub(super) static RULES: Rules = Rules {
     known_as: Some(answers::known_as),
     unlisted: Some(answers::unlisted),
     unproven: |_, facts, decl| answers::unproven(facts, decl),
-    new_name_obstacle: |g, target, _, _, name| answers::new_name(g, target, name),
+    new_name_obstacle: |g, target, _, sites, name| answers::new_name(g, target, sites, name),
     import_target: |resolver, id, from| resolver.stylesheet(id, from),
     loaded: |resolver, at, id| resolver.sass_module(at, id),
     has: |resolver, ask, ty| resolver.sass_member(ask, ty),

@@ -431,6 +431,154 @@ $x: a; $data: (color: red);
 }
 
 #[test]
+fn ordinary_rules_update_the_closest_non_global_variable_by_its_folded_name() {
+    use super::support::{declared_in, listed_as};
+    use crate::engine::answers::rename_references;
+    let text = "$foo-bar: 0;\n.a { $foo-bar: 1;\n.b { $foo_bar: 2; width: $foo-bar; }\nheight: $foo_bar; }\n.c { width: $foo-bar; }";
+    let now = Fixture::new(&[("main.scss", text)]).now();
+    let outer = declared_in(&now, "main.scss", text, "|$foo-bar: 1");
+    let edits = rename_references(&now, outer, "$new", 1);
+    assert_eq!(listed_as(&now, &edits), ["main.scss:3:6 $foo_bar", "main.scss:3:26 $foo-bar", "main.scss:4:9 $foo_bar"]);
+    assert!(edits.is_complete() && edits.obstacles.is_empty());
+    assert_eq!(ask(&now, "main.scss", text, "|$foo_bar: 2"), ["main.scss:2:6 $foo-bar"]);
+    assert_eq!(ask(&now, "main.scss", text, ".c { width: |$foo-bar"), ["main.scss:1:1 $foo-bar"]);
+}
+
+#[test]
+fn hiding_a_forwarded_mixin_loses_the_call_even_if_the_clause_was_not_edited() {
+    use super::support::declared_in;
+    use crate::engine::answers::rename_references;
+    let lib = "@mixin pad { padding: 1px; }";
+    for (clause, blocked) in [("hide pad2", true), ("show pad", false)] {
+        let api = format!("@forward 'lib' {clause};");
+        let main = "@use 'api'; .a { @include api.pad; }";
+        let now = Fixture::new(&[("_lib.scss", lib), ("_api.scss", &api), ("main.scss", main)]).now();
+        let edits = rename_references(&now, declared_in(&now, "_lib.scss", lib, "|pad"), "pad2", 1);
+        assert_eq!(!edits.obstacles.is_empty(), blocked, "{clause}");
+    }
+}
+
+#[test]
+fn extension_uses_all_visible_rules_but_not_a_fragment_of_an_interpolation() {
+    use super::support::declared_in;
+    use crate::engine::answers::{references, Purpose};
+    let base = "%btn { a: b; }";
+    let mixed = "@use 'base'; @use 'more'; .x { @extend %btn; }";
+    let now = Fixture::new(&[("_base.scss", base), ("_more.scss", "@media screen { %btn { c: d; } }"), ("main.scss", mixed)]).now();
+    let found = references(&now, declared_in(&now, "_base.scss", base, "%|btn"), Purpose::Read, 1);
+    assert!(!found.is_complete());
+    let source = "$suffix: ''; %btn {a:b;} %btn#{$suffix} {c:d;} #{$suffix}%btn {e:f;} .x { @extend %btn; }";
+    let now = Fixture::new(&[("main.scss", source)]).now();
+    let found = references(&now, declared_in(&now, "main.scss", source, "%|btn {a"), Purpose::Read, 1);
+    assert!(!found.is_complete());
+    assert_eq!(found.sites.len(), 1);
+    assert_eq!(ask(&now, "main.scss", source, "@extend %|btn"), ["main.scss:1:15 btn"]);
+}
+
+#[test]
+fn importers_lend_their_namespaces_and_prior_placeholders() {
+    use super::stored::{kept, reopen};
+    use super::support::everything;
+    let part = ".x { @extend %btn; w: meta.get-function(1px); }";
+    let entry = "@use 'helpers' as meta; @import 'base'; @import 'part';";
+    let mut project = Fixture::new(&[("_part.scss", part), ("_base.scss", "%btn { a:b; }"),
+        ("_helpers.scss", "@function get-function($x) { @return $x; }"), ("main.scss", entry)]);
+    for (file, wanted) in [(Some(entry), true), (Some("@use 'base'; @use 'part';"), false), (Some(entry), true)] {
+        let now = project.edit("main.scss", file);
+        let at = |q| ask(&now, "_part.scss", part, q).join(",");
+        assert_eq!(at("%|btn") == "_base.scss:1:2 btn", wanted, "{}", at("%|btn"));
+        assert_eq!(at("meta.|get-function") == "_helpers.scss:1:11 get-function", wanted, "{}", at("meta.|get-function"));
+        let expected = everything(&project.fresh());
+        assert_eq!(everything(&now), expected);
+        assert_eq!(everything(&reopen(&project, &kept(&now)).0), expected);
+    }
+}
+
+#[test]
+fn a_missing_legacy_load_opens_its_scope_and_every_candidate() {
+    use super::support::declared_in;
+    use crate::engine::answers::{references, Purpose};
+    for (load, complete) in [("@import 'missing';", false), ("@use 'missing';", true)] {
+        let file = format!("{load} $x: 1; @import 'buttons';");
+        let now = Fixture::new(&[("main.scss", &file), ("_buttons.scss", ".b { w: $x; }")]).now();
+        let found = references(&now, declared_in(&now, "main.scss", &file, "|$x"), Purpose::Read, 1);
+        assert_eq!(found.is_complete(), complete, "{file}");
+    }
+    let files = [("_lib.import.scss", "$a: 1;"), ("lib.import.scss", "$b: 2;"), ("main.scss", "@import 'lib'; .a { w: $a; }")];
+    let now = Fixture::new(&files).now();
+    for (file, text) in &files[..2] {
+        let found = references(&now, declared_in(&now, file, text, "|$"), Purpose::Read, 1);
+        assert!(!found.is_complete(), "{file}");
+    }
+}
+
+#[test]
+fn renamed_members_only_collide_where_their_names_meet() {
+    use super::support::{declared_in, file_id};
+    use crate::engine::answers::{rename_references, DoubtKind};
+    let src = "$primary: red;";
+    for (load, other, blocked) in [
+        ("@use 'source' as *;", "@use 'other' as *;", true),
+        ("@use 'source' as *;", "@use 'other';", false),
+        ("@use 'source';", "@use 'other' as *;", false),
+        ("@import 'source';", "@import 'other';", true),
+        ("@forward 'source';", "@forward 'other';", true),
+        ("@forward 'source' show $gap;", "@forward 'other';", true),
+        ("@forward 'source' hide $gap;", "@forward 'other';", false),
+    ] {
+        let file = format!("{load} {other}");
+        let g = Fixture::new(&[("_source.scss", src), ("_other.scss", "$gap: 1;"), ("main.scss", &file)]).now();
+        let own = declared_in(&g, "_source.scss", src, "|$primary");
+        let found = rename_references(&g, own, "$gap", 1);
+        assert_eq!(!found.obstacles.is_empty(), blocked, "{file}: {:?}", found.obstacles);
+        if blocked {
+            let other = file_id(&g, "_other.scss");
+            assert!(found.obstacles.iter().any(|o| o.file == other && o.kind == DoubtKind::Taken), "{file}");
+        }
+    }
+}
+
+#[test]
+fn a_parameter_can_capture_a_forwarded_name_only_at_a_bare_read() {
+    use super::support::{declared_in, file_id};
+    use crate::engine::answers::{rename_references, DoubtKind};
+    let src = "$primary: red;";
+    for (load, key, blocked) in [("as *", "$theme-primary", true), ("", "api.$theme-primary", false)] {
+        let text = format!("@use 'api' {load}; @mixin m($theme_gap) {{ color: {key}; }}");
+        let g = Fixture::new(&[("_source.scss", src), ("_api.scss", "@forward 'source' as theme-*;"), ("main.scss", &text)]).now();
+        let own = declared_in(&g, "_source.scss", src, "|$primary");
+        let found = rename_references(&g, own, "$gap", 1);
+        assert!(!found.sites.is_empty());
+        assert_eq!(!found.obstacles.is_empty(), blocked, "{text}");
+        if blocked {
+            let consumer = file_id(&g, "main.scss");
+            assert!(found.obstacles.iter().any(|o| o.file == consumer && o.kind == DoubtKind::Captured));
+        }
+    }
+}
+
+#[test]
+fn becoming_private_keeps_legacy_reads_but_loses_namespace_access() {
+    use super::support::{declared_in, file_id};
+    use crate::engine::answers::{rename_references, DoubtKind};
+    let src = "$x: red !default;";
+    for (file, blocked) in [
+        ("@use 'lib'; .a { w: lib.$x; }", true),
+        ("@import 'lib'; .a { w: $x; }", false),
+        ("@use 'lib' with ($x: blue);", true),
+    ] {
+        let g = Fixture::new(&[("_lib.scss", src), ("main.scss", file)]).now();
+        let own = declared_in(&g, "_lib.scss", src, "|$x");
+        let found = rename_references(&g, own, "$-tone", 1);
+        assert_eq!(!found.obstacles.is_empty(), blocked, "{file}");
+        if blocked {
+            let consumer = file_id(&g, "main.scss");
+            assert!(found.obstacles.iter().any(|o| o.file == consumer && o.kind == DoubtKind::Hidden));
+        }
+    }
+}
+
+#[test]
 fn taken_forwarded_spelling_is_not_safe() {
     use super::support::declared_in;
     use crate::engine::answers::rename_references;
@@ -459,6 +607,34 @@ $menu: (shade: blue);
         assert_eq!(list.sites.len(), 1);
         if complete { assert!(list.obstacles.is_empty()); }
     }
+}
+
+#[test]
+fn only_executed_reflection_can_observe_a_local() {
+    use super::support::declared_in;
+    use crate::engine::answers::{references, Purpose};
+    for (source, at, partial) in [
+        (".x { w: function-exists('f'); @function f() { @return 1; } }", "@function |f", false),
+        (".x { @function f() { @return 1; } w: function-exists('f'); }", "@function |f", true),
+        (".x { $f: red; w: global-variable-exists('f'); }", "|$f", false),
+        (".x { $f: red; w: variable-exists('f'); }", "|$f", true),
+        (".x { w: f(2); } @function f($x) { @return $x; }", "@function |f", false),
+        ("@mixin m { w: f(2); } @function f($x) { @return $x; } .x { @include m; }", "@function |f", true),
+    ] {
+        let g = Fixture::new(&[("a.scss", source)]).now();
+        let found = references(&g, declared_in(&g, "a.scss", source, at), Purpose::Read, 1);
+        assert_eq!(!found.is_complete(), partial, "{source}");
+    }
+}
+
+#[test]
+fn selector_conditions_do_not_call_functions_except_inside_interpolation() {
+    use super::support::uses_of;
+    use crate::engine::answers::Purpose;
+    let text = "@function selector($n) { @return 1px; }\n@function has($n) { @return $n; }\n@supports selector(:has(*)) { .a { w: has(1); } }\n@if selector(8) { .b { w: 1; } }";
+    let now = Fixture::new(&[("a.scss", text)]).now();
+    assert_eq!(uses_of(&now, "a.scss", text, "function |selector", Purpose::Read), ["a.scss:4:5 selector"]);
+    assert_eq!(uses_of(&now, "a.scss", text, "function |has", Purpose::Read), ["a.scss:3:39 has"]);
 }
 
 #[test]

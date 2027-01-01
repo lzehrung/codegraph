@@ -1,7 +1,8 @@
 //! Additional spellings come from the modules that forward a name, not from suffix matches in unrelated files.
 
-use super::{Declared, Doubt, DoubtKind};
-use crate::engine::facts::{DeclId, DeclKind, FileFacts, Flags, Place, PublicApi, ScopeKind};
+use super::{Declared, Doubt, DoubtKind, Site};
+use crate::engine::facts::{Decl, DeclId, DeclKind, FileFacts, Flags, Forward, ImportId, ImportKind, Meaning, Place, PublicApi, ScopeKind, Usage};
+use crate::engine::tables::UnitId;
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::{HashedSet, Name};
@@ -119,6 +120,17 @@ pub(crate) fn unlisted(g: &Generation, target: Declared, visible: &mut crate::en
         }) { return own(DoubtKind::Exposed); }
     }
     if word.contains('\\') { return own(DoubtKind::Linked); }
+    // A missing legacy load may write an unmentioned name, in its caller or in a possible partial.
+    if facts.scopes[decl.scope].kind == ScopeKind::Module {
+        use crate::engine::resolve::scss::published;
+        for file in g.mentions().of([About::Misses(facts.language.family())]) {
+            let Some((other, loads)) = g.facts(file).zip(g.imports(file)) else { continue };
+            let missing = other.imports.iter().any(|(id, import)| import.kind == ImportKind::Whole
+                && loads.targets[id.index()] == ImportTarget::Missing
+                && (file == target.file || published(&import.from) == published(&g.file(target.file).path)));
+            if missing { return Some(Doubt { kind: DoubtKind::Linked, file, at: None }); }
+        }
+    }
     if decl.kind == DeclKind::Variable && facts.scopes[decl.scope].kind == ScopeKind::Module {
         if let Some(doubt) = overlapping(g, target, key) { return Some(doubt); }
     }
@@ -132,12 +144,22 @@ pub(crate) fn unlisted(g: &Generation, target: Declared, visible: &mut crate::en
         for &(name, span) in &other.quotes {
             let key = other.name(name);
             if key != dynamic && !names.contains(&key) { continue; }
-            let local = g.results(file).is_some_and(|results| other.uses_at(span.start).any(|id| {
-                matches!(results.of(id), Resolution::Local(_) | Resolution::Target(_))
-            }));
-            let visible = if facts.scopes[decl.scope].kind == ScopeKind::Module { true }
-                else { file == target.file && facts.scopes[decl.scope].span.contains(span) };
-            if !local && visible { return Some(Doubt { kind: DoubtKind::Linked, file, at: None }); }
+            // A deferred body may run after later declarations, unlike an eager expression.
+            let block = facts.scopes[decl.scope].kind != ScopeKind::Module;
+            if block && (file != target.file || !facts.scopes[decl.scope].span.contains(span)) { continue; }
+            let lookup = other.uses_at(span.start).find(|&id| matches!(other.uses[id].usage, Usage::Call(_)));
+            if let Some(id) = lookup {
+                let call = &other.uses[id];
+                if block && other.name(call.name) == Name::new("global-variable-exists") { continue; }
+                if file == target.file && span.start < decl.visible_from && other.enclosing_function(call.scope, true).is_none() { continue; }
+                if block && key != dynamic && other.decls.iter().any(|(_, inner)| {
+                    inner.scope != decl.scope && other.name(inner.name) == key && inner.visible_from <= span.start
+                        && other.scopes[inner.scope].span.contains(span)
+                        && facts.scopes[decl.scope].span.contains(other.scopes[inner.scope].span)
+                }) { continue; }
+                if g.results(file).is_some_and(|r| matches!(r.of(id), Resolution::Local(_) | Resolution::Target(_))) { continue; }
+            }
+            return Some(Doubt { kind: DoubtKind::Linked, file, at: None });
         }
     }
     None
@@ -151,39 +173,109 @@ pub(crate) fn unproven(facts: &FileFacts, id: &crate::engine::facts::Decl) -> Op
     inferred.then_some(DoubtKind::Fixed)
 }
 
-pub(crate) fn new_name(g: &Generation, target: Declared, proposed: &str) -> Option<Doubt> {
+// A bare use shares names with star loads; a module exports forwards and legacy imports, not stars.
+// A supplier is checked for collisions, but its unrelated callers do not join this scope.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Reach { Module, Bare, Supplier, Hidden }
+
+fn clause(facts: &FileFacts, id: ImportId) -> Option<&Forward> {
+    let PublicApi::Forwards(all) = &facts.public_api else { return None };
+    all.iter().find(|c| c.import == id).map(AsRef::as_ref)
+}
+
+pub(crate) fn new_name(g: &Generation, target: Declared, sites: &[Site], proposed: &str) -> Option<Doubt> {
     let facts = g.facts(target.file)?;
     let decl = &facts.decls[target.decl];
+    // Local declarations and aliases are checked by the common lexical scope walk.
+    if facts.scopes[decl.scope].kind != ScopeKind::Module || decl.kind == DeclKind::Namespace { return None; }
     let own = |kind| Some(Doubt { kind, file: target.file, at: facts.declaring_use(target.decl) });
     let next = known_as(facts, target.decl, proposed)?;
-    let old = facts.text(decl.name);
     if decl.kind == DeclKind::Function && !next.starts_with('@') && reserved(&next.to_ascii_lowercase()) {
         return own(DoubtKind::Reserved);
     }
-    if decl.kind != DeclKind::Namespace && old.trim_start_matches('$').starts_with(['_', '-']) != proposed.trim_start_matches('$').starts_with(['_', '-']) {
-        return own(DoubtKind::Hidden);
-    }
     let key = Name::new(&next);
     if key == facts.name(decl.name) { return None; }
-    let taken = |key: Name| {
-        g.mentions().of([About::Name(key)]).into_iter().chain([target.file]).any(|file| {
-            let Some(other) = g.facts(file) else { return false };
-            other.language.family() == facts.language.family() && other.uses.iter().any(|(_, site)| other.name(site.name) == key)
-        })
-    };
-    if taken(key) { return own(DoubtKind::Taken); }
-    if decl.flags.has(Flags::EXPORTED) && decl.kind != DeclKind::Class {
-        let current = known_as(facts, target.decl, old)?;
-        let marker = usize::from(next.starts_with(['$', '@']));
-        let mut conflict = false;
-        if !forwarded(g, target, &current, |alias, _| {
-            let prefix = &alias[..alias.len() - current.len() + marker];
-            if prefix.len() > marker && !conflict {
-                conflict = taken(Name::new(&format!("{prefix}{}", &next[marker..])));
+    let current = known_as(facts, target.decl, facts.text(decl.name))?;
+    let marker = usize::from(next.starts_with(['$', '@']));
+    let selector = decl.kind == DeclKind::Class;
+    let private = proposed.trim_start_matches('$').starts_with(['-', '_']);
+    let width = next.len() - marker;
+    let mut todo = vec![(target.file, next, Reach::Module)];
+    let mut seen = HashSet::new();
+    let uncertain = !g.mentions().of([About::Misses(facts.language.family())]).is_empty();
+    let reader = g.reader();
+    while let Some((file, name, reach)) = todo.pop() {
+        let spelling = Name::new(&name);
+        if !seen.insert((file, spelling, reach)) { continue; }
+        // A cycle that adds a prefix has no finite set of spellings.
+        if seen.len() > 4096 { return own(DoubtKind::Exposed); }
+        let sheet = g.facts(file)?;
+        if reach == Reach::Hidden || (spelling != key && reach != Reach::Supplier) {
+            let before = Name::new(&format!("{}{}", &name[..name.len() - width], &current[marker..]));
+            let local: Vec<_> = sheet.decls.iter().filter_map(|(_, d)| {
+                (sheet.name(d.name) == spelling && sheet.scopes[d.scope].kind != ScopeKind::Module).then_some(d)
+            }).collect();
+            for site in sites.iter().filter(|s| s.file == file) {
+                let at = &sheet.uses[site.at];
+                if sheet.name(at.name) != before { continue; }
+                if reach == Reach::Hidden {
+                    if at.usage == Usage::Either { continue; }
+
+                    return Some(Doubt { kind: DoubtKind::Hidden, file, at: Some(site.at) });
+                }
+                let captures = |d: &&Decl| d.visible_from <= at.span.start && sheet.scopes[d.scope].span.contains(at.span);
+                if at.place == Place::Bare && local.iter().any(captures) {
+                    return Some(Doubt { kind: DoubtKind::Captured, file, at: Some(site.at) });
+                }
             }
-        }) { return own(DoubtKind::Exposed); }
-        if conflict { return own(DoubtKind::Taken); }
+        }
+        if reach != Reach::Hidden {
+            let names = reader.names(UnitId::file(file), Meaning::VALUE, spelling);
+            if let Some(found) = names.found.first().filter(|_| file != target.file || spelling != key) {
+                let other = Declared::of_symbol(g, found.symbol)?;
+                return Some(Doubt { kind: DoubtKind::Taken, file, at: sheet.declaring_use(other.decl) });
+            }
+            let leads = g.imports(file)?;
+            for (id, import) in sheet.imports.iter() {
+                let legacy = import.kind == ImportKind::Whole;
+                let forward = clause(sheet, id);
+                let star = import.kind == ImportKind::Star && reach != Reach::Supplier;
+                if !selector && !legacy && !star && forward.is_none() { continue; }
+                let from = leads.targets[id.index()];
+                let ImportTarget::File(from) = from else { continue };
+                let member = if let Some(c) = forward.filter(|_| !selector) {
+                    let Some(original) = crate::engine::resolve::scss::original(c, &name) else { continue };
+                    original.into_owned()
+                } else { name.clone() };
+                todo.push((from, member, Reach::Supplier));
+            }
+        }
+        if reach == Reach::Supplier { continue; }
+        for caller in g.mentions().of([About::Runs(file), About::Takes(file)]) {
+            let Some(other) = g.facts(caller).filter(|f| f.language.family() == facts.language.family()) else { continue };
+            let loads = g.imports(caller)?;
+            for (id, import) in other.imports.iter().filter(|(id, _)| loads.targets[id.index()] == ImportTarget::File(file)) {
+                let legacy = import.kind == ImportKind::Whole;
+                if reach == Reach::Bare && !legacy { continue; }
+                let mut state = reach;
+                let mut alias = name.clone();
+                if !legacy && private { state = Reach::Hidden; }
+                if let Some(c) = clause(other, id).filter(|_| !selector) {
+                    alias.insert_str(marker, &c.prefix);
+                    let old = format!("{}{}", &alias[..alias.len() - width], &current[marker..]);
+                    let listed = c.names.iter().any(|n| [old.trim_start_matches('@'), alias.trim_start_matches('@')].contains(&n.as_ref()));
+                    if c.only != listed { state = Reach::Hidden; }
+                } else if !selector && !legacy && state != Reach::Hidden {
+                    if import.kind != ImportKind::Star { continue; }
+                    state = Reach::Bare;
+                }
+                todo.push((caller, alias, state));
+            }
+        }
     }
+    if uncertain && g.mentions().of([About::Name(key)]).iter().any(|&file| {
+        g.facts(file).is_some_and(|f| f.language.family() == facts.language.family())
+    }) { return own(DoubtKind::Exposed); }
     None
 }
 
@@ -191,11 +283,8 @@ pub(crate) fn new_name(g: &Generation, target: Declared, proposed: &str) -> Opti
 pub(crate) fn globs<'g>(g: &'g Generation, file: crate::engine::tables::FileId, facts: &'g FileFacts, emit: &mut dyn FnMut(&'g str, Declared)) {
     let Some(leads) = g.imports(file) else { return };
     for (id, import) in facts.imports.iter() {
-        let legacy = import.kind == crate::engine::facts::ImportKind::Whole;
-        let clause = match &facts.public_api {
-            PublicApi::Forwards(all) => all.iter().find(|clause| clause.import == id),
-            _ => None,
-        };
+        let legacy = import.kind == ImportKind::Whole;
+        let clause = clause(facts, id);
         let ImportTarget::File(from) = leads.targets[id.index()] else { continue };
         let Some(other) = g.facts(from) else { continue };
         let mut seen = HashedSet::default();
