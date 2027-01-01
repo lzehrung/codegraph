@@ -2,6 +2,7 @@ import path from "node:path";
 import type { Edge, FileId } from "../types.js";
 import { type ProjectIndex } from "../indexer/types.js";
 import { fileIdentityKey } from "../util/paths.js";
+import { isSqlFilePath } from "../languages/sql/classify-sql-file.js";
 import { sqlChangedSymbolTargets } from "../languages/sql/navigation.js";
 import { sqlEdgeMatchesChangedObjects, type SqlChangedObject } from "../languages/sql/source-graph.js";
 import { compileTestPatterns, createIndexTestFileMatcher } from "./test-patterns.js";
@@ -137,7 +138,13 @@ export async function analyzeImpact(
   const sqlTargets = await sqlChangedSymbolTargets(index, filteredChangedSymbols);
   const reverseDepsForImpact = terraformImpactDependents(
     index,
-    reverseDepsForSqlChangedObjects(reverseDeps, filteredChangedSymbols, sqlTargets),
+    reverseDepsForSqlChangedObjects(
+      index,
+      reverseDeps,
+      filteredChangedSymbols,
+      sqlTargets,
+      budgetedChangedSymbols.length === filteredChangedSymbols.length,
+    ),
     changedFiles,
   );
   recordReferenceLookupOmitted(workBudget, filteredChangedSymbols.length - budgetedChangedSymbols.length);
@@ -343,11 +350,14 @@ function sqlObjectsForChangedSymbols(
 }
 
 function reverseDepsForSqlChangedObjects(
+  index: ProjectIndex,
   reverseDeps: Map<FileId, Edge[]>,
   changedSymbols: readonly ChangedSymbol[],
   sqlTargets: ReadonlyMap<ChangedSymbol, SqlChangedObject>,
+  isLookedUp: boolean,
 ): Map<FileId, Edge[]> {
-  const objectsByFile = sqlObjectsForChangedSymbols(changedSymbols, sqlTargets);
+  const sqlSymbols = changedSymbols.filter(({ file }) => isSqlFilePath(file, index.languageExtensions));
+  const objectsByFile = sqlObjectsForChangedSymbols(sqlSymbols, sqlTargets);
   if (!objectsByFile.size) return reverseDeps;
 
   const filtered = new Map<FileId, Edge[]>();
@@ -360,7 +370,8 @@ function reverseDepsForSqlChangedObjects(
     filtered.set(
       file,
       edges.filter((edge) => {
-        if (!edge.raw.startsWith("sql:")) return true;
+        // The Rust engine names one object for each file. The uses of the changed ones have been looked up by themselves.
+        if (!edge.raw.startsWith("sql:")) return !isLookedUp;
         return sqlEdgeMatchesChangedObjects(edge.raw, objects);
       }),
     );

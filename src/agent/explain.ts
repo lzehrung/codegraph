@@ -398,14 +398,14 @@ function resolveSymbolHandle(
   return def ? symbolTarget(def, snapshot.symbolGraph.nodes.get(id)) : null;
 }
 
-/** The first definition outside SQL files that a portable symbol handle names, read from its file's definitions. */
+/** The first definition that a portable symbol handle names in its file. SQL objects have handles of their own. */
 function findHandleDefinition(
   snapshot: AgentProjectSnapshot,
   parsed: AgentSymbolHandle,
   file: string,
 ): SymbolDef | null {
   for (const { def } of symbolDefsInFile(snapshot, file)) {
-    if (isSqlFilePath(def.file, snapshot.index.languageExtensions)) continue;
+    if (isAgentSqlObjectNode(def)) continue;
     if (def.localName !== parsed.name) continue;
     if (def.range.start.line !== parsed.line || def.range.start.column !== parsed.column) continue;
     return def;
