@@ -465,7 +465,7 @@ describe("the files of the Rust engine", () => {
     }
     expect([...ported].filter(([, each]) => each.size > 1)).toEqual([]);
     const isPorted = [...ported].filter(([, each]) => each.has(true)).map(([family]) => family);
-    expect(isPorted.sort()).toEqual(["csharp", "go", "js", "jvm", "python", "rust"]);
+    expect(isPorted.sort()).toEqual(["csharp", "go", "js", "jvm", "python", "ruby", "rust"]);
   });
 
   it("stand beside Astro pages, whose script nobody reads", async () => {
@@ -1099,16 +1099,16 @@ describe("a native addon without the engine that this version reads", () => {
 
   it("leaves the languages with older rules to the TypeScript engine, and says why for each family", () => {
     vi.stubEnv("CODEGRAPH_ENGINE", "");
-    const files = ["/p/Box.java", "/p/Kit.cs", "/p/notes.rb"];
+    const files = ["/p/Box.java", "/p/Kit.cs", "/p/notes.zig"];
     const select = (): [readonly string[] | undefined, unknown] => {
       const report: BuildReport = { timings: {} };
       const selected = selectEngine(files, BUILD, report);
       return [selected?.families, report.engine?.families];
     };
-    expect(select()).toEqual([["jvm", "csharp"], { jvm: owned, csharp: owned, ruby: unported }]);
+    expect(select()).toEqual([["jvm", "csharp"], { jvm: owned, csharp: owned, zig: unported }]);
     for (const layout of [1, undefined]) {
       loadOtherAddon(layout);
-      expect(select()).toEqual([undefined, { jvm: left, csharp: left, ruby: unported }]);
+      expect(select()).toEqual([undefined, { jvm: left, csharp: left, zig: unported }]);
       __resetNativeTreeSitterBindingForTests();
     }
   });
@@ -1117,10 +1117,10 @@ describe("a native addon without the engine that this version reads", () => {
     vi.stubEnv("CODEGRAPH_ENGINE", "");
     __resetNativeTreeSitterBindingForTests();
     const report: BuildReport = { timings: {} };
-    expect(selectEngine(["/p/notes.rb"], BUILD, report)).toBeUndefined();
-    expect(report.engine).toEqual({ families: { ruby: unported } });
+    expect(selectEngine(["/p/notes.zig"], BUILD, report)).toBeUndefined();
+    expect(report.engine).toEqual({ families: { zig: unported } });
     expect(getCurrentNativeBindingOrigin()).toBeUndefined();
-    expect(selectEngine(["/p/notes.rb", "/p/main.go"], BUILD)?.families).toEqual([]);
+    expect(selectEngine(["/p/notes.zig", "/p/main.go"], BUILD)?.families).toEqual([]);
     expect(getCurrentNativeBindingOrigin()).toBeDefined();
   });
 });

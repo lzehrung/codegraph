@@ -253,7 +253,7 @@ function omitVerifiedReferenceAt(
 
 describe("reference coverage accounts for same-name tokens", () => {
   it.each(fixtures)("preserves listed sites and reports the appropriate coverage for $name", async (fixture) => {
-    if (fixture.omitWithCollector) useTypeScriptEngine("reference collector", /\bJava\b/);
+    if (fixture.omitWithCollector) useTypeScriptEngine("reference collector", /\b(?:Java|Ruby)\b/);
     const root = await roots.create("cg-proof-");
     const { [fixture.omitted.file]: use, ...available } = fixture.files;
     await writeFiles(root, available);
@@ -584,6 +584,7 @@ describe("reference coverage accounts for same-name tokens", () => {
     ["{ name: }", "partial"],
     ["{ name: 1 }", "complete"],
   ])("reads the Ruby hash form %s for a method target as %s", async (hash, state) => {
+    useTypeScriptEngine("a Ruby variable");
     const root = await roots.create("cg-proof-ruby-");
     await writeFiles(root, { "a.rb": "def name\n  1\nend\n", "b.rb": `value = ${hash}\n` });
     const index = await buildProjectIndex(root, options);

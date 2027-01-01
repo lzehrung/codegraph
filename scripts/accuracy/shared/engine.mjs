@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { engineMode, requireEngineReport, verifyCheckout } from "../../conform/engine-evidence.mjs";
+import { engineMode, recentlyPorted, requireEngineReport, verifyCheckout } from "../../conform/engine-evidence.mjs";
 import { copyInput, withTempTree } from "./projects.mjs";
 import { positionKey } from "./scorer.mjs";
 
@@ -26,7 +26,7 @@ export async function openEngine(dist, { released } = {}) {
     if (!addon?.digest || !addon.layout) throw new Error("The release did not load its native addon.");
     const onlyInRust = ["csharp", "go", "js", "java", "python", "rust"].filter((id) => isOnlyInRust?.(id));
     if (onlyInRust.includes("java")) onlyInRust.push("jvm");
-    return { ...addon, onlyInRust };
+    return { ...addon, onlyInRust, trials: await recentlyPorted(dist) };
   }
   const [api, parsed, preview, analysis, addon, languages, known] = await Promise.all([
     load("index.js"),

@@ -1340,6 +1340,7 @@ nativeDescribe("native semantic coverage", () => {
   it.each(MEMBER_SELECTOR_FIXTURES)(
     "keeps $language member selector answers cold-equivalent after edits, renames, deletes, and restores",
     async (fixture) => {
+      useTypeScriptEngine("a Ruby call on a known value", /'?ruby'?/);
       await expectMemberSelectorCacheTransitions(fixture);
     },
   );
@@ -1381,6 +1382,7 @@ nativeDescribe("native semantic coverage", () => {
   it.each(MEMBER_SELECTOR_FIXTURES)(
     "preserves $language member selector native consumers across cache reloads",
     async (fixture) => {
+      useTypeScriptEngine("a Ruby call on a known value", /'?ruby'?/);
       await withMemberSelectorFixture(fixture, async (index, file) => {
         await expectMemberSelectorGoto(index, fixture, file);
         await expectMemberSelectorReferences(index, fixture, file);
@@ -5429,6 +5431,7 @@ nativeDescribe("native semantic coverage", () => {
   it.each(QUALIFIED_BASE_FIXTURES)(
     "keeps $language qualified bases identical across a native disk-cache reload",
     async (fixture) => {
+      useTypeScriptEngine("a Ruby class that several files open", /Ruby/);
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-qualified-base-"));
       const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-qualified-base-cache-"));
       tempDirs.push(root, cacheDir);
@@ -6930,6 +6933,7 @@ nativeDescribe("Swift contextual native parity", () => {
 
 describe("Ruby member names, generated accessors, and writer calls", () => {
   it("keeps ? and ! names, attr_* accessors, and writer calls identical across a native disk-cache reload", async () => {
+    useTypeScriptEngine("a Ruby name that a word makes");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-ruby-members-"));
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-ruby-members-cache-"));
     tempDirs.push(root, cacheDir);
@@ -6955,6 +6959,7 @@ describe("Ruby member names, generated accessors, and writer calls", () => {
 
 describe("Ruby generated methods outside their own class", () => {
   it("keeps owner-only visibility, locals, definition order, and typed calls identical across a native disk-cache reload", async () => {
+    useTypeScriptEngine("a Ruby call on a known value");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-ruby-scope-"));
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-ruby-scope-cache-"));
     tempDirs.push(root, cacheDir);
@@ -6978,6 +6983,7 @@ describe("Ruby generated methods outside their own class", () => {
 
 describe("Ruby suffixed names used from a file that does not require the declaring file", () => {
   it("keeps ?, !, and = references and call edges across a native disk-cache reload", async () => {
+    useTypeScriptEngine("a Ruby name that a word makes");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-ruby-suffix-"));
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-ruby-suffix-cache-"));
     tempDirs.push(root, cacheDir);

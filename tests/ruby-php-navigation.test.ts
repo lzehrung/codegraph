@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { buildSymbolGraphDetailed, type DetailedSymbolGraph } from "../src/graphs/symbol-graph-detailed.js";
 import { buildProjectIndex, findReferences, goToDefinition } from "../src/index.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots: string[] = [];
 
@@ -86,6 +87,7 @@ async function phpRoleImportProject() {
 
 describe("Ruby and PHP cross-file navigation", () => {
   it("resolves Ruby Klass.new across a required file and ignores an unrequired decoy", async () => {
+    useTypeScriptEngine("a Ruby class that several files open");
     const widget = ["class Widget", "  def render", "  end", "end", ""].join("\n");
     const decoy = ["class Widget", "  def render", "  end", "end", ""].join("\n");
     const use = [
@@ -143,6 +145,7 @@ describe("Ruby and PHP cross-file navigation", () => {
   });
 
   it("prefers a same-file Ruby class over a required one and does not search the whole project", async () => {
+    useTypeScriptEngine("a Ruby class that several files open");
     const widget = ["class Widget", "  def render", "  end", "end", ""].join("\n");
     const same = [
       'require_relative "widget"',
@@ -566,6 +569,7 @@ describe("Ruby and PHP cross-file navigation", () => {
   });
 
   it("resolves Ruby super to the proven superclass method and leaves an unproven super unresolved", async () => {
+    useTypeScriptEngine("a Ruby method above or below");
     const source = [
       "module Mixin",
       "  def helper",
@@ -623,6 +627,7 @@ describe("Ruby and PHP cross-file navigation", () => {
   });
 
   it("keeps nested classes qualified and finds the top-level class even when only the nested class is required", async () => {
+    useTypeScriptEngine("a Ruby class that several files open");
     const outer = [
       "module Outer",
       "  class Base",

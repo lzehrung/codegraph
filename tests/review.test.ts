@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import fsp from "node:fs/promises";
-import { cacheFolder } from "./helpers/engine.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import {
   buildProjectIndex,

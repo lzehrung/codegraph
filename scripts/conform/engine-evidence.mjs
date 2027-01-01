@@ -82,6 +82,12 @@ function requireAddon(addon, digest, context) {
   }
 }
 
+/** The families that this build reads in Rust, and that a release can still leave to its older rules. */
+export async function recentlyPorted(dist) {
+  const { supportById } = await import(pathToFileURL(path.resolve(dist, "languages.js")).href);
+  return ["ruby"].filter((family) => supportById?.(family)?.rustEngineManifests);
+}
+
 /**
  * Verify both built artifacts, and return what to require of each completed build: the addon, the families only it reads, and
  * those that it reads on trial in this process.
@@ -104,7 +110,8 @@ export async function verifyCheckout(dist) {
   const onlyInRust = Object.keys(PORTED).filter((family) => isOnlyInRust?.(PORTED[family]));
   const choice = path.join(dist, "engine/choice.js");
   const { engineChoice } = fs.existsSync(choice) ? await import(pathToFileURL(choice).href) : {};
-  return { ...addon, onlyInRust, trials: [...(engineChoice?.().trials ?? [])] };
+  const trials = [...(engineChoice?.().trials ?? []), ...(await recentlyPorted(dist))];
+  return { ...addon, onlyInRust, trials };
 }
 
 /**

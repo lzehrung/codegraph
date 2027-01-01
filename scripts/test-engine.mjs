@@ -39,12 +39,13 @@ const WITHOUT_ENGINE = [
   "release-script.test.ts",
 ];
 
-// That engine still has older rules for C#, Java, Kotlin and Rust. They change no more, so these suites are enough:
+// That engine still has older rules for C#, Java, Kotlin, Ruby and Rust. They change no more, so these suites are enough:
 // definitions, references, renames, calls, imports, and updates of a cache and a session.
 const GUARD = [
   "call-form-matrix.csharp",
   "call-form-matrix.java",
   "call-form-matrix.kotlin",
+  "call-form-matrix.ruby",
   "call-form-matrix.rust",
   "complete-by-proof",
   "cross-consumer-agreement",
@@ -70,6 +71,7 @@ const GUARD = [
   "languages/csharp",
   "languages/java",
   "languages/kotlin",
+  "languages/ruby",
   "languages/rust",
   "loop-catch-shadow",
   "module-alias-shadowing",
@@ -80,6 +82,15 @@ const GUARD = [
   "references",
   "rename-preview",
   "resolution",
+  "ruby-default-values",
+  "ruby-local-operand-references",
+  "ruby-method-symbol-references",
+  "ruby-owner-and-capture-references",
+  "ruby-php-navigation",
+  "ruby-reader-operands",
+  "ruby-receiver-and-reopen",
+  "ruby-reference-safety",
+  "ruby-singleton-and-redefinition",
   "rust-cargo-and-impl-navigation",
   "rust-go-zig-navigation",
   "rust-let-initializer",
@@ -111,13 +122,14 @@ try {
     "route.ts": "export function typed(): number { return 1; }\n",
     "route.js": "export function plain() { return 1; }\n",
     "route.py": "def script(): return 1\n",
+    "route.rb": "def route = 1\n",
     "route.rs": "pub fn route() -> i32 { 1 }\n",
   };
   for (const [name, text] of Object.entries(sources)) fs.writeFileSync(path.join(probe, name), text);
   const files = Object.keys(sources).map((name) => path.join(probe, name));
   const index = await api.buildProjectIndexFromFiles(probe, files, { cache: "off", threads: 1, logLevel: "silent" });
   api.checkEngine(index, files, "test-engine positive control");
-  for (const family of ["js", "go", "python", "csharp", "jvm", "rust"]) {
+  for (const family of ["js", "go", "python", "csharp", "jvm", "ruby", "rust"]) {
     if (index.buildReport.engine.families[family].fallback) {
       throw new Error(`ENGINE_ROUTE test-engine positive control fell back for ${family}`);
     }

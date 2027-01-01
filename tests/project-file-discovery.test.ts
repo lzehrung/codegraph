@@ -142,9 +142,11 @@ describe("project file discovery", () => {
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "codegraph-project-aliases-"));
     const registeredExtensions = [...new Set(LANGUAGE_SUPPORTS.flatMap((support) => support.matchExts))].sort();
     const wholeNames = registeredExtensions.filter((extension) => !extension.startsWith("."));
-    expect(wholeNames).toEqual(["terragrunt.hcl"]);
+    expect(wholeNames).toEqual(["capfile", "gemfile", "guardfile", "rakefile", "terragrunt.hcl"]);
+    // `Rakefile` and the like are written with a capital.
+    const spelled = (name: string): string => (name.endsWith("file") ? name[0]!.toUpperCase() + name.slice(1) : name);
     const aliasFiles = registeredExtensions.map((extension, index) =>
-      path.join(tempDir, "aliases", wholeNames.includes(extension) ? extension : `sample${index}${extension}`),
+      path.join(tempDir, "aliases", wholeNames.includes(extension) ? spelled(extension) : `sample${index}${extension}`),
     );
     const ignoredAlias = path.join(tempDir, "node_modules", "pkg", "ignored.pyw");
     const unsupportedFiles = [

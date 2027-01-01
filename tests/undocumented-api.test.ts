@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildProjectIndexFromFiles, getUndocumentedApiSurface } from "../src/index.js";
 import { captureCli } from "./helpers/cli.js";
+import { byEngine } from "./helpers/engine.js";
 
 const fixtures = [
   {
@@ -77,7 +78,7 @@ const fixtures = [
     language: "ruby",
     extension: "rb",
     source: "# documented\nclass Documented\nend\nclass Undocumented\nend\n",
-    captures: false,
+    captures: byEngine("the documentation of a Ruby name", false, true),
   },
   {
     language: "rust",

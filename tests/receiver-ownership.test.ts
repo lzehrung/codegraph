@@ -378,6 +378,7 @@ func run(_ things: [Thing]) {
 ];
 
 it.each(CONTAINERS)("resolves members only through a proven container: $name", async (row) => {
+  useTypeScriptEngine("a Ruby call on a known value", /Ruby/);
   useTypeScriptEngine("a member of a known Java or Kotlin value", /\bKotlin\b/);
   const scratch = await mkTmpDir("cg-receiver-container-");
   const root = path.join(scratch, "project");

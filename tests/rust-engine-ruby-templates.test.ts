@@ -1,15 +1,9 @@
-/** Ruby files that only the trial of the Rust rules lists: templates, which nobody reads, and files known by their names. */
+/** Ruby templates, which nobody reads, and Ruby files that are known by their names. */
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { buildProjectIndex, findReferences, type ProjectIndex } from "../src/index.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
-
-// Which files are Ruby is decided when the languages are registered.
-vi.hoisted(() => {
-  process.env.CODEGRAPH_ENGINE = "rust";
-  process.env.CODEGRAPH_RUST_RUBY = "1";
-});
 
 const FILES: Record<string, string> = {
   "app/plan.rb":
@@ -31,7 +25,6 @@ describe("Ruby files without a parser or an extension", () => {
     );
     index = await buildProjectIndex(root, { cache: "off", logLevel: "silent" });
   });
-  afterAll(() => vi.unstubAllEnvs());
 
   async function usesOf(name: string): Promise<string[]> {
     const file = normalizePath(path.join(root, "app/plan.rb"));
