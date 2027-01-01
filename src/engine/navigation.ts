@@ -131,7 +131,7 @@ const OBSTACLES: Readonly<Record<number, Omit<RenameObstacle, "file" | "range">>
   19: { reason: "dynamic_access", message: "A framework or serializer may look up this name." },
   20: {
     reason: "dynamic_access",
-    message: "A tool may generate accessors. A field and its getter are not renamed together.",
+    message: "Code that is made from this name, such as an accessor or the result of a macro, is not renamed with it.",
   },
   21: { reason: "unsupported_syntax", message: "The public type must have the same name as its source file." },
   23: {
