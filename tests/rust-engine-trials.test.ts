@@ -53,7 +53,7 @@ afterEach(() => {
 /** The index of the project with some of the families on trial. */
 async function build(trials: string, opts: BuildOptions = {}, engine = "rust"): Promise<ProjectIndex> {
   vi.stubEnv("CODEGRAPH_ENGINE", engine);
-  for (const name of ["CPP", "RUBY", "TERRAFORM"])
+  for (const name of ["RUBY", "TERRAFORM"])
     vi.stubEnv(`CODEGRAPH_RUST_${name}`, trials.includes(name) ? "1" : "");
   return await buildProjectIndex(root, { ...BUILD, ...opts });
 }
@@ -80,17 +80,16 @@ describe("a language on trial in the Rust engine", () => {
     const [ruby, cpp, go, terraform] = ["ruby", "cfamily", "go", "terraform"];
     const engines = async (trials: string, engine?: string): Promise<unknown> =>
       enginesOf(await build(trials, {}, engine));
-    const today = { [ruby]: "typescript", [cpp]: "typescript", [terraform]: "typescript", [go]: "rust" };
+    const today = { [ruby]: "typescript", [cpp]: "rust", [terraform]: "typescript", [go]: "rust" };
     expect(await engines("")).toEqual(today);
     expect(await engines("RUBY")).toEqual({ ...today, [ruby]: "rust" });
-    expect(await engines("CPP")).toEqual({ ...today, [cpp]: "rust" });
     expect(await engines("TERRAFORM")).toEqual({ ...today, [terraform]: "rust" });
-    expect(await engines("CPP RUBY TERRAFORM", "typescript")).toMatchObject({ ...today, [go]: "rust" });
+    expect(await engines("RUBY TERRAFORM", "typescript")).toEqual({ ...today, [cpp]: "typescript" });
   });
 
   it("answers what its rules can prove, and changes no answer of the other languages", async () => {
-    const [today, trial] = [await build(""), await build("CPP RUBY")];
-    // Ruby finds constants, variables and the methods of an object that the code names. No list of C and C++ is complete yet.
+    const [today, trial] = [await build(""), await build("RUBY")];
+    // Ruby finds constants, variables and the methods of an object that the code names.
     const asked = [
       ["use.rb", 2, "Box", "box.rb:1"],
       ["box.rb", 3, "size", "box.rb:2"],
@@ -177,17 +176,18 @@ describe("a language on trial in the Rust engine", () => {
 
   it("neither takes nor leaves a stored index of the usual rules", async () => {
     const stored: BuildOptions = { cache: "disk" };
-    for (const trials of ["", "CPP RUBY", "RUBY", "", "CPP RUBY"]) {
-      const index = await build(trials, stored);
+    for (const engine of ["rust", "typescript", "rust", "typescript", "rust"]) {
+      const index = await build("RUBY", stored, engine);
       // The Rust engine lists `@size` nowhere yet, and today's rules do not know it.
-      expect(namesIn(index, "box.rb"), `Ruby with "${trials}"`).toContain("Box");
+      expect(namesIn(index, "box.rb"), `Ruby with "${engine}"`).toContain("Box");
       // The Rust engine lists no parameter of C.
-      expect(namesIn(index, "row.c"), `C with "${trials}"`).toContain("width");
-      expect(namesIn(index, "row.c").includes("by"), `C with "${trials}"`).toBe(!trials.includes("CPP"));
+      expect(namesIn(index, "row.c"), `C with "${engine}"`).toContain("width");
+      expect(namesIn(index, "row.c").includes("by"), `C with "${engine}"`).toBe(engine === "typescript");
     }
     // A header can become C++ with an edit.
     await fsp.writeFile(at("row.h"), "class Row { public: int width(); };\n");
-    expect(await targetOf(await build("CPP RUBY", stored), "row.c", 3, "width")).toBe("row.c:2");
-    expect(await targetOf(await build("CPP RUBY", stored), "app.go", 5, "size")).toBe("app.go:3");
+    const index = await build("RUBY", stored);
+    expect(await targetOf(index, "row.c", 3, "width")).toBe("row.c:2");
+    expect(await targetOf(index, "app.go", 5, "size")).toBe("app.go:3");
   });
 });

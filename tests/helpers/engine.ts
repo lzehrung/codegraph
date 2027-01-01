@@ -13,6 +13,8 @@ export const PREFERS_RUST = process.env.CODEGRAPH_ENGINE !== "typescript";
 
 /** By language id: whether the TypeScript engine has rules as well. It reads every language that is not listed alone. */
 export const RUST_LANGUAGES: Readonly<Record<string, { hasOlderRules: boolean }>> = {
+  c: { hasOlderRules: true },
+  cpp: { hasOlderRules: true },
   csharp: { hasOlderRules: true },
   go: { hasOlderRules: false },
   java: { hasOlderRules: true },
