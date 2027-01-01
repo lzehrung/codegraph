@@ -317,7 +317,7 @@ codegraph file src/auth.ts --include-graph-context --json
 - Offsets are 1-based. Continue at `page.nextOffset`.
 - Graph context is opt-in (`--include-graph-context`). When set, `freshness` describes that context, not the file text.
 - Files over 16 MiB, binary files, NUL bytes, and invalid UTF-8 are rejected.
-- Sensitive text configs return keys only unless `--allow-sensitive` is passed. `.p12` and `.pfx` return metadata only.
+- Sensitive text configs such as `.env` return keys only unless `--allow-sensitive` is passed. Terraform values (`.tfvars`, `.tfvars.json`) and state (`.tfstate`) return only their size. `.p12` and `.pfx` return metadata only.
 - Passing an exact indexed file path to `codegraph explore` adds the same data under `fileView` unless `--no-source` is set.
 
 See [Live file views](./cli.md#live-file-views) for field details.
