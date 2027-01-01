@@ -16,8 +16,6 @@ import {
   type ProjectIndex,
 } from "../src/index.js";
 import { previewRename } from "../src/agent/rename-preview.js";
-import { workspaceSymbols } from "../src/agent/workspace-symbols.js";
-import { analyzeImpact } from "../src/impact/analyzer.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 
