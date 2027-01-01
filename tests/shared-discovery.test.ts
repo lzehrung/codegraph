@@ -12,16 +12,12 @@ import {
   listProjectFiles,
   listProjectFilesWithGitCandidates,
   readProjectDiscoveryFileText,
-  type ProjectDiscoveryContext,
 } from "../src/util/project-files.js";
-import { clearMemoryCache, computeConfigHash } from "../src/indexer/build-cache.js";
+import { computeConfigHash } from "../src/indexer/build-cache.js";
 import { buildProjectIndex, buildProjectIndexIncremental } from "../src/indexer/build-index.js";
-import { goToDefinition } from "../src/index.js";
-import type { BuildReport, ProjectIndex } from "../src/indexer/types.js";
+import type { BuildReport } from "../src/indexer/types.js";
 import { clearResolutionCaches } from "../src/util/resolution.js";
 import { listProjectLanguageFiles, runWithProjectScanDiscovery } from "../src/util/resolution/project-symbols.js";
-import { resolveCsharpNamespaceImportPaths } from "../src/util/resolution/csharp.js";
-import { lookupJvmImport } from "../src/util/resolution/jvm.js";
 import { resolvePhpImportPath } from "../src/util/resolution/php.js";
 import { resolveCppModuleImportPaths } from "../src/util/resolution/cpp.js";
 import { getPhpComposerAutoloadFiles, loadPhpComposerConfig } from "../src/util/resolution/php-composer.js";

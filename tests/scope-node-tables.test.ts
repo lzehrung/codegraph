@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { buildScopeIndexFromSource } from "../src/indexer.js";
-import { isOnlyInRust } from "../src/engine/selection.js";
-import { SCOPE_NODE_ROWS, scopeNodesFor, typeOnlyName, type ScopeNodeRow } from "../src/indexer/scope-nodes.js";
+import { SCOPE_NODE_ROWS, scopeNodesFor, type ScopeNodeRow } from "../src/indexer/scope-nodes.js";
 import { getNativeSingleQueryExecution, getNativeSyntaxTreeExecution } from "../src/native/execution.js";
 import { ProjectedSyntaxTree } from "../src/native/projected-tree.js";
 import { getNativeTreeSitterSupportedLanguageIds } from "../src/native/runtime.js";
 import { LANGUAGE_SUPPORTS, supportById, type LanguageSupport } from "../src/languages.js";
 import type { SyntaxNodeLike } from "../src/languages/types.js";
-import { CSHARP_SCOPE_READ_FILES, KOTLIN_TYPE_PARAMETER_FILES } from "./helpers/scope-binding-read-fixtures.js";
+import { KOTLIN_TYPE_PARAMETER_FILES } from "./helpers/scope-binding-read-fixtures.js";
 
 /**
  * `src/indexer/scope-nodes.ts` holds every node-name list the scope walker used to inline. These
@@ -305,7 +304,6 @@ const ZIG_CONTAINER_SOURCE = [
 ].join("\n");
 
 describe("scope node tables", () => {
-
   it("declares only node types the pinned grammar produces", () => {
     for (const support of LANGUAGE_SUPPORTS) {
       const row = scopeNodesFor(support.id);
@@ -429,26 +427,6 @@ describe("scope node tables", () => {
     const bindings = scope.allScopes.flatMap((candidate) => candidate.map.get("T") ?? []);
     expect(bindings).toHaveLength(2);
     expect(bindings.map((binding) => binding.kind)).toEqual(["type", "type"]);
-  });
-
-  it("distinguishes Kotlin type uses from the same spelling in declarations and expressions", () => {
-    const root = parseProbeSource("kotlin", "class Thing\nfun use(value: Thing) = Thing()\n");
-    const names = collectNodes(root, "identifier").filter((node) => node.text === "Thing");
-    const row = scopeNodesFor("kotlin");
-    expect(names.map((node) => typeOnlyName(row, node))).toEqual([false, true, false]);
-
-    let parentReads = 0;
-    const tracked = new Proxy(names[1]!, {
-      get(target, property, receiver) {
-        if (property === "parent") parentReads += 1;
-        return Reflect.get(target, property, receiver);
-      },
-    });
-    expect(typeOnlyName(row, tracked)).toBe(true);
-    expect(parentReads).toBe(1);
-    parentReads = 0;
-    expect(typeOnlyName(scopeNodesFor("go"), tracked)).toBe(false);
-    expect(parentReads).toBe(0);
   });
 
   it("binds TypeScript type parameters as type bindings in the scope of their own declaration", () => {

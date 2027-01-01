@@ -1,10 +1,6 @@
 import {
-  RUST_SELECTOR_NAMESPACE_SOURCES,
   RUST_QUALIFIED_ITEM_FIXTURE,
-  RUST_RETURN_RECORD_FIXTURE,
   selectorSite,
-  expectMemberSelectorGoto,
-  expectRustSelectorNamespace,
   expectRustQualifiedItemGoto,
   expectMemberSelectorReferences,
   withMemberSelectorFixture,
@@ -14,12 +10,7 @@ import {
   expectRustQualifiedTypeEdges,
 } from "../helpers/rust-inline-module-fixture.js";
 import { isInRust } from "../helpers/engine.js";
-import {
-  RUST_PARENT_PATHS,
-  RUST_SUPER_IMPORTER,
-  rustSuperAnswers,
-  rustSuperSources,
-} from "../helpers/rust-super-import-fixture.js";
+import { RUST_PARENT_PATHS, rustSuperAnswers, rustSuperSources } from "../helpers/rust-super-import-fixture.js";
 import {
   eachIndexMode,
   expectGoto,
@@ -29,21 +20,12 @@ import {
 } from "../helpers/csharp-java-batch3-fixture.js";
 import { expectReferenceDoubt, expectRenameDoubt } from "../helpers/coverage-witness.js";
 import { execFileSync } from "node:child_process";
-import fsp, { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { describeTypeParameterReceiverRows } from "../helpers/type-parameter-receiver-fixture.js";
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { collectImportsForFile } from "../../src/indexer.js";
-import { parseRustImportStatements } from "../../src/languages/import-statement-parsers.js";
-import {
-  extractRustModPathAttribute,
-  resolveRustImportPath,
-  takeTrailingRustAttributes,
-} from "../../src/util/resolution/rust.js";
 import os from "node:os";
 import path from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
-import { describe, expect, it, vi } from "vitest";
-import { isSymlinkUnavailable } from "../helpers/filesystem.js";
+import { describe, expect, it } from "vitest";
 import { LANG_CONFIGS } from "../../src/bootstrap/tree-sitter-languages.js";
 import { chunkFile } from "../../src/chunking/chunk-file.js";
 import { buildSymbolGraphDetailed } from "../../src/graphs/symbol-graph-detailed.js";
@@ -63,40 +45,10 @@ import { fileIdentityKey, normalizePath } from "../../src/util/paths.js";
 import { exportedNameOf } from "../helpers/narrow.js";
 import { runLanguageTests } from "./runner.js";
 import type { DependencyGraphExpectation, LanguageTestDefinition } from "./types.js";
-import { WARM_BUILDS, probeAnswers, snapshotOf, warmMatchingCold, writeFiles } from "../helpers/warm-builds.js";
+import { probeAnswers, snapshotOf } from "../helpers/warm-builds.js";
 import { expectUnicodeSymbolRangeIdentity } from "./unicode-symbol-range.js";
 
 const RUST_ENGINE = isInRust("rust");
-
-function canCreateRustFileSymlink(): boolean {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "cg-rust-path-symlink-probe-"));
-  try {
-    const target = path.join(dir, "target.rs");
-    writeFileSync(target, "\n");
-    symlinkSync(target, path.join(dir, "link.rs"), "file");
-    return true;
-  } catch (error) {
-    if (isSymlinkUnavailable(error)) return false;
-    throw error;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-async function pathCaseFoldsOnFilesystem(filePath: string): Promise<boolean> {
-  const base = path.basename(filePath);
-  const flipped = [...base]
-    .map((character) => (character === character.toLowerCase() ? character.toUpperCase() : character.toLowerCase()))
-    .join("");
-  if (flipped === base) return false;
-  try {
-    const original = await fsp.stat(filePath);
-    const other = await fsp.stat(path.join(path.dirname(filePath), flipped));
-    return original.dev === other.dev && original.ino === other.ino;
-  } catch {
-    return false;
-  }
-}
 
 const SCOPED = [
   ["grouped-use-scoped.rs", "grouped_bar"],
@@ -525,25 +477,6 @@ impl Example {
 describe("Rust method reference boundaries", () => {
   const manifest = '[package]\nname = "demo"\nversion = "0.1.0"\nedition = "2021"\n';
   const file = "src/main.rs";
-  const repoFile = "src/repo.rs";
-  const def = { file: repoFile, line: 3, token: "save" };
-  const trait = { file: repoFile, line: 5, token: "read" };
-  const repo = [
-    "pub struct Repo;",
-    "impl Repo {",
-    "    pub fn save(&self) -> i32 { 1 }",
-    "}",
-    "pub trait Read { fn read(&self) -> i32; }",
-    "impl Read for Repo { fn read(&self) -> i32 { 2 } }",
-    "",
-  ].join("\n");
-  const direct = "mod repo;\nuse repo::{Read, Repo};\nfn direct(r: &Repo) -> i32 { r.save() }\n";
-  const deref = [
-    "struct Wrap(Repo);",
-    "impl std::ops::Deref for Wrap { type Target = Repo; fn deref(&self) -> &Repo { &self.0 } }",
-    "fn wrapped(w: &Wrap) -> i32 { w.save() + w.read() }",
-    "",
-  ].join("\n");
 
   it("resolves field reads separately from calls to the same-named method", async () => {
     const sources = {
@@ -737,7 +670,6 @@ describe("Rust Unicode symbol ranges (C11)", () => {
 });
 
 describe("Rust nested grouped use and path attributes", () => {
-
   it("keeps distinct conditional path modules and ignores module tokens inside attributes", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-rust-conditional-paths-"));
     const src = path.join(root, "src");
@@ -1131,70 +1063,10 @@ describe("Rust nested grouped use and path attributes", () => {
     } finally {
       await rm(root, { recursive: true, force: true });
     }
-  });nt += 1) offset = text.indexOf(token, offset + 1);
-  if (offset < 0) throw new Error(`missing ${token} #${occurrence} on line ${line}`);
-  return { file, line, column: offset + 1 };
-}
-
-function rustNamespacePositions(file: string, tokens: readonly RustToken[]) {
-  return tokens
-    .map((token) => {
-      const site = rustNamespaceSite(file, token);
-      return [site.line, site.column] as const;
-    })
-    .sort((left, right) => left[0] - right[0] || left[1] - right[1]);
-}
-
-async function expectRustNamespaceGoto(index: ProjectIndex, file: string, token: RustToken, declaration: RustToken) {
-  const answer = await goToDefinition(index, rustNamespaceSite(file, token));
-  const label = `${token[0]}:${token[1]}#${token[2] ?? 0}`;
-  expect(answer.status, label).toBe("ok");
-  if (answer.status !== "ok") return;
-  const target = rustNamespaceSite(file, declaration);
-  expect([answer.definition.range.start.line, answer.definition.range.start.column], label).toEqual([
-    target.line,
-    target.column,
-  ]);
-}
-
-async function expectRustNamespaceReferences(
-  index: ProjectIndex,
-  file: string,
-  declaration: RustToken,
-  reads: readonly RustToken[],
-) {
-  const refs = await findReferences(index, rustNamespaceSite(file, declaration));
-  expect(refs.status, `${declaration[0]}:${declaration[1]}`).toBe("ok");
-  if (refs.status !== "ok") return;
-  expect(refs.referenceCoverage.state).toBe("complete");
-  expect(
-    refs.references
-      .map((ref) => [ref.range.start.line, ref.range.start.column] as const)
-      .sort((left, right) => left[0] - right[0] || left[1] - right[1]),
-  ).toEqual(rustNamespacePositions(file, [declaration, ...reads]));
-}
-
-async function expectRustNamespaceRename(
-  session: AgentSession,
-  root: string,
-  file: string,
-  declaration: RustToken,
-  reads: readonly RustToken[],
-) {
-  const origin = rustNamespaceSite(file, declaration);
-  const preview = await previewRenameWithSession(session, {
-    root,
-    handle: `lib.rs:${origin.line}:${origin.column}`,
-    newName: "renamed",
   });
-  expect(preview.safe, `${declaration[0]}:${declaration[1]}`).toBe(true);
-  expect(preview.unsafeSites).toEqual([]);
-  expect(
-    preview.edits
-      .map((edit) => [edit.range.start.line, edit.range.start.column] as const)
-      .sort((left, right) => left[0] - right[0] || left[1] - right[1]),
-  ).toEqual(rustNamespacePositions(file, [declaration, ...reads]));
-}
+});
+
+type RustToken = readonly [line: number, token: string, occurrence?: number];
 
 it.runIf(RUST_ENGINE)("finds nothing behind a module that a file does not declare", async () => {
   const root = path.resolve("tests/samples/rust");
@@ -1300,7 +1172,6 @@ async function expectRustReviewRenameCompiles(args: {
 }
 
 describe("Rust function-local items and re-export aliases", () => {
-
   it("does not add generic return types to same-named outer type references", async () => {
     const fixture = {
       language: "rust",

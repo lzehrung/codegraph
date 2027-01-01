@@ -4,20 +4,16 @@ import fsp from "node:fs/promises";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { clearImportResolutionCaches, resolveImportSpecifier, resolvePythonModule } from "../src/util.js";
 import { fileIdentityKey } from "../src/util/paths.js";
-import { resolveCsharpNamespaceImportPaths } from "../src/util/resolution/csharp.js";
 import { recordFileProbes, type FileProbes } from "./helpers/file-probes.js";
 import {
   CSHARP_PACKAGE_MANIFEST_NAMES,
   JVM_PACKAGE_MANIFEST_NAMES,
   findNearestManifest,
   resolveNearestManifestRoot,
-  resolveNearestManifestRootSync,
   type ManifestDirectoryListings,
 } from "../src/util/resolution/files.js";
-import { lookupJvmImport } from "../src/util/resolution/jvm.js";
 import { resolvePhpImportPath } from "../src/util/resolution/php.js";
 import { createTestIndexFromFiles } from "./test-utils.js";
-import { buildProjectIndex, goToDefinition } from "../src/index.js";
 
 function posix(filePath: string): string {
   return filePath.replace(/\\/g, "/");
@@ -56,7 +52,6 @@ describe("monorepo resolution boundaries", () => {
   it("falls back to the project root when the only *.csproj match is a directory", async () => {
     const root = await mkTmpDir("dg-mono-csharp-csproj-dir-fallback-");
     const pkgA = path.join(root, "packages", "a");
-    const pkgB = path.join(root, "packages", "b");
     const appA = path.join(pkgA, "App.cs");
 
     await fsp.mkdir(path.join(pkgA, "build.csproj"), { recursive: true });

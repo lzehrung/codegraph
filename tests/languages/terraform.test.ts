@@ -20,7 +20,6 @@ import { fileIdentityKey, normalizePath } from "../../src/util/paths.js";
 import { locateChangedSymbols } from "../helpers/changed-symbols.js";
 import { analyzeImpact } from "../../src/impact/analyzer.js";
 import type { FileChange } from "../../src/impact/types.js";
-import { resolveTerraformModuleSourcePaths } from "../../src/util/resolution/terraform.js";
 import {
   createTempProjectRoot,
   isSymlinkUnavailable,
@@ -746,8 +745,15 @@ describe("Terraform edge forms", () => {
         if (isSymlinkUnavailable(error)) return;
         throw error;
       }
-      const resolved = await resolveTerraformModuleSourcePaths(root, "./net", path.join(root, "main.tf"));
-      expect(resolved.map((file) => relative(normalizePath(root), file))).toEqual(["net/inside.tf", "net/plain.tf"]);
+      await fsp.writeFile(path.join(root, "main.tf"), 'module "net" {\n  source = "./net"\n}\n', "utf8");
+      const { graph } = await buildProjectIndex(root, { cache: "off", logLevel: "silent" });
+      const files = graph.edges.flatMap(({ from, to }) =>
+        from.endsWith("main.tf") && to.type === "file" ? [to.path] : [],
+      );
+      expect(files.map((file) => relative(normalizePath(root), file)).sort()).toEqual([
+        "net/inside.tf",
+        "net/plain.tf",
+      ]);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
       await fsp.rm(outside, { recursive: true, force: true });

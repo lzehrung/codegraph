@@ -17,7 +17,6 @@ import { createCodeReviewSession } from "../src/session.js";
 import type { ModuleIndex } from "../src/indexer/types.js";
 import { getGitBlobHashes } from "../src/util/git.js";
 import { isOutsideRelativePath, normalizePath } from "../src/util/paths.js";
-import { resolveRustImportPath } from "../src/util/resolution/rust.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 
@@ -121,7 +120,6 @@ describe("a Git-tracked file under a child directory whose name starts with two 
 });
 
 describe("a Cargo crate inside a child directory whose name starts with two dots", () => {
-
   it.each(["..crate", "crate"])(
     "answers navigation, references, graph and rename for a crate in %s",
     async (directory) => {

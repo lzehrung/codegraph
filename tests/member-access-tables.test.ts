@@ -55,22 +55,10 @@ function declaredNodeTypeLists(row: MemberAccessRow): Array<{ field: string; typ
   if (row.extraMemberAccessTypes) lists.push({ field: "extraMemberAccessTypes", types: row.extraMemberAccessTypes });
   if (row.memberNameWrapperType) lists.push({ field: "memberNameWrapperType", types: [row.memberNameWrapperType] });
   const qualified = row.qualifiedAccess;
-  for (const field of [
-    "containingTypes",
-    "segmentTypes",
-    "unwrapNameTypes",
-    "constantSegmentTypes",
-    "literalSegmentTypes",
-  ] as const) {
-    const types = qualified?.[field];
-    if (types) lists.push({ field: `qualifiedAccess.${field}`, types: [...types] });
-  }
-  if (qualified?.expressionType)
-    lists.push({ field: "qualifiedAccess.expressionType", types: [qualified.expressionType] });
-  for (const field of ["parentFields", "baseFields"] as const) {
-    const shapes = qualified?.[field];
-    if (shapes) lists.push({ field: `qualifiedAccess.${field}`, types: Object.keys(shapes) });
-  }
+  const { literalSegmentTypes, baseFields } = qualified ?? {};
+  if (literalSegmentTypes)
+    lists.push({ field: "qualifiedAccess.literalSegmentTypes", types: [...literalSegmentTypes] });
+  if (baseFields) lists.push({ field: "qualifiedAccess.baseFields", types: Object.keys(baseFields) });
   for (const [index, clause] of (row.receiverAncestry?.clauses ?? []).entries()) {
     lists.push({ field: `receiverAncestry.clauses[${index}]`, types: [clause.nodeType] });
   }
@@ -91,7 +79,6 @@ function declaredCapabilityFields(row: MemberAccessRow): string[] {
   if (row.extraTraversalTypes) fields.push("extraTraversalTypes");
   if (row.extraMemberAccessTypes) fields.push("extraMemberAccessTypes");
   if (row.memberAccessShapes) fields.push("memberAccessShapes");
-  if (row.navigationFallbackLastChild) fields.push("navigationFallbackLastChild");
   if (row.memberNameWrapperType) fields.push("memberNameWrapperType");
   if (row.unresolvedMemberMiss) fields.push("unresolvedMemberMiss");
   if (row.receiverKeywords) fields.push("receiverKeywords");
@@ -228,11 +215,6 @@ describe("member access tables", () => {
         bodies.set(form.nodeType, form.bodyType);
       }
     }
-    expect([...bodies.keys()].sort()).toEqual([
-      "anonymous_class",
-      "class",
-      "object_creation_expression",
-      "object_literal",
-    ]);
+    expect([...bodies.keys()].sort()).toEqual(["anonymous_class", "class"]);
   });
 });

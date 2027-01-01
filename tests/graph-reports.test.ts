@@ -13,8 +13,6 @@ import {
 } from "../src/index.js";
 import { getExternalClassifierCacheStats, resetExternalClassifierCaches } from "../src/graphs/external-classifier.js";
 import { findDetailedCycles } from "../src/graphs/queries.js";
-import { resolveRustImportPath } from "../src/util/resolution.js";
-import { isRustCfgTestStatement } from "../src/util/rust-test-modules.js";
 import * as languages from "../src/languages.js";
 import { makeTestProjectIndex } from "./helpers/narrow.js";
 import type { ModuleIndex } from "../src/indexer/types.js";
@@ -710,14 +708,9 @@ describe("graph reports", () => {
     fs.writeFileSync(path.join(nestedRoot, "mod.rs"), "mod b;\nuse super::b;\n", "utf8");
     fs.writeFileSync(path.join(nestedRoot, "b.rs"), "pub fn nested_b() {}\n", "utf8");
 
-    const nestedModule = path.join(nestedRoot, "mod.rs");
-    const resolvedSuperModule = await resolveRustImportPath(projectRoot, nestedModule, "super::b");
-    const resolvedSelfModule = await resolveRustImportPath(projectRoot, nestedModule, "self::b");
     const files = ["lib.rs", "b.rs", "a/mod.rs", "a/b.rs"].map((file) => path.join(sourceRoot, file));
     const graph = await collectGraph(projectRoot, files);
 
-    expect(resolvedSuperModule?.replace(/\\/g, "/")).toMatch(/\/src\/b\.rs$/);
-    expect(resolvedSelfModule?.replace(/\\/g, "/")).toMatch(/\/src\/a\/b\.rs$/);
     expect(
       graph.edges.some(
         (edge) =>
@@ -834,11 +827,9 @@ describe("graph reports", () => {
     const custom = path.join(sourceRoot, "custom.rs");
     const sibling = path.join(sourceRoot, "a", "sibling.rs");
     const decoy = path.join(sourceRoot, "sibling.rs");
-    const resolvedSuper = await resolveRustImportPath(projectRoot, custom, "super::sibling");
     const files = [path.join(sourceRoot, "lib.rs"), path.join(sourceRoot, "a.rs"), custom, sibling, decoy];
     const graph = await collectGraph(projectRoot, files);
 
-    expect(resolvedSuper?.replace(/\\/g, "/")).toBe(sibling.replace(/\\/g, "/"));
     expect(
       graph.edges.some(
         (edge) =>

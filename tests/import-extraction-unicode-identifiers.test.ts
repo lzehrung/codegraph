@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { parsePhpImportStatement, parseRustImportStatements } from "../src/languages/import-statement-parsers.js";
+import { parsePhpImportStatement } from "../src/languages/import-statement-parsers.js";
 import { collectModuleSpecifiersFromSource } from "../src/graphs.js";
 import { supportById } from "../src/languages.js";
 import {

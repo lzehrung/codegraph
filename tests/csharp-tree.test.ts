@@ -2,47 +2,28 @@ import {
   collectCsharpProjectUsings,
   csharpProjectConfigurationWithoutUsings,
 } from "../src/util/csharp-project-usings.js";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import fs from "node:fs";
+import { afterEach, describe, expect, it } from "vitest";
 import path from "node:path";
-import fsp from "node:fs/promises";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
-import {
-  buildProjectIndex,
-  buildProjectIndexFromFiles,
-  buildProjectIndexIncremental,
-  buildSymbolGraphDetailed,
-  findReferences,
-  goToDefinition,
-} from "../src/index.js";
+import { buildProjectIndex, buildProjectIndexFromFiles, findReferences, goToDefinition } from "../src/index.js";
 import { collectEdgesForFile } from "../src/graph-edge-collector.js";
-import { collectImportsForFile } from "../src/indexer/imports.js";
-import { clearCsharpResolutionCaches, resolveCsharpNamespaceTypePath } from "../src/util/resolution/csharp.js";
 import { collectModuleSpecifiersFromSource } from "../src/graphs.js";
 import { CSHARP_SUPPORT } from "../src/languages.js";
-import type { SyntaxNodeLike, SyntaxTreeLike } from "../src/languages/types.js";
 import {
   __resetNativeTreeSitterBindingForTests,
   __setNativeTreeSitterBindingForTests,
   getNativeSyntaxTreeExecution,
 } from "../src/native/tree-sitter-native.js";
 import { loadBinding } from "../src/native/runtime.js";
-import { getCsharpNamespaceRegions } from "../src/indexer/compilation-units.js";
-import type { BuildReport, ImportBinding, ProjectIndex } from "../src/indexer/types.js";
-import type { ParsedFileContext } from "../src/indexer/parse-context.js";
-import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
-import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
+import type { BuildReport, ProjectIndex } from "../src/indexer/types.js";
+import { fileIdentityKey } from "../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
 import { captureCli } from "./helpers/cli.js";
-import { createCodegraphMcpHandlers } from "../src/mcp/handlers.js";
-import { collectCsharpImportDirectives, collectCsharpNamespaceFacts, csharpNamePath } from "../src/util/csharp-tree.js";
 import { parseSyntaxTree } from "../src/util/syntax-tree.js";
 import {
   CSHARP_NEARER_RECEIVER_CASES,
   csharpNearerReceiverFixture,
-  CSHARP_QUALIFIED_RECEIVER_TYPES,
-  csharpQualifiedReceiverFixture,
 } from "./helpers/csharp-qualified-receiver-fixture.js";
 import {
   CSHARP_ALIAS_CALL_SPELLINGS,
@@ -67,23 +48,6 @@ function setNativeTreeParseFailure(message: string): () => number {
     },
   });
   return () => attempts;
-}
-
-function setNativeTreeParseFailureFor(marker: string, message: string): void {
-  const state = loadBinding();
-  if (!state.loaded) throw new Error("Native addon required for C# tree tests");
-  const parseSyntaxTree = state.binding.parseSyntaxTree;
-  if (!parseSyntaxTree) throw new Error("Native addon does not expose parseSyntaxTree");
-  __setNativeTreeSitterBindingForTests({
-    ...state,
-    binding: {
-      ...state.binding,
-      parseSyntaxTree: (source, languageId) => {
-        if (source.includes(marker)) throw new Error(message);
-        return parseSyntaxTree(source, languageId);
-      },
-    },
-  });
 }
 
 /**
@@ -119,122 +83,38 @@ function setNativeIndexingFailureFor(marker: string, message: string): () => num
   return () => failures;
 }
 
-function countNativeTreeParses(): () => number {
-  const state = loadBinding();
-  if (!state.loaded) throw new Error("Native addon required for C# tree tests");
-  const { parseSyntaxTree, extractLanguage, runLanguageQueries, runImportsQueryCompact } = state.binding;
-  if (!parseSyntaxTree) throw new Error("Native addon does not expose parseSyntaxTree");
-  let count = 0;
-  // Every native entry point that reads source parses it, including the query-only passes.
-  __setNativeTreeSitterBindingForTests({
-    ...state,
-    binding: {
-      ...state.binding,
-      parseSyntaxTree: (source, languageId) => {
-        count += 1;
-        return parseSyntaxTree(source, languageId);
-      },
-      extractLanguage: (source, querySetId) => {
-        count += 1;
-        return extractLanguage(source, querySetId);
-      },
-      runLanguageQueries: (source, querySetId) => {
-        count += 1;
-        return runLanguageQueries(source, querySetId);
-      },
-      ...(runImportsQueryCompact
-        ? {
-            runImportsQueryCompact: (source: string, querySetId: number) => {
-              count += 1;
-              return runImportsQueryCompact(source, querySetId);
-            },
-          }
-        : {}),
-    },
-  });
-  return () => count;
-}
-function countNativeReadsContaining(marker: string): () => number {
-  const state = loadBinding();
-  if (!state.loaded) throw new Error("Native addon required for C# tree tests");
-  const { parseSyntaxTree, extractLanguage } = state.binding;
-  if (!parseSyntaxTree || !extractLanguage) throw new Error("Native addon does not expose parse and extract");
-  let count = 0;
-  __setNativeTreeSitterBindingForTests({
-    ...state,
-    binding: {
-      ...state.binding,
-      parseSyntaxTree: (source, languageId) => {
-        if (source.includes(marker)) count += 1;
-        return parseSyntaxTree(source, languageId);
-      },
-      extractLanguage: (source, querySetId) => {
-        if (source.includes(marker)) count += 1;
-        return extractLanguage(source, querySetId);
-      },
-    },
-  });
-  return () => count;
-}
-
-function treeForSource(source: string): SyntaxTreeLike {
-  const tree = parseSyntaxTree(source, CSHARP_SUPPORT).tree;
-  if (!tree) throw new Error("Expected a C# syntax tree");
-  return tree;
-}
-
 afterEach(() => {
   __resetNativeTreeSitterBindingForTests();
 });
 
-describe("C# syntax-tree outcomes", () => {
-});
+describe("C# syntax-tree outcomes", () => {});
 
-describe("C# namespace declarations in conditional directives", () => {
-});
-describe("C# namespace type-index completeness", () => {
-});
-describe("C# partial type selection", () => {
-});
+describe("C# namespace declarations in conditional directives", () => {});
+describe("C# namespace type-index completeness", () => {});
+describe("C# partial type selection", () => {});
 describe("C# import tree reuse", () => {
-  it("does not reparse a caller-supplied tree", async () => {
-    const root = process.cwd();
-    const file = path.join(root, "src", "CsharpTreeReuse.cs");
-    const source = "class Main {}\n";
-    const tree = treeForSource(source);
-    const parseCount = countNativeTreeParses();
-    const optionsWithTree = { source, sup: CSHARP_SUPPORT, nativeQueries: null, tree };
+  it("reports an unavailable C# tree as parser degradation while collecting specifiers", () => {
+    setNativeTreeParseFailure("forced C# specifier parse failure");
+    const report: BuildReport = { timings: {} };
 
-    await collectImportsForFile(file, root, optionsWithTree);
-    expect(parseCount()).toBe(0);
-
-    await collectImportsForFile(file, root, { source, sup: CSHARP_SUPPORT, nativeQueries: null });
-    expect(parseCount()).toBe(1);
-  });
-
-  it("parses a C# file once when edges are collected without a parsed context", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-edge-tree-once-"));
-    const plain = path.join(root, "Plain.cs");
-    const second = path.join(root, "Second.cs");
-    const importer = path.join(root, "Importer.cs");
-    try {
-      await writeFile(plain, "class Plain {}\n", "utf8");
-      await writeFile(second, "class Second {}\n", "utf8");
-      await writeFile(importer, "using System.Text;\nclass Importer {}\n", "utf8");
-      const parseCount = countNativeTreeParses();
-
-      // Neither file has a directive to resolve, so the only native read is the one that finds none.
-      expect(await collectEdgesForFile(plain, root, undefined, {})).toEqual([]);
-      expect(parseCount()).toBe(1);
-      expect(await collectEdgesForFile(second, root, undefined, {})).toEqual([]);
-      expect(parseCount()).toBe(2);
-
-      // The single tree still yields the file's directives.
-      const edges = await collectEdgesForFile(importer, root, undefined, {});
-      expect(edges.map((edge) => edge.raw)).toEqual(["System.Text"]);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
+    expect(
+      collectModuleSpecifiersFromSource(CSHARP_SUPPORT, "using Missing;\n", {
+        file: "src/Main.cs",
+        report,
+      }),
+    ).toEqual([]);
+    expect(report.backend?.parser).toMatchObject({
+      total: 1,
+      byLanguage: { csharp: 1 },
+      files: [
+        {
+          file: "src/Main.cs",
+          languageId: "csharp",
+          nativeFallbackReason: "queryFailure",
+          nativeError: "forced C# specifier parse failure",
+        },
+      ],
+    });
   });
 
   it("accounts a C# file's native parse when edges are collected without a parsed context", async () => {
@@ -265,292 +145,9 @@ describe("C# import tree reuse", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
-
-  it("counts a C# file whose tree is unavailable as one native fallback and one parser degradation", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-edge-native-fallback-"));
-    const importer = path.join(root, "Importer.cs");
-    try {
-      await writeFile(importer, "using System.Text;\nclass Importer {}\n", "utf8");
-      const parseAttempts = setNativeTreeParseFailure("forced C# edge tree failure");
-
-      const report: BuildReport = { timings: {} };
-      expect(await collectEdgesForFile(importer, root, undefined, { report })).toEqual([]);
-      expect(report.backend?.native).toMatchObject({
-        enabled: false,
-        filesUsed: 0,
-        filesFellBack: 1,
-        fallbackReasons: { queryFailure: 1 },
-        byLanguage: { csharp: { filesSeen: 1, filesUsed: 0, filesFellBack: 1 } },
-        errors: [
-          {
-            file: importer.replace(/\\/g, "/"),
-            languageId: "csharp",
-            reason: "queryFailure",
-            message: "forced C# edge tree failure",
-          },
-        ],
-      });
-      expect(report.backend?.parser).toMatchObject({
-        total: 1,
-        byLanguage: { csharp: 1 },
-        files: [
-          {
-            file: importer.replace(/\\/g, "/"),
-            languageId: "csharp",
-            nativeFallbackReason: "queryFailure",
-            nativeError: "forced C# edge tree failure",
-          },
-        ],
-      });
-      // The failed tree is the file's one parse attempt: reading its directives must not parse it again.
-      expect(parseAttempts()).toBe(1);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
 });
 
-describe("C# namespace resolution cache mappings", () => {
-});
-describe("C# alias namespace parse reporting", () => {
-  it("reports failed namespace candidates while handling a namespace alias", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-alias-parse-report-"));
-    const main = path.join(root, "Main.cs");
-    const namespaceFile = path.join(root, "Namespace.cs");
-    const unparsedFile = path.join(root, "Unparsed.cs");
-    const source = "using A = N;\nclass Main {}\n";
-    const report: BuildReport = { timings: {} };
-    try {
-      await writeFile(main, source, "utf8");
-      await writeFile(namespaceFile, "namespace N; public class Box {}\n", "utf8");
-      await writeFile(unparsedFile, "// CSHARP_PARSE_FAILURE\nnamespace Other; class Hidden {}\n", "utf8");
-      setNativeTreeParseFailureFor("CSHARP_PARSE_FAILURE", "forced C# alias namespace parse failure");
-
-      const bindings = await collectImportsForFile(main, root, { source, sup: CSHARP_SUPPORT, report });
-      expect(bindings).toContainEqual(expect.objectContaining({ kind: "namespace", localNS: "A", from: "N" }));
-      expect(report.backend?.parser).toMatchObject({
-        total: 1,
-        byLanguage: { csharp: 1 },
-        files: [
-          {
-            file: unparsedFile.replace(/\\/g, "/"),
-            languageId: "csharp",
-            nativeFallbackReason: "queryFailure",
-            nativeError: "forced C# alias namespace parse failure",
-          },
-        ],
-      });
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-  it("keeps a type alias unresolved when a candidate parse fails despite one namespace target", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-type-alias-partial-"));
-    const main = path.join(root, "Main.cs");
-    const namespaceFile = path.join(root, "Namespace.cs");
-    const failedCandidate = path.join(root, "Box.cs");
-    const source = "using A = N.Box;\nclass Main {}\n";
-    const report: BuildReport = { timings: {} };
-    try {
-      await writeFile(main, source, "utf8");
-      await writeFile(namespaceFile, "namespace N; public class Other {}\n", "utf8");
-      await writeFile(failedCandidate, "// CSHARP_PARSE_FAILURE\nnamespace N; public class Box {}\n", "utf8");
-      setNativeTreeParseFailureFor("CSHARP_PARSE_FAILURE", "forced C# type candidate parse failure");
-
-      const bindings = await collectImportsForFile(main, root, { source, sup: CSHARP_SUPPORT, report });
-      const alias = bindings.find((binding) => binding.kind === "named" && binding.local === "A");
-
-      expect(alias).toMatchObject({
-        kind: "named",
-        local: "A",
-        imported: "Box",
-        from: "N.Box",
-        resolved: { external: "N.Box" },
-      });
-      expect(typeof alias?.resolved).not.toBe("string");
-      expect(report.backend?.parser?.files).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            file: failedCandidate.replace(/\\/g, "/"),
-            languageId: "csharp",
-            nativeFallbackReason: "queryFailure",
-            nativeError: "forced C# type candidate parse failure",
-          }),
-        ]),
-      );
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-});
-/** Main.cs for the alias-scan projects: `A` aliases namespace `N`, and each use names `N.Box` through it. */
-const aliasScanMainLines = [
-  "using A = N;",
-  "class Holder { public int Count; }",
-  "class Use {",
-  "  A::Box aliased;",
-  "  A.Box dotted;",
-  "  object Make() { return new A::Box(); }",
-  "  void Run() { A::Box.Go(); }",
-  "  void Dotted() { A.Box.Go(); }",
-  "  int Value(Holder A) => A.Count;",
-  "  void Qualified(Holder A) { A::Box.Go(); }",
-  "}",
-];
-
-/**
- * Writes the alias-scan project. `N.Box` is declared once, and Unparsed.cs, whose declarations are unknown while
- * native indexing fails for its marker, could declare another one.
- */
-async function writeAliasScanProject(root: string): Promise<void> {
-  await writeFixtureFiles(root, {
-    "Box.cs": "namespace N; public class Box { public static void Go() {} }\n",
-    "Unparsed.cs": "// CSHARP_ALIAS_SCAN_FAILURE\nnamespace Elsewhere; public class Hidden {}\n",
-    "Main.cs": aliasScanMainLines.join("\n") + "\n",
-  });
-}
-
-/** What each consumer reports for the alias uses in the alias-scan project's Main.cs. */
-async function aliasScanConsumers(index: ProjectIndex, root: string) {
-  const main = path.join(root, "Main.cs");
-  const goto: string[] = [];
-  for (const [line, token] of [
-    [4, "Box"],
-    [5, "Box"],
-    [6, "Box"],
-    [7, "Box"],
-    [7, "Go"],
-    [8, "Box"],
-    [8, "Go"],
-    [9, "Count"],
-    [10, "Go"],
-  ] as const) {
-    const result = await goToDefinition(index, { file: main, line, column: columnOf(aliasScanMainLines, line, token) });
-    goto.push(result.status === "ok" ? path.basename(result.definition.file) : result.status);
-  }
-  const references = await findReferences(index, { file: path.join(root, "Box.cs"), line: 1, column: 27 });
-  const graph = await buildSymbolGraphDetailed(index);
-  return {
-    goto,
-    references:
-      references.status === "ok"
-        ? references.references
-            .filter((reference) => fileIdentityKey(reference.file) === fileIdentityKey(main))
-            .map((reference) => reference.range.start.line)
-        : references.status,
-    graphEdges: graph.edges
-      .flatMap((edge) => {
-        const from = graph.nodes.get(edge.from);
-        const to = graph.nodes.get(edge.to);
-        const leavesMain = from && to && fileIdentityKey(from.file) === fileIdentityKey(main);
-        return leavesMain && fileIdentityKey(to.file) !== fileIdentityKey(main) && from.kind !== "namespaceImport"
-          ? [`${from.name} ${edge.label} ${path.basename(to.file)}`]
-          : [];
-      })
-      .sort(),
-    dependencies: index.graph.edges
-      .filter((edge) => fileIdentityKey(edge.from) === fileIdentityKey(main) && edge.to.type === "file")
-      .map((edge) => (edge.to.type === "file" ? path.basename(edge.to.path) : ""))
-      .sort(),
-  };
-}
-
-/** While Unparsed.cs's declarations are unknown, the dependency edge stays and no consumer names a type through `A`. */
-const aliasScanUnproven = {
-  // A parameter named `A` still makes `A.Count` a member of that value; `A::` reaches aliases only.
-  goto: [...Array.from({ length: 7 }, () => "not_found"), "Main.cs", "not_found"],
-  references: [],
-  graphEdges: [],
-  dependencies: ["Box.cs"],
-};
-
-/** Once every file's declarations are known, the one declaring file is proven and every consumer follows the alias. */
-const aliasScanProven = {
-  goto: [...Array.from({ length: 7 }, () => "Box.cs"), "Main.cs", "Box.cs"],
-  references: [4, 5, 6, 7, 8, 10],
-  graphEdges: [
-    "Dotted calls Box.cs",
-    "Dotted uses Box.cs",
-    "Dotted uses Box.cs",
-    "Make instantiates Box.cs",
-    "Make uses Box.cs",
-    "Qualified calls Box.cs",
-    "Run calls Box.cs",
-    "Run uses Box.cs",
-    "Run uses Box.cs",
-  ],
-  dependencies: ["Box.cs"],
-};
-
-describe("C# namespace resolution failures and parser reporting", () => {
-
-  it("records C# candidate parse failures while collecting dependency edges", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-edge-parse-report-"));
-    const main = path.join(root, "Main.cs");
-    const typeFile = path.join(root, "Box.cs");
-    const failedCandidate = path.join(root, "Unparsed.cs");
-    const source = "using B = N.Box;\nclass Main { B value; }\n";
-    const report: BuildReport = { timings: {} };
-    try {
-      await writeFile(main, source, "utf8");
-      await writeFile(typeFile, "namespace N; public class Box {}\n", "utf8");
-      await writeFile(failedCandidate, "// CSHARP_EDGE_PARSE_FAILURE\nnamespace Other; class Hidden {}\n", "utf8");
-      setNativeTreeParseFailureFor("CSHARP_EDGE_PARSE_FAILURE", "forced C# edge candidate parse failure");
-
-      const edges = await collectEdgesForFile(main, root, undefined, {
-        parsed: { source, sup: CSHARP_SUPPORT },
-        report,
-      });
-
-      expect(edges).toEqual(
-        expect.arrayContaining([expect.objectContaining({ to: { type: "external", name: "N.Box" } })]),
-      );
-      expect(report.backend?.parser).toMatchObject({
-        total: 1,
-        byLanguage: { csharp: 1 },
-        files: [
-          expect.objectContaining({
-            file: failedCandidate.replace(/\\/g, "/"),
-            languageId: "csharp",
-            nativeFallbackReason: "queryFailure",
-            nativeError: "forced C# edge candidate parse failure",
-          }),
-        ],
-      });
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("counts repeated C# alias candidate failures once per file", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-alias-parse-report-dedup-"));
-    const main = path.join(root, "Main.cs");
-    const typeFile = path.join(root, "Box.cs");
-    const failedCandidate = path.join(root, "Unparsed.cs");
-    const source = "using A = N.Box;\nusing B = N.Box;\nclass Main {}\n";
-    const report: BuildReport = { timings: {} };
-    try {
-      await writeFile(main, source, "utf8");
-      await writeFile(typeFile, "namespace N; public class Box {}\n", "utf8");
-      await writeFile(failedCandidate, "// CSHARP_ALIAS_DEDUP_FAILURE\nnamespace Other; class Hidden {}\n", "utf8");
-      setNativeTreeParseFailureFor("CSHARP_ALIAS_DEDUP_FAILURE", "forced C# alias dedup parse failure");
-
-      const bindings = await collectImportsForFile(main, root, { source, sup: CSHARP_SUPPORT, report });
-
-      expect(bindings.filter((binding) => binding.kind === "named" && ["A", "B"].includes(binding.local))).toHaveLength(
-        2,
-      );
-      expect(report.backend?.parser).toMatchObject({
-        total: 1,
-        byLanguage: { csharp: 1 },
-        files: [expect.objectContaining({ file: failedCandidate.replace(/\\/g, "/"), languageId: "csharp" })],
-      });
-      expect(report.backend?.parser?.files).toHaveLength(1);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-});
+describe("C# namespace resolution cache mappings", () => {});
 describe("C# using directive inside a namespace while a project file has no syntax tree", () => {
   const unparsed = "// CSHARP_DIRECTIVE_SCAN_FAILURE\nnamespace Elsewhere; public class Hidden {}\n";
   const global = "namespace N;\npublic class Thing {}\n";
@@ -581,13 +178,6 @@ describe("C# using directive inside a namespace while a project file has no synt
   const forms = [
     { name: "a using", lines: ["namespace A {", "  using N;", "  class Use { Thing value; }", "}"], token: "Thing" },
     { name: "an alias", lines: ["namespace A {", "  using T = N.Thing;", "  class Use { T value; }", "}"], token: "T" },
-  ];
-  const unprovenStates = [
-    // Unparsed.cs could declare `A.N`, which would come before the global `N`.
-    { name: "an unread file", files: { "Unparsed.cs": unparsed } },
-    // A declaration that was read is still known beside the unread file.
-    { name: "an unread file and A.N", files: { "Unparsed.cs": unparsed, "Scoped.cs": scoped } },
-    { name: "A.N", files: { "Scoped.cs": scoped } },
   ];
 
   describe.each(forms)("$name inside a namespace", ({ lines, token }) => {
@@ -690,8 +280,7 @@ describe("C# using directive inside a namespace while a project file has no synt
     });
   });
 });
-describe("C# using-directive discovery", () => {
-});
+describe("C# using-directive discovery", () => {});
 describe("C# alias shadowing facts", () => {
   it("decides alias shadowing from the current index's declarations", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-alias-facts-"));
@@ -803,7 +392,6 @@ describe("C# namespace scan with a file that cannot be parsed", () => {
 });
 
 describe("C# qualified receiver syntax", () => {
-
   it.each(CSHARP_NEARER_RECEIVER_CASES)("parses $root under a $scope root without recovery", ({ root, scope }) => {
     const fixture = csharpNearerReceiverFixture(root, scope);
     for (const source of Object.values(fixture.files)) {

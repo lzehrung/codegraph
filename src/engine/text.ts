@@ -13,7 +13,7 @@ import { SymbolKind, type ExportEntry, type ModuleIndex, type SymbolDef } from "
 import { supportForFileWithoutHeaderSample, type LanguageSupport } from "../languages.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { NativeFallbackReason } from "../native/contracts.js";
-import { recordNativeExecutionOutcome } from "../native/native-backend-report.js";
+import { recordNativeExecutionOutcome, recordParserBackendDegradation } from "../native/native-backend-report.js";
 import { DEFAULT_NATIVE_SOURCE_MAX_BYTES } from "../native/source-limits.js";
 import type { Range } from "../types.js";
 import { toRange } from "../util/ast.js";
@@ -42,9 +42,6 @@ import { declarationAt, type EngineView } from "./view.js";
 import { WRITTEN_IMPORTS, type WrittenImport } from "./written-imports.js";
 
 type EngineText = { row: EngineModule; declarations: EngineDeclarations; scopes: EngineScopeColumns | null };
-
-/** The index has no kind of its own for a C# namespace. */
-const NAMESPACE = SymbolKind.Variable;
 
 const SCOPE_WORDS = 4;
 const BOUND_WORDS = 2;
@@ -206,7 +203,14 @@ export function specifiersOfText(
   const readWritten = WRITTEN_IMPORTS[support.id];
   if (readWritten) {
     const parsed: SyntaxTreeResult = opts?.tree ? { tree: opts.tree } : parseSyntaxTree(source, support);
-    if (!parsed.tree) return failed(parsed.fallbackReason ?? "queryFailure", parsed.error);
+    if (!parsed.tree) {
+      const { fallbackReason = "queryFailure", error } = parsed;
+      if (opts?.file) {
+        const failure = { nativeFallbackReason: fallbackReason, ...(error ? { nativeError: error } : {}) };
+        recordParserBackendDegradation(opts.report, { file: opts.file, languageId: support.id, ...failure });
+      }
+      return failed(fallbackReason, error);
+    }
     return readWritten(parsed.tree, source).flatMap(({ specifier }) => specifier ?? []);
   }
   const row = readText("text", source, support.id, true)?.row;
@@ -297,7 +301,8 @@ function withTargets(written: readonly WrittenImport[], row: EngineModule, view:
       const meant = view.generation.definition(number, line, column);
       const target = meant.kind === 0 ? declarationAt(view, meant.file, meant.decl) : undefined;
       const resolved = target?.file ?? { external: from };
-      if (target?.kind !== NAMESPACE || binding.kind !== "named") return [{ ...binding, resolved }];
+      const isNamespace = !!target && view.declarationsOf(meant.file).isNamespace(meant.decl);
+      if (!isNamespace || binding.kind !== "named") return [{ ...binding, resolved }];
       // `using Kit = Some.Kit;` names a whole namespace.
       const { local: localNS, localRange } = binding;
       return [{ kind: "namespace", localNS, from, resolved, typeOnly: false, ...(localRange ? { localRange } : {}) }];
