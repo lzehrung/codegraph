@@ -144,16 +144,6 @@
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
-    "surface": "refs",
-    "cause": "reference sites lost while list claims complete",
-    "digest": "a423fd3fd527c9e5f327eec136b9f6994345098e92790d2a6ceaecca0e23dabf",
-    "reason": "The removed sites are initializer field keys, not uses of the lexical variable. The ordinary lexical references remain complete."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
     "surface": "goto",
     "cause": "definition moved",
     "digest": "80d7f1b0160923fc2766a825b79964156c7c5c26f5825501ea9f2f760ad4e494",
@@ -188,26 +178,6 @@
     "cause": "answer no longer returned",
     "digest": "78bbbd760299968cff538c470c128c765baf4e432e59935a0cd6b4c1cdfb2880",
     "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "goto",
-    "cause": "goto no longer resolves: A selector or argument label does not name a lexical value",
-    "digest": "a4a95820196980efe7cf318d8afb6f5b5b172b7cd201633b6512a9108f70a871",
-    "reason": "A struct initializer field key does not name a local of the same spelling. Its owner is not proven."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "refs",
-    "cause": "reference sites lost",
-    "digest": "b3693dc83c8e1029c07145631382b1dea0c2c4a1aab9228f711b96b6384391e2",
-    "reason": "The removed sites are initializer field keys or belong to the inner name_loc in analysis.zig rather than the outer destructured name_loc."
   },
   {
     "oldVersion": "3.19.0",
@@ -284,10 +254,60 @@
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
+    "surface": "symbols.report",
+    "cause": "answer changed",
+    "digest": "0582fa73108a08bb1e83ef1226172793ec2ee6f6e080234d3421e08b12c89dea",
+    "reason": "Counts reflect removal of phantom assignment declarations and indexing of the const or var names in destructuring."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites lost while list claims complete",
+    "digest": "a56a21b2f6ef654b5c401d6bdff236a9aca604dfaffc1c01f7680761bbfb1930",
+    "reason": "The removals are 115 initializer field keys and one same-spelled selector that names the imported string_pool.StringPool, not the local alias."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites lost",
+    "digest": "ab7497daba648792b9406c86aca687f4e5a9ce2aca2e4db823d2637138451ed1",
+    "reason": "The removed rows are nonlexical field spellings, selectors on local values, or names formerly attached to a different declaration or import alias."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto no longer resolves: A selector or argument label does not name a lexical value",
+    "digest": "dfeb90973781b3ffe05583af31b929139d3290384d8c7cf72fda6f7d136e2392",
+    "reason": "The 299 initializer field keys, five named field declarations, and 24 selectors on local values no longer open a same-named lexical declaration."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
     "surface": "goto",
     "cause": "goto miss explanation changed",
-    "digest": "32df33bc40e2656902eddf2f99d9af91e755ac9d781b1e8a48b83ae577211434",
-    "reason": "The answer is still not found. The reason now distinguishes discards and initializer field keys from an ordinary missing name."
+    "digest": "de8730c4665703ef551c25eaf8d235e469d1cda17375bfe74a2731f33d1f35b4",
+    "reason": "The destination remains unresolved; a nonlexical field or selector is now distinguished from an ordinary missing name."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "answer changed",
+    "digest": "2aa400a26dad9e25c63d560583ca734fcc54908e658c928bee84171467d53921",
+    "reason": "The affected reference lists report different evidence for unplaced selectors, distinct container declarations, or access through an import expression."
   },
   {
     "oldVersion": "3.19.0",
@@ -296,8 +316,18 @@
     "phase": "before",
     "surface": "refs",
     "cause": "reference sites added",
-    "digest": "1503d92e2967143a56035c777c0fd89b00facb100135efc42507eaf26e1bba0d",
-    "reason": "The original declarations now collect writes and following reads that used to be attached to phantom assignment declarations."
+    "digest": "3e294dd7e3bb29ed6978d9388849a5863865275ff98b31e05cdae18f2f895320",
+    "reason": "Assignments and reads remain attached to their declarations; literal imports also contribute their written member selectors."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference coverage partial -> complete",
+    "digest": "b21b2b5d5a40b7a6d72489d596a788d4db214925e0303aee5ce70ea1e757e0e5",
+    "reason": "Selectors that resolve to another binding and explicitly named struct fields no longer introduce uncertainty about a lexical declaration."
   },
   {
     "oldVersion": "3.19.0",
@@ -306,8 +336,8 @@
     "phase": "before",
     "surface": "refs",
     "cause": "reference coverage complete -> partial",
-    "digest": "5caf09ee84b20f75f783e5963cb441a4db74a08a9fcbaaccd37f7f68ec1947a5",
-    "reason": "Aliases can have unlisted uses, and a listed selector or label can name a different binding. The list no longer claims completeness without that evidence."
+    "digest": "e34cfc298051d39c9e304b204dd2ed3fe6b03c012e16b7f992896359f1a42374",
+    "reason": "Unlisted alias uses, alternate spellings, competing declarations, and selectors without owner proof prevent a complete list."
   },
   {
     "oldVersion": "3.19.0",
@@ -316,17 +346,37 @@
     "phase": "before",
     "surface": "rename",
     "cause": "answer changed",
-    "digest": "12761f0ddd4cc54f391299e6a419a8f69614b0f4846c276c32d2e98864149f4a",
-    "reason": "Renames include writes of the original binding, omit nonlexical field keys, and refuse previews when an import or a selector leaves the binding uncertain."
+    "digest": "8a55624868fa4280bd4374c7e94a5e79333e4bc82440d3b651feb39927635e6b",
+    "reason": "The preview follows corrected assignment and import sites, and refuses to certify edits when the selector or container remains uncertain."
   },
   {
     "oldVersion": "3.19.0",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
-    "surface": "symbols.report",
+    "surface": "goto",
+    "cause": "goto confidence changed",
+    "digest": "3bf174cd0c5c51b6c230f49050b48dd9ce618476efbc085d05b7da85f67a1d41",
+    "reason": "The destination is unchanged; a direct import selector now reports member-access provenance instead of the named-binding fallback."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.uses",
     "cause": "answer changed",
-    "digest": "0582fa73108a08bb1e83ef1226172793ec2ee6f6e080234d3421e08b12c89dea",
-    "reason": "Counts reflect removal of phantom assignment declarations and indexing of the const or var names in destructuring."
+    "digest": "52cdd7b1fccb8c50908407c2455f7e7b000f202fdaeebbd12405576880abcd41",
+    "reason": "The additional use names tokenNameMaybeQuotes through a direct file import."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "impact",
+    "cause": "answer changed",
+    "digest": "a3b90e98533836ef27c1264a8bb895cc1fe1bba84760db71216011a90ec5bf9a",
+    "reason": "The cycle membership is unchanged; corrected use edges change the suggested dependency to break."
   }
 ]
