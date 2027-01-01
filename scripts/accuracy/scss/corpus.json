@@ -1,0 +1,57 @@
+[
+  {
+    "id": "bootstrap",
+    "url": "https://github.com/twbs/bootstrap.git",
+    "commit": "25aa8cc0b32f0d1a54be575347e6d84b70b1acd7",
+    "license": "MIT",
+    "files": "^scss/(?!tests/).*\\.scss$",
+    "roots": ["grid.scss", "main.scss", "reboot.scss", "utilities.scss"],
+    "support": {
+      "_legacy-color.scss": "@use 'sass:color';\n@use 'sass:math';\n@function red($value) { @return math.round(color.channel($value, 'red', $space: rgb)); }\n@function green($value) { @return math.round(color.channel($value, 'green', $space: rgb)); }\n@function blue($value) { @return math.round(color.channel($value, 'blue', $space: rgb)); }\n",
+      "grid.scss": "@import 'legacy-color', 'scss/bootstrap-grid';\n",
+      "main.scss": "@import 'legacy-color', 'scss/bootstrap';\n",
+      "reboot.scss": "@import 'legacy-color', 'scss/bootstrap-reboot';\n",
+      "utilities.scss": "@import 'legacy-color', 'scss/bootstrap-utilities';\n"
+    }
+  },
+  {
+    "id": "bulma",
+    "url": "https://github.com/jgthms/bulma.git",
+    "commit": "e133d45b7a829b278d2613cd0591b793f2f69f13",
+    "license": "MIT",
+    "files": "^sass/.*\\.scss$",
+    "roots": ["sass/_index.scss"]
+  },
+  {
+    "id": "docusaurus",
+    "url": "https://github.com/facebook/docusaurus.git",
+    "commit": "bcf897286ce6c5a834f8735464f89c20532af552",
+    "license": "MIT",
+    "files": "^examples/classic-typescript/src/.*(?:\\.module\\.css|\\.tsx)$",
+    "roots": []
+  },
+  {
+    "id": "minima",
+    "url": "https://github.com/jekyll/minima.git",
+    "commit": "4de322363fca5927e6f4012cb94f6dad69ab5e6c",
+    "license": "MIT",
+    "files": "^_sass/.*\\.scss$",
+    "roots": [
+      "auto.scss",
+      "classic.scss",
+      "dark.scss",
+      "solarized-dark.scss",
+      "solarized-light.scss",
+      "solarized.scss"
+    ],
+    "paths": ["_sass"],
+    "support": {
+      "auto.scss": "@import 'minima/skins/auto', 'minima/initialize';\n",
+      "classic.scss": "@import 'minima/skins/classic', 'minima/initialize';\n",
+      "dark.scss": "@import 'minima/skins/dark', 'minima/initialize';\n",
+      "solarized-dark.scss": "@import 'minima/skins/solarized-dark', 'minima/initialize';\n",
+      "solarized-light.scss": "@import 'minima/skins/solarized-light', 'minima/initialize';\n",
+      "solarized.scss": "@import 'minima/skins/solarized', 'minima/initialize';\n"
+    }
+  }
+]

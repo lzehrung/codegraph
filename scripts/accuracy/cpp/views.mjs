@@ -10,6 +10,8 @@ import { prepareViewScore } from "../shared/view-scorer.mjs";
 function hiddenFiles(data) {
   const [closed] = packageSets(data, 1);
   if (closed) return closed;
+  const consumer = data.sites.find((site) => site.role === "css-consumer" && site.targets.length);
+  if (consumer) return new Set([consumer.at[0]]);
   const include = data.sites.find(
     (site) => site.role === "include" && site.targets.some(([file]) => file !== site.at[0]),
   );

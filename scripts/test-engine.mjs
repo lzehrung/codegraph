@@ -89,6 +89,7 @@ const GUARD = [
   "rust-pattern-bindings",
   "rust-super-import-cache",
   "shared-wrong-claims",
+  "terraform-rename-safety",
   "type-hierarchy-language-parity",
   "written-receivers",
   "zig-parameters",
