@@ -1,0 +1,1 @@
+Zig scope and declaration queries require each target to have its own const or var. Initializer field keys are not lexical uses.

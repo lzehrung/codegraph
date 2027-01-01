@@ -1,0 +1,1 @@
+Zig assignment targets and discards are not indexed as declarations.

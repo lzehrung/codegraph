@@ -138,5 +138,265 @@
     "cause": "answer changed",
     "digest": "4bf2816a5daf66ba39f1080f6ebc82c7244fa163756b7688e87ff3d85d12aa39",
     "reason": "The edits are the same, but the rename is no longer safe: the project loads the class by the name of its file, or a place such as `private_constant :X` keeps the old name."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "definition moved",
+    "digest": "80d7f1b0160923fc2766a825b79964156c7c5c26f5825501ea9f2f760ad4e494",
+    "reason": "The position now opens the binding declared by const or var instead of an intervening assignment. The Zig checker compares these destinations against the pinned source."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "answer no longer returned",
+    "digest": "63abaa00c0afd7b260e75ba8a1f55d60659a8cb091d6b7e588ce1a452882fb67",
+    "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.node",
+    "cause": "answer no longer returned",
+    "digest": "fedba7e261bab143c613ce94422f2abf13d21a0b1a4303d62392032ea4a952f4",
+    "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "symbolList",
+    "cause": "answer no longer returned",
+    "digest": "78bbbd760299968cff538c470c128c765baf4e432e59935a0cd6b4c1cdfb2880",
+    "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "outline",
+    "cause": "answer no longer returned",
+    "digest": "1b9c29a0126c3b643927eb676b96c75bb58708a7f4880eb22c59c2d865904649",
+    "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto no longer resolves: Zig discard does not bind a name",
+    "digest": "5ceb2354de8de26ae74f2b5e2602cec252f3024979b8b2be914b16190567b274",
+    "reason": "A bare underscore discards a value and is not a declaration or a reference."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto no longer resolves: No matching local or imported definition",
+    "digest": "ab986b843cbdef5d4f367b6ed63f65c4463e9f7bf682f3b7e0fb84b9e46531c5",
+    "reason": "These sites previously opened phantom declarations. Payloads and unproven selectors are not replaced with guesses."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "callees",
+    "cause": "answer no longer returned",
+    "digest": "6bd1f512069301bc54f41250769f414b32b0e8b5d2cd4f6570d93058b8158178",
+    "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "callers",
+    "cause": "answer no longer returned",
+    "digest": "6bd1f512069301bc54f41250769f414b32b0e8b5d2cd4f6570d93058b8158178",
+    "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "implementations",
+    "cause": "answer no longer returned",
+    "digest": "0bb16e67dab4ecc68b24cc284b03add45b070a9a1bad2d50c832253887a3d805",
+    "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "rename",
+    "cause": "answer no longer returned",
+    "digest": "6f35327d41598738253fa2588ffd04c6ed4e3f5e1752bd0be8a1dfe0248dc4f1",
+    "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "symbols.report",
+    "cause": "answer changed",
+    "digest": "0582fa73108a08bb1e83ef1226172793ec2ee6f6e080234d3421e08b12c89dea",
+    "reason": "Counts reflect removal of phantom assignment declarations and indexing of the const or var names in destructuring."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites lost while list claims complete",
+    "digest": "a56a21b2f6ef654b5c401d6bdff236a9aca604dfaffc1c01f7680761bbfb1930",
+    "reason": "The removals are 115 initializer field keys and one same-spelled selector that names the imported string_pool.StringPool, not the local alias."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto miss explanation changed",
+    "digest": "de8730c4665703ef551c25eaf8d235e469d1cda17375bfe74a2731f33d1f35b4",
+    "reason": "The destination remains unresolved; a nonlexical field or selector is now distinguished from an ordinary missing name."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference coverage complete -> partial",
+    "digest": "e34cfc298051d39c9e304b204dd2ed3fe6b03c012e16b7f992896359f1a42374",
+    "reason": "Unlisted alias uses, alternate spellings, competing declarations, and selectors without owner proof prevent a complete list."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto confidence changed",
+    "digest": "3bf174cd0c5c51b6c230f49050b48dd9ce618476efbc085d05b7da85f67a1d41",
+    "reason": "The destination is unchanged; a direct import selector now reports member-access provenance instead of the named-binding fallback."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.uses",
+    "cause": "answer changed",
+    "digest": "52cdd7b1fccb8c50908407c2455f7e7b000f202fdaeebbd12405576880abcd41",
+    "reason": "The additional use names tokenNameMaybeQuotes through a direct file import."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "impact",
+    "cause": "answer changed",
+    "digest": "a3b90e98533836ef27c1264a8bb895cc1fe1bba84760db71216011a90ec5bf9a",
+    "reason": "The cycle membership is unchanged; corrected use edges change the suggested dependency to break."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto no longer resolves: A selector or argument label does not name a lexical value",
+    "digest": "4e4f15463484d63076dc545221c4eda97cfee4c9d4c56f48e127e8ac6a4317b6",
+    "reason": "Initializer field keys, named field declarations, and selectors on local values no longer open same-named lexical declarations."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites lost",
+    "digest": "fdb5f32b03e21be3fc7fc85417d025259f08ac063a31cbc5d999a5a5b59b890b",
+    "reason": "The removed rows are nonlexical field spellings, selectors on local values, or names formerly attached to a different declaration or import alias."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "answer changed",
+    "digest": "f71d96b5e2c6b7b171d594eb231d0857457225cbd77a5625733f039cf0d52e7e",
+    "reason": "Coverage evidence now distinguishes unplaced selectors and competing declarations from proven selectors on written receiver types."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites added",
+    "digest": "bada8cbb71eef61f37c55a0d9b0948a4f32ca9bb9703700941d36cb29de2397b",
+    "reason": "Assignments remain attached to their declarations, and member reads can follow literal imports and written receiver ownership."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference coverage partial -> complete",
+    "digest": "3a3e9167b2710bfbf1cebf26d122229d0c530bcc9a3a8d951cc91c0eba712bc9",
+    "reason": "Proven receiver owners restore method coverage; disjoint selectors and named struct fields no longer imply missing lexical uses."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "rename",
+    "cause": "answer changed",
+    "digest": "b3840158ff66935d222032cd8c5b27405885dc82f7282000125a864218f479b8",
+    "reason": "The preview follows corrected assignment and import sites, keeps proven receiver edits, and refuses uncertain selectors and owners."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "callees",
+    "cause": "answer changed",
+    "digest": "7b7b77ff953d8d21de05da4965f81ba47b48d0038e4565b73859f730dcbf46f6",
+    "reason": "The two calls to indexToKey use the parameter ip, written as a pointer to InternPool."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "callers",
+    "cause": "answer changed",
+    "digest": "ba32f923aee9d0b7b29c5e62a8ccf8846d563ba98fdd84057a0b2db8db68486e",
+    "reason": "The two calls to coerceInMemoryAllowedErrorSets use the parameter ip, written as a pointer to InternPool."
   }
 ]

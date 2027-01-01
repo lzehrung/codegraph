@@ -9,7 +9,7 @@ const EDGE_WORDS = 12;
 const CALL_WORDS = 16;
 
 /** What a function without a name is called, in the order of the addon. */
-const UNNAMED = ["function", "arrow", "lambda", "closure"] as const;
+const UNNAMED = ["function", "arrow", "lambda", "closure", "block"] as const;
 
 /**
  * Units by file key for the owned files among `fileKeys`, or for all of them. What only the engine knows of a

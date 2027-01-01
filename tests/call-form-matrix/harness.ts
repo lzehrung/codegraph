@@ -56,11 +56,11 @@ import {
   type ConsumerAgreementFixture,
   type ConsumerAgreementSite,
 } from "../helpers/consumer-agreement.js";
-import { PREFERS_RUST, useTypeScriptEngine } from "../helpers/engine.js";
+import { PREFERS_RUST, useTypeScriptEngine, ZIG_TRIAL } from "../helpers/engine.js";
 import { mkTmpDir } from "../helpers/filesystem.js";
 import { elsewhereDecoyFiles } from "./decoys.js";
 import { scenarioCells, type PlacedScenario } from "./scenarios/cells.js";
-import { RUST_ENGINE_CELLS, scenarioGaps } from "./scenarios/rust-engine-gaps.js";
+import { RUST_ENGINE_CELLS, RUST_ENGINE_GAPS, scenarioGaps } from "./scenarios/rust-engine-gaps.js";
 import type {
   Language,
   LanguageScenarios,
@@ -1155,7 +1155,7 @@ export async function evaluateScenario(
 
 /** Registers one test per scenario cell of a language under the enclosing `describe`. */
 export function registerScenarioSuite(language: Language, scenarios: LanguageScenarios): void {
-  const gaps = scenarioGaps(PREFERS_RUST);
+  const gaps = language === "zig" && ZIG_TRIAL ? RUST_ENGINE_GAPS : scenarioGaps(PREFERS_RUST);
   for (const cell of scenarioCells(language, scenarios)) {
     const gap = gaps[cell.id];
     it(`${cell.id}: answers match the language, apart from its listed gaps`, async () => {

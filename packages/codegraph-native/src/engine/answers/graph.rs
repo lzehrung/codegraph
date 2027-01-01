@@ -14,7 +14,7 @@ use crate::engine::generation::Generation;
 use crate::engine::name::{HashedMap, HashedSet};
 use crate::engine::parallel;
 use crate::engine::resolve::{FileResults, Resolution};
-use crate::engine::rules::{MemberEdges, Sharing};
+use crate::engine::rules::{DeclRole, MemberEdges, Sharing};
 use crate::engine::tables::FileId;
 use crate::engine::text::Span;
 use crate::engine::work::{count, Work};
@@ -311,13 +311,19 @@ impl<'g> FileGraph<'g> {
     }
 
     /// What is a node for something that is none: the type of a constructor, and what another name stands for.
-    fn listed(&self, target: Declared) -> Declared {
+    fn listed(&self, target: Declared, usage: Usage) -> Declared {
         let next = |at: &Declared| {
             let (facts, decl) = self.generation.facts(at.file).zip(at.get(self.generation))?;
             if is_hidden_function(decl) {
                 let around =
                     facts.scopes[decl.scope].decl.filter(|_| facts.scopes[decl.scope].kind == ScopeKind::Type)?;
                 return Some(Declared { decl: around, ..*at });
+            }
+            if matches!(usage, Usage::Call(_) | Usage::Literal) && facts.has_decl_role(decl, DeclRole::CallAlias) {
+                let Typing::Value(term) = decl.typing else { return None };
+                let results = self.generation.results(at.file)?;
+                let mut targets = Declared::all(self.generation, at.file, results, name_in(facts, term)?);
+                return targets.next().filter(|_| targets.next().is_none());
             }
             named_by(self.generation, *at)
         };
@@ -343,7 +349,7 @@ impl<'g> FileGraph<'g> {
         let at_module = named.scope == Builder::module_scope();
         let is_receiver_method = at_module && named.flags.has(Flags::METHOD);
         let is_public = at_module && named.flags.has(Flags::EXPORTED);
-        let target = self.listed(self.behind_property(target).fitting(self.generation, each.usage));
+        let target = self.listed(self.behind_property(target).fitting(self.generation, each.usage), each.usage);
         let Some(decl) = target.get(self.generation) else { return };
         if decl.flags.has(Flags::UNLISTED) {
             return;

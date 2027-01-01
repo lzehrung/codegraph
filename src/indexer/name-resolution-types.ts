@@ -201,6 +201,8 @@ export type ReferenceHooks = Readonly<{
   candidateName?: (name: string) => string;
   unitPeerOptions?: Readonly<{ csharpQualifiedName: true }>;
   namespaceBindingScope?: "lexical-alias";
+  /** A written import expression may reach a member even where the file creates no import binding for it. */
+  graphImporterOccurrence?: (node: SyntaxNodeLike) => boolean;
   exportedNameSeparator?: string;
   unprobeableNameScan?: "always" | "non-token";
   parseErrorCoverage?: "ignore";

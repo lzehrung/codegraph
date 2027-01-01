@@ -184,6 +184,8 @@ pub(crate) enum DeclRole {
     ComputedHead,
     RootExport,
     Rebinds,
+    /// Calling an immutable alias runs its initializer's target. Reading and renaming it still use its own name.
+    CallAlias,
 }
 
 /// A declaration's listing can differ from how its name is resolved.

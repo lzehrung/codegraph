@@ -76,6 +76,11 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
   "cpp/build-variants": LIKELY_BUILD,
   "c/neighbour-import": LIKELY_HEADER,
   "cpp/neighbour-import": LIKELY_HEADER,
+  "zig/unread-text": {
+    frequency: "rare",
+    reason: "A field read by name through @field is not an editable selector, so the list stays partial.",
+    failures: ["cautious: references fn: says partial"],
+  },
   "ts/override-rename": {
     frequency: "usual",
     reason:
