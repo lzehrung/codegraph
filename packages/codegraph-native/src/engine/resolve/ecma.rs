@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use super::ecma_modules::{is_unread, EcmaTarget, Loading};
 use super::ty::{Module, Origin, Ty};
 use super::*;
-use crate::engine::facts::{numbered_path, Bound, DeclKind, NameId, EXPORTS_PATH, WHOLE};
+use crate::engine::facts::{numbered_path, Bound, DeclKind, Family, NameId, EXPORTS_PATH, WHOLE};
 use crate::engine::name::{names, HashedSet};
 use crate::engine::tables::{Candidates, Clause, End, ExportRow, FoundBase, Given, Rest, Stars};
 
@@ -409,7 +409,7 @@ impl<'g> Resolver<'g> {
             // Only a project that was read as a whole proves that the platform declares the name.
             if is_open {
                 Resolution::Unresolved(Reason::Unsupported)
-            } else if self.reader.has_unread(&self.reader.rules().root) {
+            } else if self.reader.has_unread(Family::Ecma, &self.reader.rules().root) {
                 Resolution::Unresolved(Reason::IncompleteUnit)
             } else {
                 Resolution::External

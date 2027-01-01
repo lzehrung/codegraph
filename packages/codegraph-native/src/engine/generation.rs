@@ -22,7 +22,7 @@ use super::resolve::{
 use super::rules::Sharing;
 use super::tables::{
     ChangedKeys, Contribution, FileId, FileState, KeyHash, Modules, News, Passed, Passes, PathKey, PathRules, Reader,
-    Row, Tables, UnitId,
+    Row, Tables, ThingKey, UnitId,
 };
 use super::work::{count, Work};
 
@@ -199,6 +199,8 @@ pub(crate) struct State {
     passed: Passed,
     importers: OnceLock<Importers>,
     mentions: OnceLock<Mentions>,
+    /// Runtime name reads depend on resolved type paths. Recompute after any edit.
+    pub observed: OnceLock<HashedMap<ThingKey, (FileId, UseId)>>,
     /// What an earlier generation had there.
     outdated: Option<Outdated>,
 }
@@ -352,6 +354,7 @@ impl Generation {
             passed: Passed::default(),
             importers: OnceLock::new(),
             mentions: OnceLock::new(),
+            observed: OnceLock::new(),
             outdated: None,
         };
         Self::new(state, Open::new(0), room)
@@ -437,6 +440,7 @@ impl Generation {
             passed: Passed::default(),
             importers: OnceLock::new(),
             mentions: OnceLock::new(),
+            observed: OnceLock::new(),
             outdated: None,
         };
         let mut next = Self::new(state, open, self.room);

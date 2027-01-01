@@ -12,7 +12,8 @@ pub(super) static RULES: Rules = Rules {
         own: 0,
     }),
     kinds: &[
-        (Kind::NO_NAME, &["builtin_type", "integer", "float", "boolean", "character", "multiline_string"]),
+        // Ordinary text never binds a name. Reflective builtins account for their own keys.
+        (Kind::NO_NAME, &["builtin_type", "integer", "float", "boolean", "character", "multiline_string", "string_content"]),
         // A quoted identifier is one token, not a string plus a second name inside it.
         (Kind::STRING, &["identifier"]),
         (Kind::OF_PARENT, &["identifier"]),

@@ -22,9 +22,9 @@ import * as navigationModule from "../src/indexer/navigation.js";
 import { buildProjectIndexFromFiles } from "../src/indexer/build-index.js";
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
 import { expectRenameDoubt } from "./helpers/coverage-witness.js";
-import { byEngine, useTypeScriptEngine, ZIG_TRIAL } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine, isInRust } from "./helpers/engine.js";
 import { isSymlinkUnavailable, mkTmpDir } from "./helpers/filesystem.js";
-import { fileIdentityKey } from "../src/util/paths.js";
+import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { setAfterConfinedPathVerifiedForTests } from "../src/util/confined-file.js";
 import { jvmIncompleteWildcardSources } from "./helpers/jvm-incomplete-wildcard-fixture.js";
 import {
@@ -520,6 +520,220 @@ it("does not warn on an aliased Python re-export when a different definition own
       ["pkg/__init__.py", 1],
       ["pkg/base.py", 1],
     ]);
+  });
+});
+
+describe("indexed PHP and Swift method rename safety", () => {
+  it.each<{ language: string; files: Record<string, string>; base: string; child: string }>([
+    {
+      language: "Swift",
+      files: {
+        "base.swift": "class Base { func zap() {} }\n",
+        "child.swift": "class Child: Base { override func zap() { super.zap() } }\n",
+      },
+      base: "base.swift",
+      child: "child.swift",
+    },
+    {
+      language: "PHP classes",
+      files: {
+        "base.php": "<?php class Base { public function zap() {} }\n",
+        "child.php": "<?php class Child extends Base { public function zap($optional = null) {} }\n",
+      },
+      base: "base.php",
+      child: "child.php",
+    },
+  ])("does not rename either side of a $language override alone", async ({ files, base, child }) => {
+    await withBatch3Fixture("cg-rename-override-family-", files, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      for (const [file, reason] of [
+        [base, "project overrides"],
+        [child, "project base member"],
+      ] as const) {
+        const preview = await previewMember(snapshot, file, "zap");
+        expect(preview.safe).toBe(false);
+        expect(preview.unsafeSites.map((site) => site.provenance.reason)).toContainEqual(
+          expect.stringContaining(reason),
+        );
+      }
+    });
+  });
+
+  it("keeps a same-file Swift fileprivate override linked, including from the base", async () => {
+    const source =
+      "class Base { fileprivate func zap() {} }\nclass Child: Base { override fileprivate func zap() {} }\n";
+    await withBatch3Fixture("cg-rename-swift-fileprivate-override-", { "main.swift": source }, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const members = (await workspaceSymbolsInSnapshot(snapshot, { query: "zap" })).symbols.filter(
+        ({ name }) => name === "zap",
+      );
+      expect(members).toHaveLength(2);
+      for (const member of members) {
+        const preview = await previewRenameInSnapshot(snapshot, { root, handle: member.handle, newName: "swoop" });
+        expect(preview.safe).toBe(false);
+        expect(preview.unsafeSites.map((site) => site.provenance.reason)).toContainEqual(
+          expect.stringContaining("project"),
+        );
+      }
+    });
+  });
+
+  it("preserves a PHP interface rename that already edits the whole family", async () => {
+    const files = {
+      "contract.php": "<?php interface Contract { public function zap(); }\n",
+      "implementation.php": "<?php class Task implements Contract { public function zap() {} }\n",
+      "call.php": "<?php function callTask(Contract $task) { $task->zap(); }\n",
+    };
+    await withBatch3Fixture("cg-rename-php-interface-family-", files, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const contract = await previewMember(snapshot, "contract.php", "zap");
+      expectProvenRename(contract);
+      expect(contract.edits.map((edit) => edit.file).sort()).toEqual([
+        "call.php",
+        "contract.php",
+        "implementation.php",
+      ]);
+      const implementation = await previewMember(snapshot, "implementation.php", "zap");
+      expect(implementation.safe).toBe(false);
+      expect(implementation.unsafeSites.map((site) => site.provenance.reason)).toContainEqual(
+        expect.stringContaining("project base member"),
+      );
+    });
+  });
+
+  it("refuses to rename a class method away from the trait method it shadows", async () => {
+    const files = {
+      "trait.php": "<?php trait Defaults { public function zap() {} }\n",
+      "class.php": "<?php class Task { use Defaults; public function zap() {} }\n",
+    };
+    await withBatch3Fixture("cg-rename-php-trait-family-", files, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const preview = await previewMember(snapshot, "class.php", "zap");
+      expect(preview.safe).toBe(false);
+      expect(preview.unsafeSites.map((site) => site.provenance.reason)).toContainEqual(
+        expect.stringContaining("project base member"),
+      );
+      const trait = await previewMember(snapshot, "trait.php", "zap");
+      expectProvenRename(trait);
+      expect(trait.edits.map((edit) => edit.file).sort()).toEqual(["class.php", "trait.php"]);
+    });
+  });
+
+  it.each<{ label: string; files: Record<string, string>; check: string[] }>([
+    {
+      label: "PHP private members and siblings",
+      files: {
+        "base.php": "<?php class Base { private function zap() {} }\n",
+        "left.php": "<?php class Left extends Base { public function zap() {} }\n",
+        "right.php": "<?php class Right extends Base { public function zap() {} }\n",
+      },
+      check: ["base.php", "left.php", "right.php"],
+    },
+    {
+      label: "Swift static and instance members",
+      files: {
+        "base.swift": "class Base { static func zap() {} }\n",
+        "child.swift": "class Child: Base { func zap() {} }\n",
+      },
+      check: ["base.swift", "child.swift"],
+    },
+  ])("does not link $label", async ({ files, check }) => {
+    await withBatch3Fixture("cg-rename-independent-members-", files, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      for (const file of check) {
+        const preview = await previewMember(snapshot, file, "zap");
+        expectProvenRename(preview);
+        expect(preview.edits.map((edit) => edit.file)).toEqual([file]);
+      }
+    });
+  });
+});
+
+describe("PHP runtime names in string literals", () => {
+  it.each([
+    ["function callback", "zap", "function zap($n) { return $n; }", "print_r(array_map('ZAP', [1]));"],
+    ["registered hook", "my_init", "function my_init() {}", "add_action('init', 'my_init');"],
+    ["global class", "User", "class User {}", "$class = 'User'; new $class();"],
+    [
+      "static callback",
+      "zap",
+      "class Callback { public static function zap() {} }",
+      'call_user_func("Callback::zap");',
+    ],
+    [
+      "callable array",
+      "zap",
+      "class Callback { public static function zap() {} }",
+      "call_user_func([Callback::class, 'zap']);",
+    ],
+    [
+      "qualified class",
+      "Service",
+      "namespace App; class Service {}",
+      String.raw`$class = 'app\service'; new $class();`,
+    ],
+    ["rooted function", "zap", "namespace App { function zap() {} }", String.raw`call_user_func('\\APP\\ZAP');`],
+  ])("does not claim complete references or a safe rename for a %s", async (_label, target, declaration, call) => {
+    const files = { "decl.php": `<?php\n${declaration}\n`, "call.php": `<?php\n${call}\n` };
+    await withBatch3Fixture("cg-rename-php-literal-", files, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const location = placeOf(files, { file: "decl.php", line: 2, token: target });
+      const references = await navigationModule.findReferences(snapshot.index, {
+        file: path.join(root, "decl.php"),
+        ...location,
+      });
+      expect(references).toMatchObject({
+        status: "ok",
+        referenceCoverage: {
+          state: "partial",
+          reasons: ["unaccounted_occurrence"],
+          unaccountedOccurrence: { file: normalizePath(path.join(root, "call.php")), range: { start: { line: 2 } } },
+        },
+      });
+      const preview = await previewMember(snapshot, "decl.php", target);
+      expect(preview.safe).toBe(false);
+      expect(preview.edits.map((edit) => edit.file)).toEqual(["decl.php"]);
+      expect(preview.unsafeSites).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            reason: "unaccounted_occurrence",
+            location: { file: "call.php", range: expect.anything() },
+          }),
+        ]),
+      );
+    });
+  });
+
+  it.each([
+    ["global class with different case", "User", "class User {}", "'user'"],
+    ["namespaced class with different case", "User", "namespace App; class User {}", "'user'"],
+    ["namespaced class with a short name", "User", "namespace App; class User {}", "'User'"],
+    ["namespaced class with another namespace", "User", "namespace App; class User {}", String.raw`'Other\User'`],
+    ["namespaced function with a short name", "zap", "namespace App { function zap() {} }", "'zap'"],
+    ["method with different case", "zap", "class Callback { public function zap() {} }", "'ZAP'"],
+  ])("keeps a %s independent of a nonmatching string", async (_label, target, declaration, literal) => {
+    const files = { "decl.php": `<?php\n${declaration}\n`, "other.php": `<?php\n$label = ${literal};\n` };
+    await withBatch3Fixture("cg-rename-php-literal-decoy-", files, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const location = placeOf(files, { file: "decl.php", line: 2, token: target });
+      const references = await navigationModule.findReferences(snapshot.index, {
+        file: path.join(root, "decl.php"),
+        ...location,
+      });
+      expect(references).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+      const preview = await previewMember(snapshot, "decl.php", target);
+      expectProvenRename(preview);
+      expect(preview.edits.map((edit) => edit.file)).toEqual(["decl.php"]);
+    });
+  });
+
+  it("ignores prose, comments and interpolation unrelated to a function", async () => {
+    const files = { "a.php": '<?php\nfunction zap() {}\n// "zap"\n$zap = "zap the text"; echo "{$zap}";\nzap();\n' };
+    await withBatch3Fixture("cg-rename-php-prose-", files, async ({ root }) => {
+      const preview = await previewMember(await coldSnapshot(root), "a.php", "zap");
+      expectProvenRename(preview);
+      expect(preview.edits.map((edit) => edit.range.start.line)).toEqual([2, 5]);
+    });
   });
 });
 
@@ -5216,7 +5430,7 @@ describe("names that are not plain identifiers", () => {
       form: "Zig quoted",
       file: "a.zig",
       name: '@"a b"',
-      handle: ZIG_TRIAL ? "a b" : undefined,
+      handle: isInRust("zig") ? "a b" : undefined,
       newName: "other",
       lines: ["// quoted", 'const @"a b" = 1;', "const ab = 2;", 'pub fn f() u8 { return @"a b" + ab; }'],
     },

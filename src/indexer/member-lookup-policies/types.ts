@@ -746,6 +746,8 @@ export type MemberLookupPolicy = {
     ): { definitions: readonly SymbolDef[]; complete: boolean; directCount: number } | undefined;
     /** Whether the existing implementation lookup finds project implementers of a type. */
     hasImplementers(owner: SymbolDef): boolean;
+    /** A declaration the rename already edits, including linked implementations. */
+    includesDeclaration(definition: SymbolDef): boolean;
     /** Every use of `def` that rename collection proves, or null when that collection is incomplete or failed. */
     usesOf(def: SymbolDef): Promise<readonly Reference[] | null>;
   }): Promise<RenameCompanions | undefined>;

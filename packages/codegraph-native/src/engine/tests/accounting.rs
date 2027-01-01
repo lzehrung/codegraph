@@ -296,8 +296,10 @@ fn every_name_in_a_text_is_accounted_for() {
                     )
                         || language == Language::Rust
                             && matches!(leaf.kind(), "doc_comment" | "[" | "?" | "integer_literal")
-                        // Most keywords of SQL can be names, and the parser says so only in the node around one.
-                        || language == Language::Sql && leaf.kind().starts_with("kw_")
+                        // Most keywords of SQL can be names, and the parser says so only in the node around one. The body of
+                        // a function is code in a string.
+                        || language == Language::Sql
+                            && (leaf.kind().starts_with("kw_") || matches!(leaf.kind(), "dollar_quoted_string" | "string_literal"))
                         || is_name(leaf)
                         || leaf.parent().is_some_and(is_name)
                 })

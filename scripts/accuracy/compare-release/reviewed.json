@@ -1,263 +1,13 @@
 [
   {
-    "oldVersion": "3.18.1",
-    "newVersion": "next",
-    "project": "okio",
-    "phase": "before",
-    "surface": "goto",
-    "cause": "goto miss explanation changed",
-    "digest": "f74c4b2dc4eb91f49d1345e3e1f5c3718d01365c48761a0414a65917f8714487",
-    "reason": "These names still have no definition in the project. The old reason was often unsupported syntax, which was not true."
-  },
-  {
-    "oldVersion": "3.18.1",
-    "newVersion": "next",
-    "project": "okio",
-    "phase": "before",
-    "surface": "goto",
-    "cause": "goto confidence changed",
-    "digest": "ba593e63e0031a9f6d46d867d5a5b4db66ced01097153032afb621a20f823396",
-    "reason": "The same definitions, now certain instead of likely, because the object or class has exactly the member that the code asks for. The Kotlin compiler confirms every one in the files that it compiles."
-  },
-  {
-    "oldVersion": "3.18.1",
-    "newVersion": "next",
-    "project": "okio",
-    "phase": "before",
-    "surface": "refs",
-    "cause": "reference coverage partial -> complete",
-    "digest": "9b0d0361761bacef76844dcf908e72d5a9e510bde679dc081cc36626bdf819f7",
-    "reason": "No use of these names is in doubt any more. The Kotlin compiler knows no use that is missing."
-  },
-  {
-    "oldVersion": "3.18.1",
-    "newVersion": "next",
-    "project": "okio",
-    "phase": "before",
-    "surface": "refs",
-    "cause": "reference sites added",
-    "digest": "2f8a590a71980957b83e89d9acf0f89983adacdcfa86bcaef01952e521ca49b8",
-    "reason": "Uses that were likely or not found are certain now, so the lists show them. The Kotlin compiler confirms each one, for the declaration itself or for its expect or actual partner."
-  },
-  {
-    "oldVersion": "3.18.1",
-    "newVersion": "next",
-    "project": "okio",
-    "phase": "before",
-    "surface": "graph.edge.uses",
-    "cause": "answer changed",
-    "digest": "181ccab2c68d0dc124cc6badd923cb80b85b3086201323ab8728cc5fcad837a4",
-    "reason": "Follows from the definitions that are found or certain now: the same answer with more proven uses, calls or dependencies."
-  },
-  {
-    "oldVersion": "3.18.1",
-    "newVersion": "next",
-    "project": "okio",
-    "phase": "before",
-    "surface": "cycles",
-    "cause": "answer changed",
-    "digest": "6cb57ee45a0ea92918220eb1ed30805b12d99b2c9e6c85d67cbd9521c4184eeb",
-    "reason": "Follows from links between files that were missing or in doubt. The scores and the few example links that this answer lists changed with them; no cycle or call is lost."
-  },
-  {
-    "oldVersion": "3.18.1",
-    "newVersion": "next",
-    "project": "okio",
-    "phase": "before",
-    "surface": "rename",
-    "cause": "answer changed",
-    "digest": "cbf98788dd0a276128d3d8afd39e7f1e8ec6b181d54e7e009dd70e109157c757",
-    "reason": "More uses are certain now, so the preview edits them or no longer lists them as unsafe. No preview became safe here."
-  },
-  {
-    "oldVersion": "3.18.1",
-    "newVersion": "next",
-    "project": "okio",
-    "phase": "before",
-    "surface": "callees",
-    "cause": "answer changed",
-    "digest": "8a170756d4b40b8ddcaa0459fd7acf5075c12b3f399a9b1bae0619d25460867c",
-    "reason": "Follows from the definitions that are found or certain now: the same answer with more proven uses, calls or dependencies."
-  },
-  {
-    "oldVersion": "3.18.1",
-    "newVersion": "next",
-    "project": "okio",
-    "phase": "before",
-    "surface": "callers",
-    "cause": "answer changed",
-    "digest": "417676adb77d7043e24386246d8a5650073b11ce0852bb6207516a5532440418",
-    "reason": "Follows from the definitions that are found or certain now: the same answer with more proven uses, calls or dependencies."
-  },
-  {
-    "oldVersion": "3.18.1",
-    "newVersion": "next",
-    "project": "okio",
-    "phase": "before",
-    "surface": "impact",
-    "cause": "answer changed",
-    "digest": "a008ee79556003cefe1e091170a228596142a6e3f1f3b4732c8d37fb50017601",
-    "reason": "Follows from links between files that were missing or in doubt. The scores and the few example links that this answer lists changed with them; no cycle or call is lost."
-  },
-  {
-    "oldVersion": "3.18.1",
-    "newVersion": "next",
-    "project": "okio",
-    "phase": "before",
-    "surface": "review",
-    "cause": "answer changed",
-    "digest": "d69c3cf1f918215e9e31a8821dd18fe1ce07ae5eeb10b09e80e4cdc9720f65ff",
-    "reason": "One use of ByteString is certain now, so its file is no longer listed as a place where uses can be missing."
-  },
-  {
-    "oldVersion": "3.18.1",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "refs",
-    "cause": "reference coverage complete -> partial",
-    "digest": "5ba69983ed946204d27a2e6c7395227d5435d20ce2bbbf6b5cfb175bdc042266",
-    "reason": "A use is missing from these lists: `private_constant :X` names the constant, or a pattern or a block binds the variable a second time. 3.18.1 called them complete."
-  },
-  {
-    "oldVersion": "3.18.1",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "refs",
-    "cause": "answer changed",
-    "digest": "e39d9bde1d954004cc9b2cce6af34a99d1b277f686b98bab99b572038602c348",
-    "reason": "These lists were partial because of code that the parser cannot read. A missing use such as `private_constant :X` is a second reason now; the places are the same."
-  },
-  {
-    "oldVersion": "3.18.1",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "rename",
-    "cause": "answer changed",
-    "digest": "4bf2816a5daf66ba39f1080f6ebc82c7244fa163756b7688e87ff3d85d12aa39",
-    "reason": "The edits are the same, but the rename is no longer safe: the project loads the class by the name of its file, or a place such as `private_constant :X` keeps the old name."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "goto",
-    "cause": "definition moved",
-    "digest": "80d7f1b0160923fc2766a825b79964156c7c5c26f5825501ea9f2f760ad4e494",
-    "reason": "The position now opens the binding declared by const or var instead of an intervening assignment. The Zig checker compares these destinations against the pinned source."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "refs",
-    "cause": "answer no longer returned",
-    "digest": "63abaa00c0afd7b260e75ba8a1f55d60659a8cb091d6b7e588ce1a452882fb67",
-    "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.node",
-    "cause": "answer no longer returned",
-    "digest": "fedba7e261bab143c613ce94422f2abf13d21a0b1a4303d62392032ea4a952f4",
-    "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "symbolList",
-    "cause": "answer no longer returned",
-    "digest": "78bbbd760299968cff538c470c128c765baf4e432e59935a0cd6b4c1cdfb2880",
-    "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "outline",
-    "cause": "answer no longer returned",
-    "digest": "1b9c29a0126c3b643927eb676b96c75bb58708a7f4880eb22c59c2d865904649",
-    "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "goto",
-    "cause": "goto no longer resolves: Zig discard does not bind a name",
-    "digest": "5ceb2354de8de26ae74f2b5e2602cec252f3024979b8b2be914b16190567b274",
-    "reason": "A bare underscore discards a value and is not a declaration or a reference."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "goto",
-    "cause": "goto no longer resolves: No matching local or imported definition",
-    "digest": "ab986b843cbdef5d4f367b6ed63f65c4463e9f7bf682f3b7e0fb84b9e46531c5",
-    "reason": "These sites previously opened phantom declarations. Payloads and unproven selectors are not replaced with guesses."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "callees",
-    "cause": "answer no longer returned",
-    "digest": "6bd1f512069301bc54f41250769f414b32b0e8b5d2cd4f6570d93058b8158178",
-    "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "callers",
-    "cause": "answer no longer returned",
-    "digest": "6bd1f512069301bc54f41250769f414b32b0e8b5d2cd4f6570d93058b8158178",
-    "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "implementations",
-    "cause": "answer no longer returned",
-    "digest": "0bb16e67dab4ecc68b24cc284b03add45b070a9a1bad2d50c832253887a3d805",
-    "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
-  },
-  {
     "oldVersion": "3.19.0",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
     "surface": "rename",
-    "cause": "answer no longer returned",
-    "digest": "6f35327d41598738253fa2588ffd04c6ed4e3f5e1752bd0be8a1dfe0248dc4f1",
-    "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "symbols.report",
-    "cause": "answer changed",
-    "digest": "0582fa73108a08bb1e83ef1226172793ec2ee6f6e080234d3421e08b12c89dea",
-    "reason": "Counts reflect removal of phantom assignment declarations and indexing of the const or var names in destructuring."
+    "cause": "unsafe -> safe",
+    "digest": "3e599acf8a2bd023473bab8494670b3fc879bcf01924d10fb5c4ddde519de3d6",
+    "reason": "The old refusal cited unresolved references or unaccounted occurrences. File aliases and local bindings now have separate, complete site sets; the checker also applies and checks proposed edits."
   },
   {
     "oldVersion": "3.19.0",
@@ -266,8 +16,8 @@
     "phase": "before",
     "surface": "refs",
     "cause": "reference sites lost while list claims complete",
-    "digest": "a56a21b2f6ef654b5c401d6bdff236a9aca604dfaffc1c01f7680761bbfb1930",
-    "reason": "The removals are 115 initializer field keys and one same-spelled selector that names the imported string_pool.StringPool, not the local alias."
+    "digest": "4ab38e559df2711c665da0b3e066a0cd01e48ab5bf6ab05075333f4af51627fb",
+    "reason": "Of the 441 omitted sites, the checker puts 266 on another binding, 67 outside the project and 44 on declarations. It cannot decide 64 selectors. None is a verified use of the queried declaration."
   },
   {
     "oldVersion": "3.19.0",
@@ -275,9 +25,9 @@
     "project": "zls",
     "phase": "before",
     "surface": "goto",
-    "cause": "goto miss explanation changed",
-    "digest": "de8730c4665703ef551c25eaf8d235e469d1cda17375bfe74a2731f33d1f35b4",
-    "reason": "The destination remains unresolved; a nonlexical field or selector is now distinguished from an ordinary missing name."
+    "cause": "definition moved",
+    "digest": "1d646ba83c2f4fc57761d2c7f06b9828c919c251135fb47f358ab81da09dff03",
+    "reason": "The new destination is the written binding at 213 declarations and an accepted checker target at 2254 uses, including import aliases and assignments. The array use in ast.zig has an anytype receiver and remains undecided by the checker."
   },
   {
     "oldVersion": "3.19.0",
@@ -285,9 +35,19 @@
     "project": "zls",
     "phase": "before",
     "surface": "refs",
-    "cause": "reference coverage complete -> partial",
-    "digest": "e34cfc298051d39c9e304b204dd2ed3fe6b03c012e16b7f992896359f1a42374",
-    "reason": "Unlisted alias uses, alternate spellings, competing declarations, and selectors without owner proof prevent a complete list."
+    "cause": "answer no longer returned",
+    "digest": "1cdd0183353f3ecc9a399879a4162c7bca543e6eb6641d6c12b73e795bec4d04",
+    "reason": "Discards and ordinary assignments do not introduce variables. Quoted declarations now use the unquoted name, so the old declaration keys no longer have lists."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "outline",
+    "cause": "answer no longer returned",
+    "digest": "5442f92526bf48f1014a654a741d4340b78a526d7d9c964e7458a0d73764dc6e",
+    "reason": "The bounded outline includes fields and payload bindings, so later entries can fall beyond its limit. Discards, assignment targets and the old quoted spellings also disappear."
   },
   {
     "oldVersion": "3.19.0",
@@ -295,39 +55,39 @@
     "project": "zls",
     "phase": "before",
     "surface": "goto",
-    "cause": "goto confidence changed",
-    "digest": "3bf174cd0c5c51b6c230f49050b48dd9ce618476efbc085d05b7da85f67a1d41",
-    "reason": "The destination is unchanged; a direct import selector now reports member-access provenance instead of the named-binding fallback."
+    "cause": "goto no longer resolves: The type of the receiver is not known",
+    "digest": "4e718acbeda4f8e2331597e3f18db07748450e11956d4807501b5d6a7724da6f",
+    "reason": "A selector or initializer key cannot open a same-named local without a known owner. None of these former destinations is confirmed by the checker."
   },
   {
     "oldVersion": "3.19.0",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
-    "surface": "graph.edge.uses",
-    "cause": "answer changed",
-    "digest": "52cdd7b1fccb8c50908407c2455f7e7b000f202fdaeebbd12405576880abcd41",
-    "reason": "The additional use names tokenNameMaybeQuotes through a direct file import."
+    "surface": "graph.node",
+    "cause": "answer no longer returned",
+    "digest": "b531d51d3df9ee58a644763e41c0e2058555df35720c0dd6e7085c8d327f0fce",
+    "reason": "Assignments and discards are not separate variables. Quoted symbols use their actual names. Imports introduce the declared constant rather than a second symbol for the same file."
   },
   {
     "oldVersion": "3.19.0",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
-    "surface": "impact",
-    "cause": "answer changed",
-    "digest": "a3b90e98533836ef27c1264a8bb895cc1fe1bba84760db71216011a90ec5bf9a",
-    "reason": "The cycle membership is unchanged; corrected use edges change the suggested dependency to break."
+    "surface": "symbolList",
+    "cause": "answer no longer returned",
+    "digest": "269ec3fc4224ef231f257cf6d27b3a5c3a439e1de60a878656806249d5d88179",
+    "reason": "Assignments and discards are not separate variables. Quoted symbols use their actual names. Imports introduce the declared constant rather than a second symbol for the same file."
   },
   {
     "oldVersion": "3.19.0",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
-    "surface": "goto",
-    "cause": "goto no longer resolves: A selector or argument label does not name a lexical value",
-    "digest": "4e4f15463484d63076dc545221c4eda97cfee4c9d4c56f48e127e8ac6a4317b6",
-    "reason": "Initializer field keys, named field declarations, and selectors on local values no longer open same-named lexical declarations."
+    "surface": "graph.edge.calls",
+    "cause": "answer no longer returned",
+    "digest": "6350499e7f883a011934e7a1a3017166f95afdcc282b0b6e6e605c0afabb749c",
+    "reason": "433 calls still have both endpoints but move to the selector. Two calls to locToRange now have a different caller. The call to self.uncheckedAt in segmented_list.zig has no proven receiver."
   },
   {
     "oldVersion": "3.19.0",
@@ -336,28 +96,378 @@
     "phase": "before",
     "surface": "refs",
     "cause": "reference sites lost",
-    "digest": "fdb5f32b03e21be3fc7fc85417d025259f08ac063a31cbc5d999a5a5b59b890b",
-    "reason": "The removed rows are nonlexical field spellings, selectors on local values, or names formerly attached to a different declaration or import alias."
+    "digest": "6b98b8434397169c679ad03b691a59906220c2c1d865c28d91a5121a1274a1b2",
+    "reason": "These lists are partial. Selectors and aliases no longer attach to a nearby variable by spelling. Eleven removed sites are accepted by the checker: imported originals behind a local alias or a call through an unknown receiver."
   },
   {
     "oldVersion": "3.19.0",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
-    "surface": "refs",
-    "cause": "answer changed",
-    "digest": "f71d96b5e2c6b7b171d594eb231d0857457225cbd77a5625733f039cf0d52e7e",
-    "reason": "Coverage evidence now distinguishes unplaced selectors and competing declarations from proven selectors on written receiver types."
+    "surface": "goto",
+    "cause": "goto no longer resolves: No name to resolve at position",
+    "digest": "666b0ff0e6a878858d8a7029ad595e44838fd4860e125f74c08d4c6bb2f901c8",
+    "reason": "Each of these 103 underscores discards a value and binds no name."
   },
   {
     "oldVersion": "3.19.0",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
-    "surface": "refs",
-    "cause": "reference sites added",
-    "digest": "bada8cbb71eef61f37c55a0d9b0948a4f32ca9bb9703700941d36cb29de2397b",
-    "reason": "Assignments remain attached to their declarations, and member reads can follow literal imports and written receiver ownership."
+    "surface": "goto",
+    "cause": "goto no longer resolves: The type has no such member",
+    "digest": "23422516918b0e7f7697ba8ce7d3ad66de9a4eac021b92aa8f4910de0b8cb1bd",
+    "reason": "An implicit selector such as .init or .unresolved does not refer to a same-named lexical declaration. Only a known owner can establish its target."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.uses",
+    "cause": "answer no longer returned",
+    "digest": "a975c71227352e8bfa98f7eca90c6b6d8b719c488d61d3f149142bba8759e8b0",
+    "reason": "A file receiver now refers to its import constant, not to an arbitrary exported symbol. A selector contributes an edge only when its target is known."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "symbols",
+    "cause": "answer no longer returned",
+    "digest": "581f0393fb10a591154f671189a2093e0a2735238e8858c26b5c7a7325a152ac",
+    "reason": "A quoted identifier is indexed by the name inside its quotes. New fields and captures also change which names appear in bounded search results."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto no longer resolves: Declared outside the project",
+    "digest": "953ada39c0542ed1433f76f73b52164a6b013d33537ef661b97e0f8c9a9d4838",
+    "reason": "A member of a standard library or external receiver cannot refer to a local variable just because their names agree."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "apisurface.export",
+    "cause": "answer no longer returned",
+    "digest": "f1b6f04feeefae78b44401d187e8f3de178dff26bf68d034a8039aee67bde73b",
+    "reason": "Quoted public functions remain exported under the names between the quotes."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto no longer resolves: The syntax around the name is not supported",
+    "digest": "f707ce4bd5db09db12441cfbe83e3f578b8e0059cc9dcaeeab6d03bddc959dc2",
+    "reason": "The label info and the candidate captures have no single supported binding. Do not select a different local by spelling."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "callees",
+    "cause": "answer no longer returned",
+    "digest": "cdddaa9ff624f314af6543f18e4a37e82e81a155de77b582e5ebbe35450ad551",
+    "reason": "Five queried variables were assignments, not declarations. The quoted array variable now has an unquoted symbol name."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "callers",
+    "cause": "answer no longer returned",
+    "digest": "cdddaa9ff624f314af6543f18e4a37e82e81a155de77b582e5ebbe35450ad551",
+    "reason": "Five queried variables were assignments, not declarations. The quoted array variable now has an unquoted symbol name."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "implementations",
+    "cause": "answer no longer returned",
+    "digest": "66e779f5640b5a8d4da4e67391283337aedd3cadb1745afb93be9ef6d018db8a",
+    "reason": "Five queried variables were assignments, not declarations. The quoted array variable now has an unquoted symbol name."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "rename",
+    "cause": "answer no longer returned",
+    "digest": "ab306e703a692cb84fc96ebdf401bdbfbfb7911b20843f45470e4c4ff60cb664",
+    "reason": "Five queried variables were assignments, not declarations. The quoted array variable now has an unquoted symbol name."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.callerContext",
+    "cause": "answer no longer returned",
+    "digest": "4c42f92cf2a31dad2a031842547d0741fe9e48a97e933f6a5f24c361e62b151a",
+    "reason": "Calls in file field declarations now have field owners rather than the old file-level context."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.@\"textDocument/codeAction\"",
+    "cause": "answer no longer returned",
+    "digest": "3ffa7eb9550ff781f4d5289ddf5ac2c99b0622d7add3b6b8bf808a1fc32053ed",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.@\"textDocument/documentHighlight\"",
+    "cause": "answer no longer returned",
+    "digest": "d852112bdc1ae162cdec54286261fa3aca87f403da7fab5b35170c94095150f7",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.@\"textDocument/prepareRename\"",
+    "cause": "answer no longer returned",
+    "digest": "d40881d7f63717e4a3798b1715c8e84ae327f1200a60358077494e5a6eccd054",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.@\"textDocument/references\"",
+    "cause": "answer no longer returned",
+    "digest": "5b58502e1bbad438da7e5d6206bf75b652e67290debcadcbea6f5d9a44e67efe",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.@\"textDocument/rename\"",
+    "cause": "answer no longer returned",
+    "digest": "bd41e1105f603e03fedb5ab2a6276ccb4c24b2109013484daa22b1587765cf3c",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.@\"textDocument/semanticTokens/full\"",
+    "cause": "answer no longer returned",
+    "digest": "06e892346660f673d80b088bc6fb41a8cd3de71d28db8b04a05380b301673807",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.@\"textDocument/semanticTokens/range\"",
+    "cause": "answer no longer returned",
+    "digest": "bdcd7b06ffa6b224e7b5e0c625fa38d77cad0f7d12d4527f06e46db225685150",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.ErrorMsg",
+    "cause": "answer no longer returned",
+    "digest": "d31000129a269f3f4b348d99d8fe5b69cf619e922bf174b0cb7b4880a1ce6cce",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.@\"textDocument/completion\"",
+    "cause": "answer no longer returned",
+    "digest": "37b1437de1213b9291d894362fcefc5b50b6f3cddb470861d0e6adb74986c0b2",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.@\"textDocument/declaration\"",
+    "cause": "answer no longer returned",
+    "digest": "cf9dda05d71b47c80a03e8d09c82ea85d1f7b3a2b06c9e1a47661196fcae49c1",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.@\"textDocument/definition\"",
+    "cause": "answer no longer returned",
+    "digest": "2ac0fec80b62a22dca3f2fa5229f83978602d0bac2791d39ea6fe1558799c096",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.@\"textDocument/documentSymbol\"",
+    "cause": "answer no longer returned",
+    "digest": "6e7df7e925b8c28a9230bb86cabd6443578dfc262e2b205c2db210752a7248fb",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.@\"textDocument/foldingRange\"",
+    "cause": "answer no longer returned",
+    "digest": "6d85291ec5b9bced0644c7a6b6380c14c7ec4c03e297b01d358e32911113c2f1",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.@\"textDocument/hover\"",
+    "cause": "answer no longer returned",
+    "digest": "f141fd3a83a42f4eed7d24888d03895c4b03610e6528d9eda9ceea4d4f9a91cd",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.@\"textDocument/inlayHint\"",
+    "cause": "answer no longer returned",
+    "digest": "d972690c2372082d589e9505cff5ed2d1d203821385905c43d06db12f7180bd4",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.@\"textDocument/selectionRange\"",
+    "cause": "answer no longer returned",
+    "digest": "f561f9c256ccd7564e857662e3d61aba36e6c5170946d0388e9a08b48d1b659c",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.@\"textDocument/signatureHelp\"",
+    "cause": "answer no longer returned",
+    "digest": "6ba3e72e0c8b62e908adca1cdbb79383e87ca261cabbee7fcf185fab783f1e29",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.@\"textDocument/typeDefinition\"",
+    "cause": "answer no longer returned",
+    "digest": "0b296e85d2aaf55b09777a4c042651a722bafd0df2cfe0914b49e4622d2486ee",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.@\"workspace/symbol\"",
+    "cause": "answer no longer returned",
+    "digest": "22e744bbe7d7dffd2c693817e8746e6e08fc23807577c79fde002ae3ccdefe7a",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.BuildOption",
+    "cause": "answer no longer returned",
+    "digest": "bca0fdc4ef135969a83655d276e3371f58780da3569fb092067e26e6abc6eb35",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.Completions",
+    "cause": "answer no longer returned",
+    "digest": "43fb417721f3e734578ea9b4262797aed42c2e4c45c123aa396deb728d50bafd",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.InternPool",
+    "cause": "answer no longer returned",
+    "digest": "3c4435bfb73bcbf2c15b661e451c1fe67253ecb33d68b6b795149264ac3b634b",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.SegmentedList",
+    "cause": "answer no longer returned",
+    "digest": "7e29fd704c0da51e70b2c8adeb615ee2e28cb2b2559027a445b4cd5fc053db3b",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.expectEqualStrings",
+    "cause": "answer no longer returned",
+    "digest": "591c64130deb47d8b4e1fcc7dba12459ba9f4ddff2e806c52ccc5cd54feb3363",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto miss explanation changed",
+    "digest": "aeb868c8c0d4b2c1af34f75db056c8de90fe79d6d00caed0bbc37acb3a02b90b",
+    "reason": "Both readers decline these names. The new reason distinguishes external modules, unproven receivers and unsupported syntax."
   },
   {
     "oldVersion": "3.19.0",
@@ -366,8 +476,88 @@
     "phase": "before",
     "surface": "refs",
     "cause": "reference coverage partial -> complete",
-    "digest": "3a3e9167b2710bfbf1cebf26d122229d0c530bcc9a3a8d951cc91c0eba712bc9",
-    "reason": "Proven receiver owners restore method coverage; disjoint selectors and named struct fields no longer imply missing lexical uses."
+    "digest": "163b7c3d0c652e06f5965033c9ce15c1bf2098699306757b954406b505b884b5",
+    "reason": "The reader can account for assignments, field names, scoped payloads and file aliases separately from unrelated same-spelled words."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "definition name or kind changed",
+    "digest": "aa23dfb1cf391f6307bcc15d2abe9804478a831fa83d3af6aad995fbcdf33893",
+    "reason": "The definition stays in place. Container constants are types and quoted identifiers display their names without syntax."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto confidence changed",
+    "digest": "9045703db50a61e9dd2f2e31ccd653163694cac2d74d84bd8876b6ebfbfe37a8",
+    "reason": "The destination is unchanged. Lookup now distinguishes a proven selector from a lexical name or a file import."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "answer changed",
+    "digest": "8654e7f066471b18fe44b448c203581a5b1e9bc28fe1498ed5345d620723fc44",
+    "reason": "The evidence for a partial list now identifies uncertain selectors and untracked reads separately from resolved occurrences."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites added",
+    "digest": "fb62b71bcf174b3b1710cfc3a8c8acf8a15bdf33139b4dbfbf0a6db14928b974",
+    "reason": "New sites include assignment targets, uses of captured values, typed selectors and reads of the local file alias."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference coverage complete -> partial",
+    "digest": "30677483d2fcd65440f0293e0639b9008acbb03af17855a8184fafb8e314a681",
+    "reason": "An unknown receiver, a computed field or declaration, or a missing import can still hide uses. The reader no longer promises these lists are complete."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.uses",
+    "cause": "answer changed",
+    "digest": "f7c60fed511dfee2f11a8dccf2cf16bc6b87cc7d7c1ce4dc925baceb5e3e4223",
+    "reason": "Use edges follow local import constants and resolved fields, including nested types. They no longer treat an arbitrary export as a use of its file alias."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.node",
+    "cause": "answer changed",
+    "digest": "8f4b571e0512703aeecb155f000c7014c36ac82c620b9ae48331c348af08c1f9",
+    "reason": "The graph now gives the parameter count for these member functions."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.calls",
+    "cause": "answer changed",
+    "digest": "3236fb189e6413422f53b894dd9dc495386151acffc190af6fcc87640ac54f18",
+    "reason": "Call and construction edges use the name without the Zig quoting syntax and locate a member at its selector."
   },
   {
     "oldVersion": "3.19.0",
@@ -376,18 +566,38 @@
     "phase": "before",
     "surface": "rename",
     "cause": "answer changed",
-    "digest": "b3840158ff66935d222032cd8c5b27405885dc82f7282000125a864218f479b8",
-    "reason": "The preview follows corrected assignment and import sites, keeps proven receiver edits, and refuses uncertain selectors and owners."
+    "digest": "05ea45e0a3ba7791528510ad5edb579d56a1ee6857000ed525d6392608ca203d",
+    "reason": "Previews distinguish aliases from exports and check conflicting spellings. Two functions now have the same edits but a warning at @src(), which can expose the function name."
   },
   {
     "oldVersion": "3.19.0",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
-    "surface": "callees",
+    "surface": "graph.edge.member_of",
     "cause": "answer changed",
-    "digest": "7b7b77ff953d8d21de05da4965f81ba47b48d0038e4565b73859f730dcbf46f6",
-    "reason": "The two calls to indexToKey use the parameter ip, written as a pointer to InternPool."
+    "digest": "5430d0835f8e1ed83e13663ff46e3be9789de15fb30117ac324d7c73216d7ed3",
+    "reason": "Methods belong to their immediate nested container instead of the enclosing type."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.node",
+    "cause": "declaration kind changed",
+    "digest": "9cc6cd5b3ab41ba41cf37a4f4b0e6f94363bcdf477c9463b306917d8d415fef6",
+    "reason": "An explicit type value such as the array Trigram is a type. A variable annotated with an anonymous type is still a variable."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "symbolList",
+    "cause": "declaration kind changed",
+    "digest": "3fed5de7297f00dadd61ffe4f4d4f1510616caeb96718e7471cdc366eb2bd2db",
+    "reason": "An explicit type value such as the array Trigram is a type. A variable annotated with an anonymous type is still a variable."
   },
   {
     "oldVersion": "3.19.0",
@@ -396,8 +606,108 @@
     "phase": "before",
     "surface": "callers",
     "cause": "answer changed",
-    "digest": "ba32f923aee9d0b7b29c5e62a8ccf8846d563ba98fdd84057a0b2db8db68486e",
-    "reason": "The two calls to coerceInMemoryAllowedErrorSets use the parameter ip, written as a pointer to InternPool."
+    "digest": "54993d2c30115fe2149bda660b1c45438c1e41dd2033fc58762345e1c7a4fc5e",
+    "reason": "Call hierarchy now follows written receivers and local import aliases, including calls to methods in the same container."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "outline",
+    "cause": "declaration kind changed",
+    "digest": "a7e1855f450aded4a1dff7176f9d55aa678ee099ab01f261c14e4f55556e6afd",
+    "reason": "An explicit type value such as the array Trigram is a type. A variable annotated with an anonymous type is still a variable."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "callees",
+    "cause": "answer changed",
+    "digest": "e20c2b80ef4e831774696050ba802e35a678cb5c0e766be739d0d7c7150dfaa6",
+    "reason": "Call hierarchy now follows written receivers and local import aliases, including calls to methods in the same container."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "declaration kind changed",
+    "digest": "94d6dee4e36417ed04542987da4455354812baaac6ec9745997b3a973995da2c",
+    "reason": "An explicit type value such as the array Trigram is a type. A variable annotated with an anonymous type is still a variable."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "apisurface.export",
+    "cause": "answer changed",
+    "digest": "78165f6fcb02b7426db2c7927436cb43862304cf8281ff6ad09aa36aaa2c4404",
+    "reason": "An explicit type value such as the array Trigram is a type. A variable annotated with an anonymous type is still a variable."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.instantiates",
+    "cause": "answer changed",
+    "digest": "fb4a6b522493f593e7f1db4ac41796c34c3895b27bc7d82532f25dd15ca5f029",
+    "reason": "Call and construction edges use the name without the Zig quoting syntax and locate a member at its selector."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "impact",
+    "cause": "answer changed",
+    "digest": "8c58ccce26b90dea7978225eb41f0a4d3da16400feb698a8f99037ea04e36f55",
+    "reason": "The analysis now uses the Zig declarations and graph from the Rust engine, including field and payload symbols and corrected call sites."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "outline",
+    "cause": "answer changed",
+    "digest": "83089eec0031afd314eaa30d4421913ae02c5a1af1765a8bb748cff9ab0e6bb7",
+    "reason": "log_file_path names both a new variable and a separate payload capture on the same line."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "review",
+    "cause": "answer changed",
+    "digest": "3a56c3a1cedea668f88e7e0f53333513964df99a20244f615566ed4c17bb9052",
+    "reason": "The analysis now uses the Zig declarations and graph from the Rust engine, including field and payload symbols and corrected call sites."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "symbols",
+    "cause": "declaration kind changed",
+    "digest": "abdc5f49192c26d2446902c495e48da16c32585011bce71723f2fa3ef62f7572",
+    "reason": "An explicit type value such as the array Trigram is a type. A variable annotated with an anonymous type is still a variable."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "symbols.report",
+    "cause": "answer changed",
+    "digest": "1e7037dc704a0b8ce98ed6227607fac67aad2ade56e88cb66a2cf132e90e16c5",
+    "reason": "The symbol report counts newly indexed fields and local captures, not assignments or discards as separate declarations."
   },
   {
     "oldVersion": "3.19.0",

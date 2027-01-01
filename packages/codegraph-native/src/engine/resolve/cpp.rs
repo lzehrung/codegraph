@@ -12,7 +12,7 @@ use super::ty::{Origin, Ty};
 use super::*;
 use crate::engine::facts::cpp::{is_loud, HIDDEN, MACROS, TAGS};
 use crate::engine::facts::flags::cpp as marks;
-use crate::engine::facts::{Language, List, Part, Properties, ROOT_PATH, Scope, TypePath, name_in, numbered_path, of_values};
+use crate::engine::facts::{Family, Language, List, Part, Properties, ROOT_PATH, Scope, TypePath, name_in, numbered_path, of_values};
 use crate::engine::name::HashedSet;
 use crate::engine::tables::{directory_of, Manifest, join, Candidates, End, Given, Key, Row, Standing as At, Stars, Written};
 use crate::engine::text::Span;
@@ -161,7 +161,7 @@ impl<'g> Resolver<'g> {
             end = rest;
         }
         let name = Name::new(end.rsplit('/').next().unwrap_or(end));
-        let all: Vec<_> = self.reader.modules(self.reader.rules().key(""), name).take(MAX_NAMESAKES).collect();
+        let all: Vec<_> = self.reader.modules(Family::Cpp, self.reader.rules().key(""), name).take(MAX_NAMESAKES).collect();
         let is_it = |file: FileId| self.reader.path_of(file).strip_suffix(end).is_some_and(|rest| rest.ends_with('/'));
         let mut found = all.iter().map(|(file, ..)| *file).filter(|file| is_it(*file));
         let is_for_headers = |file: FileId| {

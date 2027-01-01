@@ -7,6 +7,7 @@ import {
   expectMemberSelectorReferences,
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
+import { TERRAFORM_DEPENDENCY } from "./helpers/terraform-dependency-fixture.js";
 import { useTypeScriptEngine } from "./helpers/engine.js";
 import { expectRustSuperReferences, RUST_PARENT_PATHS, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
 import {
@@ -324,6 +325,15 @@ it.each(INHERITED_METHOD_LANGUAGES)(
     });
   },
 );
+
+it("counts only the Terraform output named explicitly in depends_on", async () => {
+  const { sources, use, left, right } = TERRAFORM_DEPENDENCY;
+  await withBatch3Fixture("cg-dependency-refs-", sources, async (fixture) => {
+    const index = await buildProjectIndex(fixture.root, { cache: "off" });
+    await expectReferences(fixture, index, left, [left, use], "complete");
+    await expectReferences(fixture, index, right, [right], "complete");
+  });
+});
 
 describe("declaration header reference namespaces", () => {
   it.each(["ts", "tsx"] as const)(

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { engineMode, requireEngineReport, verifyCheckout } from "../../conform/engine-evidence.mjs";
+import { engineMode, portedFamilies, requireEngineReport, verifyCheckout } from "../../conform/engine-evidence.mjs";
 import { copyInput, withTempTree } from "./projects.mjs";
 import { positionKey } from "./scorer.mjs";
 
@@ -24,10 +24,11 @@ export async function openEngine(dist, { released } = {}) {
     const { loadedEngineAddon, isOnlyInRust } = await load("engine/selection.js");
     const addon = loadedEngineAddon();
     if (!addon?.digest || !addon.layout) throw new Error("The release did not load its native addon.");
-    const onlyInRust = ["csharp", "go", "js", "java", "python", "rust"].filter((id) => isOnlyInRust?.(id));
+    const onlyInRust = ["csharp", "go", "js", "java", "python", "rust", "terraform", "zig"].filter((id) =>
+      isOnlyInRust?.(id),
+    );
     if (onlyInRust.includes("java")) onlyInRust.push("jvm");
-    const { supportById } = await load("languages.js");
-    return { ...addon, onlyInRust, cfamilyPorted: !!supportById?.("c")?.rustEngineManifests };
+    return { ...addon, onlyInRust, ported: await portedFamilies(dist) };
   }
   const [api, parsed, preview, analysis, addon, languages, known] = await Promise.all([
     load("index.js"),

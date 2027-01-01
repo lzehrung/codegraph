@@ -144,7 +144,9 @@ impl Linker<'_> {
     fn answer(&self, wanted: &Use) -> (Lexical, Option<ScopeId>) {
         match (wanted.place, self.flow) {
             // An explicit binding for a write, or a local suggestion for what other files can have as well.
-            (Place::Bare | Place::Member(_) | Place::Key(_), _) if wanted.lexical != Lexical::Free => (wanted.lexical, None),
+            (Place::Bare | Place::Member(_) | Place::Key(_) | Place::KeyOrName(_), _) if wanted.lexical != Lexical::Free => {
+                (wanted.lexical, None)
+            }
             (Place::Bare | Place::KeyOrName(_), Some(flow)) => (self.in_force(flow, wanted), None),
             (Place::Bare | Place::KeyOrName(_) | Place::Hint(None), None) => self.look_up(wanted),
             (Place::Label, _) => {

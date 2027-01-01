@@ -81,6 +81,10 @@ pub(crate) enum DoubtKind {
     FileName,
     /// The language gives the new name a meaning of its own where a use stands.
     Reserved,
+    /// Something that has run the code keeps the name, and an edit of the text does not reach it there.
+    Kept,
+    /// The program reads this spelling as data.
+    Observed,
 }
 
 impl DoubtKind {
@@ -119,6 +123,8 @@ impl DoubtKind {
             Self::Generated => 20,
             Self::FileName => 21,
             Self::Reserved => 22,
+            Self::Kept => 23,
+            Self::Observed => 24,
             Self::OpenUse(reason) => 32 + reason as u32,
         }
     }
@@ -364,7 +370,9 @@ fn find(
     let unlike = unlike(named(generation, &targets, name));
     let targets: HashSet<_> = targets.into_iter().collect();
     let form_of = |each: &Declared| form(generation.facts(each.file)?, each.get(generation)?);
-    let is_in_literal = targets.iter().all(|each| form_of(each) == Some(Form::Object));
+    // Where a key can mean anything that a file shows, it is none of a literal.
+    let is_any = facts.rules().lists(At::Key, Reach::Shown);
+    let is_in_literal = !is_any && targets.iter().all(|each| form_of(each) == Some(Form::Object));
     let is_member = |decl: &&Decl| decl.flags.has(Flags::MEMBER) && decl.container != EXPORTS_PATH;
     let is_in_type = facts.rules().sharing == Sharing::Scripts && unlike.iter().any(is_member);
     let search = Search {
@@ -924,7 +932,17 @@ impl Search<'_> {
             }
             _ => false,
         };
-        !is_alias && facts.name(each.name) == self.name
+        !is_alias && (facts.name(each.name) == self.name || self.is_spelled_alike(facts, each))
+    }
+
+    /// Whether a use under another name that leads to the target is written like it: every table of SQL is a type as well.
+    fn is_spelled_alike(&self, facts: &FileFacts, each: &Use) -> bool {
+        let own = self.generation.facts(self.target.file).zip(self.target.get(self.generation));
+        let rules = facts.rules();
+        let is_own = |(home, decl): (&FileFacts, &Decl)| {
+            rules.spelled(home.text(decl.name).into()) == rules.spelled(facts.text(each.name).into())
+        };
+        self.known_as.contains(&facts.name(each.name)) && own.is_some_and(is_own)
     }
 
     /// Whether code in a file can have a value of one of the types that declare the targets: [`files_that_see`] says why.

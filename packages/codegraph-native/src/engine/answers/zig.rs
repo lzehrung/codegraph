@@ -79,7 +79,8 @@ pub(crate) fn new_name(generation: &Generation, target: Declared, sites: &[Site]
         name,
         "comptime_int"
             | "comptime_float"
-            | "f80"
+            | "anyerror" | "anyframe" | "bool" | "isize" | "usize" | "type" | "void" | "noreturn"
+            | "f16" | "f32" | "f64" | "f80" | "f128"
             | "c_char"
             | "c_short"
             | "c_ushort"
@@ -92,8 +93,20 @@ pub(crate) fn new_name(generation: &Generation, target: Declared, sites: &[Site]
             | "c_longdouble"
             | "anyopaque"
     );
-    if fixed(decl, name) || (proposed == name && (primitive || !name.is_ascii())) || name.contains('\\') {
+    let integer = name.strip_prefix(['u', 'i']).is_some_and(|width| {
+        !width.is_empty() && width.bytes().all(|b| b.is_ascii_digit())
+    });
+    if primitive || integer || fixed(decl, name) || proposed == name && !name.is_ascii() || name.contains('\\') {
         return Some(Doubt { kind: DoubtKind::Reserved, file, at: facts.declaring_use(target.decl) });
+    }
+    if marks::source(decl.flags) {
+        let at = uses_of(facts, Name::new("@src")).find(|id| {
+            facts.scopes_from(facts.uses[*id].scope).find_map(|(_, s)| s.decl) == Some(target.decl)
+        });
+        return Some(Doubt { kind: DoubtKind::Observed, file, at });
+    }
+    if let Some(read) = crate::engine::resolve::zig::observed(generation, file, decl) {
+        return Some(read);
     }
     // A local may not hide a visible binding even if there are no uses in the overlap.
     let hides = |outer: &Decl, inner: &Decl| {

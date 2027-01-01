@@ -38,7 +38,7 @@ pub(crate) mod rust;
 mod search;
 pub(crate) mod sql;
 pub(crate) mod terraform;
-mod zig;
+pub(crate) mod zig;
 /// It reads what only the resolver sees, like the rules of a language.
 #[cfg(test)]
 #[path = "../tests/trial_rules.rs"]

@@ -200,7 +200,7 @@ impl Zig<'_, '_> {
                 let context = if callee.kind() == "field_expression" { expected } else { Builder::unknown() };
                 let reads_fields = callee.child_by_field_name("member").is_some_and(|name| {
                     let name = self.b.text(name);
-                    matches!(name, "stringToEnum" | "fieldNames" | "fields" | "stringify" | "jsonStringify")
+                    matches!(name, "stringToEnum" | "fieldNames" | "fields" | "stringify" | "fmt" | "jsonStringify")
                         || name.starts_with("parseFrom")
                         || matches!(name, "value" | "valueAlloc")
                             && callee
@@ -210,12 +210,13 @@ impl Zig<'_, '_> {
                 });
                 let callee = self.path(callee, prefixes, context);
                 let args: Vec<_> = parts.map(|arg| self.node(arg)).collect();
-                if reads_fields {
-                    self.computed(node, FIELDS);
-                }
                 self.b.set_usage(callee, Usage::Call(count(args.len())));
                 let args = self.b.list(&args);
-                self.b.term(Term::Call { callee, args })
+                let call = self.b.term(Term::Call { callee, args });
+                if reads_fields {
+                    self.b.facts.derived.push(call);
+                }
+                call
             }
             "pointer_type" | "slice_type" | "array_type" | "nullable_type" | "error_union_type" => {
                 prefixes.push(node);
@@ -325,11 +326,51 @@ impl Zig<'_, '_> {
         self.b.push_use(name, Span { start: at, end: at }, Place::Unplaced, Usage::Perhaps);
     }
 
+    // Unlike a type, a pointer value supplies only fields to @field. Keep the full
+    // doubt for a computed receiver, or one that could have a different binding.
+    fn pointer_parameter(&self, owner: TermId) -> bool {
+        let facts = &self.b.facts;
+        let Term::Name(id) = facts.terms[owner] else { return false };
+        let each = &facts.uses[id];
+        if each.place != Place::Bare {
+            return false;
+        }
+        let name = facts.name(each.name);
+        for (scope, around) in facts.scopes_from(each.scope) {
+            if !matches!(around.kind, ScopeKind::Function | ScopeKind::Block) || around.opening.is_some() {
+                break;
+            }
+            let Some(chain) = self.b.bindings.get(&(scope, name)) else { continue };
+            let mut decls = chain.decls();
+            let Some(decl) = decls.next().filter(|_| decls.next().is_none()) else { break };
+            let decl = &facts.decls[decl];
+            let Typing::Written(ty) = decl.typing else { break };
+            let Term::TypeOf(ty) = facts.terms[ty] else { break };
+            return decl.flags.has(Flags::PARAMETER)
+                && decl.visible_from <= each.span.start
+                && matches!(facts.terms[ty], Term::Pointer(_));
+        }
+        false
+    }
+
     fn builtin(&mut self, node: Node) -> TermId {
         let mut args = parts(node);
         let Some(word) = args.next() else { return Builder::unknown() };
-        self.node(word);
         let Some(args) = args.next() else { return Builder::unknown() };
+        if matches!(self.b.text(word), "@typeName" | "@tagName" | "@typeInfo") {
+            let callee = self.b.name_term(word, Place::Excluded(Exclusion::Description), Usage::Read);
+            let args = self.content(args);
+            let args = self.b.list(&[args]);
+            let call = self.b.term(Term::Call { callee, args });
+            self.b.facts.derived.push(call);
+            return Builder::unknown();
+        }
+        self.node(word);
+        if self.b.text(word) == "@src" {
+            if let Some(id) = self.b.facts.scopes[self.b.function_scope()].decl {
+                self.b.facts.decls[id].flags |= marks::SOURCE;
+            }
+        }
         if self.b.text(word) == "@This" && args.named_child_count() == 0 {
             let path = self.b.container();
             if path == ROOT_PATH {
@@ -368,9 +409,7 @@ impl Zig<'_, '_> {
         };
         if let Some(kind) = reflected {
             let mut arguments = parts(args);
-            if let Some(owner) = arguments.next() {
-                self.node(owner);
-            }
+            let owner = arguments.next().map(|arg| self.node(arg));
             let key = arguments.next();
             let literal = key.filter(|arg| arg.kind() == "string" && arg.named_child_count() == 1);
             if let Some(text) = literal.and_then(first_part).filter(|c| c.kind() == "string_content") {
@@ -379,7 +418,8 @@ impl Zig<'_, '_> {
                 if let Some(key) = key {
                     self.node(key);
                 }
-                self.computed(node, kind);
+                let fields_only = kind == COMPUTED && owner.is_some_and(|term| self.pointer_parameter(term));
+                self.computed(node, if fields_only { FIELDS } else { kind });
             }
             for other in arguments {
                 self.node(other);
@@ -594,6 +634,10 @@ impl Zig<'_, '_> {
                     flags |= Flags::STATIC;
                 }
                 let id = self.b.declare(word, DeclKind::Variable, flags);
+                if tag {
+                    let ty = self.b.term(Term::Space(self.b.container()));
+                    self.b.facts.decls[id].typing = Typing::Written(ty);
+                }
                 declared = Some(id);
                 if !field {
                     self.b.facts.decls[id].visible_from = self.b.span(node).end;

@@ -57,7 +57,7 @@ pub(crate) const DATA: [&str; 40] = [
 pub(crate) const JSON_GRAMMAR: &str = "js";
 
 /// Grammar lookup for lowering source and embedded text, not the public parser API.
-fn grammar_for_id(id: &str) -> Option<tree_sitter::Language> {
+pub(crate) fn grammar_for_id(id: &str) -> Option<tree_sitter::Language> {
     match id {
         "postgres" => Some(tree_sitter_postgres::LANGUAGE.into()),
         "plpgsql" => Some(tree_sitter_postgres::LANGUAGE_PLPGSQL.into()),

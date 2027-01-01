@@ -175,16 +175,20 @@ class World:
         }
 
     def bindings(self):
-        """What each name means, by its number in its file. A rename must not change it."""
-        numbers, count = {}, {}
-        for place, _ in self.complete():
-            numbers[place] = [place[0], count.setdefault(place[0], 0)]
-            count[place[0]] += 1
+        """What each name means, by the words in front of it on its line. A rename must not change it."""
+        at = self.positions()
+
+        def number(place):
+            text = self.texts[place[0]]
+            line = text.rfind("\n", 0, place[1]) + 1
+            return [place[0], at(place)[1], len(re.findall(r"\w+", text[line : place[1]]))]
+
+        numbers = {place: number(place) for place, _ in self.complete()}
         rows = {}
         for place, number in numbers.items():
             site = self.sites[place]
             targets = [numbers.get(self.entities[key][period]["places"][index]) for key, period, index in site["keys"]]
-            rows[tuple(number)] = [site["kind"], targets, site.get("reason")]
+            rows[tuple(number)] = [site["kind"], targets, site.get("reason"), site.get("unknown", False)]
         return rows
 
 
@@ -208,7 +212,10 @@ def edited(files, table, renames):
 def judge_renames(project, load):
     """Loads the project again with each group of renames. A group that fails is judged in halves."""
     base = load(project)
-    table = base.names
+    table, at = base.names, base.positions()
+    explained = [at(place) for place, site in base.sites.items() if not site.get("unknown")]
+    # The edit of a name in quotes starts behind the first one.
+    explained = {(file, line, column + quote) for file, line, column in explained for quote in (0, 1)}
 
     def broken(renames):
         head = load({**project, "files": edited(project["files"], table, renames)})
@@ -231,14 +238,16 @@ def judge_renames(project, load):
             return f"catalog: {(gained or lost or ['another number of rows'])[0][:300]}"
         old, new = base.bindings(), head.bindings()
         for number, row in old.items():
-            if new.get(number) != row:
-                return f"binding: name {number[1]} of {table[number[0]]} was {row}, is {new.get(number)}"
+            if not row[3] and new.get(number) != row:
+                return f"binding: {table[number[0]]}:{number[1]} word {number[2]} was {row}, is {new.get(number)}"
         return None
 
     def verdict(rename):
         name = re.escape(rename["name"].strip('"`'))
         if any(re.search(rf"\b{name}\b", text, re.I) for text in base.hidden_texts()):
             return {"verdict": "unknown", "why": "a text in a function body has the name"}
+        if any(tuple(edit["start"]) not in explained for edit in rename["edits"]):
+            return {"verdict": "unknown", "why": "nobody has explained a name that gets another one"}
         return {"verdict": "equivalent"}
 
     def judge(renames):

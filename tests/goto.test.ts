@@ -9,6 +9,7 @@ import {
   expectRustSelectorNamespace,
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
+import { TERRAFORM_DEPENDENCY } from "./helpers/terraform-dependency-fixture.js";
 import { useTypeScriptEngine } from "./helpers/engine.js";
 import { expectRustSuperGoto, RUST_PARENT_PATHS, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
 import {
@@ -321,6 +322,12 @@ it.each(INHERITED_METHOD_LANGUAGES)("keeps %s unique and unrelated uses on their
 });
 
 describe("Go to Definition", () => {
+  it("opens the named Terraform output in depends_on", async () => {
+    const { sources, use, left } = TERRAFORM_DEPENDENCY;
+    await withBatch3Fixture("cg-dependency-goto-", sources, async (fixture) => {
+      await expectGoto(fixture, await buildProjectIndex(fixture.root, { cache: "off" }), use, left);
+    });
+  });
   it.each(BATCH6_CASES)("resolves $language $name without same-name decoys", async ({ sources, check }) => {
     useTypeScriptEngine(
       "a label of a Java switch",

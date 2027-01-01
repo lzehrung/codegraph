@@ -1,3 +1,4 @@
+import { TERRAFORM_DEPENDENCY } from "./helpers/terraform-dependency-fixture.js";
 import { useTypeScriptEngine } from "./helpers/engine.js";
 import { findRenameReferences } from "../src/indexer/navigation.js";
 import type { SymbolDef } from "../src/indexer/types.js";
@@ -1191,6 +1192,40 @@ async function createCppCallableRedeclarationCase(): Promise<SemanticExpectation
 }
 
 nativeDescribe("native semantic coverage", () => {
+  it.each(["disk", "memory"] as const)(
+    "updates a Terraform depends_on selector after a change of output (%s)",
+    async (cache) => {
+      const { sources, use, left, right } = TERRAFORM_DEPENDENCY;
+      await withBatch3Fixture("cg-dependency-cache-", sources, async (fixture) => {
+        const { root, files } = fixture;
+        const main = files["main.tf"]!;
+        const options = { cache, threads: 1 };
+        await buildProjectIndex(root, options);
+        const other = sources["main.tf"].replace("module.left.id, module.right", "module.left, module.right.id");
+        const saved = files[right.file]! + ".old";
+        for (const step of ["redirect", "remove", "return", "restore"]) {
+          if (step === "redirect") await fsp.writeFile(main, other);
+          if (step === "remove") await fsp.rename(files[right.file]!, saved);
+          if (step === "return") await fsp.rename(saved, files[right.file]!);
+          if (step === "restore") await fsp.writeFile(main, sources["main.tf"]);
+          const current = step === "restore" ? fixture : { ...fixture, sources: { ...sources, "main.tf": other } };
+          const target = step === "restore" ? left : right;
+          if (cache === "disk") {
+            closeDiskCacheDatabase(root, options);
+            clearMemoryCache();
+          }
+          for (const index of [
+            await buildProjectIndexIncremental(root, options),
+            await buildProjectIndex(root, { cache: "off" }),
+          ]) {
+            await expectGoto(current, index, use, step === "remove" ? "not_found" : target);
+            if (step !== "remove") await expectReferences(current, index, target, [target, use], "complete");
+          }
+        }
+        closeDiskCacheDatabase(root, options);
+      });
+    },
+  );
   it.each(["memory", "disk"] as const)(
     "requires proven Go method owners across native %s cache edits",
     async (cache) => {
