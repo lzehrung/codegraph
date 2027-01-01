@@ -35,7 +35,27 @@ fn file(path: &str, text: impl Into<String>) -> (String, String) {
     (path.into(), text.into())
 }
 
-const SHAPES: [Shape; 48] = [
+const SHAPES: [Shape; 50] = [
+    Shape {
+        name: "Terraform: each module with a file of values",
+        edited: "m1/main.tf",
+        files: |n| {
+            let module = |at| (format!("m{at}/main.tf"), "variable \"size\" {}\nlocals {\n  own = var.size\n}\n".into());
+            let values = |at| (format!("m{at}/a.tfvars"), format!("size = {at}\ngone = {at}\n"));
+            each(n, module).chain(each(n, values)).collect()
+        },
+        faster: &[],
+    },
+    Shape {
+        name: "Terraform: calls of one module as a whole value",
+        edited: "m1/main.tf",
+        files: |n| {
+            let text = "module \"box\" {\n  source = \"../box\"\n}\noutput \"all\" {\n  value = [module.box, module.box.size]\n}\n";
+            let calls = each(n, |at| (format!("m{at}/main.tf"), text.into()));
+            calls.chain([file("box/main.tf", "output \"size\" {\n  value = 1\n}\n")]).collect()
+        },
+        faster: &[],
+    },
     Shape {
         name: "Terraform: modules in a row",
         edited: "m1/main.tf",

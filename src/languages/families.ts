@@ -14,6 +14,8 @@ const LANGUAGE_FAMILIES: Readonly<Record<string, string>> = {
   c: "cfamily",
   cpp: "cfamily",
   ruby: "ruby",
+  terraform: "terraform",
+  "terraform-values": "terraform",
   php: "php",
   swift: "swift",
   zig: "zig",

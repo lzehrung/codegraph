@@ -996,15 +996,11 @@ async function unreadTerraformValues(index: ProjectIndex, target: SymbolDef): Pr
     .filter((file) => !isRead(file));
 }
 
-/**
- * Terraform keeps one namespace per declaration kind (and per type for resources and data
- * sources) across the module directory, so the generic same-file and export checks do not apply.
- */
-async function addTerraformConflicts(
+/** What a rename does beyond the files of the index: values that nobody has read, and what Terraform has created. */
+async function addTerraformEffects(
   snapshot: AgentProjectSnapshot,
   target: SymbolDef,
   newName: string,
-  references: readonly Reference[],
   conflicts: RenameConflict[],
   unsafeSites: RenameUnsafeSite[],
   provenance: SemanticProvenance,
@@ -1024,15 +1020,6 @@ async function addTerraformConflicts(
       uncheckedFiles: unread.map((file) => normalizeAgentFilePath(snapshot.root, file)),
     });
   }
-  if (await isTerraformReservedRename(snapshot.index, target, newName)) {
-    const file = normalizeAgentFilePath(snapshot.root, target.file);
-    conflicts.push({
-      file,
-      location: { file, range: target.range },
-      reason: "invalid_identifier",
-      message: `"${newName}" is reserved for Terraform module call arguments and cannot name an input variable.`,
-    });
-  }
   const change = await terraformAddressChange(snapshot.index, target, newName);
   if (change) {
     const { kind, from, to } = change;
@@ -1043,6 +1030,28 @@ async function addTerraformConflicts(
       location: { file, range: target.range },
       reason: "recreates_resource",
       message: `Terraform deletes ${what} and creates it again as ${to}, unless you add a "moved" block with from = ${from} and to = ${to}.`,
+    });
+  }
+}
+
+/**
+ * Terraform keeps one namespace per declaration kind (and per type for resources and data
+ * sources) across the module directory, so the generic same-file and export checks do not apply.
+ */
+async function addTerraformConflicts(
+  snapshot: AgentProjectSnapshot,
+  target: SymbolDef,
+  newName: string,
+  references: readonly Reference[],
+  conflicts: RenameConflict[],
+): Promise<void> {
+  if (await isTerraformReservedRename(snapshot.index, target, newName)) {
+    const file = normalizeAgentFilePath(snapshot.root, target.file);
+    conflicts.push({
+      file,
+      location: { file, range: target.range },
+      reason: "invalid_identifier",
+      message: `"${newName}" is reserved for Terraform module call arguments and cannot name an input variable.`,
     });
   }
   for (const collision of await terraformRenameCollisions(snapshot.index, target, newName)) {
@@ -1139,10 +1148,12 @@ async function addScopeConflicts(
   // Scope checks parse indexed source. A failed verified load already reports
   // an unsafe site and must not be followed by parsing the replaced text.
   if ((await loadSource(target.file)) === null) return;
+  const isTerraform = isTerraformFile(snapshot.index, target.file);
+  if (isTerraform) await addTerraformEffects(snapshot, target, newName, conflicts, unsafeSites, provenance);
   // The Rust engine has looked at the new name where it found the uses.
   if (engineFileOf(snapshot.index, target.file)) return;
-  if (isTerraformFile(snapshot.index, target.file)) {
-    await addTerraformConflicts(snapshot, target, newName, references, conflicts, unsafeSites, provenance);
+  if (isTerraform) {
+    await addTerraformConflicts(snapshot, target, newName, references, conflicts);
     return;
   }
   if (isScssFile(snapshot.index, target.file)) {

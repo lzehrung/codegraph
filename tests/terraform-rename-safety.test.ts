@@ -1,6 +1,6 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildProjectIndex,
   buildProjectIndexIncremental,
@@ -17,10 +17,20 @@ import { workspaceSymbolsWithSession } from "../src/agent/workspace-symbols.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
 import { SqliteDatabase } from "../src/sqlite-driver.js";
 import { normalizePath } from "../src/util/paths.js";
+import { PREFERS_RUST } from "./helpers/engine.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 
 type Files = Record<string, string>;
+
+/** Both sets of rules have to keep these promises: those of today, and those of the Rust engine behind their switch. */
+const RULES = PREFERS_RUST ? ["", "1"] : [""];
+
+/** Answers with one set of rules for the tests around it. */
+function useRules(rust: string): void {
+  beforeEach(() => void vi.stubEnv("CODEGRAPH_RUST_TERRAFORM", rust));
+  afterEach(() => void vi.unstubAllEnvs());
+}
 
 const REGION = 'variable "region" {\n  type = string\n}\n\nlocals {\n  place = var.region\n}\n';
 
@@ -75,7 +85,9 @@ async function expectNoText(sidecar: string): Promise<void> {
   }
 }
 
-describe("Terraform variables that a values file sets", () => {
+describe.each(RULES)("Terraform variables that a values file sets (CODEGRAPH_RUST_TERRAFORM=%s)", (rust) => {
+  useRules(rust);
+
   it("knows values files by their whole ending", async () => {
     const languages = ["a.tfvars", "a.auto.TFVARS", "a.tfvars.json", "live/terragrunt.hcl"].map(
       (file) => supportForFile(file)?.id,
@@ -114,8 +126,21 @@ describe("Terraform variables that a values file sets", () => {
       "complete",
     ],
     ["another word", { "net/terraform.tfvars": 'db-password = "eu"\n' }, "complete"],
-    // Nobody parses the file, so a value counts as well.
-    ["a value", { "net/terraform.tfvars": 'place = "region"\n' }, "partial net/terraform.tfvars"],
+    // Only the Rust engine knows a key from a value. Without it, every word of the file counts.
+    ["a value", { "net/terraform.tfvars": 'place = "region"\n' }, rust ? "complete" : "partial net/terraform.tfvars"],
+    // Nobody can read this one, whatever engine asks.
+    ["a file with a mistake", { "net/terraform.tfvars": 'region = "eu\n' }, "partial net/terraform.tfvars"],
+    ["a broken JSON file", { "net/a.tfvars.json": '{ "region": ' }, "partial net/a.tfvars.json"],
+    [
+      "a mistake without the name",
+      { "net/terraform.tfvars": 'regions = "eu\n' },
+      rust ? "partial net/terraform.tfvars" : "complete",
+    ],
+    [
+      "a mistake in another module",
+      { "app/main.tf": "locals {}\n", "app/terraform.tfvars": 'region = "eu\n' },
+      "complete",
+    ],
     ["no module at all", { "settings/dev.tfvars": 'region = "eu"\n' }, "partial settings/dev.tfvars"],
     [
       "Terragrunt, below another module",
@@ -256,7 +281,9 @@ describe("Terraform variables that a values file sets", () => {
   });
 });
 
-describe("Terraform renames that change more than names", () => {
+describe.each(RULES)("Terraform renames that change more than names (CODEGRAPH_RUST_TERRAFORM=%s)", (rust) => {
+  useRules(rust);
+
   const MAIN = [
     'resource "aws_db_instance" "orders" {',
     '  engine = "postgres"',
@@ -312,7 +339,9 @@ describe("Terraform renames that change more than names", () => {
   });
 });
 
-describe("Terraform addresses in their long and quoted form", () => {
+describe.each(RULES)("Terraform addresses in their long and quoted form (CODEGRAPH_RUST_TERRAFORM=%s)", (rust) => {
+  useRules(rust);
+
   it("lists `resource.type.name` and the addresses in quotes of depends_on", async () => {
     const main = [
       'resource "aws_vpc" "main" {}',
