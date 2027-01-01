@@ -40,6 +40,9 @@ const FILES = {
   "db/1_orders.sql": "create table orders (id int, total int);\ncreate view big as select id from orders;\n",
   "db/2_orders.sql": "alter table orders rename column total to amount;\nalter table orders rename to bills;\n",
   "db/10_orders.sql": 'select b."amount", id from bills b;\n',
+  "Book.swift": "struct Book { let pages: Int }\n",
+  "Reader.swift": "extension Book {\n  func read(from index: Int) -> Int { pages - index }\n}\n",
+  "App.swift": "func open(_ b: Book) -> Int { b.read(from: 1) }\n",
 };
 
 let root = "";
@@ -58,7 +61,7 @@ afterEach(() => {
 /** The index of the project with some of the families on trial. */
 async function build(trials: string, opts: BuildOptions = {}, engine = "rust"): Promise<ProjectIndex> {
   vi.stubEnv("CODEGRAPH_ENGINE", engine);
-  for (const name of ["CPP", "RUBY", "TERRAFORM", "SQL"])
+  for (const name of ["CPP", "RUBY", "TERRAFORM", "SQL", "SWIFT"])
     vi.stubEnv(`CODEGRAPH_RUST_${name}`, trials.includes(name) ? "1" : "");
   return await buildProjectIndex(root, { ...BUILD, ...opts });
 }
@@ -86,13 +89,33 @@ describe("a language on trial in the Rust engine", () => {
     const engines = async (trials: string, engine?: string): Promise<unknown> =>
       enginesOf(await build(trials, {}, engine));
     const old = "typescript";
-    const today = { [ruby]: old, [cpp]: old, [terraform]: old, [sql]: old, [go]: "rust" };
+    const today = { [ruby]: old, [cpp]: old, [terraform]: old, [sql]: old, swift: old, [go]: "rust" };
     expect(await engines("")).toEqual(today);
     expect(await engines("RUBY")).toEqual({ ...today, [ruby]: "rust" });
     expect(await engines("CPP")).toEqual({ ...today, [cpp]: "rust" });
     expect(await engines("TERRAFORM")).toEqual({ ...today, [terraform]: "rust" });
     expect(await engines("SQL")).toEqual({ ...today, [sql]: "rust" });
-    expect(await engines("CPP RUBY TERRAFORM SQL", "typescript")).toMatchObject({ ...today, [go]: "rust" });
+    expect(await engines("SWIFT")).toEqual({ ...today, swift: "rust" });
+    expect(await engines("CPP RUBY TERRAFORM SQL SWIFT", "typescript")).toMatchObject({ ...today, [go]: "rust" });
+  });
+
+  it("opens Swift members and their argument labels, without promising complete lists or safe edits", async () => {
+    const trial = await build("SWIFT");
+    expect(await targetOf(trial, "Reader.swift", 1, "Book")).toBe("Book.swift:1");
+    expect(await targetOf(trial, "Reader.swift", 2, "pages")).toBe("Book.swift:1");
+    for (const token of ["read", "from"]) {
+      expect(await targetOf(trial, "App.swift", 1, token)).toBe("Reader.swift:2");
+    }
+    const def = trial.byFile
+      .get(fileIdentityKey(at("Reader.swift")))!
+      .locals.find(({ localName }) => localName === "read")!;
+    const uses = await findReferences(trial, { def });
+    if (uses.status !== "ok") throw new Error(uses.reason);
+    expect(uses.referenceCoverage.state).toBe("partial");
+    expect(uses.references.map(({ file }) => path.basename(file))).toContain("App.swift");
+    const rename = await previewRename({ root, handle: symbolId(def), newName: "load", buildOptions: BUILD });
+    expect(rename.safe).toBe(false);
+    expect(await targetOf(trial, "app.go", 5, "size")).toBe("app.go:3");
   });
 
   it("answers what its rules can prove, and changes no answer of the other languages", async () => {
