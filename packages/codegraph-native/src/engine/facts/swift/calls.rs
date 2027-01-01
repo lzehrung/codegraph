@@ -59,7 +59,9 @@ impl Swift<'_, '_> {
         for ty in parts(node).filter(|part| Some(*part) != local && Some(*part) != external) {
             let term = self.node(ty);
             if term != Builder::unknown() { value = term; }
-            if ty.kind() == "function_type" || child(ty, "function_type").is_some() {
+            // Parentheses and optionality preserve a closure, but a tuple
+            // that contains a closure is not itself a function.
+            if matches!(self.b.facts.terms[term], Term::Function(_)) {
                 tag.marks = tag.marks | Marks::BEHIND;
             }
         }

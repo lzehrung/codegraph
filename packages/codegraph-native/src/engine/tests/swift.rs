@@ -73,6 +73,20 @@ fn swift_memberwise_labels_belong_to_the_field_also_with_explicit_init() {
 }
 
 #[test]
+fn swift_an_optional_closure_accepts_a_trailing_closure_but_a_tuple_does_not() {
+    let src = r#"func add(done: (() -> Int)? = nil) -> Int { done?() ?? 1 }
+func add(pair: (() -> Int, Int)) -> Int { pair.1 }
+func run() -> Int { add { 3 } }
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let get = |quote| ask(&now, "A.swift", src, quote);
+    assert_eq!(get("{ |add {"), get("func |add(done"));
+    let edges = everything(&now);
+    assert!(edges.iter().any(|line| line.contains("run Calls A.swift:1:6 add")));
+    assert!(!edges.iter().any(|line| line.contains("run Calls A.swift:2:6 add")));
+}
+
+#[test]
 fn swift_calls_function_properties_but_not_a_string() {
     let src = r#"struct Box {
     static let text = "text"
