@@ -10,7 +10,6 @@ import { isUnsupportedParserInputError } from "../languages/file-prep.js";
 import { engineDefinition, engineReferences, type NewNameOptions } from "../engine/navigation.js";
 import { engineFileOf } from "../engine/view.js";
 import { isSqlFilePath } from "../languages/sql/classify-sql-file.js";
-import { likelySqlDefinition, withLikelySqlUses } from "../languages/sql/likely.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import {
   isSyntaxProjectionLimitError,
@@ -240,9 +239,7 @@ export async function goToDefinition(
   parsedContext?: ParsedFileContext,
 ): Promise<GoToResult> {
   const answer = engineDefinition(index, req);
-  if (!answer) return await goToDefinitionInternal(index, req, parsedContext);
-  if (answer.status === "ok") return answer;
-  return likelySqlDefinition(index, req) ?? answer;
+  return answer ?? (await goToDefinitionInternal(index, req, parsedContext));
 }
 
 type WrittenReturnOwner = { definition: SymbolDef; pointer: boolean; alternateCallee?: SymbolDef };
@@ -995,12 +992,8 @@ async function findReferencesInternal(
   assertQuerySourceForIndex(index, "def" in req ? req.def.file : req.file);
   const engineAnswer = engineReferences(index, req, collectionMode, opts);
   if (engineAnswer) {
-    const file = "def" in req ? req.def.file : req.file;
-    const answer = isSqlFilePath(file, index.languageExtensions)
-      ? withLikelySqlUses(index, req, collectionMode, opts?.maxReferences, engineAnswer)
-      : engineAnswer;
-    if (answer.status === "ok") await attachReferenceContext(index, answer.references, opts);
-    return answer;
+    if (engineAnswer.status === "ok") await attachReferenceContext(index, engineAnswer.references, opts);
+    return engineAnswer;
   }
   let def: SymbolDef | null = null;
   let provenance: ResolutionProvenance | undefined;

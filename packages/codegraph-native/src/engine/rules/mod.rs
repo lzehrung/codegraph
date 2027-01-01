@@ -159,6 +159,7 @@ pub(crate) struct Memory {
     pub jvm: resolve::jvm_members::Memory,
     pub ruby: resolve::ruby::Memory,
     pub swift: resolve::swift::Memory,
+    pub sql: resolve::sql::Memory,
 }
 
 /// What a name is that nobody has.
@@ -231,6 +232,10 @@ pub(crate) struct Rules {
     pub applies_types: bool,
     /// Whether an import puts the text of a file in its place.
     pub takes_text: bool,
+    /// Whether the rules take what another reader has found in a text with mistakes.
+    pub takes_found: bool,
+    /// Do lists show what most likely is a use, and do files depend on what such a use means? No such list is complete.
+    pub shows_likely: bool,
     /// Can a call run what a variable of its name holds? Otherwise functions have names of their own.
     pub runs_variables: bool,
     /// Which files share the names at the top of a file?
@@ -375,6 +380,8 @@ impl Rules {
         type_names: None,
         applies_types: false,
         takes_text: false,
+        takes_found: false,
+        shows_likely: false,
         sharing: Sharing::File,
         build_marker: None,
         conditions: |_, _| Vec::new(),

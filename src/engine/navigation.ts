@@ -17,7 +17,7 @@ import {
 import { readQuerySourceForIndexSync } from "../indexer/parsed-cache.js";
 import { findUnreadScriptUse, unreadScriptCoverage } from "../indexer/unread-script.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
-import type { Pos, Range } from "../types.js";
+import type { Range } from "../types.js";
 import { fileIdentityKey } from "../util/paths.js";
 import type { EngineDefinition, EngineReferences } from "./contracts.js";
 import { decodeDeclarations, FAILURES, FLAG, readRange } from "./modules.js";
@@ -41,8 +41,7 @@ const PROVENANCE: readonly ResolutionProvenance[] = [
 /** The `kind` of an answer that is a whole module. */
 const MODULE = 1;
 
-/** The `kind` of an answer where no name stands, of one that depends on something open, and of one about an unread file. */
-const NO_NAME = 3;
+/** The `kind` of an answer that depends on something open, and of one about an unread file. */
 const OPEN = 4;
 const UNREAD = 5;
 
@@ -184,10 +183,10 @@ export function engineDefinition(index: ProjectIndex, request: GoToRequest): GoT
   });
 }
 
-/** Whether the engine is not certain what a name means because something could not be read, or sees no name there at all. */
-export function leavesNameOpen({ generation }: EngineView, file: number, { line, column }: Pos): boolean {
-  const { kind, how } = generation.definition(file, line, column);
-  return kind === NO_NAME || kind === OPEN || kind === UNREAD || how >= PROVENANCE.length;
+/** The files that use a declaration, without a limit. Nothing if other rules read its language. */
+export function engineUserFiles(index: ProjectIndex, def: SymbolDef): readonly string[] {
+  const found = engineReferences(index, { def }, "usages", {});
+  return found?.status === "ok" ? [...new Set(found.references.map(({ file }) => file))] : [];
 }
 
 /** What a name means that the usual build leaves out, in the build that has every symbol the other way round. */

@@ -1,0 +1,1 @@
+A SQL file with statements of T-SQL, MySQL or SQLite stores the names that the older reader finds there with its facts, and its likely dependencies are marked.

@@ -275,11 +275,12 @@ pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, thr
             imports.push(if is_program(facts) { visibility(from, other, false) } else { u32::from(type_only) });
             imports.extend([0; 12]);
         }
-        for Dependency { from, target: other, is_brought } in dependencies.get(&file).into_iter().flatten() {
+        for Dependency { from, target: other, is_brought, is_likely } in dependencies.get(&file).into_iter().flatten() {
             loads += 1;
             imports.extend([if *is_brought { 3 } else { 4 }, strings.add(from), 0, 0]);
             imports.extend(strings.target(*other));
-            imports.extend([0; 13]);
+            imports.push(u32::from(*is_likely) << 4);
+            imports.extend([0; 12]);
         }
         errors.extend(facts.errors.iter().flat_map(|error| [error.start, error.end]));
         let tag = facts.build_tag.as_ref().and_then(|tag| match tag {

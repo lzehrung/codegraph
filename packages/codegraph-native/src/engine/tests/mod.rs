@@ -29,6 +29,7 @@ mod stored;
 mod support;
 mod sql;
 mod sql_bodies;
+mod sql_dialects;
 mod sql_lists;
 mod swift;
 mod terraform;

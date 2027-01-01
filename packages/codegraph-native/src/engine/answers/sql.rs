@@ -9,9 +9,10 @@ use super::new_names::uses_of;
 use super::things::linked;
 use super::{Declared, Doubt, DoubtKind, Related, Site};
 use crate::engine::facts::flags::sql as marks;
-use crate::engine::facts::sql::normal;
+use crate::engine::facts::sql::{normal, usual_places};
 use crate::engine::facts::{
     grammar_for_id, is_inner, Decl, FileFacts, Flags, Language, Meaning, Place, Term, Typing, Usage, Use, UseId,
+    ROOT_PATH,
 };
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
@@ -61,7 +62,17 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
             continue;
         };
         let Some((there, other)) = generation.facts(each.file).zip(each.get(generation)) else { continue };
-        if other.container != decl.container || version(there, other) != own {
+        if version(there, other) != own {
+            continue;
+        }
+        if other.container != decl.container {
+            // `dbo.a` can be what another file calls `a`, but not `public.a`.
+            let usual = usual_places();
+            let is_bare = |each: &Decl| each.container == ROOT_PATH && !marks::public(each.flags);
+            let is_usual = |each: &Decl| usual.contains(&each.container);
+            if is_bare(other) && is_usual(decl) || is_usual(other) && is_bare(decl) {
+                perhaps.push(each);
+            }
             continue;
         }
         // Its file has ended the one before.
@@ -156,20 +167,28 @@ pub(crate) fn new_name_obstacle(
     if quoted != all.len() && (quoted > 0 && has_capitals || is_reserved(name)) {
         return Some(Doubt { kind: DoubtKind::Reserved, file: target.file, at: Some(own) });
     }
-    let text = if quoted > 0 { name.to_string() } else { name.to_lowercase() };
+    // To SQLite, `"Y"` and `y` are one name.
+    let text = name.to_lowercase();
     // The statement can hold anything that the file spells, and a table any column of the project.
-    let beside = ["alias", "table", "column"]
-        .iter()
-        .find_map(|space| uses_of(facts, Name::new(&format!("{space}.{text}"))).next());
+    let spaces = ["alias", "table", "column"].iter();
+    let beside = spaces.flat_map(|space| [name, &text].map(|text| Name::new(&format!("{space}.{text}"))));
+    let beside = beside.into_iter().find_map(|name| spelled(facts, name));
     if let Some(at) = beside {
         return Some(Doubt { kind: DoubtKind::Captured, file: target.file, at: Some(at) });
     }
     let column = Name::new(&format!("column.{text}"));
     let mut others = generation.mentions().of([About::Name(column)]).into_iter();
     others.find_map(|file| {
-        let at = uses_of(generation.facts(file)?, column).next()?;
+        let at = spelled(generation.facts(file)?, column)?;
         Some(Doubt { kind: DoubtKind::Captured, file, at: Some(at) })
     })
+}
+
+/// The first use of a name in a file, also with capitals between quotes.
+fn spelled(facts: &FileFacts, name: Name) -> Option<UseId> {
+    let cased = facts.use_names.iter().filter(|(_, lower)| facts.name(*lower) == name);
+    let names = [name].into_iter().chain(cased.map(|(cased, _)| facts.name(*cased)));
+    names.into_iter().find_map(|name| uses_of(facts, name).next())
 }
 
 /// Words that SQLite keeps for itself, and PostgreSQL does not.

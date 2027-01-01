@@ -772,6 +772,21 @@ function createDefinitionFact(text: string): SqlFactDraft | null {
   return null;
 }
 
+const DEFINED = {
+  defines_table: "table",
+  defines_view: "view",
+  defines_index: "index",
+  defines_routine: "routine",
+} as const;
+
+/** What kind of object a statement makes, if it makes one. */
+export function extractSqlStatementDefinition(
+  statementText: string,
+): "table" | "view" | "index" | "routine" | undefined {
+  const fact = createDefinitionFact(maskSqlStringsAndComments(statementText, { escapeStrings: true }));
+  return fact && fact.kind in DEFINED ? DEFINED[fact.kind as keyof typeof DEFINED] : undefined;
+}
+
 function extractCreateTableConstraintFacts(text: string, tableName: string | null): SqlFactDraft[] {
   if (!tableName) return [];
   const references = collectObjectsAfterKeywords(text, ["references"]).filter((name) => name !== tableName);

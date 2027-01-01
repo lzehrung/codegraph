@@ -29,6 +29,8 @@ pub(super) static RULES: Rules = Rules {
     type_names: None,
     applies_types: true,
     takes_text: false,
+    takes_found: false,
+    shows_likely: false,
     runs_variables: true,
     sharing: Sharing::Package,
     build_marker: None,

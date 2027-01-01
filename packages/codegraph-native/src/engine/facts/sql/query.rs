@@ -6,10 +6,10 @@ use tree_sitter::Node;
 
 use super::body::Var;
 use super::tree::{all, child, first, has, items, words};
-use super::{schema_path, Key, Named, Sql};
+use super::{schema_path, Named, Sql};
 use crate::engine::facts::builder::{parts, Builder};
 use crate::engine::facts::flags::sql as marks;
-use crate::engine::facts::{DeclId, DeclKind, Flags, Place, Roles, Term, TermId, Usage, UseId};
+use crate::engine::facts::{DeclId, DeclKind, Flags, Place, Roles, Term, TermId, Usage, UseId, ROOT_PATH};
 use crate::engine::name::Name;
 
 /// The statements that give rows.
@@ -17,6 +17,11 @@ pub(super) const QUERIES: [&str; 5] = ["SelectStmt", "InsertStmt", "UpdateStmt",
 
 /// A function that runs for the rows of more tables than this is a use of the first ones.
 const MAX_EACH: usize = 64;
+
+/// What `FROM orders (NOLOCK)` tells SQL Server to do with the table.
+const HINTS: &str =
+    "forcescan forceseek holdlock index nolock noexpand nowait paglock readcommitted readcommittedlock \
+    readpast readuncommitted repeatableread rowlock serializable snapshot tablock tablockx updlock xlock";
 
 /// What a row has under a name.
 #[derive(Clone, Copy)]
@@ -225,12 +230,23 @@ impl Sql<'_, '_> {
         let known = self.known(name);
         let (mut asked, mut is_unread) = (Vec::new(), false);
         let mut last = late;
+        let twins = self.twins(known);
         for rows in levels {
-            let said: Vec<_> = rows.iter().map(|row| self.known_in(row, known)).collect();
+            let mut said: Vec<_> = rows.iter().map(|row| self.known_in(row, known)).collect();
             let here = said.iter().find(|one| matches!(one, Known::Here(_) | Known::Same(_) | Known::Made));
             if let Some(here) = here {
                 last = Some(*here);
                 break;
+            }
+            for (row, one) in rows.iter().zip(&mut said).filter(|(_, one)| matches!(one, Known::No)) {
+                let other = twins.iter().find_map(|twin| match self.known_in(row, *twin) {
+                    Known::Here(decl) | Known::Soft(decl, _) => Some(decl),
+                    _ => None,
+                });
+                if let Some(other) = other {
+                    self.open_uses([other]);
+                    *one = Known::Unread;
+                }
             }
             let terms = said.iter().filter_map(|one| match one {
                 Known::Ask(term) | Known::Soft(_, term) => Some(*term),
@@ -296,6 +312,7 @@ impl Sql<'_, '_> {
     /// A name without anything in front of it.
     fn bare(&mut self, node: Node, env: &Env) -> Option<Known> {
         let column = Name::new(&format!("column.{}", self.text(node)));
+        self.late_twin(column, env);
         let levels: Vec<&[Row]> = env.outwards().map(|env| &env.rows[..]).filter(|rows| !rows.is_empty()).collect();
         let late =
             env.outwards().find_map(|env| env.late.iter().find(|(name, _)| *name == column)).map(|(_, known)| *known);
@@ -325,14 +342,36 @@ impl Sql<'_, '_> {
         found
     }
 
+    /// Whether a result of the query has the name with other capitals, so that only SQLite finds it.
+    fn late_twin(&mut self, column: Name, env: &Env) -> bool {
+        let twins = self.twins(column);
+        let late = env.outwards().flat_map(|env| &env.late).filter(|(name, _)| twins.contains(name));
+        let late: Vec<_> =
+            late.filter_map(|(_, known)| if let Known::Here(decl) = known { Some(*decl) } else { None }).collect();
+        self.open_uses(late.iter().copied());
+        !late.is_empty()
+    }
+
     /// The row with a name, and what the tables call the kind of that name.
-    fn row_named(&self, node: Node, env: &Env) -> Option<(Row, &'static str)> {
+    fn row_named(&mut self, node: Node, env: &Env) -> Option<(Row, &'static str)> {
         let text = self.text(node);
         let names = ["alias", "table"].map(|space| Name::new(&format!("{space}.{text}")));
-        let named = |env: &Env| -> Vec<Row> {
+        let twins: Vec<_> = names.iter().flat_map(|name| self.twins(*name)).collect();
+        let named = |env: &Env, names: &[Name]| -> Vec<Row> {
             env.rows.iter().filter(|row| row.name.is_some_and(|name| names.contains(&name))).cloned().collect()
         };
-        let rows = env.outwards().map(named).find(|rows| !rows.is_empty()).unwrap_or_default();
+        let rows = env.outwards().map(|env| (named(env, &names), named(env, &twins)));
+        let (rows, others) =
+            rows.into_iter().find(|(rows, others)| !rows.is_empty() || !others.is_empty()).unwrap_or_default();
+        // Only SQLite takes `"O"` for `o`.
+        if rows.is_empty() && !others.is_empty() {
+            self.open_uses(others.iter().filter_map(|row| row.alias));
+            for table in others.iter().filter(|row| row.alias.is_none()).filter_map(Row::table) {
+                let (name, of) = (self.named("table", node), self.b.term(Term::Cast(table)));
+                self.ask(node, name, of, None, Usage::Perhaps);
+            }
+            return None;
+        }
         // `from one.t, two.t` has two rows of one name, and no database takes it without the schema.
         if rows.len() > 1 {
             return None;
@@ -447,11 +486,15 @@ impl Sql<'_, '_> {
     /// Every table is a type as well.
     pub(super) fn type_path(&mut self, path: &[Node]) -> Option<Row> {
         let (last, before) = path.split_last()?;
-        let places = before.last().map_or(self.search_path.clone(), |schema| vec![schema_path(&self.text(*schema))]);
+        let mut places =
+            before.last().map_or(self.search_path.clone(), |schema| vec![schema_path(&self.text(*schema))]);
+        if places.contains(&ROOT_PATH) && before.is_empty() {
+            places.extend(self.usual);
+        }
         let text = self.text(*last);
         let has = |space: &str| {
-            let name = Name::new(&format!("{space}.{text}"));
-            places.iter().any(|place| self.now((*place, name)).is_some())
+            let found = self.standing(&places, Name::new(&format!("{space}.{text}")));
+            found.is_some_and(|key| self.now(key).is_some())
         };
         let space = if !has("type") && has("table") { "table" } else { "type" };
         self.object(space, path, Usage::Read).map(Row::of_table)
@@ -483,14 +526,14 @@ impl Sql<'_, '_> {
             self.leave_open("function", *last);
             return Builder::unknown();
         }
-        let found: Option<Key> = places.iter().map(|place| (*place, known)).find(|key| self.world.contains_key(key));
+        let found = self.standing(&places, known);
         // Nobody writes the schema if the connection says where names are looked for.
         let home = self.homes.get(&known).filter(|homes| before.is_empty() && homes.len() == 1);
         let key = found.or(home.map(|homes| (homes[0], known)));
         let at = key.and_then(|key| self.now(key));
         let own: Vec<DeclId> = at.map_or(Vec::new(), |at| self.objects[at].parts.values().flatten().copied().collect());
         let facts = &self.b.facts;
-        let takes = |decl: &DeclId| facts.decls[*decl].signature.is_some_and(|id| facts.signatures[id].takes(count));
+        let takes = |decl: &DeclId| facts.decls[*decl].signature.is_none_or(|id| facts.signatures[id].takes(count));
         let mut fitting: Vec<_> = own.into_iter().filter(takes).collect();
         fitting.sort_unstable_by_key(|decl| decl.index());
         // Of several, only the types of the arguments say which one it is.
@@ -555,6 +598,7 @@ impl Sql<'_, '_> {
         );
         let word = self.text(node).to_lowercase();
         self.also_known(decl, &word);
+        self.also_lower(decl);
         decl
     }
 
@@ -661,9 +705,12 @@ impl Sql<'_, '_> {
         let plain = value.and_then(whole_column).map(words).filter(|path| path.len() == 1);
         let result = plain.and_then(|path| {
             let name = Name::new(&format!("column.{}", self.text(path[0])));
-            env.late.iter().find(|(own, _)| *own == name).map(|(_, known)| (path[0], *known))
+            let late = env.late.iter().find(|(own, _)| *own == name).map(|(_, known)| *known);
+            let is_twin = late.is_none() && self.late_twin(name, env);
+            late.or(is_twin.then_some(Known::Unread)).map(|known| (path[0], known))
         });
         match result {
+            Some((name, Known::Unread)) => self.leave_open("column", name),
             Some((name, known)) => drop(self.among("column", name, &[], Some(known))),
             None => self.walk(by, env),
         }
@@ -727,6 +774,12 @@ impl Sql<'_, '_> {
                 rows.is_open |= row.is_none();
                 rows.more.extend(row);
             } else {
+                // `SELECT o FROM orders o` gives the name of the row to a column, which others can read.
+                let is_column = matches!(known, Some(Known::Here(_) | Known::Soft(..)));
+                let row = if is_column || words(column).len() > 1 { None } else { self.row_named(last, env) };
+                if let Some(alias) = row.and_then(|(row, _)| row.alias) {
+                    self.b.facts.decls[alias].flags |= marks::PASSED;
+                }
                 rows.own.push((Name::new(&format!("column.{}", self.text(last))), known.unwrap_or(Known::Made)));
             }
         }
@@ -776,6 +829,10 @@ impl Sql<'_, '_> {
             let around = if has(node, "kw_lateral") { &*env } else { env.up.unwrap_or(&none) };
             let rows = self.query(query, around);
             row.of = Of::Rows(Rc::new(rows));
+        } else if let Some(table) = child(node, &["func_table"]).and_then(|function| self.hinted(function)) {
+            // To PostgreSQL that is the call of a function, so the table is only likely.
+            let table = self.object("table", &table, Usage::Perhaps);
+            row = self.row(table);
         } else if let Some(function) = child(node, &["func_table"]) {
             self.walk(function, env);
             let name = all(function, &["func_name"]).first().and_then(|name| words(*name).last().copied());
@@ -787,7 +844,7 @@ impl Sql<'_, '_> {
             self.alias(alias, &mut row);
         }
         // `unnest(ids) AS id` has one column with that name.
-        if let (Of::Unread, Some(alias), true) = (&row.of, row.alias, has(node, "func_table")) {
+        if let (Of::Unread, Some(alias), None, true) = (&row.of, row.alias, row.table(), has(node, "func_table")) {
             let known = format!("column.{}", self.b.facts.text(self.b.facts.decls[alias].name).to_lowercase());
             self.also_known(alias, &known);
             let name = Name::new(&known);
@@ -796,20 +853,37 @@ impl Sql<'_, '_> {
         env.rows.push(row);
     }
 
+    /// The name of the table in `orders (NOLOCK)`.
+    fn hinted<'t>(&self, function: Node<'t>) -> Option<Vec<Node<'t>>> {
+        let call = all(function, &["func_application"]).first().copied()?;
+        let given = items(child(call, &["func_arg_list"])?);
+        given.iter().all(|each| self.is_hint(*each)).then(|| child(call, &["func_name"]).map(words))?
+    }
+
+    fn is_hint(&self, node: Node) -> bool {
+        let text = self.text(node);
+        HINTS.split_whitespace().any(|hint| hint == text.trim())
+    }
+
     /// The table that a name behind `FROM` stands for.
     fn source(&mut self, path: &[Node], env: &Env) -> Row {
         if let [name] = path {
             let known = self.named("alias", *name);
             let wanted = self.known(known);
-            let with = env.outwards().find_map(|env| env.with.iter().rev().find(|(name, ..)| *name == wanted));
-            if with.is_some_and(|(.., rows)| rows.is_doubted) {
+            let twins = self.twins(wanted);
+            let with = env.outwards().find_map(|env| {
+                let like = |names: &[Name]| env.with.iter().rev().find(|(name, ..)| names.contains(name)).cloned();
+                like(&[wanted]).or_else(|| like(&twins))
+            });
+            if let Some((_, decl, _)) = with.as_ref().filter(|(name, _, rows)| *name != wanted || rows.is_doubted) {
+                self.open_uses([*decl]);
                 self.leave_open("alias", *name);
                 self.object("table", path, Usage::Perhaps);
                 return Row { name: Some(wanted), ..Row::unknown() };
             }
             if let Some((_, decl, rows)) = with {
-                self.mean(*name, known, *decl, Usage::Read);
-                return Row { name: Some(wanted), alias: Some(*decl), is_given: false, of: Of::Rows(rows.clone()) };
+                self.mean(*name, known, decl, Usage::Read);
+                return Row { name: Some(wanted), alias: Some(decl), is_given: false, of: Of::Rows(rows) };
             }
         }
         let named = self.object("table", path, Usage::Read);
@@ -822,6 +896,11 @@ impl Sql<'_, '_> {
         if let Some(name) = names.next_if(|name| name.kind() != "TableFuncElement") {
             let decl = self.local("alias", name);
             (row.name, row.alias) = (Some(self.known(self.b.facts.decls[decl].name)), Some(decl));
+        }
+        let names: Vec<_> = names.collect();
+        // `FROM orders o (NOLOCK)`
+        if names.iter().all(|name| self.is_hint(*name)) {
+            return;
         }
         let mut own = Vec::new();
         for column in names {

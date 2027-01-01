@@ -20,6 +20,8 @@ pub(crate) struct Dependency {
     pub target: ImportTarget,
     /// Whether the name comes from elsewhere. For the namespaces around the code nobody has to write anything.
     pub is_brought: bool,
+    /// Whether only a likely use says so.
+    pub is_likely: bool,
 }
 
 /// The dependencies of each of these files that has no imports to say so.
@@ -46,7 +48,7 @@ fn of_file(generation: &Generation, file: FileId) -> Option<Vec<Dependency>> {
         };
         let from = path_of(facts, name);
         if !found.iter().any(|known| known.from == from) {
-            found.push(Dependency { from, target, is_brought: true });
+            found.push(Dependency { from, target, is_brought: true, is_likely: false });
         }
     }
     let spaces = facts.scopes.iter().filter(|(_, scope)| scope.kind == ScopeKind::Namespace);
@@ -64,8 +66,13 @@ fn of_file(generation: &Generation, file: FileId) -> Option<Vec<Dependency>> {
         let (one, several) = match results.of(id) {
             Resolution::Target(symbol) => (Some(Target::Declaration(symbol)), &[][..]),
             Resolution::Several(set) => (None, &results.sets[set as usize].targets[..]),
+            Resolution::OneOf(_) if facts.rules().shows_likely => match generation.likely(file, id) {
+                Some(Resolution::Target(symbol)) => (Some(Target::Declaration(symbol)), &[][..]),
+                _ => continue,
+            },
             _ => continue,
         };
+        let is_likely = matches!(results.of(id), Resolution::OneOf(_));
         for target in one.iter().chain(several) {
             let Target::Declaration(symbol) = target else { continue };
             if known.contains(&symbol.file) || is_unrun(facts, each.scope) {
@@ -80,7 +87,7 @@ fn of_file(generation: &Generation, file: FileId) -> Option<Vec<Dependency>> {
             let space = space_of(there, there.decls[decl].scope);
             let is_brought = !space.is_empty() && !around.contains(&space);
             let from = if space.is_empty() { facts.text(each.name).to_string() } else { space };
-            found.push(Dependency { from, target: ImportTarget::File(symbol.file), is_brought });
+            found.push(Dependency { from, target: ImportTarget::File(symbol.file), is_brought, is_likely });
         }
     }
     Some(found)

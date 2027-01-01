@@ -65,6 +65,9 @@ fn taken<'g>(generation: &'g Generation, file: FileId, facts: &'g FileFacts, id:
     }
 }
 
+/// A name has no more words in it than this.
+const MOST_AROUND: usize = 8;
+
 /// The role that a reader means of the identifier at a 1-based line and column, which is the first one that has an answer:
 /// an embedded Go field leads to its type, and `{ name }` to the variable.
 fn role_at(facts: &FileFacts, results: &FileResults, line: u32, column: u32) -> Option<UseId> {
@@ -83,7 +86,13 @@ fn role_at(facts: &FileFacts, results: &FileResults, line: u32, column: u32) -> 
     let is_key = |id: UseId| matches!(facts.uses[id].place, Place::Key(_));
     let is_outside = answered.is_some_and(|id| is_key(id) && results.of(id) == Resolution::External);
     let own = facts.uses_at(offset).find(|id| is_outside && matches!(facts.uses[*id].place, Place::Declaration(_)));
-    own.or(answered).or_else(|| facts.uses_at(offset).next())
+    // One of several open roles can still have a likely answer, and so can a name around a word: `[a:b]`.
+    let uses = facts.uses.as_slice();
+    let before = uses.partition_point(|each| each.span.start <= offset);
+    let around = (before.saturating_sub(MOST_AROUND)..before).rev().filter(|at| uses[*at].span.end >= offset).map(UseId::new);
+    let mut inside_out = facts.uses_at(offset).chain(around);
+    let likely = || inside_out.find(|id| facts.rules().shows_likely && results.candidates(*id).is_some());
+    own.or(answered).or_else(likely).or_else(|| facts.uses_at(offset).next())
 }
 
 /// What the identifier at a 1-based line and column refers to.

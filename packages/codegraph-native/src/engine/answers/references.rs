@@ -913,6 +913,11 @@ impl Search<'_> {
                     continue;
                 }
             }
+            if facts.rules().shows_likely && matches!(self.generation.likely(file, id), Some(Resolution::Target(symbol))
+                if Declared::of_symbol(self.generation, symbol).is_some_and(|likely| self.targets.contains(&likely)))
+            {
+                found.sites.push(Site { file, at: id, how: How::Tentative, through: None });
+            }
             // A bare name can be a member after all, if an enum has parts in several files.
             let is_part = each.place == Place::Bare && results.candidates(id).is_some();
             if is_broken || !is_part && self.unlike.iter().all(|&decl| self.is_ruled_out(decl, file, facts, each)) {

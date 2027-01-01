@@ -41,6 +41,8 @@ pub(super) static RULES: Rules = Rules {
     // Inference, defaults and conditional types decide as well, so nothing is known outside of the declaration.
     applies_types: false,
     takes_text: false,
+    takes_found: false,
+    shows_likely: false,
     runs_variables: true,
     sharing: Sharing::Scripts,
     build_marker: None,

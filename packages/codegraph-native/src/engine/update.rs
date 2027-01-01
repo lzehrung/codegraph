@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use super::facts::{Bytes, Language, Script};
+use super::facts::{has_mistakes, Bytes, Language, Script};
 use super::generation::{Change, ChangeKind, Generation, Kept, Outcome, UpdateStats};
 use super::name::HashedSet;
 use super::parallel;
@@ -89,6 +89,18 @@ impl Update {
 
     pub(crate) fn stale(&self) -> &[usize] {
         &self.stale
+    }
+
+    /// The stale files with a mistake in their text for which [`Self::finish`] takes what another reader has found there,
+    /// by their place among the stale ones.
+    pub(crate) fn torn(&self, texts: &[Option<String>], threads: usize) -> Vec<usize> {
+        let asked: Vec<_> = self.stale.iter().zip(texts).enumerate().collect();
+        let is_torn = |(at, (index, text)): &(usize, (&usize, &Option<String>))| {
+            let (language, text) = (self.listing[**index].language?, text.as_ref()?);
+            has_mistakes(language, text).then_some(*at)
+        };
+        let threads = parallel::threads_for(asked.len(), threads);
+        parallel::map(&asked, threads, is_torn).into_iter().flatten().collect()
     }
 
     /// Makes the next generation from the texts of the stale files, in their order, and all manifests. What has no text

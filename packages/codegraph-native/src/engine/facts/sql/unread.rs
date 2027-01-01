@@ -1,5 +1,7 @@
 //! Text that is no SQL: what tools and templates put between it, and what nobody reads.
 
+use std::ops::Range;
+
 use tree_sitter::Node;
 
 use super::tree::leaves;
@@ -101,10 +103,14 @@ impl Sql<'_, '_> {
 
     /// Each word of a text that nobody reads can be the name of something that it makes, changes or drops.
     pub(super) fn unread(&mut self, node: Node) {
+        self.unread_at(node.byte_range());
+    }
+
+    pub(super) fn unread_at(&mut self, range: Range<usize>) {
         if self.is_idle {
             return;
         }
-        let text = self.b.source[node.byte_range()].to_lowercase();
+        let text = self.b.source[range].to_lowercase();
         // Only PostgreSQL can read its own triggers. One of SQLite or MySQL takes no name from anything else.
         let said: Vec<_> = words(&text).map(|word| &text[word]).collect();
         let makes_trigger =
@@ -119,9 +125,6 @@ impl Sql<'_, '_> {
     /// places some of the words, and none of them as what it is. Says whether it is such a statement.
     pub(super) fn unread_between(&mut self, nodes: &[Node]) -> bool {
         let ([first, ..], [.., last]) = (nodes, nodes) else { return false };
-        if !nodes.iter().any(Node::has_error) {
-            return false;
-        }
         let start = first.start_byte();
         let mut text = self.b.source.as_bytes()[start..last.end_byte()].to_vec();
         for comment in nodes.iter().flat_map(|node| leaves(*node)).filter(|leaf| leaf.kind() == "comment") {

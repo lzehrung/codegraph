@@ -47,7 +47,8 @@ pub struct EngineManifest {
 /// `count` of `$count`, 8 for a property of the file's own object or the key of a literal, 16 for a property of another such
 /// file that it sets, and 32 for a key if the script writes the name. Without one nobody knows what it is. In front of that,
 /// `places` has the [start, end] of the part of the script with a scope of its own, or two zeros. `note` comes back with the
-/// module of the file (`ModuleColumns`).
+/// module of the file (`ModuleColumns`). For a file that [`EngineUpdate::torn`] names, the names are what another reader has
+/// found, with the roles that the rules of the language have for it.
 #[napi(object)]
 pub struct EngineScript {
     pub language: String,
@@ -70,6 +71,7 @@ impl EngineScript {
             is_key: place[2] & 8 != 0,
             is_set: place[2] & 16 != 0,
             is_own_key: place[2] & 32 != 0,
+            role: place[2],
             left_out_of: None,
         });
         let beside = beside.collect();
@@ -167,6 +169,14 @@ impl EngineUpdate {
         }
         let found: Vec<_> = found.into_iter().map(|bytes| bytes.map(|bytes| Arc::new(bytes) as Bytes)).collect();
         guarded(|| self.update.restore(&found, threads as usize))
+    }
+
+    /// The stale files, by their place in the list, whose text has a mistake and whose rules take what another reader finds
+    /// there. `texts` only needs those that can be such a file.
+    #[napi]
+    pub fn torn(&self, texts: Vec<Option<String>>, threads: u32) -> Result<Uint32Array> {
+        let torn = guarded(|| self.update.torn(&texts, threads as usize))?;
+        Ok(torn.into_iter().map(|at| at as u32).collect::<Vec<_>>().into())
     }
 
     /// Makes the next generation. `texts` belong to the stale files in their order; nothing stands for one that could
