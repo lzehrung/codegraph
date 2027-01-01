@@ -13,3 +13,7 @@ The audit command in the [README](README.md) ranks written names by a stable has
 - ZLS outside: 1, 11, 19, 22, 29, 34. Undecided: 17, an inferred switch tag. Row 20 is a destructured local, not a use of another `body` in the file. Row 33 is the literal import path, not an alias pointing at its own declaration.
 
 An audit of the source and a language-server answer is not a compiler proof. The generated programs give a separate check: hide the method declaration and require compiler diagnostics at the marked calls. The marker gate separately plants mistakes in definitions, complete lists and renames.
+
+## Rename audit
+
+A SHA-256 sample of 40 from the 471 unsafe previews in the visible ZLS view was replayed one preview at a time. Comparing Zig's `ast-check` diagnostics before and after confirmed 35 with new undeclared-name or missing-label errors. Five more edit the wrong written name: separate block labels (`insert_text` and `source`), a standard-library selector (`Allocator`), and literal field keys (`dependencies` and `msg`). None of the sampled findings was a checker error.

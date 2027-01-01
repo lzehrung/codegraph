@@ -1,5 +1,7 @@
 const lib = @import("lib.zig");
 const std = @import("std");
+const Alias = @import("lib.zig").Row; // @def alias=Alias @use original=Row
+fn preserveAlias(value: Alias) Alias { return value; } // @def aliasFn=preserveAlias
 const Choice = union(enum) { row: lib.Row, none };
 
 fn sum(xs: []const lib.Row) i32 {
@@ -22,7 +24,7 @@ fn generic(value: anytype) i32 {
 }
 
 test "ordinary bindings" {
-    const row = lib.makeRow(7); // @use factory=makeRow
+    const row = preserveAlias(lib.makeRow(7)); // @use aliasFn=preserveAlias @use factory=makeRow
     const items = [_]lib.Row{row};
     try std.testing.expect(sum(&items) == 14); // @outside expect
     try std.testing.expect(select(.{ .row = row }) == 7);

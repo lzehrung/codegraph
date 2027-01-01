@@ -15,9 +15,7 @@ export function mutants(data) {
         data.files[site.at[0]] === file &&
         (line === undefined || line === site.at[1]),
     );
-  const member = data.sites.find(
-    (site) => data.files[site.at[0]] === "main.zig" && site.name === "measure" && site.at[1] === 8,
-  );
+  const member = where("measure", "method", "main.zig");
   const decoy = where("measure", "decl", "lib.zig", 10);
   const unknown = data.sites.find((site) => site.name === "measure" && site.unknown);
   const external = data.sites.find((site) => site.name === "expect" && !site.unknown && !site.targets.length);

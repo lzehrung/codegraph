@@ -96,6 +96,58 @@ function turn(role, mark, query) {
   return role === "variable" && mark ? "local" : role;
 }
 
+const IDENT = String.raw`(?:@"(?:\\.|[^"\\])*"|[\p{ID_Start}_][\p{ID_Continue}_]*)`;
+const IMPORT_ALIAS = new RegExp(
+  String.raw`\bconst\s+(${IDENT})\s*=\s*(?:@import\(\s*("(?:\\.|[^"\\])*")\s*\)|(${IDENT}))` +
+    String.raw`(?:\s*\.\s*(${IDENT}))?\s*;`,
+  "dgu",
+);
+
+// Only the source binding owns references; these destinations are for navigation.
+function addImportAlternates(sites, files, texts) {
+  const at = new Map(sites.map((site) => [KEY(site.at), site]));
+  const whole = new Map();
+  const members = [];
+  for (const [file, name] of files.entries()) {
+    const text = texts[name];
+    const lines = [0, ...Array.from(text.matchAll(/\n/g), ({ index }) => index + 1)];
+    function place(offset) {
+      let lo = 0;
+      let hi = lines.length;
+      while (lo + 1 < hi) {
+        const mid = (lo + hi) >> 1;
+        if (lines[mid] <= offset) lo = mid;
+        else hi = mid;
+      }
+      return at.get(KEY([file, lo + 1, offset - lines[lo] + 1]));
+    }
+    for (const { indices } of text.matchAll(IMPORT_ALIAS)) {
+      const [, [name], literal, base, member] = indices;
+      const binding = place(name);
+      if (!binding?.declares) continue;
+      if (literal) {
+        const imported = place(literal[0] + 1);
+        if (imported?.role !== "include" || !imported.targets.length) continue;
+        if (!member) whole.set(KEY(binding.at), imported.targets);
+      }
+      if (member) members.push({ binding, literal, base: base && place(base[0]), original: place(member[0]) });
+    }
+  }
+  const aliases = new Map([...whole].map(([key, targets]) => [key, { targets, module: true }]));
+  for (const { binding, literal, base, original } of members) {
+    if (!original || original.unknown || original.targets.length !== 1) continue;
+    if (literal || whole.has(KEY(base?.targets[0] ?? []))) {
+      aliases.set(KEY(binding.at), { targets: original.targets, module: false });
+    }
+  }
+  for (const site of sites) {
+    if (site.targets.length !== 1) continue;
+    const alias = aliases.get(KEY(site.targets[0]));
+    if (!alias) continue;
+    Object.assign(site, { gotoOnly: true, gotoModule: alias.module, alternates: alias.targets });
+  }
+}
+
 async function collect(project, root, config) {
   const files = Object.keys(project.files).sort();
   const byPath = new Map(files.map((file, i) => [path.join(root, file), i]));
@@ -208,6 +260,7 @@ async function collect(project, root, config) {
       }
       sites.push(site);
     }
+  addImportAlternates(sites, files, project.files);
   return {
     files,
     sites,

@@ -1,5 +1,5 @@
 pub fn makeRow(input: i32) Row { return .{ .value = input }; } // @def factory=makeRow
-pub const Row = struct {
+pub const Row = struct { // @def original=Row
     value: i32, // @def field=value
     pub fn measure(self: @This()) i32 { // @def method=measure
         return self.value; // @use field=value

@@ -80,7 +80,7 @@ export async function prepareViewScore(data, probe, check, options = {}) {
   const unknownClaims = [];
 
   const accepted = (site, key) =>
-    key === positionKey(site.at) || includes(site.targets, key) || includes(site.alternates, key);
+    key === positionKey(site.at) || includes(site.targets, key) || (!site.gotoOnly && includes(site.alternates, key));
 
   const model = {
     judge: {
@@ -102,6 +102,11 @@ export async function prepareViewScore(data, probe, check, options = {}) {
       const key = positionKey(actual);
       if (includes(site.targets, key)) {
         if (site.imported) conventions.original++;
+        return "right";
+      }
+      const moduleTarget = site.gotoModule && site.alternates.some(([file]) => file === actual[0]);
+      if (site.gotoOnly && (moduleTarget || includes(site.alternates, key))) {
+        conventions.alias = (conventions.alias ?? 0) + 1;
         return "right";
       }
       if (includes(site.alternates, key)) {
