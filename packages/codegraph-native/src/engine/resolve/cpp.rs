@@ -823,6 +823,11 @@ impl<'g> Resolver<'g> {
         let is_body = |each: &&Found| !marks::bodiless(each.flags) && (each.kind != DeclKind::Variable || !is_plain || !marks::chosen(each.flags));
         let bodies: Vec<_> = all.iter().filter(is_body).collect();
         let is_rival = bodies.len() > 1 && bodies.iter().all(|each| marks::chosen(each.flags));
+        // A prototype that all builds have says that it is one function, whichever body a build has.
+        if let Some(plain) = all.iter().find(|each| is_rival && is_function(each) && !marks::chosen(each.flags)) {
+            let each = std::iter::once(plain).chain(bodies).map(|each| Target::Declaration(each.symbol));
+            return self.joined(each, None, true);
+        }
         if is_rival {
             let usual = bodies.iter().find(|each| !marks::unusual(each.flags)).unwrap_or(&bodies[0]);
             if self.reader.is_trusting {

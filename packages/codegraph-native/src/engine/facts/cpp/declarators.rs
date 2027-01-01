@@ -523,10 +523,6 @@ impl Cpp<'_, '_> {
 
     fn declare_function(&mut self, name: Node, mut flags: Properties, (scope, container): (ScopeId, TypePath)) -> Option<DeclId> {
         let own = if name.kind().starts_with("template_") { name.child_by_field_name("name")? } else { name };
-        if own.kind() == "destructor_name" {
-            self.path(own, None, Usage::Type);
-            return None;
-        }
         // The class around the function, or the one in front of its name.
         let class = self.b.facts.scopes_from(self.b.scope()).find_map(|(_, scope)| match scope.opening {
             Some(Opening::MembersOf(of)) => Some(of),
@@ -549,6 +545,10 @@ impl Cpp<'_, '_> {
         let decl = self.b.declare_at(own, known, DeclKind::Function, flags, scope, container);
         self.b.facts.decls[decl].name = plain;
         self.until(decl);
+        // `~Box` has a name of its own, and the one of the class in it.
+        if own.kind() == "destructor_name" {
+            self.path(own, None, Usage::Type);
+        }
         if let Some(arguments) = name.child_by_field_name("arguments") {
             self.children(arguments);
         }

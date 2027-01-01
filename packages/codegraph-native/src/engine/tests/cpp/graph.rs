@@ -63,6 +63,26 @@ fn a_family_without_announcements_joins_nothing() {
 }
 
 #[test]
+fn a_destructor_and_a_function_with_a_body_per_build_call() {
+    let kit = "void stop();\nclass Box { public: ~Box(); };\nvoid tick();\n";
+    let main = "#include \"kit.h\"
+Box::~Box() { stop(); }
+#ifdef KIT_FAST
+void tick() { stop(); }
+#else
+void tick() { }
+#endif
+void run() { tick(); }
+";
+    let [calls, _] = drawn(&[("kit.h", kit), ("main.cpp", main)]);
+    assert_eq!(calls, [
+        "main.cpp:2:6 ~Box -> kit.h:1:6 stop",
+        "main.cpp:4:6 tick -> kit.h:1:6 stop",
+        "main.cpp:8:6 run -> kit.h:3:6 tick",
+    ]);
+}
+
+#[test]
 fn a_declaration_uses_what_its_types_are_made_of() {
     let kit = "enum { LIMIT = 3 };\nclass Row { };\nclass Far { };\n";
     let main = "#include \"kit.h\"\nclass Box { Row held; int all[LIMIT]; };\nFar far;\nRow make();\nusing Near = Far;\nint own;\n";

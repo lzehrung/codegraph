@@ -49,7 +49,7 @@ pub(crate) fn unproven(generation: &Generation, facts: &FileFacts, decl: &Decl) 
     match () {
         _ if decl.kind == DeclKind::Namespace => None,
         _ if marks::picky(decl.flags) && decl.kind == DeclKind::Variable => Some(DoubtKind::Generated),
-        _ if text.starts_with("operator") => Some(DoubtKind::Fixed),
+        _ if text.starts_with("operator") || text.starts_with('~') => Some(DoubtKind::Fixed),
         // `namespace std { template <> struct hash<Row> {}; }`
         _ if decl.container == of_values(path_of(ROOT_PATH, Name::new("std"))) => Some(DoubtKind::Outside),
         _ if is_local => None,

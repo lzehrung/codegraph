@@ -286,7 +286,7 @@ fn every_name_in_a_text_is_accounted_for() {
                 let leaf = tree.root_node().descendant_for_byte_range(start, end);
                 // A word that means something in other places stands inside of the name that it is here.
                 let is_name = |node: Node| {
-                    matches!(node.kind(), "identifier" | "implicit_parameter" | "computed_property_name")
+                    matches!(node.kind(), "identifier" | "implicit_parameter" | "computed_property_name" | "destructor_name")
                         && node.byte_range() == (start..end)
                 };
                 leaf.is_some_and(|leaf| {

@@ -191,10 +191,10 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         if decl.flags.has(Flags::PRIVATE) && shown.contains(&decl.path) {
             decl.flags.remove(Flags::PRIVATE);
         }
-        // `Row row;` runs a constructor without its name, and `a + b` an operator.
+        // `Row row;` runs a constructor and a destructor without their names, and `a + b` an operator.
         let is_inner = odd.contains(&decl.scope) || matches!(decl.kind, DeclKind::Function | DeclKind::Variable) && decl.flags.has(Flags::LOCAL) && marks::bodiless(decl.flags);
         // Nobody knows where a namespace ends that a macro opens.
-        let is_silent = is_inner || decl.kind == DeclKind::Namespace && marks::unusual(decl.flags) || marks::constructor(decl.flags) || names.text(decl.name).starts_with("operator");
+        let is_silent = is_inner || decl.kind == DeclKind::Namespace && marks::unusual(decl.flags) || marks::constructor(decl.flags) || names.text(decl.name).starts_with("operator") || names.text(decl.name).starts_with('~');
         if is_silent || around.contains(&decl.scope) && decl.flags.has(Flags::LOCAL) {
             decl.flags |= Flags::OPEN_USES;
         }
