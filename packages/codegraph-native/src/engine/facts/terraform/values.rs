@@ -8,7 +8,7 @@ use tree_sitter::Tree;
 
 use super::super::builder::{first_part, parts, Builder};
 use super::super::lower::MAX_BYTES;
-use super::{is_identifier, quoted, Language, Node, Place, Usage, ANY_VARIABLE};
+use super::{is_identifier, Language, Node, Place, Usage, ANY_VARIABLE};
 use crate::engine::facts::JSON_GRAMMAR;
 use crate::engine::text::Span;
 use crate::languages::language_for_id;
@@ -25,18 +25,23 @@ pub(crate) fn lower(source: &str, builder: &mut Builder) {
         _ if path.ends_with(".json") => json_keys(source),
         _ => keys(source, path.ends_with(".hcl")),
     };
+    // Behind an escape can be any letter.
+    let read = read.filter(|keys| keys.iter().all(|key| !source[key.clone()].contains('\\')));
     let Some(mut keys) = read else {
         let name = builder.name(ANY_VARIABLE);
         builder.push_use(name, Span { start: 0, end: 0 }, Place::Key(Builder::unknown()), Usage::Write);
         return;
     };
-    keys.retain(|key| is_identifier(&source[key.clone()]));
     keys.sort_unstable_by_key(|key| key.start);
     for key in keys {
+        let quotes = usize::from(source[key.clone()].starts_with('"'));
+        let key = key.start + quotes..key.end - quotes;
         let text = &source[key.clone()];
-        let name = builder.name_as(&format!("var.{text}"), text);
-        let span = builder.byte_span(&key);
-        builder.push_use(name, span, Place::Key(Builder::unknown()), Usage::Write);
+        if is_identifier(text) {
+            let name = builder.name_as(&format!("var.{text}"), text);
+            let span = builder.byte_span(&key);
+            builder.push_use(name, span, Place::Key(Builder::unknown()), Usage::Write);
+        }
     }
 }
 
@@ -46,39 +51,29 @@ fn parsed(source: &str, grammar: &str) -> Option<Tree> {
     (!tree.root_node().has_error()).then_some(tree)
 }
 
-/// The attributes at the top of the text. Terragrunt gives a module what stands in its `inputs`.
+/// The attributes at the top of the text, each with its quotes if it has some. Terragrunt gives a module what stands in its
+/// `inputs`.
 fn keys(source: &str, is_terragrunt: bool) -> Option<Vec<Range<usize>>> {
     let tree = parsed(source, Language::Terraform.id())?;
-    let (mut found, mut open) = (Vec::new(), vec![tree.root_node()]);
-    while let Some(node) = open.pop() {
-        match (node.kind(), first_part(node)) {
-            ("config_file" | "body", _) => open.extend(parts(node)),
-            ("attribute", Some(key)) if !is_terragrunt => found.push(key.byte_range()),
-            ("attribute", Some(key)) if source[key.byte_range()] == *"inputs" => found.extend(inputs(node, source)),
-            _ => {}
-        }
+    let body = first_part(tree.root_node()).filter(|body| body.kind() == "body");
+    let attributes = body.into_iter().flat_map(parts).filter(|part| part.kind() == "attribute");
+    let named = attributes.filter_map(|attribute| Some((attribute, first_part(attribute)?.byte_range())));
+    if !is_terragrunt {
+        return Some(named.map(|(_, name)| name).collect());
     }
-    Some(found)
+    let inputs = named.filter(|(_, name)| source[name.clone()] == *"inputs");
+    inputs.map(|(attribute, _)| parts(attribute).nth(1).and_then(object_keys)).collect::<Option<Vec<_>>>().map(|all| all.concat())
 }
 
-/// The keys of `inputs = { region = "eu" }` and `inputs = merge(local.common, { region = "eu" })`, without those of objects
-/// inside of these.
-fn inputs(attribute: Node, source: &str) -> Vec<Range<usize>> {
-    let (mut found, mut open) = (Vec::new(), vec![attribute]);
-    while let Some(node) = open.pop() {
-        if node.kind() != "object" {
-            open.extend(parts(node));
-            continue;
-        }
-        let elements = parts(node).filter(|element| element.kind() == "object_elem");
-        let keys = elements.filter_map(first_part).filter_map(first_part).filter_map(|key| match key.kind() {
-            "variable_expr" => first_part(key).map(|word| word.byte_range()),
-            "literal_value" => first_part(key).and_then(|text| quoted(text, source)),
-            _ => None,
-        });
-        found.extend(keys);
-    }
-    found
+/// The keys of `{ region = "eu", "zone" = 1 }`. Nothing if not every key is written down there, as in `merge(local.all, {})`
+/// and `{ (var.key) = 1 }`.
+fn object_keys<'t>(value: Node<'t>) -> Option<Vec<Range<usize>>> {
+    let only = |node: Node<'t>| first_part(node).filter(|_| parts(node).count() == 1).map(|node| (node.kind(), node.byte_range()));
+    let inside = |node: &Node<'t>| matches!(node.kind(), "expression" | "collection_value").then(|| first_part(*node)).flatten();
+    let object = std::iter::successors(Some(value), inside).find(|node| node.kind() == "object")?;
+    let elements = parts(object).filter(|part| part.kind() == "object_elem");
+    let keys = elements.map(|element| first_part(element).and_then(only));
+    keys.map(|key| key.filter(|(kind, _)| matches!(*kind, "variable_expr" | "literal_value")).map(|(_, range)| range)).collect()
 }
 
 fn json_keys(source: &str) -> Option<Vec<Range<usize>>> {
@@ -88,6 +83,6 @@ fn json_keys(source: &str) -> Option<Vec<Range<usize>>> {
     let object = first_part(tree.root_node()).and_then(first_part).and_then(first_part);
     let pairs = object.filter(|object| object.kind() == "object").into_iter().flat_map(parts);
     let keys = pairs.filter_map(|pair| pair.child_by_field_name("key")).filter(|key| key.kind() == "string");
-    // The bracket in front moves everything by one, and the quotes are no part of the name.
-    Some(keys.map(|key| key.start_byte()..key.end_byte() - 2).collect())
+    // The bracket in front moves everything by one.
+    Some(keys.map(|key| key.start_byte() - 1..key.end_byte() - 1).collect())
 }

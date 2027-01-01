@@ -453,7 +453,8 @@ fn a_file_with_values_names_variables_by_its_keys() {
         ("a.tfvars.json", "[{ \"size\": 1 }]", vec![]),
         ("terragrunt.hcl", "size = 1\n", vec![]),
         ("terragrunt.hcl", "inputs = { size = { size = 1 } }\n", vec!["1:12 size = one of main.tf:1:11 size"]),
-        ("terragrunt.hcl", "inputs = merge(local.all, { \"size\" = 1 })\n", vec!["1:30 size = one of main.tf:1:11 size"]),
+        ("terragrunt.hcl", "inputs = { \"size\" = 1, \"a.b\" = 2, 3 = 4 }\n", vec!["1:13 size = one of main.tf:1:11 size"]),
+        ("terragrunt.hcl", "inputs = {}\nlocals {\n  inputs = { size = 1 }\n}\n", vec![]),
         // Terragrunt says in its own way which module it means.
         ("live/terragrunt.hcl", "inputs = {\n  size = 1\n}\n", vec!["2:3 size = Unresolved(UnknownReceiver)"]),
     ];
@@ -488,6 +489,18 @@ fn a_file_with_values_opens_the_list_of_what_it_sets() {
         ("a.tfvars.json", Some("{ \"sizes\": "), 1, 1),
         ("a.tfvars.json", Some("{ \"sizes\": 1 }"), 0, 0),
         ("live/terragrunt.hcl", Some("inputs = {"), 1, 1),
+        // Not every key is written down there.
+        ("live/terragrunt.hcl", Some("locals {\n  all = { size = 1 }\n}\ninputs = merge(local.all, { far = 1 })\n"), 1, 1),
+        ("live/terragrunt.hcl", Some("inputs = local.all\n"), 1, 1),
+        ("live/terragrunt.hcl", Some("inputs = { (local.key) = 1 }\n"), 1, 1),
+        ("live/terragrunt.hcl", Some("inputs = { \"${local.key}\" = 1 }\n"), 1, 1),
+        ("live/terragrunt.hcl", Some("inputs = { for key, value in local.all : key => value }\n"), 1, 1),
+        ("live/terragrunt.hcl", Some("inputs = { far = merge(local.all, {}) }\n"), 0, 0),
+        // Behind an escape can be any letter.
+        ("live/terragrunt.hcl", Some("inputs = { \"\\u0073ize\" = 1 }\n"), 1, 1),
+        ("live/terragrunt.hcl", Some("inputs = { far = \"\\u0073ize\" }\n"), 0, 0),
+        ("a.tfvars.json", Some("{ \"\\u0073ize\": 1 }"), 1, 1),
+        ("a.tfvars.json", Some("{ \"far\": \"\\u0073ize\", \"all\": { \"\\u0073ize\": 1 } }"), 0, 0),
     ];
     for (path, text, size, zone) in edits {
         let now = project.edit(path, text);
