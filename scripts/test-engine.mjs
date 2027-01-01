@@ -39,7 +39,7 @@ const WITHOUT_ENGINE = [
   "release-script.test.ts",
 ];
 
-// That engine still has older rules for C#, Java, Kotlin, Ruby and Rust. They change no more, so these suites are enough:
+// That engine still has older rules for C#, Java, Kotlin, Ruby, Rust, Terraform and Zig. They change no more, so these suites are enough:
 // definitions, references, renames, calls, imports, and updates of a cache and a session.
 const GUARD = [
   "call-form-matrix.csharp",
@@ -47,6 +47,7 @@ const GUARD = [
   "call-form-matrix.kotlin",
   "call-form-matrix.ruby",
   "call-form-matrix.rust",
+  "call-form-matrix.zig",
   "complete-by-proof",
   "cross-consumer-agreement",
   "csharp-binder-scopes",
@@ -73,6 +74,8 @@ const GUARD = [
   "languages/kotlin",
   "languages/ruby",
   "languages/rust",
+  "languages/terraform",
+  "languages/zig",
   "loop-catch-shadow",
   "module-alias-shadowing",
   "monorepo-navigation",
@@ -98,8 +101,10 @@ const GUARD = [
   "rust-pattern-bindings",
   "rust-super-import-cache",
   "shared-wrong-claims",
+  "terraform-rename-safety",
   "type-hierarchy-language-parity",
   "written-receivers",
+  "zig-parameters",
 ];
 
 const [engine, ...options] = process.argv.slice(2);
@@ -124,12 +129,14 @@ try {
     "route.py": "def script(): return 1\n",
     "route.rb": "def route = 1\n",
     "route.rs": "pub fn route() -> i32 { 1 }\n",
+    "route.tf": 'variable "route" {}\n',
+    "route.zig": "pub fn route() i32 { return 1; }\n",
   };
   for (const [name, text] of Object.entries(sources)) fs.writeFileSync(path.join(probe, name), text);
   const files = Object.keys(sources).map((name) => path.join(probe, name));
   const index = await api.buildProjectIndexFromFiles(probe, files, { cache: "off", threads: 1, logLevel: "silent" });
   api.checkEngine(index, files, "test-engine positive control");
-  for (const family of ["js", "go", "python", "csharp", "jvm", "ruby", "rust"]) {
+  for (const family of ["js", "go", "python", "csharp", "jvm", "ruby", "rust", "terraform", "zig"]) {
     if (index.buildReport.engine.families[family].fallback) {
       throw new Error(`ENGINE_ROUTE test-engine positive control fell back for ${family}`);
     }

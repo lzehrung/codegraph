@@ -340,4 +340,32 @@ export const RUST_ENGINE_MARKERS: Readonly<Record<string, readonly string[]>> = 
       "ruby/lexical-constants/use.rb:54 @goto label: expected tests/edge-corpus/ruby/lexical-constants/use.rb:50, observed not_found",
       "ruby/lexical-constants/use.rb:54 @ref label: expected a reference, observed none",
     ],
+  "Zig follows nested structs within a file and through an import, including private methods used in their own file.": [
+    "zig/containers/api.zig:30 @ref answer @known-gap nested_method_reference: expected observed=none, got answer",
+    "zig/containers/api.zig:30 @ref answer @known-gap nested_method_reference: gap disappeared",
+    "zig/containers/api.zig:34 @ref secret @known-gap nested_private_method_reference: expected observed=none, got secret",
+    "zig/containers/api.zig:34 @ref secret @known-gap nested_private_method_reference: gap disappeared",
+    "zig/containers/consumer.zig:7 @ref answer @known-gap nested_imported_method_reference: expected observed=none, got answer",
+    "zig/containers/consumer.zig:7 @ref answer @known-gap nested_imported_method_reference: gap disappeared",
+    "zig/containers/consumer.zig:8 @goto answer @known-gap nested_imported_method_goto: gap disappeared",
+  ],
+  "Written Zig types identify the field or method even through a pointer or a field of another struct.": [
+    "zig/containers/api.zig:6 @ref value @known-gap struct_field_reference: expected observed=none, got value",
+    "zig/containers/api.zig:6 @ref value @known-gap struct_field_reference: gap disappeared",
+    "zig/cross-file-receivers/main.zig:12 @goto owner_count @known-gap missing_cross_field_read: gap disappeared",
+    "zig/cross-file-receivers/main.zig:5 @goto owner_save @known-gap missing_cross_this_field: gap disappeared",
+    "zig/parameters/api.zig:3 @coverage method: expected partial, observed complete",
+    "zig/parameters/main.zig:31 @rename method: expected unsafe, observed safe",
+  ],
+  "A named parameter in a Zig function type has its own declaration.": [
+    "zig/parameters/main.zig:28 @goto not_found=signatureName: expected not_found, observed site",
+  ],
+  "A quoted Zig identifier still reads the unquoted parameter. Both spellings are in the rename.": [
+    "zig/parameters/main.zig:46 @coverage unquoted: expected partial, observed complete",
+    "zig/parameters/main.zig:46 @rename unquoted: expected unsafe, observed safe",
+  ],
+  "The missing operand after + leaves the Zig parameter and its only read intact.": [
+    "zig/parameter-recovery/main.zig:3 @coverage recoveryInput: expected partial, observed complete",
+    "zig/parameter-recovery/main.zig:3 @rename recoveryInput: expected unsafe, observed safe",
+  ],
 };

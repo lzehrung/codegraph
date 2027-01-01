@@ -67,6 +67,11 @@ export function cellsOf(cells: readonly MatrixCell[], isRust: boolean): readonly
 }
 
 export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
+  "zig/unread-text": {
+    frequency: "rare",
+    reason: "A field read by name through @field is not an editable selector, so the list stays partial.",
+    failures: ["cautious: references fn: says partial"],
+  },
   "ts/override-rename": {
     frequency: "usual",
     reason:
@@ -348,7 +353,7 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
 
 /** The gaps of the engines that answer: those of the TypeScript engine, except where the Rust engine owns the language. */
 export function scenarioGaps(isRust: boolean): Readonly<Record<string, ScenarioGap>> {
-  const owned = isRust ? /^(?:go|java|js|kotlin|python|ruby|rust|ts|tsx)\//u : /^(?:go|js|python|ts|tsx)\//u;
+  const owned = isRust ? /^(?:go|java|js|kotlin|python|ruby|rust|ts|tsx|zig)\//u : /^(?:go|js|python|ts|tsx)\//u;
   const own = Object.entries(RUST_ENGINE_GAPS).filter(([id]) => owned.test(id));
   const others = Object.entries(SCENARIO_GAPS).filter(([id]) => !owned.test(id));
   return Object.fromEntries([...others, ...own]);

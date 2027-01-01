@@ -641,6 +641,7 @@ export type ReferenceCoverageReason =
   | "name_equivalence_unavailable"
   | "unindexed_trait"
   | "unaccounted_occurrence"
+  | "untracked_selector_uses"
   | "parse_error"
   | "truncated";
 

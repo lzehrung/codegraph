@@ -2280,6 +2280,245 @@ export const ENGINE_DIFFERENCES = table({
     typescript: { gotos: ["not_found"], kinds: ["not_found"], references: [], safe: [], calls: [] },
     rust: { gotos: ["area.rb:1:10"], kinds: ["variable"], references: [], safe: [], calls: [] },
   },
+  "unquoted Terraform labels": {
+    why: "An identifier can stand for a block label without quotes.",
+    files: {
+      "main.tf":
+        'resource terraform_data main {}\nvariable size {}\noutput "both" { value = [terraform_data.main.id, var.size] }\n',
+    },
+    uses: [
+      { file: "main.tf", line: 3, token: "main" },
+      { file: "main.tf", line: 3, token: "size" },
+    ],
+    declarations: [
+      { file: "main.tf", line: 1, token: "main" },
+      { file: "main.tf", line: 2, token: "size" },
+    ],
+    typescript: {
+      gotos: ["not_found", "not_found"],
+      kinds: ["not_found", "not_found"],
+      references: ["not_found", "not_found"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["main.tf:1:25", "main.tf:2:10"],
+      kinds: ["resource", "variable"],
+      references: ["complete main.tf:1:25 main.tf:3:41", "complete main.tf:2:10 main.tf:3:54"],
+      safe: [false, true],
+      calls: [],
+    },
+  },
+  "a variable of a Terraform loop": {
+    why: "A variable of `for` or `dynamic` has one place that declares it, and its uses stand in the block behind it.",
+    files: {
+      "main.tf":
+        'locals {\n  ids = [for zone in ["a"] : zone]\n}\n\nresource "box" "main" {\n  dynamic "part" {\n    for_each = [1]\n    content {\n      size = part.value\n    }\n  }\n}\n',
+    },
+    uses: [
+      { file: "main.tf", line: 2, token: "zone" },
+      { file: "main.tf", line: 9, token: "part" },
+    ],
+    declarations: [],
+    typescript: {
+      gotos: ["not_found", "not_found"],
+      kinds: ["not_found", "not_found"],
+      references: [],
+      safe: [],
+      calls: [],
+    },
+    rust: {
+      gotos: ["main.tf:2:14", "main.tf:6:12"],
+      kinds: ["variable", "variable"],
+      references: [],
+      safe: [],
+      calls: [],
+    },
+  },
+  "a Terraform data source in a check": {
+    why: "Only the check sees it, and there it comes before one of the module. No other one of the module can have its name.",
+    files: {
+      "main.tf":
+        'data "http" "health" {}\n\ncheck "up" {\n  data "http" "status" {}\n  assert {\n    condition = data.http.status.status_code == data.http.health.status_code\n  }\n}\n',
+    },
+    uses: [
+      { file: "main.tf", line: 6, token: "status" },
+      { file: "main.tf", line: 6, token: "health" },
+    ],
+    declarations: [{ file: "main.tf", line: 1, token: "health" }],
+    typescript: {
+      gotos: ["not_found", "main.tf:1:14"],
+      kinds: ["not_found", "data"],
+      references: ["complete main.tf:1:14 main.tf:6:59"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["main.tf:4:16", "main.tf:1:14"],
+      kinds: ["data", "data"],
+      references: ["complete main.tf:1:14 main.tf:6:59"],
+      safe: [true],
+      calls: [],
+    },
+  },
+  "a Terraform address that leads through a module": {
+    why: "`module.net.box.main` in `import`, `moved` and `removed` names a resource of the module `net`.",
+    files: {
+      "main.tf": 'module "net" {\n  source = "./net"\n}\n\nimport {\n  to = module.net.box.main\n  id = "a"\n}\n',
+      "net/main.tf": 'resource "box" "main" {}\n\noutput "box" {\n  value = 1\n}\n',
+    },
+    uses: [
+      { file: "main.tf", line: 6, token: "main" },
+      { file: "main.tf", line: 6, token: "box" },
+    ],
+    declarations: [
+      { file: "net/main.tf", line: 1, token: "main" },
+      { file: "net/main.tf", line: 3, token: "box" },
+    ],
+    typescript: {
+      gotos: ["not_found", "not_found"],
+      kinds: ["not_found", "not_found"],
+      references: ["partial net/main.tf:1:17", "complete net/main.tf:3:9"],
+      safe: [false, true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["net/main.tf:1:17", "not_found"],
+      kinds: ["resource", "not_found"],
+      references: ["complete main.tf:6:23 net/main.tf:1:17", "complete net/main.tf:3:9"],
+      safe: [false, true],
+      calls: [],
+    },
+  },
+  "a key of a Terraform module call": {
+    why: "With `for_each`, the first name behind the call is a key, and the second one is an output. So nothing is open about the output that has the name of the key.",
+    files: {
+      "main.tf":
+        'module "net" {\n  source   = "./net"\n  for_each = toset(["first"])\n}\n\noutput "all" {\n  value = module.net.first.id\n}\n',
+      "net/main.tf": 'output "first" {\n  value = 1\n}\n\noutput "id" {\n  value = 2\n}\n',
+    },
+    uses: [
+      { file: "main.tf", line: 7, token: "first" },
+      { file: "main.tf", line: 7, token: "id" },
+    ],
+    declarations: [
+      { file: "net/main.tf", line: 1, token: "first" },
+      { file: "net/main.tf", line: 5, token: "id" },
+    ],
+    typescript: {
+      gotos: ["not_found", "not_found"],
+      kinds: ["not_found", "not_found"],
+      references: ["partial net/main.tf:1:9", "partial net/main.tf:5:9"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["not_found", "net/main.tf:5:9"],
+      kinds: ["not_found", "output"],
+      references: ["complete net/main.tf:1:9", "complete main.tf:7:28 net/main.tf:5:9"],
+      safe: [true, true],
+      calls: [],
+    },
+  },
+  "a path behind an output of Terraform": {
+    why: "The index leads to an output, and what stands behind that is no output any more.",
+    files: {
+      "main.tf": 'module "net" {\n  source = "./net"\n}\n\noutput "all" {\n  value = module.net["settings"].id\n}\n',
+      "net/main.tf": 'output "settings" {\n  value = 1\n}\n\noutput "id" {\n  value = 2\n}\n',
+    },
+    uses: [
+      { file: "main.tf", line: 6, token: "settings" },
+      { file: "main.tf", line: 6, token: "id" },
+    ],
+    declarations: [
+      { file: "net/main.tf", line: 1, token: "settings" },
+      { file: "net/main.tf", line: 5, token: "id" },
+    ],
+    typescript: {
+      gotos: ["not_found", "not_found"],
+      kinds: ["not_found", "not_found"],
+      references: ["partial net/main.tf:1:9", "partial net/main.tf:5:9"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["net/main.tf:1:9", "not_found"],
+      kinds: ["output", "not_found"],
+      references: ["complete main.tf:6:23 net/main.tf:1:9", "complete net/main.tf:5:9"],
+      safe: [true, true],
+      calls: [],
+    },
+  },
+  "a word in a value of a Terraform variable": {
+    why: "Only the keys of a file with values name a variable.",
+    files: { "main.tf": 'variable "region" {}\n', "terraform.tfvars": 'place = "region"\n' },
+    uses: [],
+    declarations: [{ file: "main.tf", line: 1, token: "region" }],
+    typescript: { gotos: [], kinds: [], references: ["partial main.tf:1:11"], safe: [false], calls: [] },
+    rust: { gotos: [], kinds: [], references: ["complete main.tf:1:11"], safe: [true], calls: [] },
+  },
+  "a Terraform variable file with a mistake": {
+    why: "Nobody knows which variables it sets, so it can set each of them.",
+    files: { "main.tf": 'variable "region" {}\n', "terraform.tfvars": 'place = "eu\n' },
+    uses: [],
+    declarations: [{ file: "main.tf", line: 1, token: "region" }],
+    typescript: { gotos: [], kinds: [], references: ["complete main.tf:1:11"], safe: [true], calls: [] },
+    rust: { gotos: [], kinds: [], references: ["partial main.tf:1:11"], safe: [false], calls: [] },
+  },
+  "a Terraform path that only looks like a resource": {
+    why: "`provider` names an alias of a provider, and `ignore_changes` attributes of the resource around it.",
+    files: {
+      "main.tf":
+        'resource "box" "west" {}\n\nresource "thing" "main" {\n  provider = box.west\n  lifecycle {\n    ignore_changes = [box.west]\n  }\n}\n',
+    },
+    uses: [
+      { file: "main.tf", line: 4, token: "west" },
+      { file: "main.tf", line: 6, token: "west" },
+    ],
+    declarations: [{ file: "main.tf", line: 1, token: "west" }],
+    typescript: {
+      gotos: ["main.tf:1:17", "main.tf:1:17"],
+      kinds: ["resource", "resource"],
+      references: ["complete main.tf:1:17 main.tf:4:18 main.tf:6:27"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["not_found", "not_found"],
+      kinds: ["not_found", "not_found"],
+      references: ["complete main.tf:1:17"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "an override file of Terraform": {
+    why: "What `override.tf` says about a call replaces what the other file says, so the output is one of the other module.",
+    files: {
+      "main.tf": 'module "net" {\n  source = "./child"\n}\n\noutput "all" {\n  value = module.net.id\n}\n',
+      "override.tf": 'module "net" {\n  source = "./other"\n}\n',
+      "child/main.tf": 'output "id" {\n  value = 1\n}\n',
+      "other/main.tf": 'output "id" {\n  value = 2\n}\n',
+    },
+    uses: [{ file: "main.tf", line: 6, token: "id" }],
+    declarations: [
+      { file: "child/main.tf", line: 1, token: "id" },
+      { file: "other/main.tf", line: 1, token: "id" },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial child/main.tf:1:9", "partial other/main.tf:1:9"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["other/main.tf:1:9"],
+      kinds: ["output"],
+      references: ["complete child/main.tf:1:9", "complete main.tf:6:22 other/main.tf:1:9"],
+      safe: [true, true],
+      calls: [],
+    },
+  },
 });
 
 export type EngineDifference = keyof typeof ENGINE_DIFFERENCES;

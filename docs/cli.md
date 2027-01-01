@@ -230,7 +230,7 @@ Native:
 
 `Available: yes` means the native parser loaded, and the list names the languages it can parse. Full output also shows the version, cache and file locations, and the update status.
 
-In a project, the `Engine:` lines name the language families that the Rust engine reads (`go`, `python`, `csharp`, `rust`, and `js` for JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components) and those of the TypeScript engine, with the reason: `not in the Rust engine` is normal for every other language. See [Native runtime](#native-runtime) for the way back.
+In a project, the `Engine:` lines name the language families that the Rust engine reads (`go`, `python`, `csharp`, `jvm` (Java and Kotlin), `rust`, `zig`, and `js` for JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components) and those of the TypeScript engine, with the reason: `not in the Rust engine` is normal for every other language. See [Native runtime](#native-runtime) for the way back.
 
 Key JSON fields:
 
@@ -975,6 +975,7 @@ Unsafe sites: 1
 
 `Safe: yes` means every edit comes from a proven reference. `createOrder` is `partial` in `refs` (see [Read a partial answer](./mcp.md#read-a-partial-answer)), so its preview is `Safe: no`. Check `Unsafe sites` by hand. `(not checked: ...)` names up to three files that reference coverage skipped; `--json` lists them all in `unsafeSites[].uncheckedFiles`.
 An `unaccounted_occurrence` unsafe site points at the token that needs checking, not at the definition. For a renamed member it can be a string that equals its name (`getattr(x, "save")`), which a rename does not edit.
+An SCSS class or ID preview explains why its edits are unsafe and where to look for unchecked uses, even when the project only contains stylesheets.
 
 | Option                  | Purpose                                                                                 | Default   |
 | ----------------------- | --------------------------------------------------------------------------------------- | --------- |
@@ -1331,7 +1332,7 @@ Commands that scan a project read `codegraph.config.json` from `--root` when pre
 
 The CLI requires `@lzehrung/codegraph-native` for source parsing; there is no reduced mode. The `--native` flag is removed. If the addon cannot load, the command fails.
 
-The addon also holds the Rust engine, which reads Go, Python, C#, Java, Kotlin, Ruby, Rust, JavaScript, and TypeScript ([Engines](./language-parity.md#engines)). For C#, Java, Kotlin, Ruby, and Rust you can still compare an answer with the older rules, or go back to them, with `CODEGRAPH_ENGINE=typescript`. The setting changes nothing for the other languages, and Codegraph says so once. Unset and `rust` mean the default, and any other value is an error. Stop a running [shared server](#mcp) after you change it.
+The addon also holds the Rust engine, which reads Go, Python, C#, Java, Kotlin, Ruby, Rust, Terraform, Zig, JavaScript, and TypeScript ([Engines](./language-parity.md#engines)). For C#, Java, Kotlin, Ruby, Rust, Terraform, and Zig you can still compare an answer with the older rules, or go back to them, with `CODEGRAPH_ENGINE=typescript`. The setting changes nothing for the other languages, and Codegraph says so once. Unset and `rust` mean the default, and any other value is an error. Stop a running [shared server](#mcp) after you change it.
 
 Oversized source files appear as `sourceTooLarge` in backend reports (`backend.native.byLanguage`), and failed native queries appear as `queryFailure` with no regex fallback. Graph-only document and stylesheet formats keep their supported extractors.
 

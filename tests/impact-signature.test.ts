@@ -811,6 +811,48 @@ describe("impact call-form binding (#378 consumer behavior)", () => {
   });
 });
 
+describe("impact of changing a Zig method", () => {
+  it("counts the receiver only for a call through the type", async () => {
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "dg-impact-zig-"));
+    try {
+      const signature = "    pub fn add(self: *Store, a: i32, b: i32) void {}";
+      await fsp.writeFile(path.join(root, "store.zig"), ["pub const Store = struct {", signature, "};"].join("\n"));
+      await fsp.writeFile(
+        path.join(root, "user.zig"),
+        [
+          'const Store = @import("store.zig").Store;',
+          "fn run(s: *Store) void {",
+          "    s.add(1, 2);",
+          "    Store.add(s, 1, 2);",
+          "    s.add(1);",
+          "    Store.add(s, 1);",
+          "}",
+        ].join("\n"),
+      );
+      const index = await buildProjectIndex(root, { cache: "memory" });
+      const diffText = `diff --git a/store.zig b/store.zig
+--- a/store.zig
++++ b/store.zig
+@@ -2,1 +2,1 @@
+-    pub fn add(self: *Store, a: i32) void {}
++${signature}
+`;
+      const report = await analyzeImpactFromDiff(root, index, { provider: "raw", diffText, includeTests: true });
+      if ("files" in report) throw new Error("Expected non-compact impact report");
+      const hints = report.changedSymbols.find((s) => s.name === "add")?.callCompatibility ?? [];
+      const calls = hints.map((h) => [h.callsiteRange.start.line, h.expected.minArgs, h.status]).sort();
+      expect(calls).toEqual([
+        [3, 2, "compatible"],
+        [4, 3, "compatible"],
+        [5, 2, "likely_mismatch"],
+        [6, 3, "likely_mismatch"],
+      ]);
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  });
+});
+
 describe("impact call-form binding for alias-qualified C# extension calls", () => {
   it.each([
     ["Alias.Ext.target(s, 2)", "compatible"],

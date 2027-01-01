@@ -28,6 +28,7 @@ import { kotlinArgumentLabel, kotlinBindingVisibleAt } from "../languages/kotlin
 import { fieldIncludesNode } from "../util/ast.js";
 import {
   isSwiftCallArgumentLabel,
+  isSwiftDeclarationLabel,
   isSwiftDottedSelector,
   isSwiftPatternLabel,
   isSwiftQualifiedExtensionSuffix,
@@ -1008,7 +1009,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     childSkipNameTypes: new Set(["identifier", "type_identifier"]),
     wholeScopeKinds: WHOLE_FILE_SCOPE,
     wholeScopeDeclarationTypes: new Set(["function_declaration", "class_declaration"]),
-    nonLexicalUse: isSwiftCallArgumentLabel,
+    nonLexicalUse: (node) => isSwiftCallArgumentLabel(node) || isSwiftDeclarationLabel(node),
     memberSelectorParentTypes: new Set(["navigation_suffix"]),
     memberSelectorFields: { tuple_expression: "name", tuple_type_item: "name" },
     memberSelectorAt: (node) => {

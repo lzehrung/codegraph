@@ -22,9 +22,9 @@ import * as navigationModule from "../src/indexer/navigation.js";
 import { buildProjectIndexFromFiles } from "../src/indexer/build-index.js";
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
 import { expectRenameDoubt } from "./helpers/coverage-witness.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine, isInRust } from "./helpers/engine.js";
 import { isSymlinkUnavailable, mkTmpDir } from "./helpers/filesystem.js";
-import { fileIdentityKey } from "../src/util/paths.js";
+import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { setAfterConfinedPathVerifiedForTests } from "../src/util/confined-file.js";
 import { jvmIncompleteWildcardSources } from "./helpers/jvm-incomplete-wildcard-fixture.js";
 import {
@@ -45,7 +45,16 @@ import {
   JAVA_SELECTOR_SCOPE_SOURCES,
 } from "./helpers/header-parameter-fixture.js";
 import { placeOf, withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
-import { coldSnapshot, moveFile, REOPENED, snapshotOf, warmBuildsWith, WARM_BUILDS } from "./helpers/warm-builds.js";
+import {
+  coldSnapshot,
+  moveFile,
+  probeAnswers,
+  REOPENED,
+  requestAt,
+  snapshotOf,
+  warmBuildsWith,
+  WARM_BUILDS,
+} from "./helpers/warm-builds.js";
 import { PYTHON_DOTTED_IMPORT_FILES } from "./helpers/python-dotted-import-fixture.js";
 import {
   parameterPropertyRedeclarationFixture,
@@ -518,6 +527,220 @@ it("does not warn on an aliased Python re-export when a different definition own
       ["pkg/__init__.py", 1],
       ["pkg/base.py", 1],
     ]);
+  });
+});
+
+describe("indexed PHP and Swift method rename safety", () => {
+  it.each<{ language: string; files: Record<string, string>; base: string; child: string }>([
+    {
+      language: "Swift",
+      files: {
+        "base.swift": "class Base { func zap() {} }\n",
+        "child.swift": "class Child: Base { override func zap() { super.zap() } }\n",
+      },
+      base: "base.swift",
+      child: "child.swift",
+    },
+    {
+      language: "PHP classes",
+      files: {
+        "base.php": "<?php class Base { public function zap() {} }\n",
+        "child.php": "<?php class Child extends Base { public function zap($optional = null) {} }\n",
+      },
+      base: "base.php",
+      child: "child.php",
+    },
+  ])("does not rename either side of a $language override alone", async ({ files, base, child }) => {
+    await withBatch3Fixture("cg-rename-override-family-", files, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      for (const [file, reason] of [
+        [base, "project overrides"],
+        [child, "project base member"],
+      ] as const) {
+        const preview = await previewMember(snapshot, file, "zap");
+        expect(preview.safe).toBe(false);
+        expect(preview.unsafeSites.map((site) => site.provenance.reason)).toContainEqual(
+          expect.stringContaining(reason),
+        );
+      }
+    });
+  });
+
+  it("keeps a same-file Swift fileprivate override linked, including from the base", async () => {
+    const source =
+      "class Base { fileprivate func zap() {} }\nclass Child: Base { override fileprivate func zap() {} }\n";
+    await withBatch3Fixture("cg-rename-swift-fileprivate-override-", { "main.swift": source }, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const members = (await workspaceSymbolsInSnapshot(snapshot, { query: "zap" })).symbols.filter(
+        ({ name }) => name === "zap",
+      );
+      expect(members).toHaveLength(2);
+      for (const member of members) {
+        const preview = await previewRenameInSnapshot(snapshot, { root, handle: member.handle, newName: "swoop" });
+        expect(preview.safe).toBe(false);
+        expect(preview.unsafeSites.map((site) => site.provenance.reason)).toContainEqual(
+          expect.stringContaining("project"),
+        );
+      }
+    });
+  });
+
+  it("preserves a PHP interface rename that already edits the whole family", async () => {
+    const files = {
+      "contract.php": "<?php interface Contract { public function zap(); }\n",
+      "implementation.php": "<?php class Task implements Contract { public function zap() {} }\n",
+      "call.php": "<?php function callTask(Contract $task) { $task->zap(); }\n",
+    };
+    await withBatch3Fixture("cg-rename-php-interface-family-", files, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const contract = await previewMember(snapshot, "contract.php", "zap");
+      expectProvenRename(contract);
+      expect(contract.edits.map((edit) => edit.file).sort()).toEqual([
+        "call.php",
+        "contract.php",
+        "implementation.php",
+      ]);
+      const implementation = await previewMember(snapshot, "implementation.php", "zap");
+      expect(implementation.safe).toBe(false);
+      expect(implementation.unsafeSites.map((site) => site.provenance.reason)).toContainEqual(
+        expect.stringContaining("project base member"),
+      );
+    });
+  });
+
+  it("refuses to rename a class method away from the trait method it shadows", async () => {
+    const files = {
+      "trait.php": "<?php trait Defaults { public function zap() {} }\n",
+      "class.php": "<?php class Task { use Defaults; public function zap() {} }\n",
+    };
+    await withBatch3Fixture("cg-rename-php-trait-family-", files, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const preview = await previewMember(snapshot, "class.php", "zap");
+      expect(preview.safe).toBe(false);
+      expect(preview.unsafeSites.map((site) => site.provenance.reason)).toContainEqual(
+        expect.stringContaining("project base member"),
+      );
+      const trait = await previewMember(snapshot, "trait.php", "zap");
+      expectProvenRename(trait);
+      expect(trait.edits.map((edit) => edit.file).sort()).toEqual(["class.php", "trait.php"]);
+    });
+  });
+
+  it.each<{ label: string; files: Record<string, string>; check: string[] }>([
+    {
+      label: "PHP private members and siblings",
+      files: {
+        "base.php": "<?php class Base { private function zap() {} }\n",
+        "left.php": "<?php class Left extends Base { public function zap() {} }\n",
+        "right.php": "<?php class Right extends Base { public function zap() {} }\n",
+      },
+      check: ["base.php", "left.php", "right.php"],
+    },
+    {
+      label: "Swift static and instance members",
+      files: {
+        "base.swift": "class Base { static func zap() {} }\n",
+        "child.swift": "class Child: Base { func zap() {} }\n",
+      },
+      check: ["base.swift", "child.swift"],
+    },
+  ])("does not link $label", async ({ files, check }) => {
+    await withBatch3Fixture("cg-rename-independent-members-", files, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      for (const file of check) {
+        const preview = await previewMember(snapshot, file, "zap");
+        expectProvenRename(preview);
+        expect(preview.edits.map((edit) => edit.file)).toEqual([file]);
+      }
+    });
+  });
+});
+
+describe("PHP runtime names in string literals", () => {
+  it.each([
+    ["function callback", "zap", "function zap($n) { return $n; }", "print_r(array_map('ZAP', [1]));"],
+    ["registered hook", "my_init", "function my_init() {}", "add_action('init', 'my_init');"],
+    ["global class", "User", "class User {}", "$class = 'User'; new $class();"],
+    [
+      "static callback",
+      "zap",
+      "class Callback { public static function zap() {} }",
+      'call_user_func("Callback::zap");',
+    ],
+    [
+      "callable array",
+      "zap",
+      "class Callback { public static function zap() {} }",
+      "call_user_func([Callback::class, 'zap']);",
+    ],
+    [
+      "qualified class",
+      "Service",
+      "namespace App; class Service {}",
+      String.raw`$class = 'app\service'; new $class();`,
+    ],
+    ["rooted function", "zap", "namespace App { function zap() {} }", String.raw`call_user_func('\\APP\\ZAP');`],
+  ])("does not claim complete references or a safe rename for a %s", async (_label, target, declaration, call) => {
+    const files = { "decl.php": `<?php\n${declaration}\n`, "call.php": `<?php\n${call}\n` };
+    await withBatch3Fixture("cg-rename-php-literal-", files, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const location = placeOf(files, { file: "decl.php", line: 2, token: target });
+      const references = await navigationModule.findReferences(snapshot.index, {
+        file: path.join(root, "decl.php"),
+        ...location,
+      });
+      expect(references).toMatchObject({
+        status: "ok",
+        referenceCoverage: {
+          state: "partial",
+          reasons: ["unaccounted_occurrence"],
+          unaccountedOccurrence: { file: normalizePath(path.join(root, "call.php")), range: { start: { line: 2 } } },
+        },
+      });
+      const preview = await previewMember(snapshot, "decl.php", target);
+      expect(preview.safe).toBe(false);
+      expect(preview.edits.map((edit) => edit.file)).toEqual(["decl.php"]);
+      expect(preview.unsafeSites).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            reason: "unaccounted_occurrence",
+            location: { file: "call.php", range: expect.anything() },
+          }),
+        ]),
+      );
+    });
+  });
+
+  it.each([
+    ["global class with different case", "User", "class User {}", "'user'"],
+    ["namespaced class with different case", "User", "namespace App; class User {}", "'user'"],
+    ["namespaced class with a short name", "User", "namespace App; class User {}", "'User'"],
+    ["namespaced class with another namespace", "User", "namespace App; class User {}", String.raw`'Other\User'`],
+    ["namespaced function with a short name", "zap", "namespace App { function zap() {} }", "'zap'"],
+    ["method with different case", "zap", "class Callback { public function zap() {} }", "'ZAP'"],
+  ])("keeps a %s independent of a nonmatching string", async (_label, target, declaration, literal) => {
+    const files = { "decl.php": `<?php\n${declaration}\n`, "other.php": `<?php\n$label = ${literal};\n` };
+    await withBatch3Fixture("cg-rename-php-literal-decoy-", files, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      const location = placeOf(files, { file: "decl.php", line: 2, token: target });
+      const references = await navigationModule.findReferences(snapshot.index, {
+        file: path.join(root, "decl.php"),
+        ...location,
+      });
+      expect(references).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+      const preview = await previewMember(snapshot, "decl.php", target);
+      expectProvenRename(preview);
+      expect(preview.edits.map((edit) => edit.file)).toEqual(["decl.php"]);
+    });
+  });
+
+  it("ignores prose, comments and interpolation unrelated to a function", async () => {
+    const files = { "a.php": '<?php\nfunction zap() {}\n// "zap"\n$zap = "zap the text"; echo "{$zap}";\nzap();\n' };
+    await withBatch3Fixture("cg-rename-php-prose-", files, async ({ root }) => {
+      const preview = await previewMember(await coldSnapshot(root), "a.php", "zap");
+      expectProvenRename(preview);
+      expect(preview.edits.map((edit) => edit.range.start.line)).toEqual([2, 5]);
+    });
   });
 });
 
@@ -3836,9 +4059,240 @@ describe("rename preview", () => {
     }
   });
 
+  it.each([
+    ["@resultBuilder struct T {\n static func buildBlock() -> Int { 0 }\n}", "buildBlock", "resultBuilder"],
+    [
+      "@resultBuilder struct T {\n static func buildPartialBlock(first: Int) -> Int { first }\n" +
+        " static func buildPartialBlock(accumulated: Int, next: Int) -> Int { accumulated + next }\n}",
+      "buildPartialBlock",
+      "resultBuilder",
+    ],
+    ["@propertyWrapper struct T {\n var wrappedValue: Int\n}", "wrappedValue", "propertyWrapper"],
+    [
+      "@propertyWrapper struct T {\n var wrappedValue = 0\n var projectedValue: Int { 1 }\n}",
+      "projectedValue",
+      "propertyWrapper",
+    ],
+    ["struct T {\n func callAsFunction() -> Int { 1 }\n}", "callAsFunction", "without writing"],
+    [
+      "@dynamicCallable struct T {\n func dynamicallyCall(withArguments args: [Int]) {}\n}",
+      "dynamicallyCall",
+      "without writing",
+    ],
+    ['enum T: Swift.String {\n case fixed /* value */ = "x", implicit\n}', "implicit", "derives this case"],
+    ["enum T: CodingKey {\n case hidden\n}", "hidden", "derives this case"],
+    ["enum T: Int, CodingKey {\n case hidden = 42\n}", "hidden", "derives this case"],
+    ["enum T {\n case hidden\n}\nextension T: CodingKey {}", "hidden", "derives this case"],
+  ])("refuses an implicit Swift rename of %s", async (source, name, reason) => {
+    const root = await mkTmpDir("cg-rename-swift-implicit-");
+    try {
+      await writeFixtureFiles(root, { "main.swift": source });
+      const preview = await previewMember(await coldSnapshot(root), "main.swift", name);
+      expect(preview.safe).toBe(false);
+      expect(preview.unsafeSites.some((site) => site.provenance.reason?.includes(reason))).toBe(true);
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps ordinary Swift names and explicit enum strings renameable", async () => {
+    const root = await mkTmpDir("cg-rename-swift-explicit-");
+    try {
+      await writeFixtureFiles(root, {
+        "main.swift": [
+          "struct T {",
+          " static func buildBlock() -> Int { 0 }",
+          " var wrappedValue = 1",
+          "}",
+          'enum Raw: String, CodingKey { case fixed /* value */ = "x" }',
+          "enum Plain { case ordinary }",
+          "print(T.buildBlock(), T().wrappedValue, Raw.fixed.rawValue, Plain.ordinary)",
+        ].join("\n"),
+      });
+      const snapshot = await coldSnapshot(root);
+      for (const name of ["buildBlock", "wrappedValue", "fixed", "ordinary"]) {
+        const preview = await previewMember(snapshot, "main.swift", name);
+        expect(preview, name).toMatchObject({
+          safe: true,
+          edits: [
+            { oldText: name, kind: "definition" },
+            { oldText: name, kind: "reference" },
+          ],
+        });
+      }
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses Swift result-builder hooks in another file after their owner changes", async () => {
+    const root = await mkTmpDir("cg-rename-swift-builder-owner-");
+    try {
+      await writeFixtureFiles(root, {
+        "model.swift": "struct Builder {}\n",
+        "use.swift": "extension Builder { static func buildBlock() -> Int { 1 } }\n",
+      });
+      await REOPENED.build(root, { timings: {} });
+      const before = await snapshotOf(root, await REOPENED.build(root, { timings: {} }));
+      expectProvenRename(await previewMember(before, "use.swift", "buildBlock"));
+      await fsp.writeFile(path.join(root, "model.swift"), "@resultBuilder struct Builder {}\n");
+      const after = await snapshotOf(root, await REOPENED.build(root, { timings: {} }));
+      const preview = await previewMember(after, "use.swift", "buildBlock");
+      expect(preview.safe).toBe(false);
+      expect(preview.unsafeSites.some((site) => site.provenance.reason?.includes("@resultBuilder"))).toBe(true);
+    } finally {
+      closeDiskCacheDatabase(root);
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ["member", "struct Items { int data[2]; int* begin() { return data; } int* end() { return data + 2; } };"],
+    [
+      "free",
+      "struct Items { int data[2]; }; int* begin(Items& x) { return x.data; } int* end(Items& x) { return x.data + 2; }",
+    ],
+  ])("refuses the C++ %s begin/end that range-for calls by name", async (_kind, source) => {
+    const root = await mkTmpDir("cg-rename-cpp-range-for-");
+    try {
+      await writeFixtureFiles(root, {
+        "main.cpp":
+          `${source}\nint first(Items x) { for (int v : x) return v; return 0; }\n` +
+          "int run() { return first(Items{}); }\n",
+        "control.c": "int begin(void) { return 1; }\nint first(void) { return begin(); }\n",
+      });
+      const snapshot = await coldSnapshot(root);
+      for (const name of ["begin", "end"]) {
+        const preview = await previewMember(snapshot, "main.cpp", name);
+        expect(preview.safe, name).toBe(false);
+        expect(preview.unsafeSites.some((site) => site.provenance.reason?.includes("range-based for"))).toBe(true);
+      }
+      expectProvenRename(await previewMember(snapshot, "main.cpp", "first"));
+      expectProvenRename(await previewMember(snapshot, "control.c", "begin"));
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps Swift declaration labels out of navigation, references, renames, and uses edges", async () => {
+    const root = await mkTmpDir("cg-swift-declaration-labels-");
+    const at = (line: number, occurrence = 1, file = "main.swift") => ({ file, line, token: "size", occurrence });
+    try {
+      await writeFixtureFiles(root, {
+        "main.swift": [
+          "public let size = 3",
+          "func area(size s: Int = size) -> Int { s }",
+          "struct Item { init(size s: Int) {} }",
+          "struct Map { subscript(size s: Int) -> Int { s } }",
+          "enum Motion { case move(size: Int) }",
+          "protocol P { func place(size s: Int) }",
+          "typealias Action = (_ size: Int) -> Void",
+          "func alone(size: Int) -> Int { size }",
+          "print(area(size: size))",
+        ].join("\n"),
+        "peer.swift":
+          "import let main.size\nfunc labelOnly(size s: Int) -> Int { s }\nfunc useValue() -> Int { size }\n",
+      });
+      const labels = [at(2), at(3), at(4), at(5), at(6), at(7), at(9), at(2, 1, "peer.swift")];
+      const uses = [at(2, 2), at(9, 2), at(3, 1, "peer.swift")];
+      const real = [at(1), ...uses, at(1, 1, "peer.swift")];
+      const location = async (site: ReturnType<typeof at>) =>
+        `${site.file}:${site.line}:${(await requestAt(root, site)).column}`;
+      const referenceSites = (await Promise.all(real.map(location))).sort();
+      await REOPENED.build(root, { timings: {} });
+      for (const snapshot of [
+        await coldSnapshot(root),
+        await snapshotOf(root, await REOPENED.build(root, { timings: {} })),
+      ]) {
+        const result = await probeAnswers(root, snapshot, {
+          uses: [...labels, ...uses, at(8, 2)],
+          declarations: [at(1)],
+          rename: true,
+          detail: true,
+        });
+        const definition = await location(at(1));
+        expect(result.gotos).toEqual([
+          ...labels.map(() => "not_found"),
+          ...uses.map(() => definition),
+          await location(at(8)),
+        ]);
+        expect(result.references).toEqual([{ sites: referenceSites, coverage: "complete" }]);
+        expect(result.renames).toEqual([{ sites: referenceSites, safe: true, warnings: [] }]);
+        expect(result.uses?.filter((edge) => edge.includes(" -> main.swift:size"))).toEqual([
+          "peer.swift:useValue -> main.swift:size @",
+        ]);
+      }
+    } finally {
+      closeDiskCacheDatabase(root);
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a Swift enum selector separate from a same-named type during rename", async () => {
+    const root = await mkTmpDir("cg-swift-enum-type-decoy-");
+    const at = (line: number, occurrence = 1, token = "Node") => ({ file: "main.swift", line, token, occurrence });
+    try {
+      await writeFixtureFiles(root, {
+        "main.swift": [
+          "struct Node {}",
+          "enum Kind { case Node, leaf }",
+          "func make(_ kind: Kind) -> Node? { if kind == Kind.Node { return Node() }; return nil }",
+          "print(make(Kind.Node) != nil)",
+          "func empty() {}",
+          "func check() { _ = Kind.empty }",
+        ].join("\n"),
+      });
+      await REOPENED.build(root, { timings: {} });
+      for (const snapshot of [
+        await coldSnapshot(root),
+        await snapshotOf(root, await REOPENED.build(root, { timings: {} })),
+      ]) {
+        const result = await probeAnswers(root, snapshot, {
+          uses: [at(3), at(3, 2), at(3, 3), at(4), at(6, 1, "empty")],
+          declarations: [at(1), at(2)],
+          newName: "TreeNode",
+          rename: true,
+        });
+        expect(result.gotos).toEqual([
+          "main.swift:1:8",
+          "main.swift:2:18",
+          "main.swift:1:8",
+          "main.swift:2:18",
+          "not_found",
+        ]);
+        const typeSites = ["main.swift:1:8", "main.swift:3:28", "main.swift:3:66"];
+        const caseSites = ["main.swift:2:18", "main.swift:3:52", "main.swift:4:17"];
+        expect(result.references).toEqual([
+          { sites: typeSites, coverage: "complete" },
+          { sites: caseSites, coverage: "complete" },
+        ]);
+        expect(result.renames).toEqual([
+          { sites: typeSites, safe: true },
+          { sites: caseSites, safe: true },
+        ]);
+      }
+    } finally {
+      closeDiskCacheDatabase(root);
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("renames a Swift type with its extension headers and never previews the header alone", async () => {
     const root = await mkTmpDir("cg-rename-swift-extension-");
     await writeFixtureFiles(root, SWIFT_EXTENSION_OWNER_FILES);
+    await writeFixtureFiles(root, {
+      "More.swift": [
+        "class Service {}",
+        "enum State { case ready }",
+        "protocol Handler {}",
+        "struct Box { struct Item {} }",
+        "extension Service { func added() {} }",
+        "extension State { func added() {} }",
+        "extension Handler { func added() {} }",
+        "extension Box.Item { func added() {} }",
+        "extension String { func added() {} }",
+      ].join("\n"),
+    });
     const session = createAgentSession({ root, buildOptions: { cache: "off" } });
     try {
       // The name resolves to the declared type, whose rename edits the declaration and every extension header.
@@ -3860,7 +4314,15 @@ describe("rename preview", () => {
       await expect(
         previewRenameWithSession(session, { root, handle: SWIFT_EXTENSION_OWNER_HANDLE, newName: "Gadget" }),
       ).rejects.toThrow("Symbol handle is stale or missing");
-      for (const target of ["Extensions.swift::Widget", "Extensions.swift:1:11"]) {
+      for (const target of [
+        "Extensions.swift::Widget",
+        "Extensions.swift:1:11",
+        "More.swift:5:11",
+        "More.swift:6:11",
+        "More.swift:7:11",
+        "More.swift:8:15",
+        "More.swift:9:11",
+      ]) {
         await expect(
           previewRenameWithSession(session, { root, handle: target, newName: "Gadget" }),
           target,
@@ -5204,6 +5666,7 @@ describe("names that are not plain identifiers", () => {
       form: "Zig quoted",
       file: "a.zig",
       name: '@"a b"',
+      handle: isInRust("zig") ? "a b" : undefined,
       newName: "other",
       lines: ["// quoted", 'const @"a b" = 1;', "const ab = 2;", 'pub fn f() u8 { return @"a b" + ab; }'],
     },
@@ -5248,9 +5711,9 @@ describe("names that are not plain identifiers", () => {
         "end",
       ],
     },
-  ])("keeps a $form name safe", async ({ file, name, newName, lines }) => {
+  ])("keeps a $form name safe", async ({ file, name, newName, lines, handle }) => {
     useTypeScriptEngine("the package of a Java or Kotlin file", /\bKotlin\b/);
-    const result = await preview({ [file]: lines.join("\n") }, { file, name, line: 2 }, newName);
+    const result = await preview({ [file]: lines.join("\n") }, { file, name: handle ?? name, line: 2 }, newName);
     expect(result).toMatchObject({ safe: true, unsafe: [], conflicts: [] });
     expect(result.edits).toHaveLength(2);
     for (const edit of result.edits) expect(edit.endsWith(` ${name}->${newName}`)).toBe(true);

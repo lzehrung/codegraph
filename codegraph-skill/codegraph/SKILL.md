@@ -68,6 +68,7 @@ Queries reuse the disk index automatically; `init`, `index`, and `sync` are not 
 - If MCP `freshness` is `stale`, call `refresh_index` and retry. The watcher normally refreshes in the background.
 - On cold start, `{ "status": "index_building" }` with `progress` is normal: call the same tool again; do not restart or switch tools.
 - Rename and refactor tools never edit source; no apply tool exists. Treat `safe: false` (or `rename.safe`), conflicts, unsafe sites, omissions, and `sectionIssues` as blockers. Keep `#` for JS/TS private members. Filename matches are suggestions only.
+- An SCSS class or ID rename is always unsafe. Check HTML, templates, scripts, and CSS Modules composition rules by hand.
 - A `rename_preview` conflict says why the new name fails: `invalid_identifier` (reserved or changes test discovery), `name_collision` or `shadowing` (taken). Choose another name.
 - `recreates_resource` is different: Terraform would delete the resource or module and create it again. Never apply such a rename without the `moved` block that the message describes.
 - JSON default exports return `not_found` (exit 1) from CLI `refs` and an empty MCP `refs` result; `goto` resolves the module identity.
@@ -79,7 +80,7 @@ Queries reuse the disk index automatically; `init`, `index`, and `sync` are not 
 ## Recovery and exit codes
 
 - MCP startup or transport failure: stop retrying, run `codegraph doctor`, and use the CLI.
-- Doubtful C#, Java, Kotlin, or Rust answer: compare it with `CODEGRAPH_ENGINE=typescript codegraph ...`, which uses the older engine. `codegraph doctor` names the engine of each language family.
+- Doubtful C#, Java, Kotlin, Rust, Terraform, or Zig answer: compare it with `CODEGRAPH_ENGINE=typescript codegraph ...`, which uses the older engine. `codegraph doctor` names the engine of each language family.
 - Package changed on disk error: restart the MCP client. `refresh_index` reloads project state only.
 - Unknown root scope error: restart MCP with `--root <project>` or `--workspace <config>`.
 - Exit codes: `0` = success (including empty results); `1` = findings, no target, or failure (read output); `2` = invalid usage.

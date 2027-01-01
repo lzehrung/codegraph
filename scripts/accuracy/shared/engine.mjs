@@ -24,7 +24,9 @@ export async function openEngine(dist, { released } = {}) {
     const { loadedEngineAddon, isOnlyInRust } = await load("engine/selection.js");
     const addon = loadedEngineAddon();
     if (!addon?.digest || !addon.layout) throw new Error("The release did not load its native addon.");
-    const onlyInRust = ["csharp", "go", "js", "java", "python", "rust"].filter((id) => isOnlyInRust?.(id));
+    const onlyInRust = ["csharp", "go", "js", "java", "python", "rust", "terraform", "zig"].filter((id) =>
+      isOnlyInRust?.(id),
+    );
     if (onlyInRust.includes("java")) onlyInRust.push("jvm");
     return { ...addon, onlyInRust, trials: await recentlyPorted(dist) };
   }
@@ -94,7 +96,20 @@ export function withEngine(engine, source, { table, files, support, nameAt = (at
     }
     const contexts = new Map();
     let snapshot;
+    let graph;
+    const symbolGraph = () => (graph ??= engine.buildSymbolGraphDetailed(index, BUILD));
     return callback({
+      async calls() {
+        const { edges } = await symbolGraph();
+        const endpoints = new Map();
+        for (const [key, def] of definitions) endpoints.set(engine.symbolId(def), key.split(":").map(Number));
+        return edges.flatMap(({ label, site, from, to }) => {
+          if (label !== "calls" || !site) return [];
+          const caller = endpoints.get(from);
+          const callee = endpoints.get(to);
+          return caller && callee ? [[position(site.file, site.range.start), caller, callee]] : [];
+        });
+      },
       /** Every definition that the engine lists or has answered with. */
       declared: () => [...definitions].map(([key, def]) => ({ at: key.split(":").map(Number), name: def.localName })),
       async definition(at) {
@@ -132,7 +147,7 @@ export function withEngine(engine, source, { table, files, support, nameAt = (at
           index,
           files: [...index.byFile.values()].map((mod) => mod.file),
           fileGraph: index.graph,
-          symbolGraph: await engine.buildSymbolGraphDetailed(index, BUILD),
+          symbolGraph: await symbolGraph(),
           analysis: engine.summarizeAnalysis({ index }),
         };
         try {

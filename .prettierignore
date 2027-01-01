@@ -7,7 +7,9 @@ tests/accuracy/*/repros/**
 tests/accuracy/cpp/answers/manifest.json
 tests/accuracy/ruby/answers/manifest.json
 tests/accuracy/rust/answers/manifest.json
+tests/accuracy/scss/answers/manifest.json
 tests/accuracy/sql/answers/manifest.json
+tests/accuracy/swift/answers/manifest.json
 tests/accuracy/terraform/answers/manifest.json
 tests/accuracy/jvm/answers/manifest.json
 tests/accuracy/zig/answers/manifest.json

@@ -1,0 +1,57 @@
+[
+  {
+    "id": "swift-log",
+    "url": "https://github.com/apple/swift-log.git",
+    "commit": "bc386b95f2a16ccd0150a8235e7c69eab2b866ca",
+    "license": "Apache-2.0",
+    "modules": [
+      { "name": "Logging", "path": "Sources/Logging/", "version": "6" },
+      { "name": "InMemoryLogging", "path": "Sources/InMemoryLogging/", "version": "6" }
+    ]
+  },
+  {
+    "id": "swift-argument-parser",
+    "url": "https://github.com/apple/swift-argument-parser.git",
+    "commit": "cdd0ef3755280949551dc26dee5de9ddeda89f54",
+    "license": "Apache-2.0",
+    "modules": [
+      { "name": "ArgumentParserToolInfo", "path": "Sources/ArgumentParserToolInfo/" },
+      { "name": "ArgumentParser", "path": "Sources/ArgumentParser/" },
+      { "name": "Math", "path": "Examples/math/" }
+    ]
+  },
+  {
+    "id": "swift-numerics",
+    "url": "https://github.com/apple/swift-numerics.git",
+    "commit": "0c0290ff6b24942dadb83a929ffaaa1481df04a2",
+    "license": "Apache-2.0",
+    "shim": "Sources/_NumericsShims/include",
+    "modules": [
+      { "name": "RealModule", "path": "Sources/RealModule/" },
+      { "name": "ComplexModule", "path": "Sources/ComplexModule/" },
+      { "name": "Numerics", "path": "Sources/Numerics/" }
+    ]
+  },
+  {
+    "id": "swift-algorithms",
+    "url": "https://github.com/apple/swift-algorithms.git",
+    "commit": "87e50f483c54e6efd60e885f7f5aa946cee68023",
+    "license": "Apache-2.0",
+    "numerics": true,
+    "modules": [{ "name": "Algorithms", "path": "Sources/Algorithms/" }]
+  },
+  {
+    "id": "kingfisher",
+    "url": "https://github.com/onevcat/Kingfisher.git",
+    "commit": "8822a433872ed3ac7563556c417da66e73544514",
+    "license": "MIT",
+    "census": "^Sources/(?!Documentation\\.docc/).*\\.swift$",
+    "modules": [
+      {
+        "name": "Kingfisher",
+        "path": "Sources/",
+        "only": "^(?:Cache/Storage|Utility/(?:Box|CallbackQueue|CancellationToken|Delegate|Result))\\.swift$"
+      }
+    ]
+  }
+]

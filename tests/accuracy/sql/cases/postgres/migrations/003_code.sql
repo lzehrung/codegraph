@@ -69,3 +69,7 @@ end
 $$;
 create function shop.joined(so_far text, next_one text) returns text language sql as $$ select concat(so_far, next_one) $$; -- @def joined @def so_far @def next_one @goto so_far @goto next_one
 create aggregate shop.join_all(text) (sfunc = shop.joined, stype = text); -- @def join_all @goto joined
+create function shop.all_set(props text[]) returns boolean language plpgsql as $$ -- @def all_set @def props @goto shop
+begin
+  return (select bool_and(key > '') from unnest(props) key); -- @def set_key=key @goto props
+end $$;

@@ -6,8 +6,17 @@ use crate::engine::facts::builder::parts;
 
 /// The nodes around one written name. The word inside can be a keyword to the parser.
 const NAMES: [&str; 11] = [
-    "BareColLabel", "ColId", "ColLabel", "NonReservedWord", "any_identifier", "attr_name", "identifier", "name", "param_name",
-    "quoted_identifier", "type_function_name",
+    "BareColLabel",
+    "ColId",
+    "ColLabel",
+    "NonReservedWord",
+    "any_identifier",
+    "attr_name",
+    "identifier",
+    "name",
+    "param_name",
+    "quoted_identifier",
+    "type_function_name",
 ];
 
 pub(super) fn first(node: Node) -> Option<Node> {
@@ -25,6 +34,22 @@ pub(super) fn has(node: Node, kind: &str) -> bool {
 /// The outermost nodes of some kinds below a node, in the order of the text.
 pub(super) fn all<'t>(node: Node<'t>, kinds: &[&str]) -> Vec<Node<'t>> {
     gather(node, |each| if kinds.contains(&each.kind()) { Step::Take } else { Step::Open })
+}
+
+/// The tokens below a node, in the order of the text.
+pub(super) fn leaves(node: Node) -> Vec<Node> {
+    let (mut found, mut cursor) = (Vec::new(), node.walk());
+    loop {
+        if cursor.goto_first_child() {
+            continue;
+        }
+        found.push(cursor.node());
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return found;
+            }
+        }
+    }
 }
 
 /// The items of a list, which the parser nests to the left.

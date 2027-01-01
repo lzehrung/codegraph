@@ -152,7 +152,7 @@ goto arity-receiver/Box.swift:1:112 "Int" -> not_found "No matching local or imp
 goto arity-receiver/Box.swift:1:118 "self" -> not_found "Swift self has no explicit binding"
 goto arity-receiver/Box.swift:1:123 "target" -> ok arity-receiver/Box.swift:1:19-1:25 function "target" via={"exportedName":"target"} prov={"backend":"native","confidence":"medium","resolution":"member-access"}
 goto arity-receiver/Box.swift:1:19 "target" -> ok arity-receiver/Box.swift:1:19-1:25 function "target" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto arity-receiver/Box.swift:1:26 "_" -> not_found "No matching local or imported definition"
+goto arity-receiver/Box.swift:1:26 "_" -> not_found "A selector or argument label does not name a lexical value"
 goto arity-receiver/Box.swift:1:28 "x" -> ok arity-receiver/Box.swift:1:28-1:29 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto arity-receiver/Box.swift:1:31 "Int" -> not_found "No matching local or imported definition"
 goto arity-receiver/Box.swift:1:39 "Int" -> not_found "No matching local or imported definition"
@@ -783,7 +783,7 @@ goto swift-constructor-call/other/Foo.swift:2:21 "String" -> not_found "No match
 goto swift-module-qualified-call/Elsewhere.swift:10:16 "value" -> ok swift-module-qualified-call/Elsewhere.swift:10:16-10:21 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto swift-module-qualified-call/Elsewhere.swift:10:23 "Int" -> not_found "No matching local or imported definition"
 goto swift-module-qualified-call/Elsewhere.swift:1:13 "helperFunction" -> ok swift-module-qualified-call/Elsewhere.swift:1:13-1:27 function "helperFunction" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto swift-module-qualified-call/Elsewhere.swift:1:28 "_" -> not_found "No matching local or imported definition"
+goto swift-module-qualified-call/Elsewhere.swift:1:28 "_" -> not_found "A selector or argument label does not name a lexical value"
 goto swift-module-qualified-call/Elsewhere.swift:1:30 "input" -> ok swift-module-qualified-call/Elsewhere.swift:1:30-1:35 variable "input" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto swift-module-qualified-call/Elsewhere.swift:1:37 "Int" -> not_found "No matching local or imported definition"
 goto swift-module-qualified-call/Elsewhere.swift:1:45 "Int" -> not_found "No matching local or imported definition"
@@ -793,7 +793,7 @@ goto swift-module-qualified-call/Elsewhere.swift:9:15 "UtilityStruct" -> ok swif
 goto swift-module-qualified-call/Helpers.swift:1:13 "helperFromHelpers" -> ok swift-module-qualified-call/Helpers.swift:1:13-1:30 function "helperFromHelpers" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto swift-module-qualified-call/Helpers.swift:1:36 "Int" -> not_found "No matching local or imported definition"
 goto swift-module-qualified-call/Utils.swift:1:13 "helperFunction" -> ok swift-module-qualified-call/Utils.swift:1:13-1:27 function "helperFunction" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto swift-module-qualified-call/Utils.swift:1:28 "_" -> not_found "No matching local or imported definition"
+goto swift-module-qualified-call/Utils.swift:1:28 "_" -> not_found "A selector or argument label does not name a lexical value"
 goto swift-module-qualified-call/Utils.swift:1:30 "input" -> ok swift-module-qualified-call/Utils.swift:1:30-1:35 variable "input" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto swift-module-qualified-call/Utils.swift:1:37 "Int" -> not_found "No matching local or imported definition"
 goto swift-module-qualified-call/Utils.swift:1:45 "Int" -> not_found "No matching local or imported definition"
@@ -823,26 +823,26 @@ goto swift-overload/over.swift:1:7 "Box" -> ok swift-overload/over.swift:1:7-1:1
 goto swift-overload/over.swift:2:10 "pick" -> ok swift-overload/over.swift:2:10-2:14 function "pick" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto swift-overload/over.swift:2:20 "Int" -> not_found "No matching local or imported definition"
 goto swift-overload/over.swift:3:10 "pick" -> ok swift-overload/over.swift:3:10-3:14 function "pick" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto swift-overload/over.swift:3:15 "_" -> not_found "No matching local or imported definition"
+goto swift-overload/over.swift:3:15 "_" -> not_found "A selector or argument label does not name a lexical value"
 goto swift-overload/over.swift:3:17 "x" -> ok swift-overload/over.swift:3:17-3:18 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto swift-overload/over.swift:3:20 "Int" -> not_found "No matching local or imported definition"
 goto swift-overload/over.swift:3:28 "Int" -> not_found "No matching local or imported definition"
 goto swift-overload/over.swift:3:34 "x" -> ok swift-overload/over.swift:3:17-3:18 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto swift-overload/over.swift:4:10 "pick" -> ok swift-overload/over.swift:4:10-4:14 function "pick" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto swift-overload/over.swift:4:15 "_" -> not_found "No matching local or imported definition"
+goto swift-overload/over.swift:4:15 "_" -> not_found "A selector or argument label does not name a lexical value"
 goto swift-overload/over.swift:4:17 "x" -> ok swift-overload/over.swift:4:17-4:18 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto swift-overload/over.swift:4:20 "Int" -> not_found "No matching local or imported definition"
-goto swift-overload/over.swift:4:25 "_" -> not_found "No matching local or imported definition"
+goto swift-overload/over.swift:4:25 "_" -> not_found "A selector or argument label does not name a lexical value"
 goto swift-overload/over.swift:4:27 "y" -> ok swift-overload/over.swift:4:27-4:28 variable "y" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto swift-overload/over.swift:4:30 "Int" -> not_found "No matching local or imported definition"
 goto swift-overload/over.swift:4:38 "Int" -> not_found "No matching local or imported definition"
 goto swift-overload/over.swift:4:44 "x" -> ok swift-overload/over.swift:4:17-4:18 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto swift-overload/over.swift:4:48 "y" -> ok swift-overload/over.swift:4:27-4:28 variable "y" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto swift-overload/over.swift:5:10 "pick" -> ok swift-overload/over.swift:5:10-5:14 function "pick" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto swift-overload/over.swift:5:15 "_" -> not_found "No matching local or imported definition"
+goto swift-overload/over.swift:5:15 "_" -> not_found "A selector or argument label does not name a lexical value"
 goto swift-overload/over.swift:5:17 "x" -> ok swift-overload/over.swift:5:17-5:18 variable "x" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto swift-overload/over.swift:5:20 "Int" -> not_found "No matching local or imported definition"
-goto swift-overload/over.swift:5:25 "_" -> not_found "No matching local or imported definition"
+goto swift-overload/over.swift:5:25 "_" -> not_found "A selector or argument label does not name a lexical value"
 goto swift-overload/over.swift:5:27 "transform" -> ok swift-overload/over.swift:5:27-5:36 variable "transform" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto swift-overload/over.swift:5:39 "Int" -> not_found "No matching local or imported definition"
 goto swift-overload/over.swift:5:47 "Int" -> not_found "No matching local or imported definition"
@@ -1204,11 +1204,11 @@ goto vis-rust-private/src/vis.rs:7:4 "local" -> ok vis-rust-private/src/vis.rs:7
 goto vis-rust-private/src/vis.rs:7:51 "inner_self" -> ok vis-rust-private/src/vis.rs:5:17-5:27 function "inner_self" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto vis-rust-private/src/vis.rs:7:65 "shared" -> ok vis-rust-private/src/vis.rs:6:15-6:21 function "shared" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto zig-bare-member/other.zig:1:8 "helper" -> ok zig-bare-member/other.zig:1:8-1:14 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto zig-bare-member/self.zig:1:7 "Self" -> ok zig-bare-member/self.zig:1:7-1:11 variable "Self" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto zig-bare-member/self.zig:1:7 "Self" -> ok zig-bare-member/self.zig:1:7-1:11 type "Self" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto zig-bare-member/self.zig:2:12 "helper" -> ok zig-bare-member/self.zig:2:12-2:18 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto zig-bare-member/self.zig:3:12 "caller" -> ok zig-bare-member/self.zig:3:12-3:18 function "caller" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto zig-bare-member/self.zig:3:28 "helper" -> not_found "No matching local or imported definition"
-project tests/samples/graph-navigation-parity files=118 goto=1088 declarations=511 referenceTargets=540
+goto zig-bare-member/self.zig:3:28 "helper" -> ok zig-bare-member/self.zig:2:12-2:18 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
+project tests/samples/graph-navigation-parity files=118 goto=1088 declarations=511 referenceTargets=539
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:18-1:24 order=0
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:61-1:67 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:95-1:101 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
@@ -2218,8 +2218,8 @@ ref vis-rust-private/src/vis.rs:6:15-6:21 function "shared" -> vis-rust-private/
 ref vis-rust-private/src/vis.rs:7:4-7:9 function "local" -> vis-rust-private/src/vis.rs:7:4-7:9 order=0
 ref zig-bare-member/other.zig:1:8-1:14 function "helper" -> zig-bare-member/other.zig:1:8-1:14 order=0
 ref zig-bare-member/self.zig:1:7-1:11 type "Self" -> zig-bare-member/self.zig:1:7-1:11 order=0
-ref zig-bare-member/self.zig:1:7-1:11 variable "Self" -> zig-bare-member/self.zig:1:7-1:11 order=0
 ref zig-bare-member/self.zig:2:12-2:18 function "helper" -> zig-bare-member/self.zig:2:12-2:18 order=0
+ref zig-bare-member/self.zig:2:12-2:18 function "helper" -> zig-bare-member/self.zig:3:28-3:34 order=1
 ref zig-bare-member/self.zig:3:12-3:18 function "caller" -> zig-bare-member/self.zig:3:12-3:18 order=0
 refs arity-receiver/Box.cs:1:18-1:24 function "Target" -> ok arity-receiver/Box.cs:1:18-1:24 function "Target" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs arity-receiver/Box.cs:1:29-1:30 variable "x" -> ok arity-receiver/Box.cs:1:29-1:30 variable "x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -2756,8 +2756,7 @@ refs vis-rust-private/src/vis.rs:4:17-4:28 function "spaced_self" -> ok vis-rust
 refs vis-rust-private/src/vis.rs:5:17-5:27 function "inner_self" -> ok vis-rust-private/src/vis.rs:5:17-5:27 function "inner_self" coverage=partial scope=indexed_candidates reasons=["unresolved_import"] affected=["vis-rust-private/src/consumer.rs"] at=vis-rust-private/src/consumer.rs:1:58-1:68 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs vis-rust-private/src/vis.rs:6:15-6:21 function "shared" -> ok vis-rust-private/src/vis.rs:6:15-6:21 function "shared" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs vis-rust-private/src/vis.rs:7:4-7:9 function "local" -> ok vis-rust-private/src/vis.rs:7:4-7:9 function "local" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs zig-bare-member/other.zig:1:8-1:14 function "helper" -> ok zig-bare-member/other.zig:1:8-1:14 function "helper" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=zig-bare-member/self.zig:3:28-3:34 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs zig-bare-member/other.zig:1:8-1:14 function "helper" -> ok zig-bare-member/other.zig:1:8-1:14 function "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs zig-bare-member/self.zig:1:7-1:11 type "Self" -> ok zig-bare-member/self.zig:1:7-1:11 type "Self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs zig-bare-member/self.zig:1:7-1:11 variable "Self" -> ok zig-bare-member/self.zig:1:7-1:11 variable "Self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs zig-bare-member/self.zig:2:12-2:18 function "helper" -> ok zig-bare-member/self.zig:2:12-2:18 function "helper" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=[] at=zig-bare-member/self.zig:3:28-3:34 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs zig-bare-member/self.zig:2:12-2:18 function "helper" -> ok zig-bare-member/self.zig:2:12-2:18 function "helper" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs zig-bare-member/self.zig:3:12-3:18 function "caller" -> ok zig-bare-member/self.zig:3:12-3:18 function "caller" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

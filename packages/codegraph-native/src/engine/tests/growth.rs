@@ -35,7 +35,29 @@ fn file(path: &str, text: impl Into<String>) -> (String, String) {
     (path.into(), text.into())
 }
 
-const SHAPES: [Shape; 52] = [
+const SHAPES: [Shape; 54] = [
+    Shape {
+        name: "SQL: migrations that replace one function, and a call for each",
+        edited: "1_a.sql",
+        files: |n| {
+            let body = |at| format!("$$ begin return p + {at}; end $$");
+            let make = |at| format!("create or replace function f(p int) returns int language plpgsql as {};\n", body(at));
+            let call = |at| (format!("q{at}.sql"), "select f(1);\n".to_string());
+            each(n, |at| (format!("{}_a.sql", at + 1), make(at))).chain(each(n, call)).collect()
+        },
+        // Each call looks at every version of the function.
+        faster: &[("resolve", Work::TableReads), ("resolve", Work::RowsSeen)],
+    },
+    Shape {
+        name: "SQL: a body with many variables and queries",
+        edited: "2_b.sql",
+        files: |n| {
+            let (vars, steps) = (many(n, |at| format!("v{at} int;\n")), many(n, |at| format!("select id into v{at} from a where id = p;\n")));
+            let body = format!("create function f(p int) returns int language plpgsql as $$ declare {vars}begin\n{steps}return p;\nend $$;\n");
+            vec![file("1_a.sql", "create table a (id int);\n"), file("2_b.sql", body)]
+        },
+        faster: &[],
+    },
     Shape {
         name: "SQL: migrations of one table, and a query for each",
         edited: "1_a.sql",
@@ -901,7 +923,16 @@ fn a_question_costs_nothing_for_files_that_have_nothing_to_do_with_it() {
         ];
         each(n, |at| (format!("f{at}.ts"), other(at))).chain(kit).collect()
     };
-    let families: [(&dyn Fn(usize) -> Files, &[(&str, usize)]); 2] = [
+    let zig = |n: usize| -> Files {
+        let other = |at| file(&format!("f{at}.zig"), "fn use(run: u8) u8 { return run; }");
+        let kit = [
+            file("kit.zig", "pub fn run() void {}"),
+            file("app.zig", "const start = @import(\"kit.zig\").run; fn use() void { start(); }"),
+        ];
+        each(n, other).chain(kit).collect()
+    };
+    let families: [(&dyn Fn(usize) -> Files, &[(&str, usize)]); 3] = [
+        (&zig, &[("kit.zig", 0), ("app.zig", 0)]),
         (&go, &[("kit/pad_linux.go", 0), ("kit/open.go", 0), ("kit/row.go", 0), ("kit/row.go", 1)]),
         (&modules, &[("kit.ts", 0), ("pad.ts", 0), ("show.ts", 0)]),
     ];

@@ -75,6 +75,8 @@ export type IdentifierValidation = Readonly<{
   writtenPattern?: RegExp;
   /** Source spelling of a normalized rename in an engine-owned file, or undefined for an illegal name. */
   engineSpelling?(name: string): string | undefined;
+  /** Name behind an existing source token when only the engine unquotes it. */
+  engineSourceName?(text: string): string;
   /** The spelling of a function or method name where it is wider than `pattern` (Ruby `ready?`, `save!`). */
   callablePattern?: RegExp;
   /** Words that cannot name a declaration. A member is tested as `.name`, which some languages allow for any word. */
@@ -117,6 +119,8 @@ export interface LanguageDefinition {
   bloomSourceTokens?: (source: string, add: (token: string) => void) => void;
   /** Whether native captures provide definition docstrings; absent means false. */
   capturesDocstrings?: boolean;
+  /** Declarations have a field of their own for what they are, such as `description`, so a missing comment says nothing. */
+  hasDescriptions?: true;
   /** Enclosing-block priorities for reference context; absent node types have priority zero. */
   referenceBlockPriorities?: Readonly<Record<string, 0 | 1 | 2>>;
   /** Definition forms specific to impact analysis; absent uses generic classification. */

@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { isIgnoredTerraformFile } from "../languages/terraform/files.js";
 import { RUBY_FILE_NAMES, RUBY_TEMPLATE_EXTENSIONS } from "../languages/definitions/ruby-template.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -1574,6 +1575,7 @@ async function listProjectFilesInternal(
       const rootRelative = normalizePath(path.relative(root, filePath));
       if (!isRelativePathInside(rootRelative)) continue;
       if (!patternMatchers.some((matcher) => matcher(rootRelative))) continue;
+      if (isIgnoredTerraformFile(rootRelative)) continue;
       if (
         includeMatchers.length &&
         !includeMatchers.some((matcher) => matchesDiscoveryGlob(filePath, globRoot, matcher))
@@ -1669,6 +1671,7 @@ export function createDiscoveredFileMatcher(
     if (!isRelativePathInside(rootRelative)) return false;
     const normalizedRootRelative = normalizePath(rootRelative);
     if (!patternMatchers.some((matcher) => matcher(normalizedRootRelative))) return false;
+    if (isIgnoredTerraformFile(normalizedRootRelative)) return false;
     const matchesInclude =
       !includeMatchers.length ||
       includeMatchers.some((matcher) => matchesDiscoveryGlob(absolutePath, globRoot, matcher));

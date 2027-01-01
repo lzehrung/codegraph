@@ -688,7 +688,7 @@ function calledName(label: SyntaxNodeLike, source: string): string | undefined {
 
 /**
  * Check indexed spellings, not just the files reached by the reference finder. This never collects references. A label
- * counts in a call of one of `callNames` (`area(width=2)`), and a string only for a rename, which does not edit it.
+ * counts in a call of one of `callNames` (`area(width=2)`). Some names can also be read through a string.
  */
 export async function findUnprovenNamedOccurrenceFile(
   index: ProjectIndex,
@@ -704,7 +704,9 @@ export async function findUnprovenNamedOccurrenceFile(
   checksStrings: boolean,
 ): Promise<ReferenceCoverage | undefined> {
   const family = dependencyFamilyOfLanguage(origin.sup.id);
+  const literals = referenceRulesFor(origin.sup.id).occurrenceLiterals?.(definition, origin);
   const names = [definition.localName];
+  if (literals && literals.probeName !== definition.localName) names.push(literals.probeName);
   const originKey = fileIdentityKey(definition.file);
   const originModule = index.byFile.get(originKey);
   const fileLocal =
@@ -775,7 +777,9 @@ export async function findUnprovenNamedOccurrenceFile(
         if (!otherRole && result.reason === CSHARP_NAMESPACE_NAME_REASON) continue;
         return unaccountedAt(file, range);
       }
-      const strings = checksStrings ? stringsNaming(parsed, definition.localName) : [];
+      const literal = literals?.firstUnlisted(parsed, (range) => hasReference(file, range));
+      if (literal) return unaccountedAt(file, literal);
+      const strings = checksStrings && !literals ? stringsNaming(parsed, definition.localName) : [];
       const string = strings.map((node) => toRange(node)).find((range) => !hasReference(file, range));
       if (string) return unaccountedAt(file, string);
     } catch (error) {
@@ -2012,6 +2016,7 @@ export const REFERENCE_COVERAGE_REASON_ORDER: readonly ReferenceCoverageReason[]
   "name_equivalence_unavailable",
   "unindexed_trait",
   "unaccounted_occurrence",
+  "untracked_selector_uses",
   "truncated",
 ];
 
@@ -2327,6 +2332,8 @@ export function buildIndexedCandidateCoverage(args: {
    */
   strategies?: ReferenceStrategyReport;
   strategyUnavailableFiles?: readonly FileId[];
+  /** A known gap without a finite set of unchecked files. */
+  additionalReason?: ReferenceCoverageReason;
   /** Candidate files whose import the language leaves unbound although it spells the definition's qualified name. */
   unboundImportFiles?: readonly FileId[];
 }): ReferenceCoverage {
@@ -2409,6 +2416,7 @@ export function buildIndexedCandidateCoverage(args: {
     reasons.push("unindexed_trait");
   }
 
+  if (args.additionalReason) reasons.push(args.additionalReason);
   if (truncated) reasons.push("truncated");
 
   if (!reasons.length) {

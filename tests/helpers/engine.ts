@@ -5,6 +5,7 @@
  */
 import path from "node:path";
 import { expect, onTestFinished } from "vitest";
+
 import { __setNativeTreeSitterBindingForTests, loadBinding } from "../../src/native/runtime.js";
 import type { EngineDifference } from "./engine-differences.js";
 
@@ -22,9 +23,12 @@ export const RUST_LANGUAGES: Readonly<Record<string, { hasOlderRules: boolean }>
   ruby: { hasOlderRules: true },
   rust: { hasOlderRules: true },
   svelte: { hasOlderRules: false },
+  terraform: { hasOlderRules: true },
+  "terraform-values": { hasOlderRules: true },
   ts: { hasOlderRules: false },
   tsx: { hasOlderRules: false },
   vue: { hasOlderRules: false },
+  zig: { hasOlderRules: true },
 };
 
 /** Whether the Rust engine reads a language in this run. */
@@ -121,6 +125,7 @@ export async function withTypeScriptEngine<T>(
 type DifferenceAfterEdit =
   /** What a name most likely means is opened with low confidence, although nobody can prove it. */
   | "a likely definition"
+
   /** What the source proves has high confidence, also a member or a star import. */
   | "the confidence of a proof"
   /** The JavaScript grammar hides the last word of `export { name as default }`. */

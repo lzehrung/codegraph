@@ -252,6 +252,15 @@ describe("rename preview CLI", () => {
     expect(pretty.stdout).not.toContain('"schemaVersion"');
   });
 
+  it("explains in plain text where to check an SCSS selector rename", async () => {
+    const project = await mkTmpDir("cg-cli-scss-selector-");
+    await fs.writeFile(path.join(project, "view.scss"), "#panel { color: red }\n");
+    const result = await captureCli(["rename-preview", "view.scss:1:2", "banner", "--root", project, "--cache", "off"]);
+    expect(result.stdout).toContain("Safe: no");
+    expect(result.stdout).toContain("HTML, templates, and scripts can use this class or ID");
+    expect(result.stdout).toContain("CSS Modules composition rules by hand");
+  });
+
   it("names the file that reference coverage could not check", async () => {
     const partialRoot = await fs.mkdtemp(path.join(os.tmpdir(), "codegraph-cli-rename-partial-"));
     try {

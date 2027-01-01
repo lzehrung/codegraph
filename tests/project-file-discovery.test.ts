@@ -1071,6 +1071,13 @@ describe("createDiscoveredFileMatcher", () => {
     expect(isDiscovered(`/outside/index.ts`)).toBe(false);
   });
 
+  it("ignores a hidden Terraform override, not its visible counterpart", () => {
+    const root = normalize(path.resolve("/tmp/codegraph-matcher-root"));
+    const isDiscovered = createDiscoveredFileMatcher(root, root, ["**/*.tf"], undefined);
+    expect(isDiscovered(`${root}/module/.dev_override.tf`)).toBe(false);
+    expect(isDiscovered(`${root}/module/dev_override.tf`)).toBe(true);
+  });
+
   it("lets includeGlobs override default ignores in createDiscoveredFileMatcher", () => {
     const root = normalize(path.resolve("/tmp/codegraph-matcher-root"));
     const isDiscovered = createDiscoveredFileMatcher(root, root, ["**/*.rb", "**/*.py"], {

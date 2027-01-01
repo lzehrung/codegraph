@@ -4,16 +4,24 @@ import { packageSets, withoutFiles } from "../csharp/packages.mjs";
 import { usesByDeclaration } from "../shared/answers.mjs";
 import { withEngine } from "../shared/engine.mjs";
 import { withTempTree } from "../shared/projects.mjs";
-import { positionKey } from "../shared/scorer.mjs";
+import { describePosition, positionKey } from "../shared/scorer.mjs";
 import { prepareViewScore } from "../shared/view-scorer.mjs";
 
 function hiddenFiles(data) {
   const [closed] = packageSets(data, 1);
   if (closed) return closed;
+  const consumer = data.sites.find((site) => site.role === "css-consumer" && site.targets.length);
+  if (consumer) return new Set([consumer.at[0]]);
   const include = data.sites.find(
     (site) => site.role === "include" && site.targets.some(([file]) => file !== site.at[0]),
   );
-  return include ? new Set([include.targets[0][0]]) : new Set();
+  if (include) return new Set([include.targets[0][0]]);
+  const crossFileCall = data.calls?.find(([at, , targets]) => targets.some(([file]) => file !== at[0]));
+  const other = crossFileCall?.[2].find(([file]) => file !== crossFileCall[0][0]);
+  if (other) return new Set([other[0]]);
+  // A corpus can have a checked source subset but no dependency between its checked members.
+  const checked = data.calls && data.files.length > 1 ? data.declarations[0]?.at : undefined;
+  return new Set(checked ? [checked[0]] : []);
 }
 
 function hiddenView(data, hidden) {
@@ -68,7 +76,41 @@ function namesBehindSchemas(sites) {
 
 const NAME_AT = { true: namesInLines, schemas: namesBehindSchemas };
 
-export async function planViews(engine, input, data, { hidden, renames, references, large, named }) {
+export function scoreCalls(data, hidden, actual) {
+  const expected = new Map();
+  const atSite = new Map();
+  for (const [at, from, targets] of data.calls) {
+    if (hidden.has(at[0]) || hidden.has(from[0])) continue;
+    const visible = targets.filter(([file]) => !hidden.has(file));
+    if (!visible.length) continue;
+    const key = positionKey(at);
+    const sources = atSite.get(key) ?? new Map();
+    const entry = { at, from, visible, accepted: new Set(visible.map(positionKey)), found: false };
+    sources.set(positionKey(from), entry);
+    atSite.set(key, sources);
+    expected.set(`${key}:${positionKey(from)}`, entry);
+  }
+  const show = (at) => describePosition(data.files, at);
+  const wrong = [],
+    missing = [],
+    seen = new Set();
+  for (const [at, from, to] of actual) {
+    const id = [at, from, to].map(positionKey).join(":");
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const sources = atSite.get(positionKey(at));
+    if (!sources) continue;
+    const match = sources.get(positionKey(from));
+    if (match?.accepted.has(positionKey(to))) match.found = true;
+    else wrong.push({ at: show(at), from: show(from), actual: show(to), expected: match?.visible.map(show) ?? [] });
+  }
+  for (const { at, from, visible, found } of expected.values()) {
+    if (!found) missing.push({ at: show(at), from: show(from), expected: visible.map(show) });
+  }
+  return { right: expected.size - missing.length, wrong, missing };
+}
+
+export async function planViews(engine, input, data, { hidden, renames, references, large, named, calls }) {
   const views = [[input.id, data, new Set()]];
   if (hidden) {
     const excluded = hiddenFiles(data);
@@ -96,8 +138,9 @@ export async function planViews(engine, input, data, { hidden, renames, referenc
         engine,
         root,
         { table: data.files, files, support, nameAt: named && NAME_AT[named](data.sites) },
-        (probe) =>
-          prepareViewScore(
+        async (probe) => {
+          if (calls) row.calls = scoreCalls(data, excluded, await probe.calls());
+          return prepareViewScore(
             view,
             {
               ...probe,
@@ -113,7 +156,8 @@ export async function planViews(engine, input, data, { hidden, renames, referenc
                 return row.defer.promise;
               },
             },
-          ),
+          );
+        },
       );
       rows.push(row);
     }
@@ -193,7 +237,7 @@ export async function finishViews(items, judge) {
     if (!item.jobs.length) item.defer.resolve([]);
     const score = await item.finish();
     relatedTargets(item.data.relations, item.data.files, score.wrong);
-    reports.push({ project: item.id, hidden: item.hidden, ...score });
+    reports.push({ project: item.id, hidden: item.hidden, ...(item.calls ? { calls: item.calls } : {}), ...score });
   }
   return reports;
 }

@@ -61,6 +61,7 @@ import {
   terraformDeclarationForDefinition,
   terraformRenameCollisions,
   terraformScopedDataCaptures,
+  unreadTerraformFiles,
 } from "../languages/terraform/resolution.js";
 import {
   isScssFile,
@@ -200,6 +201,12 @@ const renameExportIndexCache = new WeakMap<ProjectIndex, ReadonlyMap<string, rea
 const strictUtf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 function incompleteReferenceCoverageReason(coverage: ReferenceCoverage): string | undefined {
   if (coverage.state === "complete") return undefined;
+  if (coverage.reasons?.includes("untracked_selector_uses")) {
+    return (
+      "HTML, templates, and scripts can use this class or ID, and Codegraph does not check those uses. " +
+      "Search those files and CSS Modules composition rules by hand."
+    );
+  }
   const reasons = (coverage.reasons ?? []).filter((reason) => reason !== "truncated");
   if (coverage.reasons?.length && !reasons.length) return undefined;
   return reasons.length ? `Reference coverage is partial (${reasons.join(", ")}).` : "Reference coverage is partial.";
@@ -236,6 +243,7 @@ export async function previewRenameInSnapshot(
   const spellsName = validation?.engineSpelling && engineFileOf(snapshot.index, resolved.def.file);
   const requested = spellsName && targetSupport ? targetSupport.normalizeIdentifier(request.newName) : request.newName;
   const written = spellsName ? validation.engineSpelling?.(requested) : undefined;
+  const sourceName = spellsName && validation.engineSourceName;
   const conflicts = validateNewName(snapshot, resolved.def, requested, spellsName ? !!written : undefined);
   const semanticDefinitions = new Map<string, SymbolDef>([[resolved.id, resolved.def]]);
 
@@ -411,6 +419,7 @@ export async function previewRenameInSnapshot(
       const result = queryImplementations(snapshot.index, snapshot.symbolGraph, defNodeId(owner), { limit: 1 });
       return result.status === "ok" && !!(result.implementations.length || result.omitted);
     },
+    includesDeclaration: (definition) => semanticDefinitions.has(defNodeId(definition)),
     usesOf: async (def) => {
       try {
         const uses = await findRenameReferences(snapshot.index, def, {
@@ -626,6 +635,7 @@ export async function previewRenameInSnapshot(
       newText = targetSupport.alternateUseNames(newName)[0] ?? newName;
     } else if (
       oldText !== resolved.def.localName &&
+      !(sourceName && sourceName(oldText) === resolved.def.localName) &&
       // An access such as PHP `$this->size` names the property `$size` without its sigil.
       !(sigilProperty && sigil + oldText === resolved.def.localName) &&
       (!targetSupport ||
@@ -674,7 +684,11 @@ export async function previewRenameInSnapshot(
   // A name that is not a plain identifier (`operator+`, `~V`, `"my-key"`) has uses written in other forms.
   const declarationPlain =
     isPlainName(targetSupport, resolved.def, resolved.def.localName) ||
-    !!(spellsName && validation.engineSpelling?.(resolved.def.localName));
+    !!(spellsName && validation.engineSpelling?.(resolved.def.localName)) ||
+    !!(
+      sourceName &&
+      edits.some((edit) => edit.kind === "definition" && sourceName(edit.oldText) === resolved.def.localName)
+    );
   const unplainEdit = declarationPlain && edits.find((edit) => !isPlainName(targetSupport, resolved.def, edit.oldText));
   if (sigilProperty || !declarationPlain || unplainEdit) {
     const text = unplainEdit ? unplainEdit.oldText : resolved.def.localName;
@@ -979,34 +993,19 @@ function isPlainName(support: LanguageSupport | undefined, def: SymbolDef, token
   return !!support && support.normalizeIdentifier(token) !== token;
 }
 
-/**
- * The values files beside the module of an input variable that the index does not have, or has as another language.
- * Nobody opens them: they can hold secrets.
- */
-async function unreadTerraformValues(index: ProjectIndex, target: SymbolDef): Promise<string[]> {
-  const declaration = await terraformDeclarationForDefinition(index, target);
-  if (declaration?.kind !== "variable") return [];
-  const directory = path.dirname(target.file);
-  const isRead = (file: string): boolean =>
-    index.byFile.has(fileIdentityKey(file)) &&
-    !!supportForFileWithoutHeaderSample(file, index.languageExtensions)?.isTextHidden;
-  return (await fs.readdir(directory, { withFileTypes: true }))
-    .filter((entry) => !entry.isDirectory() && supportForFileWithoutHeaderSample(entry.name)?.isTextHidden)
-    .map((entry) => path.join(directory, entry.name))
-    .filter((file) => !isRead(file));
-}
-
 /** What a rename does beyond the files of the index: values that nobody has read, and what Terraform has created. */
 async function addTerraformEffects(
   snapshot: AgentProjectSnapshot,
   target: SymbolDef,
   newName: string,
+  references: readonly Reference[],
   conflicts: RenameConflict[],
   unsafeSites: RenameUnsafeSite[],
   provenance: SemanticProvenance,
 ): Promise<void> {
-  const unread = await unreadTerraformValues(snapshot.index, target);
-  if (unread.length) {
+  const declaration = await terraformDeclarationForDefinition(snapshot.index, target);
+  const files = await unreadTerraformFiles(snapshot.index, target, references, declaration?.kind === "variable");
+  if (files.length) {
     unsafeSites.push({
       location: { file: normalizeAgentFilePath(snapshot.root, target.file), range: target.range },
       text: target.localName,
@@ -1014,13 +1013,20 @@ async function addTerraformEffects(
       provenance: {
         ...provenance,
         confidence: "low",
-        reason:
-          "A values file beside the module is not in the index, for example because Git ignores it. It can set the variable.",
+        reason: "Terraform reads a file beside a declaration or use that Codegraph has not read as Terraform.",
       },
-      uncheckedFiles: unread.map((file) => normalizeAgentFilePath(snapshot.root, file)),
+      uncheckedFiles: files.map((file) => normalizeAgentFilePath(snapshot.root, file)),
     });
   }
-  const change = await terraformAddressChange(snapshot.index, target, newName);
+  if (!declaration && (target.kind === SymbolKind.Resource || target.kind === SymbolKind.Module)) {
+    unsafeSites.push({
+      location: { file: normalizeAgentFilePath(snapshot.root, target.file), range: target.range },
+      text: target.localName,
+      reason: "unsupported_syntax",
+      provenance: { ...provenance, confidence: "low", reason: "The Terraform state address could not be proven." },
+    });
+  }
+  const change = terraformAddressChange(declaration, newName);
   if (change) {
     const { kind, from, to } = change;
     const file = normalizeAgentFilePath(snapshot.root, target.file);
@@ -1149,7 +1155,7 @@ async function addScopeConflicts(
   // an unsafe site and must not be followed by parsing the replaced text.
   if ((await loadSource(target.file)) === null) return;
   const isTerraform = isTerraformFile(snapshot.index, target.file);
-  if (isTerraform) await addTerraformEffects(snapshot, target, newName, conflicts, unsafeSites, provenance);
+  if (isTerraform) await addTerraformEffects(snapshot, target, newName, references, conflicts, unsafeSites, provenance);
   // The Rust engine has looked at the new name where it found the uses.
   if (engineFileOf(snapshot.index, target.file)) return;
   if (isTerraform) {
