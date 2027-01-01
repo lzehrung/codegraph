@@ -1,6 +1,15 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
-import { coldSnapshot, probeAnswers, REOPENED, snapshotOf, warmBuildsWith, type Site } from "./helpers/warm-builds.js";
+import {
+  coldSnapshot,
+  moveFile,
+  probeAnswers,
+  REOPENED,
+  snapshotOf,
+  warmBuildsWith,
+  writeFiles,
+  type Site,
+} from "./helpers/warm-builds.js";
 
 beforeEach(() => {
   vi.stubEnv("CODEGRAPH_ENGINE", "rust");
@@ -26,6 +35,152 @@ async function check(lines: string[], uses: Site[], other: Record<string, string
   }
   return result.gotos;
 }
+
+it("refreshes calls and use lists across a missing, edited, moved and restored file", async () => {
+  const root = await createTempProjectRoot("cg-zig-", [
+    { path: file, contents: 'const Row = @import("api.zig").Row;\nfn use(r: Row) u8 { return r.read(); }' },
+  ]);
+  const api = "pub const Row = struct {\n    pub fn read(_: @This()) u8 { return 1; }\n};";
+  const checkState = async (line?: number) => {
+    const declarations: Site[] = line ? [{ file: "api.zig", line, token: "read" }] : [];
+    const probe = { uses: [at(2, "read")], declarations, rename: true };
+    const result = await probeAnswers(root, await coldSnapshot(root), probe);
+    expect(result.gotos).toEqual([line ? `api.zig:${line}:12` : "not_found"]);
+    if (line) {
+      expect(result.references).toMatchObject([
+        { coverage: "partial", sites: expect.arrayContaining(["main.zig:2:30"]) },
+      ]);
+      expect(result.renames).toMatchObject([{ safe: false }]);
+      expect(result.calls).toContain("main.zig:use -> api.zig:read @main.zig:2:30");
+    } else {
+      expect(result.calls).toEqual([]);
+    }
+    for (const build of [...warmBuildsWith(), REOPENED]) {
+      const warm = await snapshotOf(root, await build.build(root, { timings: {} }));
+      expect(await probeAnswers(root, warm, probe), build.name).toEqual(result);
+    }
+  };
+  await checkState();
+  await writeFiles(root, { "api.zig": api });
+  await checkState(2);
+  await writeFiles(root, { "api.zig": "// revised\n" + api });
+  await checkState(3);
+  await moveFile(root, "api.zig", "elsewhere.zig");
+  await checkState();
+  await moveFile(root, "elsewhere.zig", "api.zig");
+  await checkState(3);
+});
+
+it("opens the containing file for @This and a qualified element type behind brackets and pointers", async () => {
+  const gotos = await check(
+    [
+      "const Owner = @This();",
+      "const Row = struct { key: u8 };",
+      "const Array = [2]Owner.Row;",
+      "fn run(a: Array, p: *Owner.Row) !Owner.Row {",
+      "    _ = a[0].key;",
+      "    _ = p.key;",
+      "    return .{ .key = 2 };",
+      "}",
+    ],
+    [at(3, "Row"), at(4, "Row"), at(4, "Row", 2), at(5, "key"), at(6, "key"), at(7, "key")],
+  );
+  const row = "main.zig:2:7";
+  const key = "main.zig:2:22";
+  expect(gotos).toEqual([row, row, row, key, key, key]);
+});
+
+it("follows written receivers through checked unwraps, payloads and factories and rejects unsupported ones", async () => {
+  const lines = [
+    "const Row = struct {",
+    "    key: u8,",
+    "    const Self = @This();",
+    "    pub fn init() !Self { return .{ .key = 1 }; }",
+    "    fn get(self: *const Self) u8 { return self.key; }",
+    "};",
+    "const Other = struct { key: bool };",
+    "fn run(rs: []const Row, opt: ?*Row, obj: anytype) !void {",
+    "    const a = try Row.init();",
+    "    _ = a.key;",
+    "    _ = opt.?.get();",
+    "    _ = (opt orelse return).*.key;",
+    "    _ = rs[0].key;",
+    "    _ = rs.key;",
+    "    _ = opt.key;",
+    "    _ = obj.key;",
+    "    _ = Row.init().key;",
+    "    if (opt) |item| { _ = item.key; }",
+    "    for (rs) |v| { _ = v.key; }",
+    "    const data = Row{ .key = 3 };",
+    "    const more: Other = .{ .key = true };",
+    "    _ = data.key;",
+    "    _ = more.key;",
+    "}",
+  ];
+  const gotos = await check(lines, [
+    at(4, "key"),
+    at(5, "key"),
+    at(9, "init"),
+    at(10, "key"),
+    at(11, "get"),
+    ...[12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23].map((line) => at(line, "key")),
+  ]);
+  const key = "main.zig:2:5";
+  const other = "main.zig:7:24";
+  expect(gotos).toEqual([
+    key,
+    key,
+    "main.zig:4:12",
+    key,
+    "main.zig:5:8",
+    key,
+    key,
+    "not_found",
+    "not_found",
+    "not_found",
+    "not_found",
+    key,
+    key,
+    key,
+    other,
+    key,
+    other,
+  ]);
+});
+
+it("reads fields only through their file, union payload or one returned struct, without guessing generic arguments", async () => {
+  const gotos = await check(
+    [
+      'const Row = @import("Row.zig");',
+      "fn List(comptime T: type) type {",
+      "    return struct { item: T, len: usize };",
+      "}",
+      "const Choice = union(enum) { row: Row, other: u8 };",
+      "fn inspect(c: Choice, list: List(Row), row: Row) void {",
+      "    switch (c) { .row => |r| _ = r.id, .other => |k| _ = k.id }",
+      "    _ = list.len;",
+      "    _ = row.id;",
+      "    _ = row.name();",
+      "    _ = Row.id;",
+      '    _ = @field(row, "value").id;',
+      "}",
+    ],
+    [at(7, "row"), at(7, "id"), at(7, "id", 2), at(8, "len"), at(9, "id"), at(10, "name"), at(11, "id"), at(12, "id")],
+    {
+      "Row.zig": "id: u8,\npub fn name(self: @This()) u8 { return self.id; }",
+    },
+  );
+  expect(gotos).toEqual([
+    "main.zig:5:30",
+    "Row.zig:1:1",
+    "not_found",
+    "main.zig:3:30",
+    "Row.zig:1:1",
+    "Row.zig:2:8",
+    "not_found",
+    "not_found",
+  ]);
+});
 
 it("follows file imports and public aliases without leaking private or missing members", async () => {
   const gotos = await check(

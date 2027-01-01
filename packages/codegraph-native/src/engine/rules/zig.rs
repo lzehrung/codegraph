@@ -22,6 +22,8 @@ pub(super) static RULES: Rules = Rules {
     import_target: |resolver, _, from| resolver.zig_import(from),
     loaded: |resolver, at, import| resolver.zig_loaded(at, import),
     has: |resolver, ask, of| resolver.zig_has(ask, of),
+    applies_types: true,
+    element: Some(|resolver, _, ty, part| resolver.zig_element(ty, part)),
     member_edges: MemberEdges::Accesses,
     reach: &[(At::Bare, &[])],
     // Reflection and computed names may use a declaration without spelling it here.

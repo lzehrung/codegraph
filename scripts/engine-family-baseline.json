@@ -14,7 +14,6 @@
       "conditions": "A source set decides which files a build has."
     },
     "cpp": {
-      "unlisted": "A header that a program outside the project can include.",
       "symbols": "`#ifdef DEBUG` leaves out what a build does not have.",
       "ordered": "`#ifdef` and `#else` each declare the function that one build has.",
       "in_build": "Code under `#ifdef DEBUG` calls the function that the same build has.",
