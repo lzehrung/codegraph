@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::engine::facts::terraform::{values::VALUES, ANY_OUTPUT};
-use crate::engine::facts::{Part, Term, Typing};
+use crate::engine::facts::{Family, Part, Term, Typing};
 use crate::engine::generation::Generation;
 use crate::engine::tables::{directory_of, join};
 
@@ -19,7 +19,7 @@ fn is_override(reader: &Reader, file: FileId) -> bool {
 
 /// The files of the module in a directory, and what they have together. Files with values are no part of it.
 fn module_in<'g>(reader: &Reader<'g>, directory: &str) -> impl Iterator<Item = (FileId, UnitId)> + use<'g> {
-    let files = reader.importable(directory).filter(|(_, _, package, _)| *package != Name::new(VALUES));
+    let files = reader.importable(Family::Terraform, directory).filter(|(_, _, package, _)| *package != Name::new(VALUES));
     files.map(|(file, unit, ..)| (file, unit))
 }
 
@@ -55,7 +55,7 @@ impl<'g> Resolver<'g> {
         let said = self.said(&self.reader.names(folder, Meaning::VALUE, name));
         let has_unread = || {
             let directory = directory_of(self.reader.path_of(file)).unwrap_or_default();
-            self.reader.is_damaged(folder) || self.reader.has_unread(directory)
+            self.reader.is_damaged(folder) || self.reader.has_unread(Family::Terraform, directory)
         };
         if said == Said::No && has_unread() { Said::Unread(Reason::IncompleteUnit) } else { said }
     }

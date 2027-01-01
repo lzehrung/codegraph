@@ -9,7 +9,7 @@ use crate::engine::facts::flags::rust as marks;
 use std::cell::LazyCell;
 
 use super::*;
-use crate::engine::facts::{Builder, Condition, Decl, DeclKind, Import, ImportShape, Language, ROOT_PATH, Scope, Way};
+use crate::engine::facts::{Builder, Condition, Decl, DeclKind, Family, Import, ImportShape, Language, ROOT_PATH, Scope, Way};
 use crate::engine::name::HashedSet;
 use crate::engine::rules::ModuleName;
 use crate::engine::tables::{directory_of, join, Clause, ExportRow, Manifest, Stars};
@@ -232,7 +232,7 @@ impl<'g> Resolver<'g> {
     fn clauses(&self, dir: &str, source: &str) -> impl Iterator<Item = (FileId, &'g ImportShape)> + use<'g> {
         let rules = self.reader.rules();
         let (is_path, name) = (source.ends_with(".rs"), Name::new(source));
-        let clauses = self.reader.sources(rules.key(dir), rules.key(source));
+        let clauses = self.reader.sources(Family::Rust, rules.key(dir), rules.key(source));
         clauses.filter(move |(_, clause)| is_path || Name::new(&clause.from) == name)
     }
 

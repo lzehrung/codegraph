@@ -20,8 +20,8 @@ impl FileId {
 pub(crate) struct UnitId(pub u64);
 
 impl UnitId {
-    pub(crate) fn package(directory: PathKey, clause: Name) -> Self {
-        Self(hash_of((directory, clause)))
+    pub(crate) fn package(family: Family, directory: PathKey, clause: Name) -> Self {
+        Self(hash_of((family, directory, clause)))
     }
 
     pub(crate) fn file(file: FileId) -> Self {
@@ -99,7 +99,7 @@ pub(crate) enum Key {
     Export(FileId, Name),
     Imports(FileId),
     /// A whole-module binding by directory and source, independently of its local name.
-    Source(PathKey, PathKey),
+    Source(Family, PathKey, PathKey),
     /// The unit a file belongs to, and the conditions for building the file.
     Unit(FileId),
     /// The path of a file as it is spelled.
@@ -107,16 +107,16 @@ pub(crate) enum Key {
     /// The files of a package with text that the parser could not read, and those of a program without any text.
     Damaged(UnitId),
     /// The files directly in a directory that others import as one package.
-    Directory(PathKey),
+    Directory(Family, PathKey),
     /// Files whose declarations nobody knows, by the place whose names they could add to.
-    Unread(PathKey),
+    Unread(Family, PathKey),
     Path(PathKey),
     /// The files that a directory gives to imports under a name.
-    Module(PathKey, Name),
+    Module(Family, PathKey, Name),
     /// The directory of a name in another one, if some file below it can be imported.
-    Space(PathKey, Name),
+    Space(Family, PathKey, Name),
     /// Whether any directory has one of the two.
-    AnyModule(Name),
+    AnyModule(Family, Name),
     /// What the manifest at a path says.
     Manifest(PathKey),
     /// The manifests that give a part of the project a name.
@@ -140,7 +140,7 @@ pub(crate) enum Key {
     /// The files whose written package an import can open as a whole.
     Package(UnitId, Name),
     /// The name of a single file in a package, not a declaration of the file.
-    QualifiedModule(Name),
+    QualifiedModule(Family, Name),
     /// A name available through another surface of the same family.
     Projected(ThingKey, Name, crate::engine::facts::Usage),
     /// A type of this name anywhere in the unit, or another name for one.
