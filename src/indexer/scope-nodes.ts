@@ -16,7 +16,7 @@
 
 import type { SyntaxNodeLike } from "../languages/types.js";
 import { cFieldSelector } from "../languages/definitions/c.js";
-import { zigNonLexicalParameterName } from "../languages/definitions/zig.js";
+import { zigInitializerFieldKey, zigNonLexicalParameterName } from "../languages/definitions/zig.js";
 import {
   CPP_RANGE_BINDING_PARENTS,
   cppMemberInitializerName,
@@ -218,12 +218,8 @@ export type ScopeNodeRow = {
   childSkipNameTypes?: ReadonlySet<string>;
   /** Node types that are the file root, so no block scope is pushed for them. */
   moduleRootTypes?: ReadonlySet<string>;
-  /** Variable declaration with no `name` field, where the first identifier is the declared name
-   * (Zig). An `@import` declaration keeps its namespace binding. */
-  namelessVariableDeclaration?: {
-    declarationTypes: ReadonlySet<string>;
-    importCallPattern: RegExp;
-  };
+  /** Declarations whose direct names are recognized by `isDeclarationName`, not a grammar field. */
+  variableDeclarationNameChildren?: Readonly<Record<string, true>>;
   /** Scoped-enum rule: an enumerator under one of these declarations whose text matches
    * `scopedKeywordPattern` is scoped to its enum and does not bind a file-scope name (C++). */
   scopedEnum?: {
@@ -1053,15 +1049,13 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     memberSelectorReceiverFields: { call: "receiver" },
   },
   zig: {
-    acceptLocalCapture: (name) => name.parent?.type !== "parameter" || name.text !== "_",
+    acceptLocalCapture: (name) => name.text !== "_",
+    nonLexicalUse: (name) => name.text === "_" || zigInitializerFieldKey(name),
     parameterParents: new Set(["parameter"]),
     functionNameTypes: new Set(["function_declaration"]),
     typeNameTypes: new Set(["enum_declaration"]),
     variableDeclarationTypes: new Set(["variable_declaration"]),
-    namelessVariableDeclaration: {
-      declarationTypes: new Set(["variable_declaration"]),
-      importCallPattern: /@(?:import|cImport)\s*\(/,
-    },
+    variableDeclarationNameChildren: { variable_declaration: true },
     // Zig has no implicit member scope: inside a container, a sibling member is reachable only
     // through `Self.`, `@This()`, or an instance, so a member function's name must not land in the
     // file scope.

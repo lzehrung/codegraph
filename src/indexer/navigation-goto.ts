@@ -1663,11 +1663,12 @@ export async function resolveMemberAccessDefinition(
     ownedScopeIndex ?? getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree);
   const resolveAccess = lookupPolicy?.receiverResolution?.resolveAccess;
   if (resolveAccess) {
-    const result = await resolveAccess({
+    const pending = resolveAccess({
       ...params,
       deps: memberLookupDeps,
       resolveWrittenOwner: (receiver) => resolveWrittenReceiverOwner(params, receiver),
     });
+    const result = pending instanceof Promise ? await pending : pending;
     if (result !== undefined) return result;
   }
   if (traversal?.constantPaths && node.type === "constant" && node.parent?.type === "scope_resolution") {
@@ -1906,6 +1907,9 @@ export async function resolveMemberAccessDefinition(
       if (starNamespaceDecision.status === "ambiguous") return null;
       return null;
     }
+
+    const literalNamespace = lookupPolicy?.graph?.literalNamespace?.(index, mod.file, expr);
+    if (literalNamespace) return { kind: "namespace", file: literalNamespace };
 
     if (optionalMemberTypes.has(expr.type)) {
       const parts = getMemberAccessParts(sup, expr);

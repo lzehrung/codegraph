@@ -298,6 +298,15 @@ describe("duplicate detection", () => {
     }
   });
 
+  test("masks a commented Zig import declaration but keeps the same import in a write", () => {
+    const declaration =
+      'const // before the name\n a // before equals\n = // before the value\n @import("decl.zig");\n';
+    const writes = 'a = @import("write.zig").value;\n_ = @import("discard.zig");\n';
+    const masked = maskDuplicateImportStatements(declaration + writes, "sample.zig", "zig");
+    expect(masked).not.toContain("decl.zig");
+    expect(masked.slice(declaration.length)).toBe(writes);
+  });
+
   test("masks multiline Zig @cImport without swallowing following code", () => {
     const source = [
       "const c = @cImport( {",
