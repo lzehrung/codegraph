@@ -35,7 +35,7 @@ impl Cpp<'_, '_> {
             }
             "pointer_expression" => {
                 let of = self.field(node, "argument").unwrap_or(Builder::unknown());
-                if has_word(node, "&") { Term::Address(of) } else { Term::Dereference(of) }
+                if has_word(node, "&") { Term::Address(of) } else { Term::Element { of, part: POINTEE } }
             }
             "parameter_pack_expansion" | "parenthesized_expression" => return self.last(node),
             "comma_expression" => return self.last(node),
@@ -84,10 +84,26 @@ impl Cpp<'_, '_> {
                 }
                 Term::Literal(Literal::Number)
             }
-            "char_literal" | "false" | "number_literal" | "true" => Term::Literal(Literal::Number),
+            "null" => Term::Literal(Literal::Nothing),
+            "char_literal" => return self.value_of("char"),
+            "false" | "true" => return self.value_of("bool"),
+            // `0` is a pointer to nothing as well.
+            "number_literal" => match self.b.text(node) {
+                "0" => Term::Literal(Literal::Number),
+                text if !text.starts_with("0x") && text.contains(['.', 'e']) => return self.value_of(if text.ends_with('f') { "float" } else { "double" }),
+                text if text.ends_with(['l', 'L', 'u', 'U', 'z']) => Term::Literal(Literal::Number),
+                _ => return self.value_of("int"),
+            },
+            "binary_expression" => {
+                let [left, right] = ["left", "right"].map(|part| self.field(node, part).unwrap_or(Builder::unknown()));
+                let is_test = ["==", "!=", "<", ">", "<=", ">=", "&&", "||"].iter().any(|sign| has_word(node, sign));
+                // Two numbers of one type give another one of it.
+                if is_test { return self.value_of("bool") } else { Term::OneOf(self.b.list(&[left, right])) }
+            }
             "concatenated_string" | "raw_string_literal" | "string_literal" => {
                 self.children(node);
-                Term::Literal(Literal::String)
+                let text = self.built_in("char");
+                Term::Pointer(text)
             }
             // Every other form only stands around others, each of which keeps its meaning inside.
             _ => {
@@ -116,12 +132,28 @@ impl Cpp<'_, '_> {
             "field_expression" => self.member(function, Usage::Call(None)),
             _ => self.node(function),
         };
-        let given = function.child_by_field_name("arguments").filter(|_| function.kind() == "template_function");
-        let is_cast = given.is_some() && function.child_by_field_name("name").is_some_and(|name| self.b.text(name).ends_with("_cast"));
+        let mut named = Some(function);
+        while let Some(path) = named.filter(|named| named.kind() == "qualified_identifier") {
+            named = path.child_by_field_name("name");
+        }
+        let named = named.filter(|named| named.kind() == "template_function");
+        let given = named.and_then(|named| Some((self.b.text(named.child_by_field_name("name")?), named.child_by_field_name("arguments")?)));
+        let is_cast = given.is_some_and(|(name, _)| name.ends_with("_cast") && !name.ends_with("pointer_cast"));
+        let place = given.filter(|(name, _)| *name == "get").and_then(|(_, given)| self.b.text(first_part(given)?).parse().ok());
         let (mut args, mut is_open) = (Vec::new(), false);
         for argument in node.child_by_field_name("arguments").into_iter().flat_map(parts) {
             is_open |= argument.kind() == "parameter_pack_expansion" || argument.kind().starts_with("preproc_") || argument.is_error();
+            // `KIT_FAILS(int size = 0, "")`
+            let before = argument.prev_named_sibling().filter(Node::is_error).and_then(first_part);
+            if before.is_some_and(|before| before.kind() == "primitive_type") && argument.named_child_count() == 0 {
+                self.loose(argument);
+                continue;
+            }
             args.push(self.node(argument));
+        }
+        // `std::get<1>(entry)`
+        if let (Some(at), &[of]) = (place, &args[..]) {
+            return self.b.term(Term::Element { of, part: Part::Nth(at) });
         }
         // `static_cast<Box*>(it)`
         if let (true, Term::Applied { args, .. }) = (is_cast, self.b.facts.terms[callee]) {
@@ -137,7 +169,7 @@ impl Cpp<'_, '_> {
     fn member(&mut self, node: Node, usage: Usage) -> TermId {
         let mut of = self.field(node, "argument").unwrap_or(Builder::unknown());
         if has_word(node, "->") {
-            of = self.b.term(Term::Dereference(of));
+            of = self.b.term(Term::Element { of, part: ARROW });
         }
         // `row.*field` takes what the variable `field` says.
         if let Some(field) = node.child_by_field_name("field").filter(|_| has_word(node, ".*") || has_word(node, "->*")) {
@@ -151,7 +183,10 @@ impl Cpp<'_, '_> {
     fn field_value(&mut self, node: Node) -> TermId {
         let of = self.this.unwrap_or(Builder::unknown());
         for part in parts(node) {
+            let is_parameter = || self.b.declaring_scope(self.b.text(part)).is_some_and(|scope| self.b.facts.scopes[scope].kind == ScopeKind::Head);
             match part.kind() {
+                // `template <class Base> struct Row : Base { Row() : Base(1) {} };`
+                "field_identifier" if is_parameter() => drop(self.path(part, None, Usage::Type)),
                 "field_identifier" | "template_method" => drop(self.path(part, Some(of), Usage::Write)),
                 "qualified_identifier" => drop(self.path(part, None, Usage::Type)),
                 _ => drop(self.node(part)),
