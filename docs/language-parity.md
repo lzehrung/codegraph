@@ -52,7 +52,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 
 ### Engines
 
-Two engines read source code. The Rust engine in the native addon reads Go, Python, C#, Java, Kotlin, Rust, JavaScript, TypeScript, TSX, the scripts of Vue and Svelte components, and Terraform. The TypeScript engine reads every other language. It also keeps its older rules for C#, Java, Kotlin, Rust, and Terraform: `CODEGRAPH_ENGINE=typescript` selects them. Go, Python, JavaScript, and TypeScript have no other rules than those of the Rust engine. The setting does not change their answers, and a native addon without a matching Rust engine is an error.
+Two engines read source code. The Rust engine in the native addon reads Go, Python, C#, Java, Kotlin, Rust, JavaScript, TypeScript, TSX, the scripts of Vue and Svelte components, SQL, and Terraform. The TypeScript engine reads every other language. It also keeps its older rules for C#, Java, Kotlin, Rust, SQL, and Terraform: `CODEGRAPH_ENGINE=typescript` selects them. Go, Python, JavaScript, and TypeScript have no other rules than those of the Rust engine. The setting does not change their answers, and a native addon without a matching Rust engine is an error.
 
 [`codegraph doctor`](./cli.md#doctor) names the engine of each language family in your project. A limit that starts with "TypeScript engine:" holds only where that engine reads the file.
 
@@ -1061,26 +1061,34 @@ The following limits apply when the [TypeScript engine](#engines) reads Rust ins
 
 ### Navigation
 
-- Not a full database analyzer: statement chunks and table, view, index, and routine symbols.
+- Codegraph reads the files and never connects to a database.
 - A file is SQL when the language registry says so: `.sql`, `.ddl`, `.pgsql`, `.mysql`, or a suffix that `languages.extensions` maps to `sql`. Navigation, rename, review context, `explain`, artifacts, `graph`, and duplicate detection treat all of them alike.
-- An exact object name wins; an unqualified basename resolves only when exactly one definition carries it; no schema is inferred.
-- Schema-qualified names and `alias.column`/`table.column` resolve to table and view definitions; column definitions are `not_found`.
-- A qualifier naming a routine in `FROM` belongs to that routine, never a same-named table.
-- A routine and a relation sharing one alias give `not_found` and `partial` (`strategy_unavailable`).
-- Impact is object-level: a changed `CREATE TABLE` reaches readers, a changed routine reaches callers, unmappable statements give `fileLevelChange`.
+- Found: tables, views, indexes, types, functions, procedures, triggers, constraints, columns, parameters, variables, aliases, and queries in `WITH`, also inside function bodies in SQL and PL/pgSQL.
+- A definition is the statement that gave an object its name. After `ALTER TABLE orders RENAME TO bills`, `bills` leads to that statement and not to `CREATE TABLE orders`.
+- Files of one directory whose names start with a number run in the order of these numbers, `2_users.sql` before `10_orders.sql`, and each such directory is a database of its own. A name means what has it at that moment. In `DROP TABLE IF EXISTS a; CREATE TABLE a (...)`, the first `a` therefore means nothing.
+- Files without a number run after them in an unknown order. If two of them define a table, the answer is only likely (confidence `low`).
+- What a migration takes back counts only inside its own undo part: `*.down.sql`, or the text below `-- +goose Down`.
+- A function is found by its name and its number of arguments. If several take that number, there is no answer, and their references are `partial`.
+- References are `partial` if something that nobody can read holds the name: a statement with a syntax error, or SQL that a function puts together from strings.
+- Renaming an alias, a variable, or a query in `WITH` can be `safe`. Renaming a table, column, function, or parameter never is (`unaccounted_occurrence`): a database that has run the file keeps the old name.
+- A file depends on the files that define what it names, with one edge for each of them. The edge has the name of one such object.
+- Impact is object-level: a changed `CREATE TABLE` reaches readers, a changed routine reaches callers, a changed `ALTER TABLE` reaches those of the columns on the changed lines, and other statements give `fileLevelChange`.
 - Application-code strings link to SQL objects only through SQL-shaped literals in the review-context bridge.
 
-### Routines
+### Other dialects
 
-- Calls and `DROP`/`ALTER`/`COMMENT ON`/`GRANT` naming a routine are references; rename edits qualified names, bare ones are unsafe.
-- Calls resolve only to indexed `CREATE FUNCTION`/`PROCEDURE`; built-ins resolve only if defined; missing explicit routine syntax is `not_found`.
+- Codegraph reads SQL with the grammar of PostgreSQL, which also fits most of SQLite and much of MySQL. In a statement that it does not fit, such as `CREATE TABLE [dbo].[orders]` in T-SQL, a simpler reader finds tables, views, indexes, and routines and their uses.
+- Nothing is certain in such a statement: go-to-definition has confidence `low`, references are `partial`, and no rename is `safe`. A column there opens its table.
+- Templates, such as `{{ ref('orders') }}` of dbt, are not read.
+
+### SQL facts
+
+`--sql-artifacts`, `explain`, `review`, and the SQL functions of the library list facts of each statement, such as `reads_from`. The simpler reader finds them in every dialect, and it also answers with `CODEGRAPH_ENGINE=typescript`. Its limits:
+
+- A qualifier naming a routine in `FROM` belongs to that routine, never a same-named table.
 - Not calls: columns, tables, strings, comments, quoted names, alias lists, T-SQL hints, `INSERT`/`COPY` targets, PL/pgSQL `EXECUTE`.
 - `CAST(... AS type)` and `ON CONFLICT`/`OVER`/`FILTER` are not calls; T-SQL computed columns (`column AS routine(args)`) are.
-- A routine name carried by two definitions is `not_found` and `partial`; overloads are not ranked.
 - Not indexed: `CREATE OR ALTER`, `DEFINER`, temporary functions; dynamic SQL is scanned only for calls in the building expression.
-
-### Scanning limits
-
 - Lexing follows PostgreSQL and SQL Server, so MySQL backslash escapes, `[...]` list literals, and spaced subscripts (`arr [1]`) can be misread.
 - A prepared-statement `EXECUTE name`, `INSERT` without `INTO`, and an unaliased `call`/`exec` column can also be misread.
 - Routine ranges follow bare `BEGIN`/`CASE`; `END IF`/`LOOP`/`WHILE`/`REPEAT`/`FOR` close nothing; `GO` ends a batch.

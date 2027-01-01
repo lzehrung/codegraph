@@ -12,6 +12,7 @@ const PORTED = {
   jvm: "java",
   python: "python",
   rust: "rust",
+  sql: "sql",
   terraform: "terraform",
 };
 const JS_INPUTS = [
