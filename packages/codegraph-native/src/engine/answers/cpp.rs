@@ -9,7 +9,7 @@ use super::references::{Doubt, DoubtKind};
 use super::{is_type, Declared};
 use crate::engine::facts::cpp::{MACROS, MADE};
 use crate::engine::facts::flags::cpp as marks;
-use crate::engine::facts::{Decl, DeclId, DeclKind, FileFacts, Flags, Meaning, Place, ROOT_PATH, ScopeKind, Usage, Use, UseId, of_values};
+use crate::engine::facts::{Decl, DeclId, DeclKind, FileFacts, Flags, ImportKind, Meaning, Place, ROOT_PATH, ScopeKind, Usage, Use, UseId, of_values};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
@@ -108,6 +108,17 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
         found.doubts.push(doubt(DoubtKind::OpenUse(Reason::SeveralMembers), target));
     }
     found.doubts.extend(files.into_iter().filter_map(|file| overlooked(generation, file, target, is_macro)));
+    // `import kit;` can mean this one as long as several files declare the module.
+    let module = facts.package.filter(|_| ![Flags::PRIVATE, Flags::LOCAL].iter().any(|flag| own.flags.has(*flag)));
+    let is_one_of = |name: &Name| generation.unit(target.file).is_some_and(|unit| generation.reader().in_package(unit, *name).nth(1).is_some());
+    if let Some(name) = module.filter(|name| is_one_of(&facts.name(*name))) {
+        let is_importer = |file: &&FileId| generation.facts(**file).is_some_and(|other| {
+            count(Work::PartsCompared, other.imports.len());
+            other.imports.iter().any(|(_, import)| *import.from == *facts.text(name) && import.kind != ImportKind::Around)
+        });
+        let importers = generation.listed().iter().filter(is_importer);
+        found.doubts.extend(importers.map(|file| Doubt { kind: DoubtKind::UnresolvedImport, file: *file, at: None }));
+    }
     // A text that no grammar reads, which an `#include` puts where it can see the declaration.
     let is_kept = marks::internal(own.flags) && is_source(&generation.file(target.file).path);
     let taken = generation.mentions().of(generation.unlisted().iter().map(|file| About::Runs(*file)));

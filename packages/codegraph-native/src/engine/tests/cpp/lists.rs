@@ -157,3 +157,19 @@ fn a_class_behind_a_macro_is_one_with_its_announcement() {
     let odd = "struct API Box;\nstruct API Box { int size; };\n";
     assert!(listed(&[("kit.hpp", odd)], "kit.hpp", "struct API |Box {").contains("Linked"));
 }
+
+#[test]
+fn a_name_behind_a_macro_that_opens_a_namespace_keeps_a_list_open() {
+    let kit = "#define OPEN namespace lib {\n#define CLOSE }\nnamespace lib { struct Item { int get(); }; }\n";
+    let main = "#include \"kit.h\"\nOPEN\nItem made();\nCLOSE\n";
+    let files = [("kit.h", kit), ("main.cpp", main), ("other.cpp", "#include \"kit.h\"\nlib::Item other();\n")];
+    assert_eq!(listed(&files, "kit.h", "struct |Item"), "other.cpp:2:6 Item, OpenUse(Unsupported) main.cpp:3:1 Item");
+}
+
+#[test]
+fn a_module_of_two_files_leaves_each_list_open() {
+    let [one, two] = [1, 2].map(|by| format!("export module twice;\nexport int both() {{ return {by}; }}\nint own() {{ return 1; }}\n"));
+    let files = [("one.cppm", &*one), ("two.cppm", &*two), ("main.cpp", "import twice;\n")];
+    assert_eq!(listed(&files, "one.cppm", "|both()"), "UnresolvedImport main.cpp");
+    assert_eq!(listed(&files, "one.cppm", "|own()"), "");
+}

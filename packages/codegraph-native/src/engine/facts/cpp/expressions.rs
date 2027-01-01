@@ -199,9 +199,12 @@ impl Cpp<'_, '_> {
     }
 
     /// `size_(size)` in front of the body of a constructor.
-    /// Whether the class around a constructor is written with a base of this name, which can stand for another one.
+    /// Whether the class around a constructor is written with a base of this name, which stands for another one.
     fn is_base(&self, name: Node) -> bool {
         let (facts, class) = (&self.b.facts, of_values(self.b.container()));
+        if !facts.decls.iter().any(|(_, decl)| decl.flags.has(Flags::ALIAS) && facts.text(decl.name) == self.b.text(name)) {
+            return false;
+        }
         let mut bases = facts.bases.iter().rev().filter(|base| of_values(base.of) == class && base.kind == BaseKind::Extends);
         bases.any(|base| name_in(facts, base.term).is_some_and(|id| facts.text(facts.uses[id].name) == self.b.text(name)))
     }

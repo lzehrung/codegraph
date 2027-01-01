@@ -36,6 +36,8 @@ static KEPT: LazyLock<HashedSet<Name>> = LazyLock::new(HashedSet::default);
 pub(crate) struct Memory {
     seen: OnceCell<(Vec<FileId>, HashedSet<FileId>)>,
     sources: RefCell<HashedMap<ThingKey, Rc<Sources>>>,
+    /// See [`Resolver::cpp_hidden`].
+    hidden: OnceCell<Vec<ThingKey>>,
     /// The part of a namespace that stands for it, by its path: in the files that this one sees, in the file itself, and
     /// whether a macro opens one as well.
     parts: RefCell<HashedMap<TypePath, Opened>>,
@@ -55,7 +57,7 @@ pub(crate) struct Memory {
     given: OnceCell<HashedMap<UseId, List>>,
 }
 
-type Opened = (Option<Symbol>, Option<Symbol>, bool);
+type Opened = (Option<Symbol>, Option<Symbol>);
 
 /// Where a class or a namespace has names from that it does not declare itself.
 /// The file of a directive, and where it stands there.
@@ -264,7 +266,40 @@ impl<'g> Resolver<'g> {
 
     /// What the top of all files has under a name.
     pub(crate) fn cpp_beyond(&self, ask: &Ask) -> Said {
-        self.cpp_space(ask, self.cpp_top(), None, false)
+        let said = self.cpp_space(ask, self.cpp_top(), None, false);
+        // What stands behind `KIT_BEGIN` is in the namespace that the macro opens. Nobody knows where that ends.
+        let inner = self.cpp_hidden().iter().find_map(|space| match self.cpp_space(ask, *space, None, false) {
+            Said::Here(found) | Said::Perhaps(found) => Some(found),
+            _ => None,
+        });
+        match (said, inner) {
+            (Said::Here(found) | Said::Perhaps(found), Some(other)) if found == other => said,
+            (_, Some(other)) => Said::Perhaps(other),
+            _ => said,
+        }
+    }
+
+    /// The namespaces that the macros of this file open.
+    fn cpp_hidden(&self) -> &[ThingKey] {
+        self.memory.cpp.hidden.get_or_init(|| {
+            let (mut names, mut found) = (HashedSet::default(), Vec::new());
+            for (id, each) in self.facts.uses.iter().filter(|(_, each)| each.place == Place::Bare && is_loud(self.facts.text(each.name))) {
+                let is_outside = matches!(self.facts.scopes[each.scope].kind, ScopeKind::Module | ScopeKind::Namespace);
+                if !is_outside || !names.insert(self.name_of(id)) {
+                    continue;
+                }
+                let ask = Ask { file: self.file, id: Some(id), name: self.name_of(id), usage: Usage::Read, scope: None };
+                let macros = self.cpp_macro(&ask, true).map(|(found, _)| self.sets_of(found)).unwrap_or_default();
+                for item in macros.into_iter().filter_map(|target| self.item_behind(target.into())) {
+                    let Typing::Written(term) = item.typing else { continue };
+                    let term = item.written(term);
+                    let Term::OneOf(all) = term.term() else { continue };
+                    let spaces = term.list(all).filter_map(|space| if let Term::Space(path) = space.term() { Some(path) } else { None });
+                    found.extend(spaces.map(|path| ThingKey::new(self.unit, self.file, path)));
+                }
+            }
+            found
+        })
     }
 
     /// What a namespace or a class has under a name, in whichever files its parts stand: its own first, then what a `using`
@@ -454,8 +489,8 @@ impl<'g> Resolver<'g> {
     fn cpp_part(&self, ask: &Ask, space: Symbol) -> Said {
         let Some(path) = self.item_of(space).map(|item| item.path) else { return Said::No };
         let known = self.memory.cpp.parts.borrow().get(&path).copied();
-        let (other, own, is_hidden) = known.unwrap_or_else(|| {
-            let found = self.cpp_find_part(path, ask.name);
+        let (other, own) = known.unwrap_or_else(|| {
+            let found = self.cpp_find_part(path);
             self.memory.cpp.parts.borrow_mut().insert(path, found);
             found
         });
@@ -465,7 +500,7 @@ impl<'g> Resolver<'g> {
         let is_usual = |part: Symbol| self.item_of(part).is_some_and(|item| !marks::unusual(item.flags));
         let (near, is_first) = (own.filter(is_open), |own: &Symbol| self.is_first(*own));
         match near.filter(is_first).or(other).or(near) {
-            Some(part) if is_usual(part) && !is_hidden => Said::Here(Resolution::Target(part)),
+            Some(part) if is_usual(part) => Said::Here(Resolution::Target(part)),
             part => Said::Perhaps(Resolution::Target(part.or(own).unwrap_or(space))),
         }
     }
@@ -475,7 +510,7 @@ impl<'g> Resolver<'g> {
         self.item_of(part).is_some_and(|item| marks::first(item.flags))
     }
 
-    fn cpp_find_part(&self, path: TypePath, name: Name) -> Opened {
+    fn cpp_find_part(&self, path: TypePath) -> Opened {
         let part_in = |file: FileId| {
             let all = (1..).map_while(|nth| self.item_of(Symbol { file, stable: numbered_path(path, nth) }));
             let mut first = None;
@@ -502,7 +537,7 @@ impl<'g> Resolver<'g> {
             first = Some(deeper);
         }
         // What a macro opens is only likely, and its name stands in the macro.
-        (first, part_in(self.file), self.is_opened_by_macro(name))
+        (first, part_in(self.file))
     }
 
     fn is_opened_by_macro(&self, name: Name) -> bool {

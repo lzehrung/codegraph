@@ -159,7 +159,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let (this, owner, opened, entered, friend_of, defined) = Default::default();
     let state = State { is_plain: is_c, ..State::default() };
     let condition = None;
-    let mut cpp = Cpp { b: builder, is_c, macros, built_in: HashMap::new(), values: HashMap::new(), this, owner, state, opened, entered, friend_of, condition, defined, given: HashSet::new(), spaces: Vec::new(), heads: Vec::new(), asked: String::new(), bound: None, module: None, is_broken: false, done: 0, is_condition: false };
+    let mut cpp = Cpp { b: builder, is_c, macros, built_in: HashMap::new(), values: HashMap::new(), this, owner, state, opened, entered, friend_of, condition, defined, given: HashSet::new(), spaces: Vec::new(), hidden: Vec::new(), heads: Vec::new(), asked: String::new(), bound: None, module: None, is_broken: false, done: 0, is_condition: false };
     if root.is_error() {
         cpp.broken(root);
     } else {
@@ -256,6 +256,8 @@ struct Cpp<'b, 's> {
     given: HashSet<NameId>,
     /// What `using namespace` has opened in the file so far, apart from the standard library.
     spaces: Vec<TypePath>,
+    /// The namespaces that the macro opens which is being read.
+    hidden: Vec<TypePath>,
     /// The scopes of what stands in the head of a function before its name.
     heads: Vec<ScopeId>,
     /// What the head of the current template asks of its types.
@@ -613,6 +615,12 @@ impl Cpp<'_, '_> {
             let signature = Signature { params, max_args: None, ..Signature::default() };
             self.b.facts.decls[decl].signature = Some(self.b.facts.signatures.push(signature));
         }
+        // `#define KIT_BEGIN namespace kit {`
+        let hidden: Vec<_> = std::mem::take(&mut self.hidden).into_iter().map(|path| self.b.term(Term::Space(path))).collect();
+        if !hidden.is_empty() {
+            let all = Term::OneOf(self.b.list(&hidden));
+            self.b.facts.decls[decl].typing = Typing::Written(self.b.term(all));
+        }
         self.b.leave();
         self.b.leave();
         self.b.stand_in(around);
@@ -706,6 +714,7 @@ impl Cpp<'_, '_> {
             (own.place, own.usage) = (Place::Hint(None), Usage::Read);
         }
         let (path, top) = (of_values(self.b.facts.decls[decl].path), self.b.term(Term::Space(ROOT_PATH)));
+        self.hidden.push(path);
         self.b.base(path, BaseKind::Embeds, top, Some(span));
         self.b.stand_in(around);
     }

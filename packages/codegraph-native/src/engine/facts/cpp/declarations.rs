@@ -43,7 +43,7 @@ impl Cpp<'_, '_> {
     /// What the words in front of a declaration say about it.
     fn front(&mut self, node: Node) -> Properties {
         let mut flags = self.marks();
-        let is_member = self.owner.is_some();
+        let is_member = self.owner.is_some() && !self.is_inside_code();
         let has_body = node.kind() == "function_definition" || body_apart(node, self.b.source).is_some();
         for part in parts(node).filter(|part| matches!(part.kind(), "storage_class_specifier" | "type_qualifier")) {
             match self.b.text(part) {
@@ -97,12 +97,6 @@ impl Cpp<'_, '_> {
             }
             return;
         }
-        // `unsigned : kWidth;`, which the grammar takes for a field of that name.
-        let is_colon = |part: Node| part.is_error() && self.b.text(part) == ":";
-        if let Some(width) = part(node, "declarator").filter(|_| node.kind() == "field_declaration" && parts(node).any(is_colon)) {
-            self.path(width, None, Usage::Read);
-            return;
-        }
         // `int Box::*size;` as a field, which the grammar reads as the bits of a field `Box`.
         let bits = parts(node).last().filter(|bits| bits.kind() == "bitfield_clause" && node.has_error()).and_then(first_part);
         let bits = bits.map(|bits| bits.child_by_field_name("left").unwrap_or(bits)).filter(|bits| bits.kind() == "pointer_expression");
@@ -111,6 +105,12 @@ impl Cpp<'_, '_> {
             self.path(class, None, Usage::Qualifier);
             let front = Front { ty, flags: self.front(node), form, from: None, is_typed: true };
             bits.child_by_field_name("argument").and_then(|name| self.declarator(name, front));
+            return;
+        }
+        // `unsigned : kWidth;`, which the grammar takes for a field of that name.
+        let is_colon = |part: Node| part.is_error() && self.b.text(part) == ":";
+        if let Some(width) = part(node, "declarator").filter(|_| node.kind() == "field_declaration" && parts(node).any(is_colon)) {
+            self.path(width, None, Usage::Read);
             return;
         }
         if self.is_behind_macro(node, form) {
