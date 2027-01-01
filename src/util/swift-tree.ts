@@ -1,6 +1,6 @@
 import type { SyntaxNodeLike } from "../languages/types.js";
 import type { SwiftCallableParameter } from "../languages/callable-arity.js";
-import { isCommentNode } from "./ast.js";
+import { fieldIncludesNode, isCommentNode } from "./ast.js";
 import { normalizeSwiftIdentifier } from "./identifiers.js";
 
 /** Pattern labels are not bindings, including tuple labels flattened into conditional bindings. */
@@ -120,6 +120,24 @@ export function isSwiftSubscriptAccess(call: SyntaxNodeLike): boolean {
   const suffix = call.namedChildren.find((child) => child.type === "call_suffix");
   const args = suffix?.namedChildren.find((child) => child.type === "value_arguments");
   return args?.child(0)?.type === "[";
+}
+
+/** Written labels in signatures name neither a lexical binding nor an existing value. */
+export function isSwiftDeclarationLabel(node: SyntaxNodeLike): boolean {
+  const parent = node.parent;
+  if (!parent || node.type !== "simple_identifier") return false;
+  switch (parent.type) {
+    case "parameter":
+    case "lambda_parameter":
+      return fieldIncludesNode(parent, "external_name", node);
+    case "tuple_type_item":
+      return fieldIncludesNode(parent, "name", node);
+    case "enum_type_parameters":
+      // Payload types are user_type (or another type expression), not simple_identifier.
+      return true;
+    default:
+      return false;
+  }
 }
 
 /** Parenthesized, subscript, and selector arguments wrap their labels; trailing closures do not. */

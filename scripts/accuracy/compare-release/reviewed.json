@@ -458,5 +458,35 @@
     "cause": "answer changed",
     "digest": "ba878965a715ab7b2e467b67518f1565aa49023634fad1a3b76ad656fc689bd7",
     "reason": "The sites stay the same. The partial list adds a reason for unchecked selector uses and retains its previous reason for the unresolved import binding."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "kingfisher",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto no longer resolves: A selector or argument label does not name a lexical value",
+    "digest": "3678dc3936b9c68611887c417a96f9233b8f544784d6cdb4296d109cb1efca3a",
+    "reason": "Eight initializer or enum payload labels no longer open same-named properties. The labels do not read those properties."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "kingfisher",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites lost",
+    "digest": "57cb5911692d930af2e096f525e61abea355242105e85ebf96f67df509bf6011",
+    "reason": "Six property lists no longer include declaration labels. The typealias list no longer includes the call of KF.ImageResource, which names the nested struct rather than the deprecated unqualified alias."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "kingfisher",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto miss explanation changed",
+    "digest": "90d8db640671f6988f2c7c4f2b1cb4a0dcf5d4e3a05c8b93d1959e4b6ed3ceaa",
+    "reason": "The positions remain unresolved; the new explanation identifies declaration labels instead of reporting an ordinary missing local, import, or member."
   }
 ]
