@@ -514,7 +514,14 @@ impl Sql<'_, '_> {
                     None
                 }
             };
-            if let Some(label) = child(each, &["ColLabel", "BareColLabel"]) {
+            let label = child(each, &["ColLabel", "BareColLabel"]);
+            // Without `AS` it can be the start of whatever the parser did not understand.
+            if let Some(label) = label.filter(|label| list.has_error() && label.kind() == "BareColLabel") {
+                self.leave_open("column", label);
+                rows.is_open = true;
+                continue;
+            }
+            if let Some(label) = label {
                 let label = self.label(label);
                 rows.own.push(label);
                 continue;

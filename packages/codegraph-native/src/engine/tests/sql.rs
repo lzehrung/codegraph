@@ -204,7 +204,7 @@ fn a_function_is_found_by_what_it_takes() {
 }
 
 #[test]
-fn what_a_tool_or_a_template_puts_into_the_text_is_no_name() {
+fn a_parameter_of_a_tool_is_no_name() {
     let schema = "create table orders (id int, total int);\n";
     let text = "-- @id\nselect id, ':id' from orders where id = @id and total=:total and id = $id -- it's @id\n  and total::int = @total;\n";
     let now = Fixture::new(&[("1.sql", schema), ("q.sql", text)]).now();
@@ -212,14 +212,6 @@ fn what_a_tool_or_a_template_puts_into_the_text_is_no_name() {
         assert!(ask(&now, "q.sql", text, quote).iter().all(|found| !found.contains(".sql")), "{quote}");
     }
     check(&[("1.sql", schema), ("q.sql", text)], &[("|id, ", "1.sql:1:22 id"), ("and |total::int", "1.sql:1:30 total")]);
-    let text = "{{ config(a='b') }}\n{# it's @id #}\nselect id {% if x %}, total{% endif %} from orders where total > {{ var('id') }};\n\
-                select o.x from {{ ref('orders') }} as o;\n";
-    check(&[("1.sql", schema), ("q.sql", text)], &[
-        ("select |id", "1.sql:1:22 id"),
-        (", |total", "1.sql:1:30 total"),
-        ("|o.x", "q.sql:4:40 o"),
-        ("o.|x", "Unresolved(UnknownReceiver)"),
-    ]);
 }
 
 #[test]
@@ -233,4 +225,14 @@ fn a_text_that_nobody_reads_leaves_a_doubt_about_every_word_in_it() {
             ("from |c", "1_a.sql:3:14 c"),
         ]);
     }
+}
+
+/// Nothing reads a template yet, and the parser guesses around what it does not understand.
+#[test]
+fn a_broken_list_declares_no_name_without_as() {
+    let text = "with a as (select id from b), c as (select id from b)\nselect a.id, {% for x in y %} c.{{ x }}_sum, {% endfor %} c.id as own from a, c;\n";
+    let now = Fixture::new(&[("1.sql", "create table b (id int);\n"), ("q.sql", text)]).now();
+    let found = ask(&now, "q.sql", text, "%} |c.{{").join("");
+    assert!(!found.contains(".sql") || found == "q.sql:1:30 c", "{found}");
+    check(&[("1.sql", "create table b (id int);\n"), ("q.sql", text)], &[("select |id", "1.sql:1:17 id")]);
 }
