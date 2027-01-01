@@ -17,7 +17,7 @@ import {
 import { readQuerySourceForIndexSync } from "../indexer/parsed-cache.js";
 import { findUnreadScriptUse, unreadScriptCoverage } from "../indexer/unread-script.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
-import type { Range } from "../types.js";
+import type { Pos, Range } from "../types.js";
 import { fileIdentityKey } from "../util/paths.js";
 import type { EngineDefinition, EngineReferences } from "./contracts.js";
 import { decodeDeclarations, FAILURES, FLAG, readRange } from "./modules.js";
@@ -40,6 +40,11 @@ const PROVENANCE: readonly ResolutionProvenance[] = [
 
 /** The `kind` of an answer that is a whole module. */
 const MODULE = 1;
+
+/** The `kind` of an answer where no name stands, of one that depends on something open, and of one about an unread file. */
+const NO_NAME = 3;
+const OPEN = 4;
+const UNREAD = 5;
 
 /** The `kind` of an answer about a place that only another build reads, because `#if` leaves it out. */
 const LEFT_OUT = 8;
@@ -175,6 +180,12 @@ export function engineDefinition(index: ProjectIndex, request: GoToRequest): GoT
   });
 }
 
+/** Whether the engine is not certain what a name means because something could not be read, or sees no name there at all. */
+export function leavesNameOpen({ generation }: EngineView, file: number, { line, column }: Pos): boolean {
+  const { kind, how } = generation.definition(file, line, column);
+  return kind === NO_NAME || kind === OPEN || kind === UNREAD || how >= PROVENANCE.length;
+}
+
 /** What a name means that the usual build leaves out, in the build that has every symbol the other way round. */
 function leftOutDefinition(
   index: ProjectIndex,
@@ -235,8 +246,8 @@ export function engineModuleAt(index: ProjectIndex, { file, line, column }: GoTo
 
 function notFoundReason({ kind, reason }: EngineDefinition): string {
   // Nothing follows about a name in a file that nobody could read.
-  if (kind === 5) return `Syntax tree unavailable: ${FAILURES[reason]}`;
-  return (kind === 4 ? OPEN_REASONS[reason] : NOT_FOUND[kind]) ?? "Could not resolve definition";
+  if (kind === UNREAD) return `Syntax tree unavailable: ${FAILURES[reason]}`;
+  return (kind === OPEN ? OPEN_REASONS[reason] : NOT_FOUND[kind]) ?? "Could not resolve definition";
 }
 
 export type EngineReferencesRequest = { file: string; line: number; column: number } | { def: SymbolDef };

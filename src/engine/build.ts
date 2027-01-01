@@ -33,6 +33,7 @@ import { directoriesAround, fileIdentityKey, isFileIdentityCaseInsensitive, norm
 import { resolveImportSpecifier } from "../util/resolution.js";
 import { JVM_PACKAGE_MANIFEST_NAMES } from "../util/resolution/files.js";
 import { readGoManifests } from "../util/resolution/go.js";
+import { addUnreadSql } from "../languages/sql/unread.js";
 import { readCargoManifests } from "../util/resolution/cargo-targets.js";
 import { readPythonManifests } from "../util/resolution/python-roots.js";
 import { parseSyntaxTree } from "../util/syntax-tree.js";
@@ -290,6 +291,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   const readText = async (file: string): Promise<string | null> =>
     knownText?.(file) ?? decodeBytes(await readBytes(file)).text;
   await addAngularJsFacts(view, base, readText, opts?.languageExtensions);
+  await addUnreadSql(view, readText, opts?.languageExtensions);
   clock("engine-modules");
   /** What this build read. Facts under a signature have to be those of the content that it names. */
   function* factsRead(): Generator<OwnedFile & { facts: Uint8Array }> {

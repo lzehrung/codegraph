@@ -30,7 +30,7 @@ type SqlFactDraft = {
   relatedObjectName: string | null;
 };
 
-type SqlStatementSlice = {
+export type SqlStatementSlice = {
   text: string;
   startLine: number;
   startColumn: number;
@@ -643,7 +643,7 @@ function scanSqlStatements(source: string, nestedComments: boolean): SqlStatemen
  * delimiter, and the text does not say which it is. It reads as nested unless a comment then never
  * closes, which no PostgreSQL or SQL Server text does. Such text reads the way MySQL does.
  */
-function splitSqlStatements(source: string): SqlStatementSlice[] {
+export function splitSqlStatements(source: string): SqlStatementSlice[] {
   const nested = scanSqlStatements(source, true);
   return nested.endsInBlockComment ? scanSqlStatements(source, false).statements : nested.statements;
 }
