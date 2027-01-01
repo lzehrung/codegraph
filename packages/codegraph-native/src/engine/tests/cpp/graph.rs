@@ -104,3 +104,12 @@ int use(void) { KIT_PRINT(\"\"); kit_log(\"\"); return isodd(3) + KIT_SIZE(4) + 
     let called = ["KIT_PRINT", "old"].map(|name| calls.iter().filter(|call| call.ends_with(&format!(" {name}"))).count());
     assert_eq!((called, calls.len()), ([1; 2], 2), "{calls:?}");
 }
+
+#[test]
+fn what_a_function_has_itself_is_no_relation() {
+    let main = "int limit;\nint use(int by) { int own = by; return own + limit; }\n";
+    let now = Fixture::new(&[("main.c", main)]).now();
+    let graph = graph(&now, now.listed(), Extent::All, 1);
+    let to = |at: Declared| now.facts(at.file).map(|facts| facts.text(facts.decls[at.decl].name)).unwrap();
+    assert_eq!(graph.edges.iter().map(|edge| to(edge.to)).collect::<Vec<_>>(), ["limit"]);
+}

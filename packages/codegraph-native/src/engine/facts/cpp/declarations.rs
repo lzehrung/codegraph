@@ -396,9 +396,12 @@ impl Cpp<'_, '_> {
                 // `template <Row T> void fill(T by);` with a concept in place of `class`.
                 let named = parts(each).filter(|own| own.kind() == "parameter_declaration").filter_map(|own| part(own, "declarator"));
                 let named: Vec<_> = named.map(|name| self.b.text(name)).collect();
+                // Between `<` and `>` it can be a number as well.
+                let mut open: Vec<_> = function.and_then(|function| part(function, "declarator")).filter(|_| !named.is_empty()).into_iter().collect();
                 let mut is_concept = false;
-                if let Some(head) = function.and_then(|function| part(function, "declarator")).filter(|_| !named.is_empty()) {
-                    each_node(head, |word| is_concept |= word.kind() == "type_identifier" && named.contains(&self.b.text(word)));
+                while let Some(next) = open.pop() {
+                    is_concept |= next.kind() == "type_identifier" && named.contains(&self.b.text(next));
+                    open.extend(parts(next).filter(|inner| inner.kind() != "template_argument_list"));
                 }
                 self.is_concept = is_concept;
                 self.asked = if function.is_some() && (is_asked || is_concept) { asked } else { String::new() };

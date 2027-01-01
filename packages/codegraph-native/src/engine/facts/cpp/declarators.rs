@@ -244,7 +244,7 @@ impl Cpp<'_, '_> {
         let name = name.filter(|name| name.kind().ends_with("identifier"))?;
         let is_alias = front.form == Form::Alias;
         let mut flags = front.flags;
-        flags |= if front.form == Form::Parameter { of_parameter() } else { self.membership() };
+        flags |= if front.form == Form::Parameter { Flags::PARAMETER } else { self.membership() };
         if is_alias {
             flags |= Flags::ALIAS;
         }

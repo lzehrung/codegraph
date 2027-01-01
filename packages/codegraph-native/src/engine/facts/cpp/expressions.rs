@@ -201,7 +201,8 @@ impl Cpp<'_, '_> {
         // `KIT_JOIN(port, _rx)` can make `port_rx` of these.
         let words: Vec<_> = node.child_by_field_name("arguments").filter(|_| is_macro).into_iter().flat_map(parts).collect();
         for pair in words.windows(2).filter(|pair| pair.iter().all(|word| word.kind() == "identifier")) {
-            self.joined.push(Beside { is_bare: true, ..Beside::new(&pair.iter().map(|word| self.b.text(*word)).collect::<String>(), self.b.span(pair[0])) });
+            let (name, span) = (pair.iter().map(|word| self.b.text(*word)).collect::<String>(), Span { end: self.b.span(pair[1]).end, ..self.b.span(pair[0]) });
+            self.joined.push(Beside { is_bare: true, ..Beside::new(&name, span) });
         }
         for argument in node.child_by_field_name("arguments").into_iter().flat_map(parts) {
             is_open |= argument.kind() == "parameter_pack_expansion" || argument.kind().starts_with("preproc_") || argument.is_error();

@@ -641,7 +641,10 @@ impl<'g> Resolver<'g> {
             }
         }
         // `struct row` is never the other name.
-        let is_tag = ask.id.map(|id| &self.facts.uses[id]).is_some_and(|each| self.facts.scopes[each.scope].span == each.span);
+        let is_tag = ask.id.map(|id| &self.facts.uses[id]).is_some_and(|each| {
+            let around = &self.facts.scopes[each.scope];
+            around.kind == ScopeKind::Block && around.span == each.span
+        });
         if is_tag && found.iter().any(|each| !each.flags.has(Flags::ALIAS)) {
             found.retain(|each| !each.flags.has(Flags::ALIAS));
         }

@@ -39,10 +39,6 @@ pub(crate) const HIDDEN: TypePath = 48;
 /// A word that no text has, in each file with a macro that makes classes and their names.
 pub(crate) const MADE: &str = "##class";
 
-/// The marks of a parameter, which no outline shows.
-fn of_parameter() -> Flags {
-    Flags::PARAMETER | Flags::UNLISTED | Flags::OUTLINE_HIDDEN
-}
 
 /// Tokens with a kind of their own that spell no name, in both grammars.
 pub(crate) const NOT_NAMES: &[&str] = &[
@@ -616,7 +612,8 @@ impl Cpp<'_, '_> {
         let inside = self.b.enter(ScopeKind::Function, self.b.span(node));
         self.b.facts.scopes[inside].opening = None;
         for parameter in parameters.into_iter().flat_map(parts).filter(|part| part.kind() == "identifier") {
-            self.b.declare(parameter, DeclKind::Variable, of_parameter());
+            // No outline shows it.
+            self.b.declare(parameter, DeclKind::Variable, Flags::PARAMETER | Flags::UNLISTED | Flags::OUTLINE_HIDDEN);
         }
         let before = self.b.facts.uses.len();
         for part in parts(node).filter(|part| Some(*part) != parameters) {
