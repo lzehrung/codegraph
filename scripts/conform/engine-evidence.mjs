@@ -13,6 +13,7 @@ const PORTED = {
   python: "python",
   rust: "rust",
   terraform: "terraform",
+  zig: "zig",
 };
 const JS_INPUTS = [
   "src",

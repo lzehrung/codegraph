@@ -1,6 +1,9 @@
 //! Zig names. The declarations of a container are visible throughout it, not its fields.
 //! In code each new variable starts after its initializer. A payload lives in just one arm.
 
+mod readers;
+pub(crate) use readers::reads_tags;
+
 use tree_sitter::Node;
 
 use super::flags::zig as marks;
@@ -165,7 +168,12 @@ impl<'s> Lowering<'s> for Zig<'_, 's> {
             | "for_statement" | "for_expression" | "while_statement" | "while_expression" | "switch_case" => {
                 return self.arms(node, None);
             }
-            "error_type" | "error_set_declaration" | "string" | "multiline_string" | "builtin_type" => {}
+            "error_type" | "error_set_declaration" => {
+                for error in parts(node).filter(|part| part.kind() == "identifier") {
+                    self.b.add_use(error, Place::Excluded(Exclusion::Description), Usage::Read);
+                }
+            }
+            "string" | "multiline_string" | "builtin_type" => {}
             _ => self.children(node),
         }
         Builder::unknown()
@@ -198,24 +206,11 @@ impl Zig<'_, '_> {
                 let mut parts = parts(node);
                 let Some(callee) = parts.next() else { return Builder::unknown() };
                 let context = if callee.kind() == "field_expression" { expected } else { Builder::unknown() };
-                let reads_fields = callee.child_by_field_name("member").is_some_and(|name| {
-                    let name = self.b.text(name);
-                    matches!(name, "stringToEnum" | "fieldNames" | "fields" | "stringify" | "jsonStringify")
-                        || name.starts_with("parseFrom")
-                        || matches!(name, "value" | "valueAlloc")
-                            && callee
-                                .child_by_field_name("object")
-                                .and_then(|owner| owner.child_by_field_name("member"))
-                                .is_some_and(|member| self.b.text(member) == "Stringify")
-                });
-                let callee = self.path(callee, prefixes, context);
-                let args: Vec<_> = parts.map(|arg| self.node(arg)).collect();
-                if reads_fields {
-                    self.computed(node, FIELDS);
-                }
-                self.b.set_usage(callee, Usage::Call(count(args.len())));
+                let target = self.path(callee, prefixes, context);
+                let args = self.arguments(callee, target, parts);
+                self.b.set_usage(target, Usage::Call(count(args.len())));
                 let args = self.b.list(&args);
-                self.b.term(Term::Call { callee, args })
+                self.b.term(Term::Call { callee: target, args })
             }
             "pointer_type" | "slice_type" | "array_type" | "nullable_type" | "error_union_type" => {
                 prefixes.push(node);
@@ -304,19 +299,23 @@ impl Zig<'_, '_> {
 
     fn literal(&mut self, list: Node, owner: TermId) {
         for entry in parts(list) {
-            let left = entry.child_by_field_name("left").filter(|_| entry.kind() == "assignment_expression");
-            let key = left
-                .filter(|field| field.child_by_field_name("object").is_none())
-                .and_then(|field| field.child_by_field_name("member"));
-            if let Some(word) = key {
-                let member = self.b.name_term(word, Place::Member(owner), Usage::Write);
-                if let Some(value) = entry.child_by_field_name("right") {
-                    self.expected(value, member);
-                }
-            } else {
-                self.node(entry);
-            }
+            self.literal_entry(entry, owner);
         }
+    }
+
+    fn literal_entry(&mut self, entry: Node, owner: TermId) -> TermId {
+        let left = entry.child_by_field_name("left").filter(|_| entry.kind() == "assignment_expression");
+        let key = left
+            .filter(|field| field.child_by_field_name("object").is_none())
+            .and_then(|field| field.child_by_field_name("member"));
+        if let Some(word) = key {
+            let member = self.b.name_term(word, Place::Member(owner), Usage::Write);
+            if let Some(value) = entry.child_by_field_name("right") {
+                return self.expected(value, member);
+            }
+            return Builder::unknown();
+        }
+        self.node(entry)
     }
 
     fn computed(&mut self, node: Node, kind: &str) {
@@ -325,11 +324,43 @@ impl Zig<'_, '_> {
         self.b.push_use(name, Span { start: at, end: at }, Place::Unplaced, Usage::Perhaps);
     }
 
+    // Unlike a type, a pointer value supplies only fields to @field. Keep the full
+    // doubt for a computed receiver, or one that could have a different binding.
+    fn pointer_parameter(&self, owner: TermId) -> bool {
+        let facts = &self.b.facts;
+        let Term::Name(id) = facts.terms[owner] else { return false };
+        let each = &facts.uses[id];
+        if each.place != Place::Bare {
+            return false;
+        }
+        let name = facts.name(each.name);
+        for (scope, around) in facts.scopes_from(each.scope) {
+            if !matches!(around.kind, ScopeKind::Function | ScopeKind::Block) || around.opening.is_some() {
+                break;
+            }
+            let Some(chain) = self.b.bindings.get(&(scope, name)) else { continue };
+            let mut decls = chain.decls();
+            let Some(decl) = decls.next().filter(|_| decls.next().is_none()) else { break };
+            let decl = &facts.decls[decl];
+            let Typing::Written(ty) = decl.typing else { break };
+            let Term::TypeOf(ty) = facts.terms[ty] else { break };
+            return decl.flags.has(Flags::PARAMETER)
+                && decl.visible_from <= each.span.start
+                && matches!(facts.terms[ty], Term::Pointer(_));
+        }
+        false
+    }
+
     fn builtin(&mut self, node: Node) -> TermId {
         let mut args = parts(node);
         let Some(word) = args.next() else { return Builder::unknown() };
-        self.node(word);
         let Some(args) = args.next() else { return Builder::unknown() };
+        let callee = self.b.name_term(word, Place::Excluded(Exclusion::Description), Usage::Read);
+        if self.b.text(word) == "@src" {
+            if let Some(id) = self.b.facts.scopes[self.b.function_scope()].decl {
+                self.b.facts.decls[id].flags |= marks::SOURCE;
+            }
+        }
         if self.b.text(word) == "@This" && args.named_child_count() == 0 {
             let path = self.b.container();
             if path == ROOT_PATH {
@@ -360,34 +391,28 @@ impl Zig<'_, '_> {
             self.b.add_use(path, Place::Address(Some(id)), Usage::Read);
             return self.b.term(Term::Loaded(id));
         }
-        let reflected = match self.b.text(word) {
-            "@field" => Some(COMPUTED),
-            "@hasField" | "@FieldType" => Some(FIELDS),
-            "@hasDecl" => Some(DECLS),
-            _ => None,
-        };
-        if let Some(kind) = reflected {
-            let mut arguments = parts(args);
-            if let Some(owner) = arguments.next() {
-                self.node(owner);
-            }
-            let key = arguments.next();
-            let literal = key.filter(|arg| arg.kind() == "string" && arg.named_child_count() == 1);
-            if let Some(text) = literal.and_then(first_part).filter(|c| c.kind() == "string_content") {
-                self.b.add_use(text, Place::Member(Builder::unknown()), Usage::Perhaps);
-            } else {
-                if let Some(key) = key {
-                    self.node(key);
-                }
-                self.computed(node, kind);
-            }
-            for other in arguments {
-                self.node(other);
-            }
-        } else {
-            self.node(args);
-        }
+        self.builtin_read(word, callee, args);
         Builder::unknown()
+    }
+
+    /// A method can be written as a plain function too. A static helper can have parameters
+    /// without taking an instance, so arity needs more than a non-empty list.
+    fn takes_instance(&self, parameter: Node) -> bool {
+        let Some(mut ty) = parameter.child_by_field_name("type") else { return false };
+        if ty.kind() == "pointer_type" {
+            let Some(to) = parts(ty).last() else { return false };
+            ty = to;
+        }
+        let facts = &self.b.facts;
+        let owner = &facts.scopes[self.b.scope()];
+        if !matches!(owner.kind, ScopeKind::Type | ScopeKind::Module) {
+            return false;
+        }
+        let name = self.b.text(ty);
+        if matches!(name, "@This()" | "Self") {
+            return true;
+        }
+        owner.decl.is_some_and(|id| facts.text(facts.decls[id].name) == name)
     }
 
     fn item(&mut self, node: Node, word: Node, kind: DeclKind) -> DeclId {
@@ -397,13 +422,16 @@ impl Zig<'_, '_> {
         if member {
             flags |= Flags::MEMBER | Flags::STATIC;
         }
-        if kind == DeclKind::Function {
-            let takes_receiver = parts(node).find(|p| p.kind() == "parameters").and_then(first_part).is_some();
-            if takes_receiver {
-                flags |= Flags::METHOD;
-            }
+        let first = (kind == DeclKind::Function)
+            .then(|| parts(node).find(|p| p.kind() == "parameters").and_then(first_part))
+            .flatten();
+        if first.is_some() {
+            flags |= Flags::METHOD;
         }
         let id = self.b.declare(word, kind, flags);
+        if first.is_some_and(|param| self.takes_instance(param)) {
+            self.b.facts.decls[id].flags |= marks::RECEIVER;
+        }
         let mut cursor = node.walk();
         let mut head = node.children(&mut cursor).take_while(|child| child.start_byte() < word.start_byte());
         if head.any(|child| matches!(child.kind(), "extern" | "export")) {
@@ -594,6 +622,10 @@ impl Zig<'_, '_> {
                     flags |= Flags::STATIC;
                 }
                 let id = self.b.declare(word, DeclKind::Variable, flags);
+                if tag {
+                    let ty = self.b.term(Term::Space(self.b.container()));
+                    self.b.facts.decls[id].typing = Typing::Written(ty);
+                }
                 declared = Some(id);
                 if !field {
                     self.b.facts.decls[id].visible_from = self.b.span(node).end;
@@ -688,7 +720,8 @@ impl Zig<'_, '_> {
                     // Unlike a function-wide jump label, this is a navigable local. Only a jump
                     // can reach its scope, so the ordinary value in `break :x x` stays visible.
                     let scope = self.b.open(ScopeKind::Block, self.b.span(node));
-                    let label = self.b.declare_in(word, DeclKind::Variable, Flags::UNLISTED, scope, self.b.container());
+                    let flags = Flags::LOCAL | Flags::OUTLINE_HIDDEN | marks::LABEL;
+                    let label = self.b.declare_in(word, DeclKind::Variable, flags, scope, self.b.container());
                     self.labels.push((label, ty));
                 }
             } else {

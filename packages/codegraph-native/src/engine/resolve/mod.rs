@@ -39,7 +39,7 @@ mod search;
 pub(crate) mod sql;
 pub(crate) mod swift;
 pub(crate) mod terraform;
-mod zig;
+pub(crate) mod zig;
 /// It reads what only the resolver sees, like the rules of a language.
 #[cfg(test)]
 #[path = "../tests/trial_rules.rs"]
@@ -345,12 +345,14 @@ pub(crate) struct Lead<T> {
     pub others: Option<Rc<[T]>>,
     /// A path component that depends on its target like an ordinary import.
     pub is_dependency_prefix: bool,
+    /// The dependency exists but its source is outside this index. A reader cannot open a definition there.
+    pub is_dependency_only: bool,
 }
 
 impl<T: Copy> Lead<T> {
     /// A place that every build gets to.
     pub(crate) fn only(target: T) -> Self {
-        Self { target, others: None, is_dependency_prefix: false }
+        Self { target, others: None, is_dependency_prefix: false, is_dependency_only: false }
     }
 
     fn each(&self) -> impl Iterator<Item = T> + '_ {
@@ -359,7 +361,12 @@ impl<T: Copy> Lead<T> {
 
     fn map<U>(&self, change: impl Fn(T) -> U) -> Lead<U> {
         let others = self.others.as_ref().map(|others| others.iter().map(|other| change(*other)).collect());
-        Lead { target: change(self.target), others, is_dependency_prefix: self.is_dependency_prefix }
+        Lead {
+            target: change(self.target),
+            others,
+            is_dependency_prefix: self.is_dependency_prefix,
+            is_dependency_only: self.is_dependency_only,
+        }
     }
 }
 
@@ -723,6 +730,9 @@ impl<'g> Resolver<'g> {
             }
             Place::Address(import) => {
                 let lead = (self.rules.import_target)(self, import, self.facts.text(each.name));
+                if lead.is_dependency_only {
+                    return Resolution::Unresolved(Reason::MissingModule);
+                }
                 self.each_build(lead.each().map(|target| match target {
                     ImportTarget::File(file) => Resolution::Module(Module::File(file)),
                     ImportTarget::Directory(path) => Resolution::Module(Module::Directory(path)),
