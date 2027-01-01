@@ -1278,7 +1278,7 @@ impl FileFacts {
     /// what other files see.
     pub(crate) fn is_confined(&self, each: &Use) -> bool {
         let is_inside = match (each.place, each.lexical) {
-            (Place::Declaration(decl), _) => is_inner(&self.decls[decl]),
+            (Place::Declaration(decl), _) => is_inner(&self.decls[decl]) && !self.can_rebind(decl),
             // An export clause passes on everything that has the name.
             (Place::Bare, Lexical::Local(decl)) => {
                 // Overload selection can prefer a member to a local of the same name, as in `int f = f()`.
@@ -1357,6 +1357,12 @@ impl FileFacts {
 
     pub(crate) fn has_decl_role(&self, decl: &Decl, role: DeclRole) -> bool {
         (self.rules().declaration)(decl.flags, role)
+    }
+
+    /// A possible declaration that instead writes to a variable brought into scope.
+    pub(crate) fn can_rebind(&self, decl: DeclId) -> bool {
+        let item = &self.decls[decl];
+        item.kind == DeclKind::Variable && self.has_decl_role(item, DeclRole::Rebinds)
     }
 
     /// The named function around a scope. A computed key is evaluated before the method runs.

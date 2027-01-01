@@ -169,6 +169,9 @@ pub(crate) fn declared_at(generation: &Generation, file: FileId, line: u32, colu
     use Resolution::{Local, Module, Several, Target};
     let (facts, results) = generation.facts(file).zip(generation.results(file))?;
     let meant = role_at(facts, results, line, column)?;
+    if let (Place::Declaration(decl), Target(to)) = (facts.uses[meant].place, results.of(meant)) {
+        if to.file != file && facts.can_rebind(decl) { return None; }
+    }
     let is_led = matches!(results.of(meant), Local(_) | Target(_) | Several(_) | Module(_));
     let uses = facts.uses_at(facts.lines.offset(line, column)?);
     let named = |id| if let Place::Declaration(decl) = facts.uses[id].place { Some((id, decl)) } else { None };

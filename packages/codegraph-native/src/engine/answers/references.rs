@@ -860,7 +860,8 @@ impl Search<'_> {
                 }
                 let is_renamed = !is_rename || self.takes_new_name(facts, results, id);
                 let Some(reached) = meant.filter(|_| is_renamed) else { continue };
-                if !matches!(each.place, Place::Declaration(_)) {
+                let defines = matches!(each.place, Place::Declaration(decl) if file == reached.file || !facts.can_rebind(decl));
+                if !defines {
                     let how = How::of(self.generation, file, id, reached);
                     found.sites.push(Site { file, at: id, how, through: Through::of(facts, results, id) });
                 }
