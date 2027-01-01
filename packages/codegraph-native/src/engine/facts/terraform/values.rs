@@ -61,8 +61,27 @@ fn keys(source: &str, is_terragrunt: bool) -> Option<Vec<Range<usize>>> {
     if !is_terragrunt {
         return Some(named.map(|(_, name)| name).collect());
     }
+    // A generated file or command-line arguments can set a variable without an inputs key.
+    if body.is_some_and(|body| supplies_config(body, source)) {
+        return None;
+    }
     let inputs = named.filter(|(_, name)| source[name.clone()] == *"inputs");
     inputs.map(|(attribute, _)| parts(attribute).nth(1).and_then(object_keys)).collect::<Option<Vec<_>>>().map(|all| all.concat())
+}
+
+fn supplies_config(body: Node, source: &str) -> bool {
+    let blocks = |body| parts(body).filter(|part| part.kind() == "block");
+    let is = |block, name: &str| first_part(block).is_some_and(|word| &source[word.byte_range()] == name);
+    let inside = |block| parts(block).find(|part| part.kind() == "body");
+    let has_arguments = |extra| {
+        is(extra, "extra_arguments") && inside(extra).and_then(|body| super::attribute_of(body, "arguments", source)).is_some()
+    };
+    blocks(body).any(|block| {
+        if is(block, "generate") {
+            return true;
+        }
+        is(block, "terraform") && inside(block).into_iter().flat_map(blocks).any(has_arguments)
+    })
 }
 
 /// The keys of `{ region = "eu", "zone" = 1 }`. Nothing if not every key is written down there, as in `merge(local.all, {})`

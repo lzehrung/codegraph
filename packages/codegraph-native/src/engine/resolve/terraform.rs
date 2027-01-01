@@ -60,15 +60,15 @@ impl<'g> Resolver<'g> {
         if said == Said::No && has_unread() { Said::Unread(Reason::IncompleteUnit) } else { said }
     }
 
-    /// The files of the folder that a module call loads. Nothing if the address leads out of the project.
-    fn terraform_folder(&self, file: FileId, from: &str) -> Option<impl Iterator<Item = (FileId, UnitId)> + use<'g>> {
+    /// The local directory that a module call loads. Nothing if the address leads out of the project.
+    fn terraform_folder(&self, file: FileId, from: &str) -> Option<String> {
         let is_drive = from.as_bytes().get(1) == Some(&b':');
         let is_local = is_drive || ["./", "../", "/"].iter().any(|start| from.starts_with(start));
         let directory = directory_of(self.reader.path_of(file)).unwrap_or_default();
         let folder = join(directory, from);
         let rules = self.reader.rules();
         let is_inside = is_local && rules.upwards(&folder).any(|above| rules.key(above) == rules.key(&rules.root));
-        is_inside.then(|| module_in(&self.reader, &folder))
+        is_inside.then_some(folder)
     }
 
     /// The variable that a key of a file with values sets.
@@ -157,17 +157,22 @@ impl<'g> Resolver<'g> {
     /// A call depends on every file of the folder.
     pub(crate) fn terraform_import_target(&self, from: &str) -> Lead<ImportTarget> {
         let Some(folder) = self.terraform_folder(self.file, from) else { return Lead::only(ImportTarget::Outside) };
-        let mut files = folder.map(|(file, _)| ImportTarget::File(file));
+        let mut files = module_in(&self.reader, &folder).map(|(file, _)| ImportTarget::File(file));
         let Some(target) = files.next() else { return Lead::only(ImportTarget::Missing) };
         let others: Rc<[_]> = files.collect();
         Lead { others: Some(others), ..Lead::only(target) }
     }
 
     pub(crate) fn terraform_loaded(&self, at: Written<'g>, import: ImportId) -> Ty<'g> {
-        let Some(mut folder) = self.terraform_folder(at.file(), at.import(import).0) else {
+        let Some(folder) = self.terraform_folder(at.file(), at.import(import).0) else {
             // A module from elsewhere has nothing of this project.
             return Ty::Outside(Origin::Closed);
         };
-        folder.next().map_or(Ty::Unknown, |(file, folder)| Ty::Module(Module::Package(folder, file)))
+        match module_in(&self.reader, &folder).next() {
+            Some((file, unit)) => Ty::Module(Module::Package(unit, file)),
+            None if self.reader.has_unread(Family::Terraform, &folder) => Ty::Unknown,
+            // An empty directory cannot supply a declaration in another module.
+            None => Ty::Outside(Origin::Closed),
+        }
     }
 }

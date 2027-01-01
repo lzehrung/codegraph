@@ -51,8 +51,9 @@ pub(crate) fn new_name_obstacle(generation: &Generation, target: Declared, name:
     let facts = generation.facts(target.file)?;
     let decl = &facts.decls[target.decl];
     let is_repeated = !terraform::is_object(decl);
-    let is_reserved = is_repeated && terraform::ROOTS.contains(&name)
-        || marks::variable(decl.flags) && terraform::OF_CALL.contains(&name);
+    // Terraform rejects a new input named provider, but an existing argument still names the input.
+    let reserved_input = marks::variable(decl.flags) && (name == "provider" || terraform::OF_CALL.contains(&name));
+    let is_reserved = reserved_input || is_repeated && terraform::ROOTS.contains(&name);
     let doubt = |kind, file, at| Some(Doubt { kind, file, at });
     if is_reserved {
         return doubt(DoubtKind::Reserved, target.file, facts.declaring_use(target.decl));

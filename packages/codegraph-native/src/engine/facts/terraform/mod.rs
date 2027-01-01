@@ -235,6 +235,8 @@ enum Around {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Paths {
     Values,
+    /// A named output orders the caller after that output; ordering the call itself reads no output.
+    Dependencies,
     /// They can lead into a module and stand between quotes.
     Addresses,
     /// Something that no rule here knows: the alias of a provider, or an attribute of the resource around them.
@@ -270,7 +272,7 @@ impl<'s> Lowering<'s> for Terraform<'_, 's> {
             "expression" | "operation" | "binary_operation" | "unary_operation" => self.expression(node, &[]),
             "object_elem" => self.element(node),
             "for_tuple_expr" | "for_object_expr" | "template_for" => self.repeated(node),
-            "string_lit" if self.paths == Paths::Addresses => self.quoted_address(node),
+            "string_lit" if matches!(self.paths, Paths::Addresses | Paths::Dependencies) => self.quoted_address(node),
             _ => {}
         }
         Builder::unknown()
@@ -416,8 +418,8 @@ impl<'s> Terraform<'_, 's> {
             _ => self.describe(name),
         }
         self.paths = match (self.around, text) {
-            (Around::Call(_) | Around::Resource | Around::Output, "depends_on")
-            | (Around::Move, "from" | "to") => Paths::Addresses,
+            (Around::Call(_) | Around::Resource | Around::Output, "depends_on") => Paths::Dependencies,
+            (Around::Move, "from" | "to") => Paths::Addresses,
             (Around::Resource | Around::Move, "provider")
             | (Around::Call(_), "providers")
             | (Around::Lifecycle, "ignore_changes")
@@ -545,7 +547,7 @@ impl<'s> Terraform<'_, 's> {
                     // An address can leave out the key, and then means all instances.
                     _ => call.map(|call| self.instance(call, Part::Rest)),
                 };
-            } else if at > 0 || !matches!(root, "count" | "each" | "self") {
+            } else {
                 let name = self.b.name(text);
                 // A variable of `for` with this name would hide what the first word means.
                 let usage = if at == 0 { Usage::Qualifier } else { Usage::Read };
@@ -601,6 +603,12 @@ impl<'s> Terraform<'_, 's> {
             found.push((at + 1, format!("module.{name}")));
             at += 2;
             at += texts[at..].iter().take_while(|text| text.is_empty()).count();
+            if self.paths == Paths::Dependencies {
+                if let Some(output) = texts.get(at) {
+                    found.push((at, format!("output.{output}")));
+                }
+                return found;
+            }
             if self.paths != Paths::Addresses {
                 return found;
             }

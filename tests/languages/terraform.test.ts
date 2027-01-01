@@ -432,9 +432,11 @@ describe("Terraform references", () => {
       });
       expect(leadingHyphen.conflicts.map((conflict) => conflict.reason)).toContain("invalid_identifier");
       // Module call meta-argument names cannot name an input variable.
-      const reserved = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "source" });
-      expect(reserved.safe).toBe(false);
-      expect(reserved.conflicts.map((conflict) => conflict.reason)).toEqual(["invalid_identifier"]);
+      for (const newName of ["source", "provider"]) {
+        const reserved = await previewRenameWithSession(session, { root, handle: target!.handle, newName });
+        expect(reserved.safe, newName).toBe(false);
+        expect(reserved.conflicts.map((conflict) => conflict.reason)).toEqual(["invalid_identifier"]);
+      }
 
       // Inputs and outputs are separate namespaces even when one file declares both.
       const storageSymbols = await workspaceSymbolsWithSession(session, { root, query: "region" });

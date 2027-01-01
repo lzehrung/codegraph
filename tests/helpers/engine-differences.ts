@@ -2057,6 +2057,35 @@ export const ENGINE_DIFFERENCES = table({
       calls: ["app/Use.kt:run -> p/Service.kt:open @app/Use.kt:5:13"],
     },
   },
+  "unquoted Terraform labels": {
+    why: "An identifier can stand for a block label without quotes.",
+    files: {
+      "main.tf":
+        'resource terraform_data main {}\nvariable size {}\noutput "both" { value = [terraform_data.main.id, var.size] }\n',
+    },
+    uses: [
+      { file: "main.tf", line: 3, token: "main" },
+      { file: "main.tf", line: 3, token: "size" },
+    ],
+    declarations: [
+      { file: "main.tf", line: 1, token: "main" },
+      { file: "main.tf", line: 2, token: "size" },
+    ],
+    typescript: {
+      gotos: ["not_found", "not_found"],
+      kinds: ["not_found", "not_found"],
+      references: ["not_found", "not_found"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["main.tf:1:25", "main.tf:2:10"],
+      kinds: ["resource", "variable"],
+      references: ["complete main.tf:1:25 main.tf:3:41", "complete main.tf:2:10 main.tf:3:54"],
+      safe: [false, true],
+      calls: [],
+    },
+  },
   "a variable of a Terraform loop": {
     why: "A variable of `for` or `dynamic` has one place that declares it, and its uses stand in the block behind it.",
     files: {

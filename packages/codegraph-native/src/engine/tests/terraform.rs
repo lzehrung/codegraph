@@ -152,10 +152,10 @@ output \"all\" {
             ("|for_each", "NotAReference"),
             ("  |size   = var", "External"),
             ("= var.|size\n}", "kinds.tf:1:11 size"),
-            ("  |size   = 1", "Unresolved(UnknownReceiver)"),
+            ("  |size   = 1", "External"),
             ("  |size   = 2", "Unresolved(UnknownReceiver)"),
             ("module.away.|size", "External"),
-            ("module.lost.|size", "Unresolved(UnknownReceiver)"),
+            ("module.lost.|size", "External"),
             ("module.unsaid.|size", "Unresolved(UnknownReceiver)"),
         ],
     );
@@ -286,7 +286,7 @@ fn what_nobody_knows_stays_open() {
     assert_eq!(found("var.|twice"), "one of a.tf:1:11 twice + b.tf:1:11 twice");
     assert_eq!(found("var.|gone"), "Unresolved(UnknownName)");
     for root in ["|each", "|count", "|self"] {
-        assert_eq!(found(root), "Unresolved(Unsupported)", "{root}");
+        assert_eq!(found(root), "NotAReference", "{root}");
     }
     // A file that nobody can read can declare whatever the others lack.
     let deep = format!("locals {{\n  a = {}{}\n}}\n", "[".repeat(540), "]".repeat(540));
@@ -361,7 +361,7 @@ fn an_edit_asks_again_what_it_touches() {
         ("box/box.tf", Some("variable \"size\" {}\n"), "External"),
         ("box/more.tf", Some("\noutput \"far\" {}\n"), "box/more.tf:2:9 far"),
         ("box/box.tf", None, "box/more.tf:2:9 far"),
-        ("box/more.tf", None, "Unresolved(UnknownReceiver)"),
+        ("box/more.tf", None, "External"),
         ("box/again.tf", Some("output \"far\" {}\n"), "box/again.tf:1:9 far"),
         ("kinds.tf", None, "box/again.tf:1:9 far"),
     ];
@@ -496,7 +496,9 @@ fn depends_on_is_an_address_list_only_as_a_meta_argument() {
                 module \"box\" {\n  source = \"./box\"\n  size = 1\n}\n\
                 locals {\n  depends_on = module.box.far\n  key = { depends_on = \"var.region\" }\n}\n\
                 output \"part\" {\n  value = [var.region, local.key]\n  depends_on = [\"module.box\"]\n}\n";
-    let now = Fixture::new(&[("main.tf", main), ("box/main.tf", BOX)]).now();
+    let order = "output \"order\" {\n  value = 1\n  depends_on = [\"module.box.far\"]\n}\n";
+    let now = Fixture::new(&[("main.tf", main), ("order.tf", order), ("box/main.tf", BOX)]).now();
+    assert_eq!(ask(&now, "order.tf", order, "module.box.|far"), ["box/main.tf:5:9 far"]);
     assert_eq!(ask(&now, "main.tf", main, "depends_on = module.box.|far"), ["box/main.tf:5:9 far"]);
     assert!(ask(&now, "main.tf", main, "depends_on = \"var.|region").iter().all(|answer| !answer.contains(".tf")));
     assert_eq!(ask(&now, "main.tf", main, "depends_on = [\"module.|box"), ["main.tf:2:9 box"]);
@@ -620,6 +622,9 @@ fn a_file_with_values_opens_the_list_of_what_it_sets() {
         ("live/terragrunt.hcl", Some("inputs = { \"${local.key}\" = 1 }\n"), 1, 1),
         ("live/terragrunt.hcl", Some("inputs = { for key, value in local.all : key => value }\n"), 1, 1),
         ("live/terragrunt.hcl", Some("inputs = { far = merge(local.all, {}) }\n"), 0, 0),
+        ("live/terragrunt.hcl", Some("generate \"provider\" { contents = local.text }\n"), 1, 1),
+        ("live/terragrunt.hcl", Some("terraform {\n extra_arguments \"vars\" { arguments = local.flags }\n}\n"), 1, 1),
+        ("live/terragrunt.hcl", Some("terraform {\n extra_arguments \"vars\" { commands = [\"plan\"] }\n}\n"), 0, 0),
         // Behind an escape can be any letter.
         ("live/terragrunt.hcl", Some("inputs = { \"\\u0073ize\" = 1 }\n"), 1, 1),
         ("live/terragrunt.hcl", Some("inputs = { far = \"\\u0073ize\" }\n"), 0, 0),

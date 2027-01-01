@@ -2,4 +2,4 @@
 section: Changed
 ---
 
-Terraform answers are more accurate and faster, because the code behind them is now written in Rust. For example, go-to-definition opens the loop for `zone` in `[for zone in var.zones : zone.id]` and the output for `module.net["a"].id`, and an `override.tf` that changes the `source` of a module counts. Only the keys of a `.tfvars` file count as uses of a variable, not words inside its values. A `.tf.json` file beside a declaration or a listed use makes a rename unsafe, without reading the JSON file. To get the older answers, set `CODEGRAPH_ENGINE=typescript`.
+Terraform now uses the faster Rust engine. Go-to-definition opens a loop variable, an output such as `module.net["a"].id` and the module selected by an override file. Rename includes outputs in `depends_on` and warns about generated Terragrunt settings, input names taken by values files, and `.tf.json` files beside a declaration or listed use. Set `CODEGRAPH_ENGINE=typescript` for the older answers.

@@ -13,7 +13,15 @@ import { containsNode, toRange } from "../../util/ast.js";
  * every cross-file decision.
  */
 
-export type TerraformDeclarationKind = "variable" | "local" | "output" | "module" | "resource" | "data";
+export type TerraformDeclarationKind =
+  | "variable"
+  | "local"
+  | "output"
+  | "module"
+  | "resource"
+  | "data"
+  | "ephemeral"
+  | "action";
 
 export type TerraformDeclaration = {
   kind: TerraformDeclarationKind;
@@ -247,7 +255,9 @@ export function terraformDeclarationForNameNode(
   if (!sameNode(blockLabelName(labels.at(-1)), node)) return null;
   const kind = blockTypeName(block);
   if ((kind === "variable" || kind === "output" || kind === "module") && labels.length === 1) return { kind };
-  if ((kind === "resource" || kind === "data") && labels.length === 2) {
+  // Rename also needs the block kind of a resource that Terraform does not store in state.
+  const typed = kind === "resource" || kind === "data" || kind === "ephemeral" || kind === "action";
+  if (typed && labels.length === 2) {
     const type = blockLabelName(labels[0]);
     return type ? { kind, type: type.text } : null;
   }

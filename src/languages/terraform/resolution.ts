@@ -12,6 +12,7 @@ import { TERRAFORM_VALUES_DEF } from "../definitions/terraform-values.js";
 import { isTerraformIgnoredBasename } from "./files.js";
 import { isNativeRequiredUnavailableError } from "../../native/runtime.js";
 import type { FileId, Range } from "../../types.js";
+import { directoryListingPath, isMissingPathError } from "../../util/errors.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { terraformLocalModuleDirectory } from "../../util/resolution/terraform.js";
 import {
@@ -318,7 +319,14 @@ export async function unreadTerraformFiles(
   const unread = await Promise.all(
     Array.from(directories, async ([key, directory]) => {
       const files: string[] = [];
-      for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+      const entries = await fs
+        .readdir(directoryListingPath(directory), { withFileTypes: true })
+        .catch((error: unknown) => {
+          // A missing use already makes the preview unsafe. No other files remain beside it.
+          if (isMissingPathError(error)) return [];
+          throw error;
+        });
+      for (const entry of entries) {
         if (entry.isDirectory()) continue;
         if (/\.tf\.json$/iu.test(entry.name)) {
           if (!isTerraformIgnoredBasename(entry.name)) files.push(path.join(directory, entry.name));
@@ -419,6 +427,7 @@ export function terraformAddressChange(
 const RESERVED_INPUT_NAMES = new Set([
   "source",
   "version",
+  "provider",
   "providers",
   "count",
   "for_each",
