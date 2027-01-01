@@ -18,6 +18,8 @@ The checker asks what a written PHP name means, then compares the answers with C
 
 The suite includes the marked workspace, existing samples and edge corpus, and 200 programs crossing 20 receiver forms with ten places. Existing analysis fixtures that are intentionally unresolved remain in the census without pretending they are runnable programs. When files are hidden from Codegraph, they still exist for the referee: a missing file can leave a reference list partial, but existing uses in that file do not cease to exist.
 
+The raw definition score measures the first written anchor of a local variable slot. Opening a later write to the same slot is a different anchor, not a different binding. Interpret these separately when deciding whether an answer is wrong; the distinction does not excuse omissions from a list marked complete.
+
 ## Replay
 
 Fetch the pinned commits into `<pinned>/<id>` or `<pinned>/<id>.git`. Use scratch directories for `<answers>` and `<cache>`, and use `-` in place of `<pinned>` for small or generated projects. The sandbox has no network, no host mounts, a read-only root, a non-root user, and resource limits. Only the selected tests/generated programs run inside it.
