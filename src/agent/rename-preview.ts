@@ -831,6 +831,23 @@ export async function previewRenameInSnapshot(
     }
   }
 
+  const renamedFile = !conflicts.length && (await policy.renamedTypeFile?.(snapshot.index, resolved.def, newName));
+  if (renamedFile) {
+    const file = normalizeAgentFilePath(snapshot.root, resolved.def.file);
+    const destination = normalizeAgentFilePath(snapshot.root, renamedFile);
+    unsafeSites.push({
+      location: { file, range: resolved.def.range },
+      text: resolved.def.localName,
+      reason: "unsupported_syntax",
+      provenance: {
+        ...provenance,
+        confidence: "low",
+        reason: `The public type must have the same name as its source file. Rename the file to "${destination}" too.`,
+      },
+    });
+    safe = false;
+  }
+
   return {
     schemaVersion: 1,
     root: snapshot.root,
