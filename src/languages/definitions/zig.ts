@@ -134,6 +134,13 @@ export const ZIG_DEF: LanguageDefinition = {
   usesQueryDrivenLocals: true,
   // `@"name"` is the escaped form of an identifier.
   identifierValidation: {
+    engineSourceName(text) {
+      return text.startsWith('@"') && text.endsWith('"') ? text.slice(2, -1) : text;
+    },
+    engineSpelling(name) {
+      if (/^[a-zA-Z_]\w*$/.test(name) || /^@"[^"\\\p{Cc}]+"$/u.test(name)) return name;
+      return undefined;
+    },
     writtenPattern: /^(?:[_\p{ID_Start}][_\p{ID_Continue}]*|@"(?:[^"\\]|\\.)*")$/u,
     reservedNames: new RegExp(
       "^\\.?(?:_|addrspace|align|allowzero|and|anyerror|anyframe|anytype|asm|async|await|bool|break|callconv|catch|" +

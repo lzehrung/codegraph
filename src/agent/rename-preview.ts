@@ -236,6 +236,7 @@ export async function previewRenameInSnapshot(
   const spellsName = validation?.engineSpelling && engineFileOf(snapshot.index, resolved.def.file);
   const requested = spellsName && targetSupport ? targetSupport.normalizeIdentifier(request.newName) : request.newName;
   const written = spellsName ? validation.engineSpelling?.(requested) : undefined;
+  const sourceName = spellsName && validation.engineSourceName;
   const conflicts = validateNewName(snapshot, resolved.def, requested, spellsName ? !!written : undefined);
   const semanticDefinitions = new Map<string, SymbolDef>([[resolved.id, resolved.def]]);
 
@@ -626,6 +627,7 @@ export async function previewRenameInSnapshot(
       newText = targetSupport.alternateUseNames(newName)[0] ?? newName;
     } else if (
       oldText !== resolved.def.localName &&
+      !(sourceName && sourceName(oldText) === resolved.def.localName) &&
       // An access such as PHP `$this->size` names the property `$size` without its sigil.
       !(sigilProperty && sigil + oldText === resolved.def.localName) &&
       (!targetSupport ||
@@ -674,7 +676,11 @@ export async function previewRenameInSnapshot(
   // A name that is not a plain identifier (`operator+`, `~V`, `"my-key"`) has uses written in other forms.
   const declarationPlain =
     isPlainName(targetSupport, resolved.def, resolved.def.localName) ||
-    !!(spellsName && validation.engineSpelling?.(resolved.def.localName));
+    !!(spellsName && validation.engineSpelling?.(resolved.def.localName)) ||
+    !!(
+      sourceName &&
+      edits.some((edit) => edit.kind === "definition" && sourceName(edit.oldText) === resolved.def.localName)
+    );
   const unplainEdit = declarationPlain && edits.find((edit) => !isPlainName(targetSupport, resolved.def, edit.oldText));
   if (sigilProperty || !declarationPlain || unplainEdit) {
     const text = unplainEdit ? unplainEdit.oldText : resolved.def.localName;

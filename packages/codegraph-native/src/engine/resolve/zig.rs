@@ -30,7 +30,9 @@ impl<'g> Resolver<'g> {
     }
 
     pub(crate) fn zig_loaded(&self, at: Written<'g>, import: ImportId) -> Ty<'g> {
-        match self.zig_file(at.file(), at.import(import).0) {
+        let from = at.import(import).0;
+        match self.zig_file(at.file(), from) {
+            ImportTarget::Outside if matches!(from, "std" | "builtin") => Ty::Outside(Origin::Unread),
             ImportTarget::File(file) => Ty::Module(Module::File(file)).type_name(),
             _ => Ty::Unknown,
         }
@@ -72,6 +74,8 @@ impl<'g> Resolver<'g> {
         let visible = |item: &Found| item.symbol.file == ask.file || item.flags.has(Flags::EXPORTED);
         let method = |item: &Found| matches!(ask.usage, Usage::Call(_)) && item.flags.has(Flags::METHOD);
         let mut candidates = match ty {
+            // Slice and array lengths and slice pointers cannot name a container declaration.
+            Ty::Sequence(_) if ask.name == Name::new("len") || ask.name == Name::new("ptr") => return Said::Given,
             Ty::Module(Module::File(file)) => {
                 let Some(unit) = self.unit_of(*file) else { return Said::Unread(Reason::MissingModule) };
                 if !is_type {

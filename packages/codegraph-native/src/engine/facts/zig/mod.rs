@@ -3,12 +3,22 @@
 
 use tree_sitter::Node;
 
+use super::flags::zig as marks;
 use super::lowering::Lowering;
 use super::*;
 use crate::engine::name::HashedSet;
 
+// These uses have no single spelling but must be found by a question starting at a declaration.
+pub(crate) const COMPUTED: &str = "@field(*)";
+pub(crate) const FIELDS: &str = "@hasField(*)";
+pub(crate) const DECLS: &str = "@hasDecl(*)";
+
 pub(crate) fn lower(root: Node, b: &mut Builder) {
     Zig { b, labels: Vec::new(), result: Builder::unknown() }.node(root);
+    // The @ of a quoted identifier belongs to the quotes, not to the displayed name.
+    for decl in b.facts.decls.as_mut_slice() {
+        decl.flags.remove(Flags::MARKED);
+    }
     // A second binding of the same name is an error, even if the first stands later in a container.
     let facts = &b.facts;
     let mut conflicts = HashedSet::default();
@@ -119,6 +129,7 @@ impl<'s> Lowering<'s> for Zig<'_, 's> {
                 let mut parts = parts(node);
                 let Some(ty) = parts.next() else { return Builder::unknown() };
                 let ty = self.node(ty);
+                self.b.set_usage(ty, Usage::Literal);
                 let value = self.b.term(Term::Cast(ty));
                 for part in parts {
                     self.literal(part, value);
@@ -187,8 +198,21 @@ impl Zig<'_, '_> {
                 let mut parts = parts(node);
                 let Some(callee) = parts.next() else { return Builder::unknown() };
                 let context = if callee.kind() == "field_expression" { expected } else { Builder::unknown() };
+                let reads_fields = callee.child_by_field_name("member").is_some_and(|name| {
+                    let name = self.b.text(name);
+                    matches!(name, "stringToEnum" | "fieldNames" | "fields" | "stringify" | "jsonStringify")
+                        || name.starts_with("parseFrom")
+                        || matches!(name, "value" | "valueAlloc")
+                            && callee
+                                .child_by_field_name("object")
+                                .and_then(|owner| owner.child_by_field_name("member"))
+                                .is_some_and(|member| self.b.text(member) == "Stringify")
+                });
                 let callee = self.path(callee, prefixes, context);
                 let args: Vec<_> = parts.map(|arg| self.node(arg)).collect();
+                if reads_fields {
+                    self.computed(node, FIELDS);
+                }
                 self.b.set_usage(callee, Usage::Call(count(args.len())));
                 let args = self.b.list(&args);
                 self.b.term(Term::Call { callee, args })
@@ -295,6 +319,12 @@ impl Zig<'_, '_> {
         }
     }
 
+    fn computed(&mut self, node: Node, kind: &str) {
+        let at = self.b.span(node).end;
+        let name = self.b.name(kind);
+        self.b.push_use(name, Span { start: at, end: at }, Place::Unplaced, Usage::Perhaps);
+    }
+
     fn builtin(&mut self, node: Node) -> TermId {
         let mut args = parts(node);
         let Some(word) = args.next() else { return Builder::unknown() };
@@ -330,7 +360,33 @@ impl Zig<'_, '_> {
             self.b.add_use(path, Place::Address(Some(id)), Usage::Read);
             return self.b.term(Term::Loaded(id));
         }
-        self.node(args);
+        let reflected = match self.b.text(word) {
+            "@field" => Some(COMPUTED),
+            "@hasField" | "@FieldType" => Some(FIELDS),
+            "@hasDecl" => Some(DECLS),
+            _ => None,
+        };
+        if let Some(kind) = reflected {
+            let mut arguments = parts(args);
+            if let Some(owner) = arguments.next() {
+                self.node(owner);
+            }
+            let key = arguments.next();
+            let literal = key.filter(|arg| arg.kind() == "string" && arg.named_child_count() == 1);
+            if let Some(text) = literal.and_then(first_part).filter(|c| c.kind() == "string_content") {
+                self.b.add_use(text, Place::Member(Builder::unknown()), Usage::Perhaps);
+            } else {
+                if let Some(key) = key {
+                    self.node(key);
+                }
+                self.computed(node, kind);
+            }
+            for other in arguments {
+                self.node(other);
+            }
+        } else {
+            self.node(args);
+        }
         Builder::unknown()
     }
 
@@ -348,6 +404,11 @@ impl Zig<'_, '_> {
             }
         }
         let id = self.b.declare(word, kind, flags);
+        let mut cursor = node.walk();
+        let mut head = node.children(&mut cursor).take_while(|child| child.start_byte() < word.start_byte());
+        if head.any(|child| matches!(child.kind(), "extern" | "export")) {
+            self.b.facts.decls[id].flags |= marks::ABI;
+        }
         if member {
             self.b.bind(id);
         } else if public && self.b.scope() == Builder::module_scope() {
@@ -372,17 +433,21 @@ impl Zig<'_, '_> {
     fn variables(&mut self, node: Node) {
         let mut owner = None;
         let mut declares = false;
+        let mut constant = false;
         let mut left = true;
         let mut mixed = false;
         let mut written = None;
         for part in node.children(&mut node.walk()).filter(|c| !c.is_extra()) {
             match part.kind() {
-                "const" | "var" => declares = true,
+                "const" | "var" => {
+                    declares = true;
+                    constant = part.kind() == "const";
+                }
                 "," => mixed = true,
                 "=" => left = false,
                 "identifier" if declares && self.b.text(part) != "_" => {
                     let is_container = part.next_named_sibling().is_some_and(container);
-                    let kind = if is_container { DeclKind::Class } else { DeclKind::Variable };
+                    let kind = if is_container { DeclKind::Type } else { DeclKind::Variable };
                     let id = self.item(node, part, kind);
                     if self.b.facts.scopes[self.b.scope()].kind == ScopeKind::Block {
                         self.b.facts.decls[id].visible_from = self.b.span(node).end;
@@ -401,6 +466,10 @@ impl Zig<'_, '_> {
                     let context = written.filter(|_| !left && !mixed).unwrap_or_else(Builder::unknown);
                     let value = self.expected(part, context);
                     if Some(part) == node.child_by_field_name("type") {
+                        // In a type alias the initializer, not the word 'type', names the container.
+                        if constant && self.b.text(part) == "type" {
+                            continue;
+                        }
                         written = Some(value);
                         // An initializer such as undefined has no named node.
                         if let Some(id) = owner {
@@ -408,6 +477,34 @@ impl Zig<'_, '_> {
                         }
                     } else if let Some(id) = owner.filter(|_| !left && !mixed && written.is_none()) {
                         self.b.facts.decls[id].typing = Typing::Value(value);
+                        if constant
+                            && matches!(
+                                part.kind(),
+                                "builtin_type"
+                                    | "error_union_type"
+                                    | "error_set_declaration"
+                                    | "pointer_type"
+                                    | "array_type"
+                                    | "slice_type"
+                                    | "nullable_type"
+                            )
+                        {
+                            self.b.facts.decls[id].flags |= marks::TYPE_VALUE;
+                        }
+                        match self.b.facts.terms[value] {
+                            Term::Name(_) if constant => self.b.facts.decls[id].flags |= marks::CALL_ALIAS,
+                            Term::Loaded(import) if constant && self.b.scope() == Builder::module_scope() => {
+                                // Publish the dependency under its written name. The constant itself
+                                // is the binding, so do not introduce a second one in lexical lookup.
+                                let decl = &self.b.facts.decls[id];
+                                let (name, span) = (decl.name, decl.span);
+                                let import = &mut self.b.facts.imports[import];
+                                import.kind = ImportKind::Whole;
+                                import.local = Some(name);
+                                import.local_span = Some(span);
+                            }
+                            _ => {}
+                        }
                     }
                 }
                 _ => {}
@@ -423,11 +520,27 @@ impl Zig<'_, '_> {
         let scope = self.b.enter(ScopeKind::Function, self.b.span(node));
         self.b.facts.scopes[scope].opening = None;
         self.b.facts.scopes[scope].decl = id;
+        let test = node.kind() == "test_declaration";
+        if test {
+            self.b.facts.scopes[scope].unnamed = Unnamed::Block;
+        }
         let result = node.child_by_field_name("type");
         let previous = std::mem::replace(&mut self.result, Builder::unknown());
         let mut signature_type = Builder::unknown();
+        let mut signature = Signature::default();
         for part in parts(node).filter(|part| Some(*part) != word) {
-            if Some(part) == result {
+            if part.kind() == "parameters" {
+                let mut variadic = false;
+                for parameter in parts(part) {
+                    self.node(parameter);
+                    if parameter.child(0).is_some_and(|first| first.kind() == "...") {
+                        variadic = true;
+                    } else {
+                        signature.min_args = signature.min_args.saturating_add(1);
+                    }
+                }
+                signature.max_args = (!variadic).then_some(signature.min_args);
+            } else if Some(part) == result {
                 signature_type = self.node(part);
                 self.result = if matches!(self.b.facts.terms[signature_type], Term::Applied { .. }) {
                     self.payload(signature_type)
@@ -456,8 +569,8 @@ impl Zig<'_, '_> {
         }
         self.result = previous;
         if let Some(id) = id {
-            let results = self.b.list(&[signature_type]);
-            let signature = self.b.facts.signatures.push(Signature { results, ..Signature::default() });
+            signature.results = self.b.list(&[signature_type]);
+            let signature = self.b.facts.signatures.push(signature);
             self.b.facts.decls[id].signature = Some(signature);
         }
         self.b.leave();
@@ -475,7 +588,8 @@ impl Zig<'_, '_> {
             } else {
                 let field = node.kind() == "container_field";
                 let tag = node.parent().is_some_and(|up| up.kind() == "enum_declaration");
-                let mut flags = if field { Flags::MEMBER | Flags::EXPORTED } else { Flags::PARAMETER };
+                let mut flags =
+                    if field { Flags::MEMBER | Flags::EXPORTED | marks::FIELD } else { Flags::PARAMETER.into() };
                 if tag {
                     flags |= Flags::STATIC;
                 }
