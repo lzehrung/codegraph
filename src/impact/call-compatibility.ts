@@ -1,5 +1,5 @@
 import path from "node:path";
-import { engineDefinition } from "../engine/navigation.js";
+import { engineCounterparts, engineDefinition } from "../engine/navigation.js";
 import { engineFileOf, engineViewOf } from "../engine/view.js";
 import { findUsageReferences, getCppEquivalentCallableDefinitions, goToDefinition } from "../indexer/navigation.js";
 import { ensureParsedContextForIndex, rethrowStaleQuerySource } from "../indexer/parsed-cache.js";
@@ -268,6 +268,7 @@ function hasSameFileOverloadCandidates(
   index: ProjectIndex,
   changedSymbol: ChangedSymbol,
   parsed: ParsedFileContext,
+  counterparts: readonly SymbolDef[] = [],
 ): boolean {
   const module = index.byFile.get(fileIdentityKey(changedSymbol.file));
   if (!module) {
@@ -285,6 +286,7 @@ function hasSameFileOverloadCandidates(
     if (local.localName !== changedSymbol.name || sameRangeStart(local.range, changedSymbol.range)) {
       continue;
     }
+    if (counterparts.some((each) => sameDefinition(each, local))) continue;
     const symbolStartIndex = local.range.start.index;
     if (symbolStartIndex === undefined) {
       continue;
@@ -568,8 +570,10 @@ async function sweepParsedFile(
           },
           parsed,
         );
-        // What the engine only takes for likely is no proof that the call runs the changed function.
-        if (isEngineFile && result.status === "ok" && result.provenance?.confidence === "low") continue;
+        // What the engine only takes for likely is no proof that the call runs the changed function. In C and C++ it is
+        // also the answer for a count of arguments that no function takes, which is what this looks for.
+        const isProofNeeded = isEngineFile && !callableLinkMode;
+        if (isProofNeeded && result.status === "ok" && result.provenance?.confidence === "low") continue;
         // Navigation rejects invalid C++ arity. Compatibility diagnostics need
         // the unique lexical/import binding before judging the argument count.
         const definition =
@@ -985,23 +989,24 @@ export async function attachCallCompatibilityHints(
     const arityTargets: CallableSignature[] =
       hasDistinctUnboundForm && unboundSignature ? [signature, unboundSignature] : [signature];
     const callableEquivalence = referenceRulesFor(parsedDefinition.sup.id).callableEquivalence;
+    const counterparts = callableEquivalence ? engineCounterparts(index, referenceDef) : undefined;
     const cppBinding =
-      callableEquivalence?.links === "qualified-owners"
+      !counterparts && callableEquivalence?.links === "qualified-owners"
         ? changedCppCallableBinding(index, changedSymbol, parsedDefinition)
         : undefined;
     const equivalentBindings = cppBinding ? cppEquivalentCallableBindings(cppBinding) : undefined;
     const hasOverloads =
       cppBinding && equivalentBindings
         ? equivalentBindings.length !== (cppBinding.sameScopeFunctionBindings?.length ?? 1)
-        : hasSameFileOverloadCandidates(index, changedSymbol, parsedDefinition);
+        : hasSameFileOverloadCandidates(index, changedSymbol, parsedDefinition, counterparts);
     if (hasOverloads) {
       incrementSkippedReason(diagnostics, "overload_set");
       continue;
     }
-    const equivalentDefinitions =
-      callableEquivalence?.links === "qualified-owners"
-        ? await getCppEquivalentCallableDefinitions(index, referenceDef, parsedDefinition)
-        : undefined;
+    let equivalentDefinitions = counterparts && [referenceDef, ...counterparts];
+    if (!equivalentDefinitions && callableEquivalence?.links === "qualified-owners") {
+      equivalentDefinitions = await getCppEquivalentCallableDefinitions(index, referenceDef, parsedDefinition);
+    }
     // Default arguments can live on a prototype rather than its definition.
     // Both sites describe the same accepted range.
     if (equivalentDefinitions) {

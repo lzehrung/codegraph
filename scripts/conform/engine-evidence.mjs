@@ -105,7 +105,7 @@ export async function verifyCheckout(dist) {
   const choice = path.join(dist, "engine/choice.js");
   const { engineChoice } = fs.existsSync(choice) ? await import(pathToFileURL(choice).href) : {};
   const { supportById } = await import(pathToFileURL(path.join(dist, "languages.js")).href);
-  const cfamilyPorted = !!supportById("c")?.rustEngineManifests;
+  const cfamilyPorted = !!supportById?.("c")?.rustEngineManifests;
   return { ...addon, onlyInRust, cfamilyPorted, trials: [...(engineChoice?.().trials ?? [])] };
 }
 

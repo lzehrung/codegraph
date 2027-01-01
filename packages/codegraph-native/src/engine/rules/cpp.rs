@@ -22,7 +22,6 @@ pub(super) static RULES: Rules = Rules {
         (Kind::NO_NAME, cpp::NOT_NAMES),
         // The body of a macro is one token, and each word in it can be a name.
         (Kind::STRING, &["preproc_arg", "system_lib_string"]),
-        (Kind::TEXT, &["string_content", "raw_string_content"]),
         (Kind::OF_PARENT, &["destructor_name", "field_identifier", "identifier", "namespace_identifier", "type_identifier"]),
         (Kind::DECLARATOR, &["function_declarator", "init_declarator", "qualified_identifier"]),
         (Kind::EXPORT, &["template_declaration"]),

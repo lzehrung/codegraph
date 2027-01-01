@@ -27,7 +27,7 @@ export async function openEngine(dist, { released } = {}) {
     const onlyInRust = ["csharp", "go", "js", "java", "python", "rust"].filter((id) => isOnlyInRust?.(id));
     if (onlyInRust.includes("java")) onlyInRust.push("jvm");
     const { supportById } = await load("languages.js");
-    return { ...addon, onlyInRust, cfamilyPorted: !!supportById("c")?.rustEngineManifests };
+    return { ...addon, onlyInRust, cfamilyPorted: !!supportById?.("c")?.rustEngineManifests };
   }
   const [api, parsed, preview, analysis, addon, languages, known] = await Promise.all([
     load("index.js"),

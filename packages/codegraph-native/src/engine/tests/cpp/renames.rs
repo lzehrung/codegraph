@@ -34,6 +34,12 @@ fn a_header_and_its_sources_change_together() {
 }
 
 #[test]
+fn a_string_finds_no_member() {
+    let main = "struct store { int save; };\nint run(struct store *by) { puts(\"save\"); return by->save; }\n";
+    assert_eq!(renamed(&[("main.c", main)], "main.c", "int |save", "keep"), "main.c:2:54 save");
+}
+
+#[test]
 fn what_others_need_by_its_name_keeps_it() {
     let kit = "#include <exception>\nclass Error : public std::exception { public: const char *what() const; int code(); int begin(); };\nint begin(Error &error);\nnamespace kit { int size(); }\n";
     let refuses = |quote: &str, kind: &str| {

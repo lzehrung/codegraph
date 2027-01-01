@@ -319,7 +319,9 @@ impl<'g> Resolver<'g> {
             known.found.retain(|each| !each.flags.has(Flags::ALIAS));
             return match self.cpp_choice(ask, known, None, &[]) {
                 // The class can stand in a namespace, and something nearer has the name that is no class.
-                Said::No if self.facts.language != Language::C => Said::Unread(Reason::UnknownReceiver),
+                Said::No if self.facts.language != Language::C && self.reader.has_type(self.unit, ask.name) => {
+                    Said::Unread(Reason::UnknownReceiver)
+                },
                 // `struct row *by;` is all that the program says about it.
                 Said::No => Said::Given,
                 said => said,
