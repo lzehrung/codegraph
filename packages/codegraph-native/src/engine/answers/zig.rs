@@ -99,6 +99,12 @@ pub(crate) fn new_name(generation: &Generation, target: Declared, sites: &[Site]
     if primitive || integer || fixed(decl, name) || proposed == name && !name.is_ascii() || name.contains('\\') {
         return Some(Doubt { kind: DoubtKind::Reserved, file, at: facts.declaring_use(target.decl) });
     }
+    if marks::source(decl.flags) {
+        let at = uses_of(facts, Name::new("@src")).find(|id| {
+            facts.scopes_from(facts.uses[*id].scope).find_map(|(_, s)| s.decl) == Some(target.decl)
+        });
+        return Some(Doubt { kind: DoubtKind::Observed, file, at });
+    }
     if let Some(read) = crate::engine::resolve::zig::observed(generation, file, decl) {
         return Some(read);
     }

@@ -366,6 +366,11 @@ impl Zig<'_, '_> {
             return Builder::unknown();
         }
         self.node(word);
+        if self.b.text(word) == "@src" {
+            if let Some(id) = self.b.facts.scopes[self.b.function_scope()].decl {
+                self.b.facts.decls[id].flags |= marks::SOURCE;
+            }
+        }
         if self.b.text(word) == "@This" && args.named_child_count() == 0 {
             let path = self.b.container();
             if path == ROOT_PATH {

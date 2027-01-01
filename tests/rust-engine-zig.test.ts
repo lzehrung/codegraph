@@ -371,6 +371,30 @@ it("recognizes the enum behind a qualified tag value", async () => {
   expect(answer.renames).toMatchObject([{ safe: false }, { safe: true }]);
 });
 
+it("protects the function name exposed by @src without confusing a sibling", async () => {
+  const root = await createTempProjectRoot("cg-zig-", [
+    {
+      path: file,
+      contents: [
+        "fn compute() []const u8 { return @src().fn_name; }",
+        "const Row = struct { fn display() []const u8 { return @src().fn_name; } };",
+        "fn caller() []const u8 { return compute(); }",
+      ].join("\n"),
+    },
+  ]);
+  const answer = await probeAnswers(root, await coldSnapshot(root), {
+    uses: [],
+    declarations: [at(1, "compute"), at(2, "display"), at(3, "caller")],
+    rename: true,
+  });
+  expect(answer.references).toMatchObject([
+    { coverage: "complete" },
+    { coverage: "complete" },
+    { coverage: "complete" },
+  ]);
+  expect(answer.renames).toMatchObject([{ safe: false }, { safe: false }, { safe: true }]);
+});
+
 it("keeps runtime name reads out of written lists and points at the observing call", async () => {
   const root = await createTempProjectRoot("cg-zig-", [
     {
