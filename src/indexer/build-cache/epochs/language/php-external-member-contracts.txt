@@ -1,0 +1,1 @@
+PHP member renames account for outside supertypes and method names in PHPDoc tags.
