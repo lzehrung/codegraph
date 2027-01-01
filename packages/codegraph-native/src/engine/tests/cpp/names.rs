@@ -930,3 +930,34 @@ fn a_label_that_a_block_has_for_itself_is_open() {
     let now = Fixture::new(&[("main.c", main)]).now();
     assert_eq!(ask(&now, "main.c", main, "; goto |done"), ["Unresolved(Unsupported)"]);
 }
+
+#[test]
+fn an_arm_that_the_use_needs_as_well_is_no_doubt() {
+    let main = "#ifdef KIT_WIDE
+static int wide(void) { return 1; }
+#endif
+#if 1
+static int fixed(void) { return 1; }
+#else
+static int never(void) { return 1; }
+#endif
+#ifdef KIT_TALL
+static int tall(void) { return 1; }
+#endif
+int use(void) {
+#ifdef KIT_WIDE
+  return wide() + tall();
+#endif
+  return fixed() + never();
+}
+";
+    check(&[("main.c", main)], &[
+        ("main.c", "|wide() +", "int |wide"),
+        ("main.c", "|tall();", "~int |tall"),
+        ("main.c", "|fixed() +", "int |fixed"),
+        ("main.c", "|never();", "~int |never"),
+    ]);
+    // Whatever a loose sign holds begins at the sign.
+    let lost = "int first(int by);\nint second() { return first(1) + inner(2); }\nnamespace kit { class Box {\nint inner(int by) { return by; }\nint first(int by) { return by; }\n";
+    check(&[("lost.cpp", lost)], &[("lost.cpp", "|first(1)", "int |first(int by) {"), ("lost.cpp", "|inner(2)", "~int |inner")]);
+}

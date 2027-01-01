@@ -800,11 +800,17 @@ impl<'g> Resolver<'g> {
         is_promised || marks::picky(found.flags) || (marks::unusual(found.flags) || marks::chosen(found.flags)) && !self.is_inside(ask, found)
     }
 
-    /// Whether a use stands in the arm of an `#if` that a declaration of the same file stands in, or something in there.
+    /// Whether a use stands in the arm of an `#if` that a declaration of the same file stands in, something in there, or
+    /// another arm with the same condition.
     fn is_inside(&self, ask: &Ask, found: &Found) -> bool {
         let own = Some(found.symbol.stable).filter(|_| found.symbol.file == self.file);
         let own = own.and_then(|own| self.facts.decl_with_stable(own)).zip(ask.id);
-        own.is_some_and(|(own, id)| self.facts.uses[id].span.start < self.facts.decls[own].visible_from)
+        own.is_some_and(|(own, id)| {
+            let (own, each) = (&self.facts.decls[own], &self.facts.uses[id]);
+            let around = self.facts.conditions_at((each.scope, each.span.start));
+            let needed = self.facts.conditions_at((own.scope, own.span.start));
+            each.span.start < own.visible_from || !needed.is_empty() && needed.iter().all(|condition| around.contains(condition))
+        })
     }
 
     /// What the declarations of one thing stand for: the body first, if there is only one.

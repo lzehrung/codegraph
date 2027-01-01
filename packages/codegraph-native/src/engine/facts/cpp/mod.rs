@@ -363,14 +363,18 @@ impl<'s> Lowering<'s> for Cpp<'_, 's> {
 
     /// A function that the parser gave up on still has its head, and what follows stands in it.
     fn broken(&mut self, node: Node) {
-        // Nobody knows what holds the parts, so what they declare is as sure as something in an arm of an `#if`.
+        // Nobody knows what holds the parts behind a loose sign, so what they declare is as sure as something in an arm of an
+        // `#if`.
         let state = self.state;
-        self.state.is_chosen |= self.owner.is_none() && !self.is_inside_code();
+        let is_top = self.owner.is_none() && !self.is_inside_code();
+        let is_loose = |part: &Node| part.child_count() == 0 && !part.is_extra();
+        let loose = node.children(&mut node.walk()).find(is_loose).map_or(usize::MAX, |part| part.start_byte());
         let (first, is_lost) = (self.b.facts.uses.len(), self.is_lost(node));
         let is_around = std::mem::replace(&mut self.is_broken, true);
         let around = (self.this, std::mem::take(&mut self.entered));
         let mut ty = Builder::unknown();
         for (field, part) in fields(node) {
+            self.state.is_chosen |= is_top && part.start_byte() >= loose;
             let is_head = self.is_head(part);
             // No function stands in another one.
             if is_head || matches!(part.kind(), "function_definition" | "namespace_definition" | "template_parameter_list") {
@@ -785,6 +789,8 @@ impl Cpp<'_, '_> {
         let has_value = first.is_some_and(|first| parts(first).count() > 1);
         let is_own = !has_value || name.is_some_and(|name| is_loud(self.b.text(name)));
         let is_guard = is_not && is_own && first.is_some_and(is_same);
+        // `#if 1` and `#if 0` choose nothing.
+        let is_in = |is_first| holds == Some(is_first) && condition.is_some_and(|condition| condition.kind() == "number_literal");
         let written = condition.map(|condition| Condition::Is(self.b.text(condition).into()));
         let written = if is_not { written.map(|written| Condition::Not(vec![written])) } else { written };
         let outside = self.condition.clone();
@@ -792,7 +798,7 @@ impl Cpp<'_, '_> {
         if !is_linkage {
             let end = node.child_by_field_name("alternative").map_or(self.b.span(node).end, |next| self.b.span(next).start);
             (self.state.until, self.state.since) = (Some(end), self.b.span(node).start);
-            self.state.is_chosen |= !is_guard;
+            self.state.is_chosen |= !is_guard && !is_in(true);
             self.state.is_unusual |= !is_guard && holds == Some(false);
         }
         for (field, part) in fields(node) {
@@ -804,7 +810,7 @@ impl Cpp<'_, '_> {
             }
             if !is_linkage {
                 let (is_unusual, until) = (around.is_unusual || holds == Some(true), Some(self.b.span(part).end));
-                self.state = State { is_chosen: true, is_unusual, until, since: self.b.span(part).start, ..around };
+                self.state = State { is_chosen: around.is_chosen || !is_in(false), is_unusual, until, since: self.b.span(part).start, ..around };
             }
             if part.kind() == "preproc_else" {
                 let other = match &written {
