@@ -12,6 +12,7 @@ const TRIALS: Readonly<Record<string, string>> = {
   cfamily: "CODEGRAPH_RUST_CPP",
   ruby: "CODEGRAPH_RUST_RUBY",
   terraform: "CODEGRAPH_RUST_TERRAFORM",
+  zig: "CODEGRAPH_RUST_ZIG",
 };
 
 /**
