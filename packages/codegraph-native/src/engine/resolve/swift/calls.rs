@@ -103,20 +103,29 @@ impl<'g> Resolver<'g> {
                 let args = at.list(args).map(identity).collect::<Option<_>>()?;
                 return Some(Ty::Applied(Rc::new(identity(at.at(base))?), args));
             }
-            Term::Name(id) if at.name(id).usage != Usage::Type => {
-                let item = self.item_behind(self.meaning(at, id))?;
-                let Typing::Written(term) = item.typing else { return None };
-                return identity(item.written(term));
+            Term::Sequence(inner) => return Some(Ty::Sequence(Rc::new(identity(at.at(inner))?))),
+            Term::Map(key, value) => {
+                let map = Ty::Outside(Origin::Named(Name::new("Dictionary")));
+                let args = [identity(at.at(key))?, identity(at.at(value))?];
+                return Some(Ty::Applied(Rc::new(map), Rc::new(args)));
+            }
+            Term::Name(id) => {
+                let word = at.name(id);
+                let found = self.meaning(at, id);
+                if word.usage == Usage::Type && word.of.is_none() && found.is_missing() {
+                    return Some(Ty::Outside(Origin::Named(word.name)));
+                }
+                let item = self.item_behind(found)?;
+                if marks::generic(item.flags) { return None; }
+                if word.usage != Usage::Type || item.flags.has(Flags::ALIAS) {
+                    let Typing::Written(term) = item.typing else { return None };
+                    return identity(item.written(term));
+                }
             }
             _ => {}
         }
         match self.eval_value(at) {
             ty @ (Ty::Named { .. } | Ty::Outside(Origin::Named(_))) => Some(ty),
-            Ty::Unknown => {
-                let Term::Name(id) = at.term() else { return None };
-                let word = at.name(id);
-                (word.of.is_none() && self.meaning(at, id).is_missing()).then_some(Ty::Outside(Origin::Named(word.name)))
-            }
             _ => None,
         }
     }

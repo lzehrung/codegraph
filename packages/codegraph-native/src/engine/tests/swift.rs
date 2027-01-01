@@ -550,7 +550,24 @@ extension Box where T: Child { func draw() { paint(); wash() } }
         assert!(!references(&now, target, Purpose::Read, 1).is_complete(), "{quote}");
         assert!(!rename_references(&now, target, "write", 1).is_complete(), "{quote}");
     }
-    assert!(!everything(&now).iter().any(|edge| edge.contains("draw Calls") && edge.ends_with(" paint")));
+    let edges = everything(&now);
+    assert!(!edges.iter().any(|edge| edge.contains("draw Calls") && edge.ends_with(" paint")));
+    assert!(edges.iter().any(|edge| edge.contains("draw Calls") && edge.ends_with(" wash")));
+}
+
+#[test]
+fn swift_a_protocol_requirement_and_default_share_an_optional_alias() {
+    let src = r#"struct Request { typealias Data = [Int: String] }
+protocol Client { func send(_ value: Request.Data?) }
+extension Client { func send(_ value: Request.Data?) {} }
+func run(_ client: any Client) { client.send(nil) }
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let get = |quote| ask(&now, "A.swift", src, quote);
+    assert_eq!(get("client.|send"), get("protocol Client { func |send"));
+    let edges = everything(&now);
+    assert!(edges.iter().any(|edge| edge.contains("run Calls A.swift:2:") && edge.ends_with(" send")));
+    assert!(!edges.iter().any(|edge| edge.contains("run Calls A.swift:3:") && edge.ends_with(" send")));
 }
 
 #[test]

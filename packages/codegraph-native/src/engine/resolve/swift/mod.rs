@@ -103,8 +103,8 @@ impl<'g> Resolver<'g> {
         found
     }
 
-    /// A use across a build boundary or from outside a constrained
-    /// extension may name this item, but cannot prove that it does.
+    /// A shared build arm or the body of the same constrained extension
+    /// can inform a choice between rivals, never the text of a where clause.
     fn swift_certain(&self, ask: &Ask, item: Item<'g>) -> bool {
         if !marks::in_arm(item.flags) && !marks::constrained(item.flags) { return true; }
         let Some(id) = ask.id.filter(|_| item.symbol.file == self.file) else { return false };
@@ -163,8 +163,9 @@ impl<'g> Resolver<'g> {
             }
         }
         let result = self.found(found);
-        if (marks::in_arm(found.flags) || marks::constrained(found.flags))
-            && !self.item_of(found.symbol).is_some_and(|item| self.swift_certain(ask, item)) {
+        // With only one matching method, the constraints do not change
+        // which declaration a successful call can mean.
+        if marks::in_arm(found.flags) && !self.item_of(found.symbol).is_some_and(|item| self.swift_certain(ask, item)) {
             return Said::Perhaps(result);
         }
         Said::Here(result)
