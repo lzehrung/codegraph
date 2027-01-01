@@ -41,7 +41,9 @@ pub(super) fn targets(b: &mut Builder, root: Node) {
                 }
                 None => format!("{folder}/{name}").into(),
             };
-            let mut target = Import::new(from, ImportKind::Whole, b.scope());
+            // A target sets a package boundary. It does not bind a name
+            // or make the manifest depend on a directory.
+            let mut target = Import::new(from, ImportKind::Around, b.scope());
             target.local = Some(b.name(name));
             target.place = b.span(call).start;
             // Unlike a source-level import this introduces no identifier in the manifest's scope.

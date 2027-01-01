@@ -140,7 +140,11 @@ impl Swift<'_, '_> {
         let mut clause = Import::new(from, kind, self.b.scope());
         clause.imported_span = last.map(|name| self.b.span(name));
         let id = self.b.import(clause);
-        let head = self.b.name_term(first, Place::Address(Some(id)), Usage::Read);
+        let head = if last.is_some() {
+            self.b.name_term(first, Place::Bare, Usage::Qualifier)
+        } else {
+            self.b.name_term(first, Place::Address(Some(id)), Usage::Read)
+        };
         self.b.add_name(last, Place::Member(head), Usage::Either);
         if child(node, "modifiers").into_iter().flat_map(parts).any(|item| self.b.text(item) == "@_exported") {
             self.b.base(self.b.container(), BaseKind::Forwards, head, None);

@@ -27,7 +27,7 @@ impl Resolver<'_> {
         });
         let targets = manifest.map(|(manifest, folder)| {
             if let Some(Some(targets)) = cache.borrow().get(&manifest) { return targets.clone(); }
-            let clauses = self.reader.imports(manifest).filter(|clause| clause.kind == ImportKind::Whole);
+            let clauses = self.reader.imports(manifest).filter(|clause| clause.kind == ImportKind::Around);
             let dirs: Rc<[_]> = clauses.filter_map(|clause| {
                 let name = clause.local?;
                 let root = join(folder, &clause.from);
@@ -48,12 +48,19 @@ impl Resolver<'_> {
         let contains = |target: &&Directory| {
             self.reader.path_of(file).strip_prefix(&target.root).is_some_and(|rest| rest.starts_with('/'))
         };
-        let mut matches = targets.iter().flat_map(|entries| entries.iter()).filter(contains);
-        let package = match (matches.next(), matches.next()) {
-            (Some(dir), None) => Some(dir.name),
-            (Some(_), Some(_)) => None,
-            _ if file == self.file => self.facts.package.map(|id| self.facts.name(id)),
-            _ => self.reader.package_of(file),
+        let dirs = targets.as_deref().unwrap_or_default();
+        let mut matches = dirs.iter().filter(contains);
+        let package = if let Some(dir) = matches.next() {
+            let unique = matches.next().is_none() && dirs.iter().filter(|other| other.name == dir.name).nth(1).is_none();
+            unique.then_some(dir.name)
+        } else {
+            let conventional = if file == self.file {
+                self.facts.package.map(|id| self.facts.name(id))
+            } else {
+                self.reader.package_of(file)
+            };
+            // An explicit root replaces the conventional root, even if empty.
+            conventional.filter(|name| !dirs.iter().any(|dir| dir.name == *name))
         };
         cache.borrow_mut().insert(file, package);
         package
@@ -75,18 +82,5 @@ impl Resolver<'_> {
         }
         let mut files = self.reader.in_package(self.unit, name);
         files.find(|&candidate| self.swift_package(candidate) == Some(name)).map(Module::File)
-    }
-
-    pub(crate) fn swift_import(&self, id: Option<ImportId>, from: &str) -> Lead<ImportTarget> {
-        if id.is_some_and(|id| self.facts.imports[id].kind == ImportKind::Whole) {
-            let path = self.reader.path_of(self.file);
-            let root = join(directory_of(path).unwrap_or_default(), from);
-            return Lead::only(ImportTarget::Directory(self.reader.rules().key(&root)));
-        }
-        Lead::only(match self.swift_module_named(self.file, Name::new(from)) {
-            Some(Module::File(file)) => ImportTarget::File(file),
-            Some(Module::Directory(dir)) => ImportTarget::Directory(dir),
-            _ => ImportTarget::Missing,
-        })
     }
 }

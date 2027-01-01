@@ -25,7 +25,7 @@ impl<'g> Resolver<'g> {
         if let Some(known) = cache.borrow().get(&file) { return known.clone(); }
         let mut imports = Vec::new();
         for item in self.reader.imports(file) {
-            if item.kind == ImportKind::Whole { continue; }
+            if item.kind == ImportKind::Around { continue; }
             let name = if let ImportKind::Named(name) = item.kind { Some(name) } else { None };
             let module = Name::new(&item.from);
             imports.push((module, name));
@@ -91,7 +91,9 @@ impl<'g> Resolver<'g> {
         if imports.is_empty() { return Said::No; }
         let visible = |module| imports.iter().any(|&(m, only)| m == module && only.is_none_or(|name| name == ask.name));
         let found = self.swift_top(ask, visible);
-        if matches!(found, Said::No) && imports.contains(&(ask.name, None)) {
+        if matches!(found, Said::No) && imports.iter().any(|&(module, only)| {
+            module == ask.name && (only.is_none() || ask.usage == Usage::Qualifier)
+        }) {
             if let Some(module) = self.swift_module_named(ask.file, ask.name) {
                 return Said::Here(Resolution::Module(module));
             }

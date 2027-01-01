@@ -1,5 +1,5 @@
 //! Modules share declarations, and extension bodies share the nominal owner's members.
-use super::{MemberEdges, Relation, Rules, Sharing};
+use super::{ImportTarget, Lead, MemberEdges, Relation, Rules, Sharing};
 use crate::engine::facts::{swift, Kind, Meaning};
 
 pub(super) static RULES: Rules = Rules {
@@ -23,7 +23,10 @@ pub(super) static RULES: Rules = Rules {
     has: |r, ask, of| r.swift_has(ask, of),
     beyond: &[|r, ask| r.swift_module(ask), |r, ask| r.swift_imports(ask)],
     picks: Some(|r, id, found| r.swift_picked(id, found)),
-    import_target: |r, id, from| r.swift_import(id, from),
+    // The file graph records a dependency on the imported module by name,
+    // never on an arbitrary file or a synthetic namespace directory.
+    import_target: |_, _, _| Lead::only(ImportTarget::Outside),
+    depends: |_, _, _, _| false,
     member_edges: MemberEdges::Accesses,
     ..Rules::OPEN
 };

@@ -247,7 +247,12 @@ export function createChecker(checker) {
       }
       engine ??= await openEngine(dist, { released: values.released });
       const isReal = !!project.commit;
-      const asked = { ...options, hidden: isReal && values.hidden, large: isReal };
+      const asked = {
+        ...options,
+        hidden: isReal && values.hidden,
+        large: isReal,
+        indexedSupport: project.indexedSupport,
+      };
       pending.push(...(await checker.planViews(engine, input, data, asked)));
       if (isReal || pending.length >= 8) await flush();
     }

@@ -99,6 +99,43 @@ describe("a language on trial in the Rust engine", () => {
     expect(await engines("CPP RUBY TERRAFORM SQL SWIFT", "typescript")).toMatchObject({ ...today, [go]: "rust" });
   });
 
+  it.each([
+    ["local target", "Sources/Store", "Store", true],
+    ["empty folder", "Sources/Store", "Store", false],
+    ["missing folder", "Sources/Store", "Store", false],
+    ["explicit path", "Library/Code", "Store", true],
+    ["nested package", "Sources/Store", "Store", true],
+    ["duplicate target", "Sources/Store", "Store", false],
+    ["dependency product", "Sources/Store", "Vendor", false],
+    ["unknown import", "Sources/Store", "Absent", false],
+  ] as const)("keeps Swift module edges and resolves only visible names: %s", async (scenario, dir, name, found) => {
+    const folder = scenario === "nested package" ? "pkg/" : "";
+    const manifest = `${folder}Package.swift`;
+    const app = `${folder}Sources/App/main.swift`;
+    const store = `${folder}${dir}/Models/Order.swift`;
+    const extra = scenario === "duplicate target" ? ', .target(name: "Store", path: "Elsewhere")' : "";
+    const location = scenario === "explicit path" ? `, path: "${dir}"` : "";
+    const product = '.product(name: "Vendor", package: "external")';
+    const source =
+      'import PackageDescription\nlet package = Package(name: "Shop", targets: [' +
+      `.target(name: "Store"${location}), .executableTarget(name: "App", dependencies: ["Store", ${product}])${extra}])\n`;
+    await fsp.mkdir(path.dirname(at(app)), { recursive: true });
+    await fsp.writeFile(at(manifest), source);
+    await fsp.writeFile(at(app), `import ${name}\nlet item = Order()\n`);
+    if (scenario === "empty folder") await fsp.mkdir(at(`${folder}${dir}`), { recursive: true });
+    else if (scenario !== "missing folder") {
+      await fsp.mkdir(path.dirname(at(store)), { recursive: true });
+      await fsp.writeFile(at(store), "public struct Order {}\n");
+    }
+    const trial = await build("SWIFT");
+    const edges = (file: string) => trial.graph.edges.filter(({ from }) => from === at(file));
+    const edge = (file: string, raw: string) => ({ from: at(file), to: { type: "external", name: raw }, raw });
+    expect(edges(manifest)).toEqual([edge(manifest, "PackageDescription")]);
+    expect(edges(app)).toEqual([edge(app, name)]);
+    expect(await targetOf(trial, app, 2, "Order")).toBe(found ? `${store}:1` : "not_found");
+    expect(await targetOf(trial, "Reader.swift", 2, "pages")).toBe("Book.swift:1");
+  });
+
   it("opens Swift members and their argument labels, without promising complete lists or safe edits", async () => {
     const trial = await build("SWIFT");
     expect(await targetOf(trial, "Reader.swift", 1, "Book")).toBe("Book.swift:1");

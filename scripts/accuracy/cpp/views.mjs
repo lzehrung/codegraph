@@ -110,14 +110,19 @@ export function scoreCalls(data, hidden, actual) {
   return { right: expected.size - missing.length, wrong, missing };
 }
 
-export async function planViews(engine, input, data, { hidden, renames, references, large, named, calls }) {
+export async function planViews(
+  engine,
+  input,
+  data,
+  { hidden, renames, references, large, named, calls, indexedSupport },
+) {
   const views = [[input.id, data, new Set()]];
   if (hidden) {
     const excluded = hiddenFiles(data);
     if (excluded.size) views.push([`${input.id}-hidden`, hiddenView(data, excluded), excluded]);
   }
   return withTempTree(async (root) => {
-    for (const [file, text] of Object.entries({ ...input.files, ...input.support })) {
+    for (const [file, text] of Object.entries({ ...input.files, ...input.support, ...indexedSupport })) {
       const target = path.join(root, file);
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.writeFileSync(target, text);
@@ -133,6 +138,9 @@ export async function planViews(engine, input, data, { hidden, renames, referenc
         defer: Promise.withResolvers(),
       };
       const files = data.files.filter((_, i) => !excluded.has(i));
+      // Read pinned build metadata as source without adding scored sites
+      // or changing the files handed to the compiler.
+      if (indexedSupport) files.push(...Object.keys(indexedSupport));
       const support = [...row.hidden, ...Object.keys(input.support)];
       row.finish = await withEngine(
         engine,
