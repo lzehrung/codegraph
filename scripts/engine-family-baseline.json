@@ -19,9 +19,9 @@
       "is_decided": "Only a flag says whether `#ifdef TRACE` holds.",
       "globs": "`using enum Color;` imports the enumerators of Color, not every name in the header."
     },
-    "php": {
-      "takes_text": "`include \"kit.php\"` runs the text of the file where it stands.",
-      "parts": "Two programs of a project can each have a function `size`, and only `require` says which files belong together."
+    "nobody yet": {
+      "takes_text": "`#include` puts the text of a file in its place, and no other language does that so far.",
+      "parts": "Many programs of a project can each have a function `size`, and only the includes say which files belong together."
     }
   },
   "sites": []
