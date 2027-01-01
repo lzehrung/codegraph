@@ -429,9 +429,12 @@ impl Builder<'_> {
         let Tokens { mut names, quotes, mut errors, docs } = tokens;
         self.docs = docs;
         rules(self);
-        for inner in std::mem::take(&mut self.inner) {
-            names.extend(inner.names);
-            errors.extend(inner.errors);
+        let inner = std::mem::take(&mut self.inner);
+        if !inner.is_empty() {
+            for part in inner {
+                names.extend(part.names);
+                errors.extend(part.errors);
+            }
             names.sort_by_key(|(range, _)| range.start);
             errors.sort_by_key(|range| range.start);
         }
