@@ -219,6 +219,56 @@ it("keeps the name of an imported value separate from the selector, even for the
   expect(answer.renames).toEqual(lists.map((sites) => ({ safe: true, sites })));
 });
 
+it("keeps uses in a named test and next to an ordinary string, but not a reflected name", async () => {
+  const root = await createTempProjectRoot("cg-zig-", [
+    {
+      path: file,
+      contents: [
+        'const std = @import("std"); fn load() void {}',
+        'test "load" { load(); }',
+        'fn get(path: []const u8) bool { return std.mem.eql(u8, path, "path"); }',
+        "const Record = struct { pub fn save() void {} };",
+        'test "other" { @field(Record, "save")(); }',
+      ].join("\n"),
+    },
+  ]);
+  const snapshot = await coldSnapshot(root);
+  await checkBinding(root, snapshot, at(1, "load"), at(2, "load", 2));
+  await checkBinding(root, snapshot, at(3, "path"), at(3, "path", 2));
+  const other = await probeAnswers(root, snapshot, { uses: [], declarations: [at(4, "save")], rename: true });
+  expect(other.references).toMatchObject([{ coverage: "partial", sites: ["main.zig:4:32"] }]);
+  expect(other.renames).toMatchObject([{ safe: false }]);
+});
+
+it("limits a computed field on a pointer to fields, but keeps type lookups open", async () => {
+  const root = await createTempProjectRoot("cg-zig-", [
+    {
+      path: file,
+      contents: [
+        "const Row = struct { value: u8, pub fn run() void {} };",
+        "fn read(ptr: *Row, comptime key: []const u8) u8 { return @field(ptr, key); }",
+        "test { Row.run(); }",
+      ].join("\n"),
+    },
+  ]);
+  const snapshot = await coldSnapshot(root);
+  await checkBinding(root, snapshot, at(1, "run"), at(3, "run"));
+  const check = async (declaration: Site) => {
+    const answer = await probeAnswers(root, await coldSnapshot(root), {
+      uses: [],
+      declarations: [declaration],
+      rename: true,
+    });
+    expect(answer.references).toMatchObject([{ coverage: "partial" }]);
+    expect(answer.renames).toMatchObject([{ safe: false }]);
+  };
+  await check(at(1, "value"));
+  await writeFiles(root, {
+    "other.zig": "fn call(comptime T: type, comptime key: []const u8) void { @field(T, key)(); }",
+  });
+  await check(at(1, "run"));
+});
+
 it("protects reflected fields and tags, but keeps ordinary locals and known arms separate", async () => {
   const root = await createTempProjectRoot("cg-zig-", [
     {

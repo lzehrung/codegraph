@@ -325,6 +325,33 @@ impl Zig<'_, '_> {
         self.b.push_use(name, Span { start: at, end: at }, Place::Unplaced, Usage::Perhaps);
     }
 
+    // Unlike a type, a pointer value supplies only fields to @field. Keep the full
+    // doubt for a computed receiver, or one that could have a different binding.
+    fn pointer_parameter(&self, owner: TermId) -> bool {
+        let facts = &self.b.facts;
+        let Term::Name(id) = facts.terms[owner] else { return false };
+        let each = &facts.uses[id];
+        if each.place != Place::Bare {
+            return false;
+        }
+        let name = facts.name(each.name);
+        for (scope, around) in facts.scopes_from(each.scope) {
+            if !matches!(around.kind, ScopeKind::Function | ScopeKind::Block) || around.opening.is_some() {
+                break;
+            }
+            let Some(chain) = self.b.bindings.get(&(scope, name)) else { continue };
+            let mut decls = chain.decls();
+            let Some(decl) = decls.next().filter(|_| decls.next().is_none()) else { break };
+            let decl = &facts.decls[decl];
+            let Typing::Written(ty) = decl.typing else { break };
+            let Term::TypeOf(ty) = facts.terms[ty] else { break };
+            return decl.flags.has(Flags::PARAMETER)
+                && decl.visible_from <= each.span.start
+                && matches!(facts.terms[ty], Term::Pointer(_));
+        }
+        false
+    }
+
     fn builtin(&mut self, node: Node) -> TermId {
         let mut args = parts(node);
         let Some(word) = args.next() else { return Builder::unknown() };
@@ -368,9 +395,7 @@ impl Zig<'_, '_> {
         };
         if let Some(kind) = reflected {
             let mut arguments = parts(args);
-            if let Some(owner) = arguments.next() {
-                self.node(owner);
-            }
+            let owner = arguments.next().map(|arg| self.node(arg));
             let key = arguments.next();
             let literal = key.filter(|arg| arg.kind() == "string" && arg.named_child_count() == 1);
             if let Some(text) = literal.and_then(first_part).filter(|c| c.kind() == "string_content") {
@@ -379,7 +404,8 @@ impl Zig<'_, '_> {
                 if let Some(key) = key {
                     self.node(key);
                 }
-                self.computed(node, kind);
+                let fields_only = kind == COMPUTED && owner.is_some_and(|term| self.pointer_parameter(term));
+                self.computed(node, if fields_only { FIELDS } else { kind });
             }
             for other in arguments {
                 self.node(other);
