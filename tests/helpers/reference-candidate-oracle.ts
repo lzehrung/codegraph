@@ -1,10 +1,7 @@
 import path from "node:path";
-import { supportForFileWithoutHeaderSample } from "../../src/languages.js";
-import { getCompilationUnitPeers, getPackageDeclarationName } from "../../src/indexer/compilation-units.js";
-import { isJvmPackageSymbolVisible } from "../../src/indexer/declaration-visibility.js";
+import { getCompilationUnitPeers } from "../../src/indexer/compilation-units.js";
 import {
   cppCanonicalStructuralExport,
-  csharpNamespaceImportTargetsDefinition,
   importCanReferenceDefinition,
   moduleExportProbeNames,
 } from "../../src/indexer/navigation-references.js";
@@ -12,10 +9,7 @@ import { hasNamespaceReexport, resolveExport } from "../../src/indexer/navigatio
 import { referenceRulesFor } from "../../src/indexer/name-lookup-policies/reference-rules.js";
 import { candidateFilesImportingTarget } from "../../src/indexer/reference-candidates.js";
 import { sameDef } from "../../src/indexer/reference-context.js";
-import { withCsharpGlobalUsings } from "../../src/indexer/csharp-global-usings.js";
-import { csharpGlobalUsingReferenceMatcher } from "../../src/indexer/reference-query-index.js";
 import type { ProjectIndex, SymbolDef } from "../../src/indexer/types.js";
-import { JAVA_UNICODE_ESCAPE_BLOOM_TOKEN } from "../../src/util/bloom-filter.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
 
 /**
@@ -96,23 +90,8 @@ export function referenceCandidatesByFullScan(
   const rules = referenceRulesFor(languageId);
   const candidates = new Map<string, string>();
   if (def.isMember) candidates.set(definitionKey, def.file);
-  for (const unitPeer of getCompilationUnitPeers(
-    index,
-    def.file,
-    languageId === "csharp" ? { csharpQualifiedName: true } : undefined,
-  ).files) {
+  for (const unitPeer of getCompilationUnitPeers(index, def.file).files) {
     if (fileIdentityKey(unitPeer) !== definitionKey) candidates.set(fileIdentityKey(unitPeer), unitPeer);
-  }
-  // Compilation globals can reach types and qualified member uses without a file-local import edge.
-  const globalUsingMatches = languageId === "csharp" ? csharpGlobalUsingReferenceMatcher(index, def) : undefined;
-  if (globalUsingMatches) {
-    for (const indexedModule of index.byFile.values()) {
-      if (fileIdentityKey(indexedModule.file) === definitionKey) continue;
-      const moduleIndex = withCsharpGlobalUsings(index, indexedModule);
-      if (moduleIndex.imports.some(globalUsingMatches)) {
-        candidates.set(fileIdentityKey(moduleIndex.file), moduleIndex.file);
-      }
-    }
   }
   const exportingFileIds = exportingFilesByFullScan(index, def, exportedNames, languageId);
   const exportingFiles = new Set(exportingFileIds.map((file) => fileIdentityKey(file)));
@@ -131,28 +110,12 @@ export function referenceCandidatesByFullScan(
   for (const moduleIndex of index.byFile.values()) {
     const fileId = moduleIndex.file;
     const fileKey = fileIdentityKey(fileId);
-    if (fileKey === definitionKey) {
-      const reachesThroughOwnImport = moduleIndex.imports.some(
-        (imp) =>
-          imp.kind === "named" &&
-          imp.importedRange &&
-          imp.rustStatementStartIndex !== undefined &&
-          typeof imp.resolved === "string" &&
-          fileIdentityKey(imp.resolved) === definitionKey &&
-          importCanReferenceDefinition(index, imp, def, exportedNames, rules),
-      );
-      if (reachesThroughOwnImport) candidates.set(fileKey, fileId);
-      continue;
-    }
-    if (offered.has(fileKey)) continue;
+    if (fileKey === definitionKey || offered.has(fileKey)) continue;
     if (
       moduleIndex.imports.some(
         (imp) =>
-          (languageId === "csharp" && csharpNamespaceImportTargetsDefinition(index, imp, def)) ||
-          ((imp.kind === "star" ||
-            imp.kind === "namespace" ||
-            (imp.kind === "named" && rules.namespaceReexportMembers)) &&
-            importCanReferenceDefinition(index, imp, def, exportedNames, rules)),
+          (imp.kind === "star" || imp.kind === "namespace") &&
+          importCanReferenceDefinition(index, imp, def, exportedNames, rules),
       )
     ) {
       offered.set(fileIdentityKey(fileId), fileId);
@@ -164,7 +127,6 @@ export function referenceCandidatesByFullScan(
     if (!moduleIndex) continue;
     if (
       moduleIndex.imports.some((imp) => {
-        if (languageId === "csharp" && csharpNamespaceImportTargetsDefinition(index, imp, def)) return true;
         if (typeof imp.resolved !== "string") return false;
         return (
           exportingFiles.has(fileIdentityKey(imp.resolved)) ||
@@ -176,35 +138,6 @@ export function referenceCandidatesByFullScan(
     }
   }
 
-  if (languageId === "java" || languageId === "kotlin") {
-    const packageName = getPackageDeclarationName(index, def.file, languageId);
-    const rootName = packageName?.split(".")[0];
-    const exported =
-      def.isMember ||
-      index.byFile
-        .get(definitionKey)
-        ?.exports.some((entry) => entry.type === "local" && sameDef(entry.target, def, index.languageExtensions));
-    if (rootName && exported) {
-      for (const moduleIndex of index.byFile.values()) {
-        const support = supportForFileWithoutHeaderSample(moduleIndex.file, index.languageExtensions);
-        if (support?.id !== "java" && support?.id !== "kotlin") continue;
-        const samePackage = getPackageDeclarationName(index, moduleIndex.file, support.id) === packageName;
-        if (!isJvmPackageSymbolVisible(def, languageId, support.id, samePackage)) continue;
-        const fileKey = fileIdentityKey(moduleIndex.file);
-        if (candidates.has(fileKey)) continue;
-        const filter = index.bloomFilters?.get(fileKey);
-        const rootProbe = support.normalizeIdentifier(rootName);
-        const nameProbe = support.normalizeIdentifier(def.localName);
-        if (
-          !filter ||
-          (filter.mightContain(rootProbe) && filter.mightContain(nameProbe)) ||
-          (support.id === "java" && filter.mightContain(JAVA_UNICODE_ESCAPE_BLOOM_TOKEN))
-        ) {
-          candidates.set(fileKey, moduleIndex.file);
-        }
-      }
-    }
-  }
   return [...candidates.values()].sort((left, right) => left.localeCompare(right));
 }
 

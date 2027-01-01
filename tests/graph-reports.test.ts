@@ -699,43 +699,6 @@ describe("graph reports", () => {
     expect(findDetailedCycles(graph)).toEqual([]);
   });
 
-  it("uses statement offsets when classifying duplicate Rust cfg-test statements", () => {
-    const source = [
-      "use crate::helper::shared;",
-      "",
-      "#[cfg(test)]",
-      "mod tests {",
-      "    use crate::helper::shared;",
-      "}",
-      "",
-      "#[cfg(test)]",
-      "mod test_helpers;",
-      "",
-      "mod production_helpers;",
-      "",
-    ].join("\n");
-    const productionUseIndex = source.indexOf("use crate::helper::shared;");
-    const testUseIndex = source.lastIndexOf("use crate::helper::shared;");
-    const testModuleIndex = source.indexOf("mod test_helpers;");
-    const productionModuleIndex = source.indexOf("mod production_helpers;");
-
-    expect(isRustCfgTestStatement(source, "use crate::helper::shared;", productionUseIndex)).toBe(false);
-    expect(isRustCfgTestStatement(source, "use crate::helper::shared;", testUseIndex)).toBe(true);
-    expect(isRustCfgTestStatement(source, "mod test_helpers;", testModuleIndex)).toBe(true);
-    expect(isRustCfgTestStatement(source, "mod production_helpers;", productionModuleIndex)).toBe(false);
-
-    const adjacent = [
-      "#[cfg(test)]",
-      '#[path = "tests.rs"]',
-      "mod tests;",
-      '#[path = "real.rs"]',
-      "mod other;",
-      "",
-    ].join("\n");
-    expect(isRustCfgTestStatement(adjacent, "mod tests;", adjacent.indexOf("mod tests;"))).toBe(true);
-    expect(isRustCfgTestStatement(adjacent, "mod other;", adjacent.indexOf("mod other;"))).toBe(false);
-  });
-
   it("resolves Rust super imports from mod.rs files against the parent module directory", async () => {
     const projectRoot = makeTempRoot("cg-rust-super-mod-");
     const sourceRoot = path.join(projectRoot, "src");

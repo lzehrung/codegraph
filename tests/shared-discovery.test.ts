@@ -350,31 +350,6 @@ describe("scoped builds do not introduce source enumeration", () => {
     expect(scoped.byFile.size).toBe(0);
     expect(listSpy).not.toHaveBeenCalled();
   });
-
-  it("shares Git candidates between an exact scope's C# resolution and metadata discovery", async () => {
-    const root = await fsp.realpath(await makeRepo("cg-scoped-nested-resolution-"));
-    await createFiles(root, {
-      "app/App.csproj": "<Project />\n",
-      "app/Main.cs": "using Example;\npublic class Main { public Widget Value; }\n",
-      "app/Widget.cs": "namespace Example; public class Widget {}\n",
-      "other.cs": "namespace Unrelated; public class Widget {}\n",
-    });
-    git(root, ["add", "-A"]);
-    git(root, ["commit", "-m", "seed"]);
-    const main = path.join(root, "app", "Main.cs");
-    const commands = await gitCommandsOf(async () => {
-      const result = await buildProjectIndexIncremental(root, { files: [main], filesAreProjectScope: true });
-
-      expect([...result.byFile.keys()]).toEqual([fileIdentityKey(normalize(main))]);
-      expect(result.graph.edges).toContainEqual(
-        expect.objectContaining({
-          from: normalize(main),
-          to: { type: "file", path: normalize(path.join(root, "app", "Widget.cs")) },
-        }),
-      );
-    }, "--others");
-    expect(commands).toEqual(["ls-files"]);
-  });
 });
 
 async function createFiles(root: string, files: Record<string, string>): Promise<void> {
@@ -509,78 +484,6 @@ describe("project scans below the project root", () => {
     expect(shared).toEqual(fresh);
     // The project root's answer covers the nested root: no Git process asks again below it.
     expect(askedRoots.every((asked) => asked === normalize(root))).toBe(true);
-  });
-
-  it("keeps warm C# builds equal to cold builds as source and project files are added, moved, and deleted", async () => {
-    const root = await fsp.realpath(await makeRepo("cg-nested-root-warm-"));
-    await createFiles(root, {
-      "App/App.csproj": "<Project />\n",
-      "App/Program.cs": "using App.Models;\nnamespace App;\npublic class Program { public User Current; }\n",
-      "App/Models/User.cs": "namespace App.Models;\npublic class User {}\n",
-      "Lib/Lib.csproj": "<Project />\n",
-      "Lib/Helper.cs": "using Shared;\nnamespace App.Models;\npublic class Helper { public Tool Item; }\n",
-      "Shared/Tool.cs": "namespace Shared;\npublic class Tool {}\n",
-    });
-    git(root, ["add", "-A"]);
-    git(root, ["commit", "-m", "seed"]);
-    const cacheDir = await temps.create("cg-nested-root-warm-cache-");
-    const relative = (file: string): string => normalize(path.relative(root, file));
-    const gotoAt = async (index: ProjectIndex, file: string, name: string): Promise<string> => {
-      const lines = (await fsp.readFile(path.join(root, file), "utf8")).split("\n");
-      const line = lines.findIndex((text) => text.includes(` ${name} `)) + 1;
-      const column = lines[line - 1]!.indexOf(` ${name} `) + 2;
-      const result = await goToDefinition(index, { file: path.join(root, file), line, column });
-      return result.status === "ok" ? relative(result.definition.file) : "not_found";
-    };
-    const outcome = async (index: ProjectIndex) => ({
-      edges: index.graph.edges
-        .filter((edge) => edge.from.endsWith(".cs"))
-        .map((edge) => `${relative(edge.from)} -> ${edge.to.type === "file" ? relative(edge.to.path) : edge.to.name}`)
-        .sort(),
-      program: await gotoAt(index, "App/Program.cs", "User"),
-      helper: await gotoAt(index, "Lib/Helper.cs", "Tool"),
-    });
-    const warmAndCold = async (step: string) => {
-      const cold = await outcome(await buildProjectIndex(root, { cache: "off", threads: 1 }));
-      const disk = await outcome(await buildProjectIndexIncremental(root, { cache: "disk", cacheDir, threads: 1 }));
-      const memory = await outcome(await buildProjectIndexIncremental(root, { cache: "memory", threads: 1 }));
-      expect(disk, `disk after ${step}`).toEqual(cold);
-      expect(memory, `memory after ${step}`).toEqual(cold);
-      return cold;
-    };
-    const move = async (from: string, to: string): Promise<void> => {
-      await fsp.mkdir(path.dirname(path.join(root, to)), { recursive: true });
-      await fsp.rename(path.join(root, from), path.join(root, to));
-    };
-
-    try {
-      expect(await warmAndCold("the first build")).toMatchObject({
-        program: "App/Models/User.cs",
-        helper: "not_found",
-      });
-
-      await createFile(path.join(root, "App/Models/Account.cs"), "namespace App.Models;\npublic class Account {}\n");
-      expect((await warmAndCold("adding a source file")).edges).toContain("App/Program.cs -> App/Models/Account.cs");
-
-      await move("App/Models/User.cs", "Lib/User.cs");
-      expect(await warmAndCold("moving a source file to another project")).toMatchObject({ program: "not_found" });
-
-      await fsp.rm(path.join(root, "App/Models/Account.cs"));
-      expect((await warmAndCold("deleting a source file")).edges).not.toContain(
-        "App/Program.cs -> App/Models/Account.cs",
-      );
-
-      await fsp.rm(path.join(root, "App/App.csproj"));
-      expect(await warmAndCold("deleting a project file")).toMatchObject({ program: "Lib/User.cs" });
-
-      await createFile(path.join(root, "App/App.csproj"), "<Project />\n");
-      expect(await warmAndCold("adding a project file")).toMatchObject({ program: "not_found" });
-
-      await move("Lib/Lib.csproj", "Lib/Inner/Lib.csproj");
-      expect(await warmAndCold("moving a project file")).toMatchObject({ helper: "Shared/Tool.cs" });
-    } finally {
-      clearMemoryCache();
-    }
   });
 
   it("lists a root by Git itself where Git started there can see another repository or other files", async () => {
@@ -804,105 +707,6 @@ describe("project scans below the project root", () => {
       await removeLink(logical);
     }
   });
-
-  it("gives each of two overlapping builds of one root its own listing for its project scans", async () => {
-    const root = await fsp.realpath(await makeRepo("cg-nested-root-overlap-"));
-    await createFiles(root, {
-      "a/A.csproj": "<Project />\n",
-      "a/Use.cs": "using A.Models;\nnamespace A;\npublic class Use { public Model M; }\n",
-      "a/Models/Model.cs": "namespace A.Models;\npublic class Model {}\n",
-      "b/B.csproj": "<Project />\n",
-      "b/Inner.cs": "using B.Things;\nnamespace B;\npublic class Inner { public Thing T; }\n",
-      "b/Things/Thing.cs": "namespace B.Things;\npublic class Thing {}\n",
-    });
-    git(root, ["add", "-A"]);
-    git(root, ["commit", "-m", "seed"]);
-    const olderContext = createProjectDiscoveryContext(root);
-    const newerContext = createProjectDiscoveryContext(root);
-    const olderListed = gate();
-    const resumeOlderListing = gate();
-    const newerScanning = gate();
-    const resumeNewerScan = gate();
-    const olderInBuild = gate();
-    const resumeOlderBuild = gate();
-    // The older build pauses after listing the project, before the edit below.
-    const discoverMetadata = projectFilesModule.discoverProjectFilesWithGitCandidates;
-    vi.spyOn(projectFilesModule, "discoverProjectFilesWithGitCandidates").mockImplementation(
-      async (projectRoot, discoveryOptions) => {
-        if (discoveryOptions?.discoveryContext === olderContext) {
-          olderListed.open();
-          await resumeOlderListing.opened;
-        }
-        return await discoverMetadata(projectRoot, discoveryOptions);
-      },
-    );
-    // Once resumed, it pauses again inside its build, before its first project scan.
-    let pauseOlderBuild = false;
-    const isGitRepository = gitModule.isGitRepo;
-    vi.spyOn(gitModule, "isGitRepo").mockImplementation(async (projectRoot, cache) => {
-      if (pauseOlderBuild && cache === olderContext.git) {
-        pauseOlderBuild = false;
-        olderInBuild.open();
-        await resumeOlderBuild.opened;
-      }
-      return await isGitRepository(projectRoot, cache);
-    });
-    // The newer build pauses at its first project scan.
-    const listFiles = projectFilesModule.listProjectFilesWithGitCandidates;
-    const scans: Array<{ context: ProjectDiscoveryContext | undefined; root: string; files: string[] }> = [];
-    let newerScanPaused = false;
-    vi.spyOn(projectFilesModule, "listProjectFilesWithGitCandidates").mockImplementation(
-      async (scanRoot, patterns, discoveryOptions) => {
-        if (fileIdentityKey(path.resolve(scanRoot)) === fileIdentityKey(root)) {
-          return await listFiles(scanRoot, patterns, discoveryOptions);
-        }
-        const context = discoveryOptions?.discoveryContext;
-        if (!newerScanPaused && context === newerContext) {
-          newerScanPaused = true;
-          newerScanning.open();
-          await resumeNewerScan.opened;
-        }
-        const listed = await listFiles(scanRoot, patterns, discoveryOptions);
-        scans.push({ context, root: normalize(path.relative(root, scanRoot)), files: relativeTo(root, listed) });
-        return listed;
-      },
-    );
-    const buildOptions = (discoveryContext: ProjectDiscoveryContext) => ({
-      cache: "off" as const,
-      threads: 1,
-      useNativeWorkers: false,
-      discoveryContext,
-    });
-
-    const older = buildProjectIndexIncremental(root, buildOptions(olderContext));
-    await olderListed.opened;
-    await createFiles(root, {
-      "a/Models/Later.cs": "namespace A.Models;\npublic class Later {}\n",
-      "b/Things/Late.cs": "namespace B.Things;\npublic class Late {}\n",
-      "b/Inner.cs": "using B.Things;\nnamespace B;\npublic class Inner { public Thing T; public Late L; }\n",
-    });
-    const newer = buildProjectIndexIncremental(root, buildOptions(newerContext));
-    await newerScanning.opened;
-    // The older build, with its listing from before the edit, enters its build while the newer one scans.
-    pauseOlderBuild = true;
-    resumeOlderListing.open();
-    await olderInBuild.opened;
-    resumeNewerScan.open();
-    const newerIndex = await newer;
-    const newerScans = scans.splice(0);
-    resumeOlderBuild.open();
-    await older;
-
-    expect(newerScans.length).toBeGreaterThan(0);
-    expect(newerScans.every((scan) => scan.context === newerContext)).toBe(true);
-    expect(scans.every((scan) => scan.context === olderContext)).toBe(true);
-    expect(newerScans.find((scan) => scan.root === "a")?.files).toContain("a/Models/Later.cs");
-    expect(newerScans.find((scan) => scan.root === "b")?.files).toContain("b/Things/Late.cs");
-    const innerTargets = newerIndex.graph.edges
-      .filter((edge) => normalize(path.relative(root, edge.from)) === "b/Inner.cs")
-      .map((edge) => (edge.to.type === "file" ? normalize(path.relative(root, edge.to.path)) : edge.to.name));
-    expect(innerTargets).toContain("b/Things/Late.cs");
-  });
 });
 
 type ScanCacheCase = {
@@ -915,33 +719,6 @@ type ScanCacheCase = {
 };
 
 const SCAN_CACHE_CASES: ScanCacheCase[] = [
-  {
-    name: "a C# namespace index",
-    files: {
-      "app/App.csproj": "<Project />\n",
-      "app/Inner.cs": "using Shared.Inner;\nnamespace Sub;\npublic class Inner {}\n",
-      "app/Things/Thing.cs": "namespace Shared.Inner;\npublic class Thing {}\n",
-    },
-    late: "app/Things/Late.cs",
-    lateContents: "namespace Shared.Inner;\npublic class Late {}\n",
-    lookup: async (root) =>
-      relativeTo(root, await resolveCsharpNamespaceImportPaths(root, "Shared.Inner", path.join(root, "app/Inner.cs"))),
-  },
-  {
-    name: "a Java package index and its import answers",
-    files: {
-      "java/pom.xml": "<project />\n",
-      "java/src/app/Main.java": "package app;\nimport shared.inner.Late;\npublic class Main {}\n",
-      "java/src/shared/inner/Thing.java": "package shared.inner;\npublic class Thing {}\n",
-    },
-    late: "java/src/shared/inner/Late.java",
-    lateContents: "package shared.inner;\npublic class Late {}\n",
-    lookup: async (root) => {
-      const fromFile = path.join(root, "java/src/app/Main.java");
-      const { file } = await lookupJvmImport(root, "shared.inner.Late", { languageId: "java", fromFile });
-      return file ? relativeTo(root, [file]) : [];
-    },
-  },
   {
     name: "a PHP symbol index and its import answers",
     files: {

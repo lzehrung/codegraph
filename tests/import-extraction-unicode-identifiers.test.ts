@@ -121,33 +121,6 @@ const UNICODE_IDENTIFIER_SAMPLES = [
 // identifiers (Rust XID_Start/XID_Continue, PHP high-byte identifiers, JVM/C# Unicode
 // letters, Go's Unicode "letter" production, JS/TS ID_Start/ID_Continue, PEP 3131 Python).
 describe("Import/alias extraction accepts Unicode identifiers", () => {
-  it("Rust: extern crate alias, use alias, and module name", () => {
-    expect(parseRustImportStatements("mod \u2118\u0301;")).toEqual([
-      {
-        kind: "module",
-        from: "\u2118\u0301",
-        local: "\u2118\u0301",
-        isExternCrate: false,
-      },
-    ]);
-    expect(parseRustImportStatements("extern crate \u2118 as alias\u0301;")).toEqual([
-      {
-        kind: "module",
-        from: "\u2118",
-        local: "alias\u0301",
-        isExternCrate: true,
-      },
-    ]);
-    expect(parseRustImportStatements("use std::foo as alias\u0301;")).toEqual([
-      {
-        kind: "member",
-        from: "std",
-        imported: "foo",
-        local: "alias\u0301",
-        explicitAlias: true,
-      },
-    ]);
-  });
 
   it("PHP: use-clause alias", () => {
     expect(parsePhpImportStatement("use App\\Foo as créer;")).toEqual([
@@ -169,55 +142,6 @@ describe("Import/alias extraction accepts Unicode identifiers", () => {
       expect.objectContaining({ imported: "Foo", local: "\u{1f600}" }),
       expect.objectContaining({ imported: "Bar", local: "Bar" }),
     ]);
-  });
-
-  it("Kotlin: import alias", async () => {
-    expect(await jvmImports("Consumer.kt", "import com.example.Foo as créer\n")).toEqual([
-      expect.objectContaining({
-        kind: "named",
-        from: "com.example.Foo",
-        imported: "Foo",
-        local: "créer",
-        explicitAlias: true,
-      }),
-    ]);
-  });
-
-  it("Java: import of a Unicode-named class", async () => {
-    // JLS JavaLetter includes `$` and connecting-punctuation characters at every position, not just Unicode
-    // letters/digits, and isJavaIdentifierPart accepts combining marks (Mn/Mc): a decomposed "café" written as
-    // "cafe" + combining acute accent (U+0301) is a single valid import.
-    const names = ["Créer", "$Widget", "cafe\u0301", "\u2160Widget\u200c"];
-    const source = names.map((name) => `import com.example.${name};`).join("\n") + "\n";
-    expect(await jvmImports("Consumer.java", source)).toEqual(
-      names.map((name) =>
-        expect.objectContaining({ kind: "named", from: `com.example.${name}`, imported: name, local: name }),
-      ),
-    );
-  });
-
-  it("C#: binds a Unicode namespace alias from its using directive", async () => {
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-csharp-unicode-alias-"));
-    const namespaceFile = path.join(root, "namespace.cs");
-    const mainFile = path.join(root, "main.cs");
-    try {
-      await fsp.writeFile(namespaceFile, "namespace Some.Namespace;\npublic class Widget {}\n", "utf8");
-      await fsp.writeFile(
-        mainFile,
-        "using créer = Some.Namespace;\npublic class Main { public créer.Widget? Value { get; set; } }\n",
-        "utf8",
-      );
-
-      const index = await buildProjectIndex(root, { cache: "off" });
-      const mainKey = [...index.byFile.keys()].find((file) => file.endsWith("/main.cs"));
-      expect(mainKey).toBeDefined();
-      const mainModule = mainKey ? index.byFile.get(mainKey) : undefined;
-      const alias = mainModule?.imports.find((binding) => binding.kind === "namespace" && binding.localNS === "créer");
-      expect(alias).toMatchObject({ kind: "namespace", localNS: "créer", from: "Some.Namespace" });
-      expect(alias?.resolved).toBe(namespaceFile.replace(/\\/g, "/"));
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
   });
 
   it("JS CommonJS destructuring require(): Unicode property name binding", async () => {

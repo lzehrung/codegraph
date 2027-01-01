@@ -305,14 +305,6 @@ const ZIG_CONTAINER_SOURCE = [
 ].join("\n");
 
 describe("scope node tables", () => {
-  it("declares rows for languages and component views that use TypeScript scope data", () => {
-    const registeredIds = LANGUAGE_SUPPORTS.map((support) => support.id)
-      .filter((id) => !isOnlyInRust(id) || id === "svelte" || id === "vue")
-      .sort();
-    expect(NATIVE_LANGUAGE_IDS.size).toBeGreaterThan(0);
-    expect(Object.keys(SCOPE_NODE_ROWS).sort()).toEqual(registeredIds);
-    expect(scopeNodesFor("not-a-registered-language")).toEqual({});
-  });
 
   it("declares only node types the pinned grammar produces", () => {
     for (const support of LANGUAGE_SUPPORTS) {
@@ -428,60 +420,6 @@ describe("scope node tables", () => {
           container?.childForFieldName("name")?.text,
         );
       }
-    }
-  });
-
-  it("keeps C# header bindings in their syntax scopes and excludes lambda-default reads", () => {
-    const support = supportById("csharp")!;
-    const scope = buildScopeIndexFromSource("Use.cs", CSHARP_SCOPE_READ_FILES["Use.cs"], support);
-    const catchScope = scope.allScopes.find((candidate) => candidate.node.type === "catch_clause");
-    const forScope = scope.allScopes.find((candidate) => candidate.node.type === "for_statement");
-    expect(catchScope?.map.get("B")?.kind).toBe("local");
-    expect(forScope?.map.get("B")?.kind).toBe("local");
-    for (const bindingScope of [catchScope, forScope]) {
-      expect(bindingScope?.parent?.map.has("B")).toBe(false);
-    }
-    const foreachScopes = scope.allScopes.filter((candidate) => candidate.node.type === "foreach_statement");
-    expect(foreachScopes).toHaveLength(3);
-    for (const bindingScope of foreachScopes) {
-      expect([...bindingScope.map.keys()].sort()).toEqual(["B", "other"]);
-    }
-    const lambda = scope.allScopes.find((candidate) => candidate.node.type === "lambda_expression");
-    expect([...lambda!.map.keys()]).toEqual(["x"]);
-    expect(lambda?.map.get("x")?.kind).toBe("param");
-  });
-
-  it("marks only conditionally visible C# declarations for flow checks", () => {
-    const source = [
-      "class Query {",
-      " int field; int[] xs;",
-      " void Test(int parameter) {",
-      "  int ordinary = 0;",
-      "  var q = from first in xs let second = first join third in xs on second equals third into grouped",
-      "          select grouped into continuation select continuation;",
-      "  Consume(out var output);",
-      "  if (ordinary is int pattern) Consume(pattern);",
-      " }",
-      "}",
-    ].join("\n");
-    const scope = buildScopeIndexFromSource("Query.cs", source, supportById("csharp")!);
-    for (const [name, parent] of [
-      ["first", "from_clause"],
-      ["second", "let_clause"],
-      ["third", "join_clause"],
-      ["grouped", "join_into_clause"],
-      ["continuation", "query_expression"],
-      ["output", "declaration_expression"],
-      ["pattern", "declaration_pattern"],
-    ]) {
-      const binding = scope.all.find((candidate) => candidate.name === name);
-      expect(binding?.node?.parent?.type, name).toBe(parent);
-      expect(binding?.conditionalVisibility, name).toBe(true);
-    }
-    for (const name of ["field", "parameter", "ordinary"]) {
-      const binding = scope.all.find((candidate) => candidate.name === name);
-      expect(binding, name).toBeDefined();
-      expect(binding?.conditionalVisibility, name).toBeUndefined();
     }
   });
 

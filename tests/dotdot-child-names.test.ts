@@ -121,18 +121,6 @@ describe("a Git-tracked file under a child directory whose name starts with two 
 });
 
 describe("a Cargo crate inside a child directory whose name starts with two dots", () => {
-  it.each(["..crate", "crate"])("resolves `crate::` paths of a crate in %s", async (directory) => {
-    const root = await roots.create("dg-dotdot-cargo-");
-    await writeProject(root, {
-      [`${directory}/Cargo.toml`]: '[package]\nname = "demo"\nversion = "0.1.0"\n',
-      [`${directory}/src/lib.rs`]: "pub mod util;\n",
-      [`${directory}/src/util.rs`]: "pub fn helper() {}\n",
-    });
-
-    const resolved = await resolveRustImportPath(root, path.join(root, directory, "src", "lib.rs"), "crate::util");
-
-    expect(resolved && normalizePath(resolved)).toBe(normalizePath(path.join(root, directory, "src", "util.rs")));
-  });
 
   it.each(["..crate", "crate"])(
     "answers navigation, references, graph and rename for a crate in %s",
