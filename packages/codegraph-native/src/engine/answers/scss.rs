@@ -151,6 +151,14 @@ pub(crate) fn unlisted(g: &Generation, target: Declared, visible: &mut crate::en
     let marker = match name.as_bytes().first() {
         Some(b'$') => "$", Some(b'@') => "@", _ => "()",
     };
+    // A forgotten call may be the only evidence that the program reads names as data.
+    let lost = crate::engine::facts::scss::LOOKUPS.iter().filter(|(kind, ..)| *kind == marker)
+        .flat_map(|(_, _, words)| words.iter().map(|word| About::Lost(Name::new(word))));
+    for file in g.mentions().of(lost) {
+        if g.facts(file).is_some_and(|other| other.language.family() == facts.language.family()) {
+            return Some(Doubt { kind: DoubtKind::Linked, file, at: None });
+        }
+    }
     let dynamic = Name::new(marker);
     let files = g.mentions().of(names.iter().copied().chain([dynamic]).map(About::Name));
     for file in files {
@@ -181,12 +189,8 @@ pub(crate) fn unlisted(g: &Generation, target: Declared, visible: &mut crate::en
     None
 }
 
-pub(crate) fn unproven(facts: &FileFacts, id: &crate::engine::facts::Decl) -> Option<DoubtKind> {
-    // The inferred namespace in @use "path" is part of the URL. Replacing it would load another sheet.
-    let inferred = id.kind == DeclKind::Namespace && facts.uses_at(id.span.start).any(|u| {
-        matches!(facts.uses[u].place, Place::Address(_))
-    });
-    inferred.then_some(DoubtKind::Fixed)
+pub(crate) fn unproven(id: &Decl) -> Option<DoubtKind> {
+    crate::engine::facts::flags::scss::inferred(id.flags).then_some(DoubtKind::Fixed)
 }
 
 // A bare use shares names with star loads; a module exports forwards and legacy imports, not stars.

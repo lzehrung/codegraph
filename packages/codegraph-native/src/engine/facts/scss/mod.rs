@@ -11,6 +11,16 @@ pub(crate) const VALUES: &[&str] = &[
     "hex_color", "hash_value", "dotted_value", "keyword_query", "tag_name", "comment_content", "escape_sequence", "from",
 ];
 
+// An unread lookup still keeps the corresponding kind of member open.
+pub(crate) const LOOKUPS: &[(&str, bool, &[&str])] = &[
+    ("()", false, &["get-function", "get_function", "function-exists", "function_exists", "call"]),
+    ("()", true, &["module-functions", "module_functions"]),
+    ("@", false, &["get-mixin", "get_mixin", "mixin-exists", "mixin_exists"]),
+    ("@", true, &["module-mixins", "module_mixins"]),
+    ("$", false, &["variable-exists", "variable_exists", "global-variable-exists", "global-variable_exists", "global_variable-exists", "global_variable_exists"]),
+    ("$", true, &["module-variables", "module_variables"]),
+];
+
 pub(crate) fn module_sheet(path: &str) -> bool {
     matches!(path.rsplit_once('.'), Some((stem, "css" | "scss" | "less")) if stem.ends_with(".module"))
 }
@@ -53,6 +63,7 @@ pub(crate) fn pattern(node: Node) -> bool {
 
 /// The Sass grammar includes the punctuation, whereas the CSS grammar names a child of the selector.
 pub(crate) fn selector_name(node: Node, _: &str) -> Option<std::ops::Range<usize>> {
+    if node.kind() == "string_content" { return Some(node.byte_range()); }
     ((node.named_child_count() == 0 || pattern(node)) && !node.has_error()
         && matches!(node.kind(), "class_selector" | "id_selector" | "placeholder_selector"))
         .then(|| node.start_byte() + 1..node.end_byte())
@@ -144,6 +155,7 @@ impl Sheet<'_, '_> {
     fn selector_group(&mut self, node: Node) {
         for part in parts(node) {
             if part.kind() == "interpolation" { self.node(part); }
+            else if part.kind() == "function_name" { self.b.add_use(part, Place::Unplaced, Usage::Perhaps); }
             else if part.named_child_count() != 0 { self.selector_group(part); }
         }
     }
@@ -452,6 +464,7 @@ impl Sheet<'_, '_> {
                 let name = self.namespace(text);
                 let decl = self.b.declare_at(alias.unwrap_or(word), name, DeclKind::Namespace,
                     Flags::PRIVATE | Flags::ALIAS | Flags::OUTLINE_HIDDEN, self.b.scope(), self.b.container());
+                if alias.is_none() { self.b.facts.decls[decl].flags |= marks::INFERRED; }
                 self.b.facts.decls[decl].typing = Typing::Value(term);
                 self.b.facts.decls[decl].visible_from = self.b.span(node).end;
             }
@@ -488,16 +501,7 @@ impl Sheet<'_, '_> {
     // distinguish a user function with the same spelling from a built-in lookup.
     fn lookup(&mut self, node: Node, function: Node) {
         let text = self.b.text(function);
-        let folded = if text.contains('_') { &text.replace('_', "-") } else { text };
-        let (kind, all) = match folded {
-            "get-function" | "function-exists" | "call" => ("()", false),
-            "get-mixin" | "mixin-exists" => ("@", false),
-            "variable-exists" | "global-variable-exists" => ("$", false),
-            "module-functions" => ("()", true),
-            "module-mixins" => ("@", true),
-            "module-variables" => ("$", true),
-            _ => return,
-        };
+        let Some(&(kind, all, _)) = LOOKUPS.iter().find(|(_, _, words)| words.contains(&text)) else { return };
         let first = node.child_by_field_name("arguments").and_then(first_part);
         let literal = first.filter(|_| !all).and_then(|arg| match arg.kind() {
             "string" if arg.named_child_count() == 1 => first_part(arg).filter(|p| p.kind() == "string_content"),

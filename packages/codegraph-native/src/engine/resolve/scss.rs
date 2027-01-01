@@ -11,6 +11,7 @@ use std::borrow::Cow;
 pub(crate) struct Memory {
     inherited: OnceCell<(Vec<FileId>, bool)>,
     unread: OnceCell<HashSet<(ScopeId, Name)>>,
+    unknown_slot: OnceCell<Option<u32>>,
     paths: RefCell<HashedMap<(FileId, Name, bool), ImportTarget>>,
 }
 
@@ -350,9 +351,7 @@ impl<'g> Resolver<'g> {
         };
         // The default namespace is inferred from a URL. A click on that URL must never
         // fall back to its own implicit declaration when loading it failed.
-        if decl.kind == DeclKind::Namespace && matches!(site.place, Place::Declaration(_))
-            && self.facts.uses_at(site.span.start).any(|id| matches!(self.facts.uses[id].place, Place::Address(_)))
-        {
+        if marks::inferred(decl.flags) && matches!(site.place, Place::Declaration(_)) {
             return Resolution::Unresolved(Reason::MissingModule);
         }
         if site.place == Place::Bare && self.sass_shadow(site.scope, decl.scope, self.facts.name(site.name)) {
@@ -360,6 +359,11 @@ impl<'g> Resolver<'g> {
         }
         let flow = marks::flow(decl.flags);
         if decl.kind != DeclKind::Variable || !flow && self.facts.scopes[decl.scope].kind != ScopeKind::Module { return found; }
+        // A lost load before the first assignment can own the slot, even in a flow block.
+        let unknown = self.memory.scss.unknown_slot.get_or_init(|| self.facts.uses.iter()
+            .find(|(_, site)| site.can_declare() && site.is_spaced && self.facts.scopes[site.scope].kind == ScopeKind::Module)
+            .map(|(_, site)| site.span.start));
+        if unknown.is_some_and(|start| start < decl.span.start) { return Resolution::Unresolved(Reason::MayBeHidden); }
         let text = spelling(self.facts.text(decl.name), self.facts.name(decl.name));
         let from = self.before(&text, decl.scope, decl.span.start, Some(flow));
         // A guarded write can create its own slot in one build and use the caller's in another.

@@ -21,11 +21,20 @@ pub(super) static RULES: Rules = Rules {
     globs: Some(answers::globs),
     passes: |resolver| resolver.ecma_passes(),
     key: |resolver, _, name, _| resolver.sass_extension(name),
-    // A selector pattern is one outline name but its interpolation still contains uses.
-    roles: |node, _, _| (!scss::pattern(node)).then_some(crate::engine::facts::Roles::ANY),
+    // An unclaimed legacy URL might bring any variable into scope. It is a name even
+    // if no rule reached the directive. Interpolations still have their own names.
+    roles: |node, around, source| {
+        if node.kind() == "string_content" {
+            let string = around.next()?;
+            let statement = around.next()?;
+            let direct = string.kind() == "string" && string.named_child_count() == 1 && statement.kind() == "query_statement";
+            if !direct || &source[statement.child(0)?.byte_range()] != "@import" { return None; }
+        }
+        (!scss::pattern(node)).then_some(crate::engine::facts::Roles::ANY)
+    },
     known_as: Some(answers::known_as),
     unlisted: Some(answers::unlisted),
-    unproven: |_, facts, decl| answers::unproven(facts, decl),
+    unproven: |_, _, decl| answers::unproven(decl),
     new_name_obstacle: |g, target, _, sites, name| answers::new_name(g, target, sites, name),
     import_target: |resolver, id, from| resolver.stylesheet(id, from),
     loaded: |resolver, at, id| resolver.sass_module(at, id),
@@ -37,7 +46,7 @@ pub(super) static RULES: Rules = Rules {
         (Kind::NO_NAME, scss::VALUES),
         // Literal pieces around interpolation or dots are not separate names.
         (Kind::HOLES, &["class_selector", "id_selector", "placeholder_selector", "dotted_value", "color_value"]),
-        (Kind::STRING, &["class_selector", "id_selector", "placeholder_selector"]),
+        (Kind::STRING, &["class_selector", "id_selector", "placeholder_selector", "string_content"]),
     ],
     reach: &[
         (At::Bare, &[Reach::Shown, Reach::Hidden]),
