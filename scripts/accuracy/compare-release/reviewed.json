@@ -606,8 +606,8 @@
     "phase": "before",
     "surface": "goto",
     "cause": "definition moved",
-    "digest": "3f3a9248214ea9d62d317140e1334f6dc6a1adb38f1597a3b21cd49cdce29770",
-    "reason": "Of 1044 moves, 615 shift one column to the right, including attribute declarations that start after the colon. Ruby confirms 572 targets. The verbose reader in RakeTask is uncertain; the other 471 sites are outside the check."
+    "digest": "5ff7a503504641a1b1132abc55c8581a70a48de925842c49b4853c37f09009c2",
+    "reason": "Of 1033 moves, 615 shift one column to the right, because an attribute now starts after the colon. Ruby confirms 762 targets and contradicts none. It cannot decide 8, such as the verbose reader in RakeTask, and 263 stand in files outside the check."
   },
   {
     "oldVersion": "3.19.0",
@@ -816,7 +816,7 @@
     "phase": "before",
     "surface": "goto",
     "cause": "goto miss explanation changed",
-    "digest": "6d8cae0fa8bb44dd30fd7fb96d480dac3186fd5343345060cd7b53c6e843dd9e",
+    "digest": "47f63641a839e4e8935f1e404c6c8bf2c4df5ba56009d955d14f5ce95fe7f3df",
     "reason": "Both answers are misses. The new explanation distinguishes external names such as require from unresolved receivers and unsupported syntax."
   },
   {
@@ -966,7 +966,7 @@
     "phase": "before",
     "surface": "callers",
     "cause": "answer changed",
-    "digest": "48e965072d08acfb1d119bc0faf9c9339f44206d627f5fd7036b09c75404328e",
+    "digest": "7aa3fedfe88bf38ba190bfca9138a10fd0bd63813754930e62b0fd97b044acc5",
     "reason": "The incoming call entries and anonymous caller contexts reflect the same receiver proof and lambda origins as the graph."
   },
   {
