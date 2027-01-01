@@ -83,6 +83,17 @@ void run() { tick(); }
 }
 
 #[test]
+fn a_class_below_can_replace_what_is_virtual() {
+    let main = "struct A { virtual int a() = 0; int b(); virtual ~A(); };\nstruct B : A { int a() override; int c(); };\n";
+    let now = Fixture::new(&[("main.cpp", main)]).now();
+    let graph = graph(&now, now.listed(), Extent::All, 1);
+    let members = graph.edges.iter().filter(|edge| edge.label == EdgeLabel::MemberOf);
+    let facts = now.facts(now.listed()[0]).unwrap();
+    let members: Vec<_> = members.map(|edge| (facts.text(facts.decls[edge.from.decl].name), edge.is_overridable)).collect();
+    assert_eq!(members, [("a", true), ("b", false), ("~A", true), ("a", true), ("c", false)]);
+}
+
+#[test]
 fn a_declaration_uses_what_its_types_are_made_of() {
     let kit = "enum { LIMIT = 3 };\nclass Row { };\nclass Far { };\n";
     let main = "#include \"kit.h\"\nclass Box { Row held; int all[LIMIT]; };\nFar far;\nRow make();\nusing Near = Far;\nint own;\n";

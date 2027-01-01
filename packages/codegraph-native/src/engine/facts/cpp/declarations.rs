@@ -44,6 +44,9 @@ impl Cpp<'_, '_> {
     fn front(&mut self, node: Node) -> Properties {
         let mut flags = self.marks();
         let is_member = self.owner.is_some() && !self.is_inside_code();
+        if has_word(node, "virtual") {
+            flags |= Flags::OVERRIDABLE;
+        }
         let has_body = node.kind() == "function_definition" || body_apart(node, self.b.source).is_some();
         for part in parts(node).filter(|part| matches!(part.kind(), "storage_class_specifier" | "type_qualifier")) {
             match self.b.text(part) {

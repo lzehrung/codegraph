@@ -382,6 +382,10 @@ impl Cpp<'_, '_> {
         if parts(node).any(|part| part.kind() == "type_qualifier" && self.b.text(part) == "const") {
             flags |= marks::READS;
         }
+        // A class below can have another body for it.
+        if parts(node).any(|part| part.kind() == "virtual_specifier" && self.b.text(part) == "override") {
+            flags |= Flags::OVERRIDABLE;
+        }
         let is_asked = |part: Node| part.kind() == "trailing_return_type" && self.b.text(part).contains("decltype(");
         // `typename T::key *` takes only what has such a type.
         let has_asked = is_template && parameters.is_some_and(|list| self.b.text(list).contains("typename "));
