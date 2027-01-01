@@ -315,6 +315,53 @@ fn names_of_imported_partials_follow_the_order_of_the_calling_file() {
 }
 
 #[test]
+fn renaming_a_write_by_its_outline_handle_also_edits_the_imported_declaration() {
+    use super::support::{declared_in, file_id, listed_as};
+    use crate::engine::answers::rename_references;
+    let lib = "$x: 1; .lib { w: $x; }";
+    let main = "@use 'lib' as *;\n$x: 2;\n.a { w: $x; }";
+    let now = Fixture::new(&[("_lib.scss", lib), ("main.scss", main)]).now();
+    let file = file_id(&now, "main.scss");
+    let facts = now.facts(file).unwrap();
+    let (decl, _) = facts.decls.iter().find(|(_, item)| facts.text(item.name) == "$x").unwrap();
+    let write = crate::engine::answers::Declared { file, decl };
+    let target = declared_in(&now, "_lib.scss", lib, "|$x");
+    let edits = rename_references(&now, write, "$y", 1);
+    assert_eq!(edits.twins, [target]);
+    assert_eq!(listed_as(&now, &edits), ["_lib.scss:1:18 $x", "main.scss:2:1 $x", "main.scss:3:9 $x"]);
+    assert!(edits.is_complete() && edits.obstacles.is_empty());
+}
+
+#[test]
+fn a_name_in_a_separate_module_does_not_prevent_renaming_a_placeholder() {
+    use super::support::{declared_in, listed_as};
+    use crate::engine::answers::rename_references;
+    let base = "%a { color: red; }";
+    let now = Fixture::new(&[("_base.scss", base), ("_other.scss", "%b { color: blue; }"),
+        ("main.scss", "@use 'base'; .x { @extend %a; }"), ("other-main.scss", "@use 'other'; .y { @extend %b; }")]).now();
+    let target = declared_in(&now, "_base.scss", base, "%|a");
+    let edits = rename_references(&now, target, "b", 1);
+    assert!(edits.is_complete() && edits.obstacles.is_empty(), "{:?}", listed_as(&now, &edits));
+    assert_eq!(listed_as(&now, &edits), ["main.scss:1:28 a"]);
+}
+
+#[test]
+fn a_loaded_namespace_cannot_get_a_member_from_a_parallel_import_only_file() {
+    use super::support::{declared_in, listed_as};
+    use crate::engine::answers::{references, Purpose};
+    let lib = "$tone: red;";
+    let mut project = Fixture::new(&[("_lib.import.scss", lib), ("_lib.scss", "$other: blue;"),
+        ("main.scss", "@use 'lib'; .a { color: lib.$tone; }"), ("legacy.scss", "@import 'lib'; .b { color: $tone; }")]);
+    for (source, complete) in [(Some("$other: blue;"), true), (Some("@forward 'missing';"), false)] {
+        let g = project.edit("_lib.scss", source);
+        let own = declared_in(&g, "_lib.import.scss", lib, "|$tone");
+        let list = references(&g, own, Purpose::Read, 1);
+        assert_eq!(list.is_complete(), complete, "{:?}", listed_as(&g, &list));
+        assert_eq!(list.sites.len(), 1);
+    }
+}
+
+#[test]
 fn writes_to_imported_variables_are_in_the_rename() {
     use super::support::{declared_in, listed_as};
     use crate::engine::answers::rename_references;
@@ -616,6 +663,8 @@ fn only_executed_reflection_can_observe_a_local() {
     for (source, at, partial) in [
         (".x { w: function-exists('f'); @function f() { @return 1; } }", "@function |f", false),
         (".x { @function f() { @return 1; } w: function-exists('f'); }", "@function |f", true),
+        (".x { @mixin f { w: 1; } y: function-exists('f'); }", "@mixin |f", false),
+        (".x { @mixin f { w: 1; } y: mixin-exists('f'); }", "@mixin |f", true),
         (".x { $f: red; w: global-variable-exists('f'); }", "|$f", false),
         (".x { $f: red; w: variable-exists('f'); }", "|$f", true),
         (".x { w: f(2); } @function f($x) { @return $x; }", "@function |f", false),

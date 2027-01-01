@@ -165,7 +165,14 @@ impl<'g> Resolver<'g> {
                 }
             }
         }
-        if ask.usage != Usage::Either { return see(&text); }
+        if ask.usage != Usage::Either {
+            // Once the namespace and its entire export surface are known, a missing
+            // member cannot refer to the same spelling in an unrelated sheet.
+            return match see(&text) {
+                Said::No => Said::Here(Resolution::NotAReference),
+                found => found,
+            };
+        }
         let PublicApi::Forwards(all) = &self.facts.public_api else { return Said::No };
         let Place::Member(term) = site.place else { return Said::No };
         let Term::Loaded(import) = self.facts.terms[term] else { return Said::No };

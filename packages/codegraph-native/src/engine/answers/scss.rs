@@ -150,6 +150,8 @@ pub(crate) fn unlisted(g: &Generation, target: Declared, visible: &mut crate::en
             let lookup = other.uses_at(span.start).find(|&id| matches!(other.uses[id].usage, Usage::Call(_)));
             if let Some(id) = lookup {
                 let call = &other.uses[id];
+                // The spelling without the mixin marker is for unread tokens, not function lookups.
+                if marker == "@" && !other.text(name).starts_with('@') { continue; }
                 if block && other.name(call.name) == Name::new("global-variable-exists") { continue; }
                 if file == target.file && span.start < decl.visible_from && other.enclosing_function(call.scope, true).is_none() { continue; }
                 if block && key != dynamic && other.decls.iter().any(|(_, inner)| {
@@ -202,7 +204,7 @@ pub(crate) fn new_name(g: &Generation, target: Declared, sites: &[Site], propose
     let width = next.len() - marker;
     let mut todo = vec![(target.file, next, Reach::Module)];
     let mut seen = HashSet::new();
-    let uncertain = !g.mentions().of([About::Misses(facts.language.family())]).is_empty();
+    let mut uncertain = false;
     let reader = g.reader();
     while let Some((file, name, reach)) = todo.pop() {
         let spelling = Name::new(&name);
@@ -242,6 +244,7 @@ pub(crate) fn new_name(g: &Generation, target: Declared, sites: &[Site], propose
                 let star = import.kind == ImportKind::Star && reach != Reach::Supplier;
                 if !selector && !legacy && !star && forward.is_none() { continue; }
                 let from = leads.targets[id.index()];
+                uncertain |= from == ImportTarget::Missing;
                 let ImportTarget::File(from) = from else { continue };
                 let member = if let Some(c) = forward.filter(|_| !selector) {
                     let Some(original) = crate::engine::resolve::scss::original(c, &name) else { continue };
@@ -272,6 +275,18 @@ pub(crate) fn new_name(g: &Generation, target: Declared, sites: &[Site], propose
                 todo.push((caller, alias, state));
             }
         }
+    }
+    // A caller outside this walk could import one of the visited modules by a
+    // search root. Only a missing path with a matching module name can do so.
+    let misses = g.mentions().of([About::Misses(facts.language.family())]);
+    if !uncertain && !misses.is_empty() {
+        use crate::engine::resolve::scss::published;
+        let visible: HashedSet<_> = seen.iter().map(|(file, ..)| published(&g.file(*file).path)).collect();
+        uncertain = misses.into_iter().any(|file| {
+            let Some((other, loads)) = g.facts(file).zip(g.imports(file)) else { return false };
+            other.imports.iter().any(|(id, import)| loads.targets[id.index()] == ImportTarget::Missing
+                && visible.contains(&published(&import.from)))
+        });
     }
     if uncertain && g.mentions().of([About::Name(key)]).iter().any(|&file| {
         g.facts(file).is_some_and(|f| f.language.family() == facts.language.family())
