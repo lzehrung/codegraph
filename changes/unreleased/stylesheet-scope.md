@@ -2,4 +2,4 @@
 section: Internal
 ---
 
-Compare SCSS navigation against Dart Sass for imports, variables and calls such as `@include theme.paint($shade: red)`. Normal searches still use the existing stylesheet rules.
+Prepared the Rust engine for SCSS, CSS and Less. With `CODEGRAPH_RUST_SCSS=1`, it answers definitions, reference lists and renames for Sass variables, mixins, functions and placeholders, and for the classes of CSS Modules. Without it nothing changes.
