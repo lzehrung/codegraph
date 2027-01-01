@@ -224,239 +224,9 @@
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
-    "surface": "graph.edge.@\"textDocument/codeAction\"",
+    "surface": "graph.edge.import",
     "cause": "answer no longer returned",
-    "digest": "3ffa7eb9550ff781f4d5289ddf5ac2c99b0622d7add3b6b8bf808a1fc32053ed",
-    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.edge.@\"textDocument/documentHighlight\"",
-    "cause": "answer no longer returned",
-    "digest": "d852112bdc1ae162cdec54286261fa3aca87f403da7fab5b35170c94095150f7",
-    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.edge.@\"textDocument/prepareRename\"",
-    "cause": "answer no longer returned",
-    "digest": "d40881d7f63717e4a3798b1715c8e84ae327f1200a60358077494e5a6eccd054",
-    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.edge.@\"textDocument/references\"",
-    "cause": "answer no longer returned",
-    "digest": "5b58502e1bbad438da7e5d6206bf75b652e67290debcadcbea6f5d9a44e67efe",
-    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.edge.@\"textDocument/rename\"",
-    "cause": "answer no longer returned",
-    "digest": "bd41e1105f603e03fedb5ab2a6276ccb4c24b2109013484daa22b1587765cf3c",
-    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.edge.@\"textDocument/semanticTokens/full\"",
-    "cause": "answer no longer returned",
-    "digest": "06e892346660f673d80b088bc6fb41a8cd3de71d28db8b04a05380b301673807",
-    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.edge.@\"textDocument/semanticTokens/range\"",
-    "cause": "answer no longer returned",
-    "digest": "bdcd7b06ffa6b224e7b5e0c625fa38d77cad0f7d12d4527f06e46db225685150",
-    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.edge.ErrorMsg",
-    "cause": "answer no longer returned",
-    "digest": "d31000129a269f3f4b348d99d8fe5b69cf619e922bf174b0cb7b4880a1ce6cce",
-    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.edge.@\"textDocument/completion\"",
-    "cause": "answer no longer returned",
-    "digest": "37b1437de1213b9291d894362fcefc5b50b6f3cddb470861d0e6adb74986c0b2",
-    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.edge.@\"textDocument/declaration\"",
-    "cause": "answer no longer returned",
-    "digest": "cf9dda05d71b47c80a03e8d09c82ea85d1f7b3a2b06c9e1a47661196fcae49c1",
-    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.edge.@\"textDocument/definition\"",
-    "cause": "answer no longer returned",
-    "digest": "2ac0fec80b62a22dca3f2fa5229f83978602d0bac2791d39ea6fe1558799c096",
-    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.edge.@\"textDocument/documentSymbol\"",
-    "cause": "answer no longer returned",
-    "digest": "6e7df7e925b8c28a9230bb86cabd6443578dfc262e2b205c2db210752a7248fb",
-    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.edge.@\"textDocument/foldingRange\"",
-    "cause": "answer no longer returned",
-    "digest": "6d85291ec5b9bced0644c7a6b6380c14c7ec4c03e297b01d358e32911113c2f1",
-    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.edge.@\"textDocument/hover\"",
-    "cause": "answer no longer returned",
-    "digest": "f141fd3a83a42f4eed7d24888d03895c4b03610e6528d9eda9ceea4d4f9a91cd",
-    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.edge.@\"textDocument/inlayHint\"",
-    "cause": "answer no longer returned",
-    "digest": "d972690c2372082d589e9505cff5ed2d1d203821385905c43d06db12f7180bd4",
-    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.edge.@\"textDocument/selectionRange\"",
-    "cause": "answer no longer returned",
-    "digest": "f561f9c256ccd7564e857662e3d61aba36e6c5170946d0388e9a08b48d1b659c",
-    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.edge.@\"textDocument/signatureHelp\"",
-    "cause": "answer no longer returned",
-    "digest": "6ba3e72e0c8b62e908adca1cdbb79383e87ca261cabbee7fcf185fab783f1e29",
-    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.edge.@\"textDocument/typeDefinition\"",
-    "cause": "answer no longer returned",
-    "digest": "0b296e85d2aaf55b09777a4c042651a722bafd0df2cfe0914b49e4622d2486ee",
-    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.edge.@\"workspace/symbol\"",
-    "cause": "answer no longer returned",
-    "digest": "22e744bbe7d7dffd2c693817e8746e6e08fc23807577c79fde002ae3ccdefe7a",
-    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.edge.BuildOption",
-    "cause": "answer no longer returned",
-    "digest": "bca0fdc4ef135969a83655d276e3371f58780da3569fb092067e26e6abc6eb35",
-    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.edge.Completions",
-    "cause": "answer no longer returned",
-    "digest": "43fb417721f3e734578ea9b4262797aed42c2e4c45c123aa396deb728d50bafd",
-    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.edge.InternPool",
-    "cause": "answer no longer returned",
-    "digest": "3c4435bfb73bcbf2c15b661e451c1fe67253ecb33d68b6b795149264ac3b634b",
-    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.edge.SegmentedList",
-    "cause": "answer no longer returned",
-    "digest": "7e29fd704c0da51e70b2c8adeb615ee2e28cb2b2559027a445b4cd5fc053db3b",
-    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.edge.expectEqualStrings",
-    "cause": "answer no longer returned",
-    "digest": "591c64130deb47d8b4e1fcc7dba12459ba9f4ddff2e806c52ccc5cd54feb3363",
+    "digest": "2f4337220b195d53fbd37a85194d254d6943a076f53ca8f0da965396eef55a1d",
     "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
   },
   {
@@ -808,5 +578,495 @@
     "cause": "goto miss explanation changed",
     "digest": "90d8db640671f6988f2c7c4f2b1cb4a0dcf5d4e3a05c8b93d1959e4b6ed3ceaa",
     "reason": "The positions remain unresolved; the new explanation identifies declaration labels instead of reporting an ordinary missing local, import, or member."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "rename",
+    "cause": "unsafe -> safe",
+    "digest": "9bd04e61baebea54cca5b6417dd5114bd4493268738cd9d4fd1d416bc9e0395b",
+    "reason": "These ten methods and nine locals had 18 unresolved-reference warnings and one unaccounted occurrence. The previews now include the resolved calls and local uses, including all five edits to default_configuration."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites lost while list claims complete",
+    "digest": "f105e664a9d28b4cb674d21209f0a0f9581c26668521319ee3cf62419d96b6bd",
+    "reason": "Two setter ranges now stop before the equals sign. A parameter no longer includes the setter name. Calls to calculate_node and evaluate_branch_nodes belong to the prepended module, not the class."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "definition moved",
+    "digest": "3f3a9248214ea9d62d317140e1334f6dc6a1adb38f1597a3b21cd49cdce29770",
+    "reason": "Of 1044 moves, 615 shift one column to the right, including attribute declarations that start after the colon. Ruby confirms 572 targets. The verbose reader in RakeTask is uncertain; the other 471 sites are outside the check."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "graph.edge.calls",
+    "cause": "answer no longer returned",
+    "digest": "828ea24bd93bf4d0a84927b0380f27cd8011811cee2d9d1367907bd8843bc023",
+    "reason": "At 693 of 700 sites a low-confidence suggestion no longer creates a call edge. This loses real calls such as autocorrect inside a block. Three String conversions and validate_token! now miss; three super calls no longer link to BaseFormatter.initialize."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "graph.node",
+    "cause": "answer no longer returned",
+    "digest": "1fcb32f3c55bd70fee79d8f23cf9f8d655d4248c91997191694773b1f6930ad0",
+    "reason": "The graph loses 406 import or namespace nodes when require stops creating an alias for every export. The other 232 are attribute methods, now positioned after the colon or sharing their name with a reader."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites lost",
+    "digest": "e9709b78b1c5dd83b050b7991577d16411e1ad5e68394079beb8c6adb6f87483",
+    "reason": "These partial lists can miss real callers. In particular the reader no longer treats a low-confidence suggestion for ignored_literal? or autocorrect_to_comparison as a proven reference."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "symbolList",
+    "cause": "answer no longer returned",
+    "digest": "0eec3a4c6fddedcd0f2a17ca9581f72d080d12d2f319a97f788ee745c25e4f33",
+    "reason": "Of 233 old keys, 213 attribute names move past the colon. Nineteen writers share a token with the reader. The config parameter of RSpec.configure is not a file symbol."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "answer no longer returned",
+    "digest": "cfe5d369cc0e7e1637b18e2705f7c371f215535f29a8d7a7c6a568b9a2cc8a6f",
+    "reason": "Attribute lookup positions move off the colon. Of the 232 old method keys, 213 have a new position. The other 19 are writers that share a token with the reader."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "graph.edge.member_of",
+    "cause": "answer no longer returned",
+    "digest": "5913659cd762c0ea277e51b24528681399fc39bf84722c52bd00a698201dd646",
+    "reason": "The 213 generated attribute methods start after the colon. Their member_of edges move with them."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "unresolved",
+    "cause": "answer no longer returned",
+    "digest": "b6ed5208c779d796675a7b1071e6024735ef6e709d4f7466b522a742c1166569",
+    "reason": "Local require paths such as rubocop/cop/correctors/alignment_corrector resolve. Pieces of interpolated paths such as rubocop/ and /version are not two separate missing files."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "outline",
+    "cause": "answer no longer returned",
+    "digest": "2818f27a7bfe05057986e8d8a0a202a62a789b5163822fec8966b5049e3ec0e3",
+    "reason": "The outline lists reader and writer pairs once and omits the block parameter in RSpec.configure. Extra declarations earlier in long files can push later entries such as lockfile_path outside the result."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "graph.callerContext",
+    "cause": "answer no longer returned",
+    "digest": "7c3008c1b82663733bbf54cfab1c0ef9837fc30ecc5121ce269dc831c87276ab",
+    "reason": "These include class-body DSL calls such as define_predicate and handle. Without a proven method call the graph no longer presents an enclosing caller for them."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "symbols",
+    "cause": "answer no longer returned",
+    "digest": "176c10b6cb3e71756096e54e387d956dec620db758c177704fdb4d0eda0dd648",
+    "reason": "The first 500 workspace results come from 20808 candidates instead of 19088. Later names, including load_rules, move outside the page."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "graph.edge.implements_member",
+    "cause": "answer no longer returned",
+    "digest": "e02ff8296f6a2726c36d1d9fd12bc82752b104aad98b26ea439e577266eac05e",
+    "reason": "Including a mixin is not evidence that a same-named method implements a contract. The old graph treated include Alignment and similar statements as such evidence."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "graph.edge.import",
+    "cause": "answer no longer returned",
+    "digest": "a4ae4b3073f3e1069ce26d9d0c52822be245f329b16effbab50f84895bf943f7",
+    "reason": "The four line and column methods still have member_of edges to Offense. Multiple owners make each bare name ambiguous. The other three methods belong to RSpec.shared_context blocks, not to the file requiring them."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "graph.edge.instantiates",
+    "cause": "answer no longer returned",
+    "digest": "ff5c6c09558ffa5243061fb38a99194f227744e25fa4e3543e27dd5e77f975eb",
+    "reason": "Calls to new on cop_class, plugin_class and two klass variables cannot prove which class is instantiated. The old edges pointed at the variables themselves."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto no longer resolves: Declared outside the project",
+    "digest": "a49973df8bcad9875a09bce41524da229a503cd18a0562ea687f04fd07de8c45",
+    "reason": "String converts a value; it does not name the local reopening of String. InvestigationResult.new is not Team.new. The source_buffer call can reach an external implementation."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto no longer resolves: An outside type could have a nearer member of this name",
+    "digest": "3159975bac07c06588192e3899697d49aa8a8f54b3c8b2694a1f239ef32b3684",
+    "reason": "Two String conversions are not references to the class reopening. A possible external method also hides a real validate_token! call in ServerCommand::Base; the result is a miss, not a different target."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "graph.edge.uses",
+    "cause": "answer no longer returned",
+    "digest": "19da835788be27f75834b5a2d828c1e36fbc97386a168c11aa9f532d06326cf2",
+    "reason": "The old edges treated find_file_upwards, pwd and four autocorrection helpers as ordinary imported names. Their receivers or mixins matter; the graph can now miss these dependencies."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "callees",
+    "cause": "answer no longer returned",
+    "digest": "ac86633f54ab1c935f7ba8272d0b82288cae1ec891d6a29c973eff5bf0ebd821",
+    "reason": "The origin= writer and files reader came from attribute declarations. The new reader uses the letters after the colon and does not list a second writer at a shared token. The old sample keys therefore disappear."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "callers",
+    "cause": "answer no longer returned",
+    "digest": "65082cfb6ac433974e92c8164deb00ac4a30b3edb9d8ca247d940c5fcc16d60f",
+    "reason": "The origin= writer and files reader came from attribute declarations. The new reader uses the letters after the colon and does not list a second writer at a shared token. The old sample keys therefore disappear."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "implementations",
+    "cause": "answer no longer returned",
+    "digest": "d8c273a9452d5036b88ef8ac009fe9d9da5f6ab7b51715b52c9784ec9aa2b3d5",
+    "reason": "The origin= writer and files reader came from attribute declarations. The new reader uses the letters after the colon and does not list a second writer at a shared token. The old sample keys therefore disappear."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "rename",
+    "cause": "answer no longer returned",
+    "digest": "4b4bc8467dde20efd701ac0c4f79fa0d79129cb15fa66514f72aec39208a1427",
+    "reason": "The origin= writer and files reader came from attribute declarations. The new reader uses the letters after the colon and does not list a second writer at a shared token. The old sample keys therefore disappear."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto miss explanation changed",
+    "digest": "6d8cae0fa8bb44dd30fd7fb96d480dac3186fd5343345060cd7b53c6e843dd9e",
+    "reason": "Both answers are misses. The new explanation distinguishes external names such as require from unresolved receivers and unsupported syntax."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "graph.node",
+    "cause": "answer changed",
+    "digest": "ce9632843f561fcea30b318ff518799cf2ca5c4cd15cc807ebe89ccc95c7c66a",
+    "reason": "Method nodes now carry member arity. Other differences are documentation and three complexity values; these are still the same declarations."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference coverage partial -> complete",
+    "digest": "537fc728c324dff30c384c0870af07860f05274583104a8b74140d06483677e1",
+    "reason": "Local bindings and explicit receivers account for uses that used to leave lists open. Ruby can still make a complete list unsafe to rename, for example a constant read by name."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites added",
+    "digest": "d89f44af86c0cfcf7fef991ee64b84b2f01ec60dfafb4c893dacfaeb06f915b1",
+    "reason": "The lists now include additional uses of the resolved local, constant or method, including uses across reopened classes."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "graph.edge.import",
+    "cause": "answer changed",
+    "digest": "100559b64156468203847422bc955d586df1728e834e4b7ef7f1ba57fc4a9673",
+    "reason": "A require now links through the root constant. For example RuboCop::import still points to NodeTypeGroup. Where a bare method name has several owners, member_of links version to TargetRuby, length to Correction and offenses to Base."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto confidence changed",
+    "digest": "92f8d5821b4657d5a0f667a941920296b2844cff8eaa2b459da7c1aa3802da53",
+    "reason": "The destination stays fixed. There are 888 promotions from medium to high and 805 demotions to low where the receiver or method order is not proved."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "answer changed",
+    "digest": "f5e853873f3df3a87adf3cb6bda5bb90044d5d08f468a11b322240a62a695bf8",
+    "reason": "The sites and coverage agree; the explanation for a partial list now identifies an unaccounted occurrence or an unavailable strategy."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "symbolList",
+    "cause": "answer changed",
+    "digest": "3074b748ee854598186ba8bab201b6adcd0d3729ec8d95d9f48611ebd3cd3052",
+    "reason": "Documentation changes on 1235 declarations. The four setter names still end in =, but the identifier range stops before it."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference coverage complete -> partial",
+    "digest": "33630a7c441b19f65dd56de01c2cdd4b06905d52433265b2ad004521dbf3874d",
+    "reason": "An occurrence that might dispatch to the method keeps the list partial. The old complete result did not prove the receiver at every such site."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "graph.edge.calls",
+    "cause": "answer changed",
+    "digest": "9eb44e674c32b74a21931ad2d2214dab7588dcbbaeaf52558498bc17b2430d99",
+    "reason": "Call targets follow the Ruby method, including attribute readers such as processed_source and output whose identifiers now start after the colon."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "graph.edge.member_of",
+    "cause": "answer changed",
+    "digest": "141e34134032b4c0a84722f91da40895c82778f887e926e1c3b6695bd625d2a2",
+    "reason": "A class can be reopened. Methods now link to the other declarations of the same owner, for example the CLI definitions in command files."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "rename",
+    "cause": "answer changed",
+    "digest": "607063f4eccaaa0deeba4a3e29553c38948f8f13381a6cb8027e37a89b39d8d3",
+    "reason": "The 126 already refused previews have different warnings. Fourteen previously allowed constants or class names are now refused because Ruby can look them up by name."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "callees",
+    "cause": "answer changed",
+    "digest": "ef4003939cfbc05335549e41d2874ac35105021ea5f85b023f3728fcacb82448",
+    "reason": "The sampled methods now report calls from the resolved Ruby method graph, including reader calls. A low-confidence suggestion does not count as an outgoing call."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "graph.edge.uses",
+    "cause": "answer changed",
+    "digest": "76e692fbff595e5c8c2a68a23000c9fc2a0708493be40efb1ffb32f5e6b2837d",
+    "reason": "A constant use can reach multiple declarations of a reopened module, for example RuboCop in the LSP command. Calls to helpers such as find_last_file_upwards are no longer treated as imports of the method."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "graph.callerContext",
+    "cause": "answer changed",
+    "digest": "955d70d1ef5feee25c4f3e548ae395c0fdcdc88465fe66d0c43a2fab84605d60",
+    "reason": "Only the origin changes. An anonymous lambda keeps its source range without the old enclosing class ID."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "callers",
+    "cause": "answer changed",
+    "digest": "48e965072d08acfb1d119bc0faf9c9339f44206d627f5fd7036b09c75404328e",
+    "reason": "The incoming call entries and anonymous caller contexts reflect the same receiver proof and lambda origins as the graph."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "apisurface.export",
+    "cause": "answer changed",
+    "digest": "cddcc671a5088f9259d2741e29debdc983fc7c910fd1dba5fd2181bb9963588c",
+    "reason": "The file export map no longer chooses among same-named methods such as length and source_line on different owners. NOT_GIVEN is now a module, not a variable."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "definition name or kind changed",
+    "digest": "2424cd1a0c9f24001141b6c8ba3239617d0f83fb69752b448fcb18e04c0bd6ff",
+    "reason": "NOT_GIVEN = Module.new creates a module. The index shows it as a class instead of a variable, at the same position."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "implementations",
+    "cause": "answer changed",
+    "digest": "6c1e124ef6e8b4f5690bc2184ae0afd6c4d9fdd6da06689c52f3a2484a5f65c6",
+    "reason": "Both lookups still refuse an implementation. The new reason recognizes a member and asks for a proven override rather than a type."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "graph.edge.instantiates",
+    "cause": "answer changed",
+    "digest": "909965d0861f2ccc629cd40da003aafba0555dc28fa1dea2e8487b16d631c01b",
+    "reason": "CLI.new now links to the other declarations that reopen the CLI class, not only the one in cli.rb."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "graph.node",
+    "cause": "declaration kind changed",
+    "digest": "40b9a850bb5f3adc3caf31b7164d11c5a53ca02135cfe9399fab22efa2bad8ab",
+    "reason": "NOT_GIVEN = Module.new creates a module. The index shows it as a class instead of a variable, at the same position."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "impact",
+    "cause": "answer changed",
+    "digest": "45af372b8405311dba76f2213b2c254fa1c5b3e86d20dc27f30bd58dd153d758",
+    "reason": "The edit still touches before_us. Resolved requires change the transitive dependents, cycles and impact ranking for rubocop.rb."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "outline",
+    "cause": "declaration kind changed",
+    "digest": "6ec34f4c992531cb14307aa4e968bd9f64a8f3483a2296bb1ac6a9d725a833b2",
+    "reason": "NOT_GIVEN = Module.new creates a module. The index shows it as a class instead of a variable, at the same position."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "declaration kind changed",
+    "digest": "58320603a8830aeffa0192a80a90b0d4eac21bd78c1102a5cc25427595661fca",
+    "reason": "NOT_GIVEN = Module.new creates a module. The index shows it as a class instead of a variable, at the same position."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "symbolList",
+    "cause": "declaration kind changed",
+    "digest": "05154ee7604184db9a59df907c6d53fe45b3bd0e04ee0c5ca906283f382fead1",
+    "reason": "NOT_GIVEN = Module.new creates a module. The index shows it as a class instead of a variable, at the same position."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "rubocop",
+    "phase": "before",
+    "surface": "symbols.report",
+    "cause": "answer changed",
+    "digest": "7c483289bd5be9825b0b3eefbbcedc06155f8ad9bffe6584dd03222d0dbc1dd7",
+    "reason": "The workspace search still returns 500 entries. It now reports 20808 candidates, so the omitted count rises by 1720."
   }
 ]
