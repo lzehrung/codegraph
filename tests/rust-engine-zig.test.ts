@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { AgentProjectSnapshot } from "../src/agent/session.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
+import { markedSource } from "./helpers/marked-source.js";
 import {
   coldSnapshot,
   moveFile,
   probeAnswers,
   REOPENED,
+  requestAt,
   snapshotOf,
   warmBuildsWith,
   writeFiles,
@@ -90,6 +93,110 @@ async function check(lines: string[], uses: Site[], other: Record<string, string
     expect(await probeAnswers(root, warm, probe)).toEqual(result);
   }
   return result.gotos;
+}
+
+it("keeps imports local to their function or test, including repeated imports and discarded selectors", async () => {
+  const main = markedSource(file, [
+    "fn one() u32 {",
+    '    const leaf = @import("a.zig"); // first alias',
+    "    return leaf.value(); // first call",
+    "}",
+    "fn two() u32 {",
+    '    const leaf = @import("b.zig"); // second alias',
+    "    return leaf.value(); // second call",
+    "}",
+    'test "first" {',
+    '    const leaf = @import("a.zig"); // third alias',
+    "    _ = leaf.value(); // third call",
+    "}",
+    'test "second" {',
+    '    const leaf = @import("a.zig"); // fourth alias',
+    "    _ = leaf.value(); // fourth call",
+    "}",
+    "const Row // name",
+    "    = // value",
+    '    @import("a.zig").Row;',
+    "fn read(r: Row) u32 { return r.key; }",
+    'test "discard" { _ = @import("b.zig").Row; }',
+  ]);
+  const a = markedSource("a.zig", ["pub fn value() u32 { return 1; }", "pub const Row = struct { key: u32 };"]);
+  const b = markedSource("b.zig", ["pub fn value() u32 { return 2; }", "pub const Row = struct { other: u32 };"]);
+  const root = await createTempProjectRoot(
+    "cg-zig-",
+    [main, a, b].map(({ name, text }) => ({ path: name, contents: text })),
+  );
+  const snapshot = await coldSnapshot(root);
+  for (const mark of ["first", "second", "third", "fourth"]) {
+    await checkBinding(root, snapshot, main.site("leaf", `${mark} alias`), main.site("leaf", `${mark} call`));
+  }
+  await checkBinding(
+    root,
+    snapshot,
+    a.site("value", "pub fn"),
+    ...["first", "third", "fourth"].map((mark) => main.site("value", `${mark} call`)),
+  );
+  await checkBinding(root, snapshot, b.site("value", "pub fn"), main.site("value", "second call"));
+  await checkBinding(root, snapshot, main.site("Row", "const Row"), main.site("Row", "fn read"));
+  await checkBinding(root, snapshot, a.site("Row", "pub const"), main.site("Row", 'a.zig").Row'));
+  await checkBinding(root, snapshot, b.site("Row", "pub const"), main.site("Row", "discard"));
+  await checkBinding(root, snapshot, a.site("key", "struct"), main.site("key", "fn read"));
+});
+
+it("distinguishes sibling and file names, instance fields, and the length of a slice", async () => {
+  const main = markedSource(file, [
+    "const limit: u32 = 3;",
+    "const First = struct {",
+    "    const limit: u32 = 2;",
+    "    const Self = @This();",
+    "    fn cap() u32 { return Self.limit; }",
+    "};",
+    "const Second = struct { const limit: u32 = 1; };",
+    "const Result = struct { count: u32 };",
+    "var count: u32 = 0;",
+    "const Limits = struct { const len: usize = 3; };",
+    "fn apply(result: Result) u32 {",
+    "    count = result.count;",
+    "    return limit + First.limit + Second.limit + count;",
+    "}",
+    "fn size(text: []const u8) usize { return text.len + Limits.len; }",
+  ]);
+  const root = await createTempProjectRoot("cg-zig-", [{ path: file, contents: main.text }]);
+  const snapshot = await coldSnapshot(root);
+  const { site } = main;
+  await checkBinding(root, snapshot, site("limit", "= 3;"), site("limit", "return limit"));
+  await checkBinding(
+    root,
+    snapshot,
+    site("limit", "= 2;"),
+    site("limit", "Self.limit"),
+    site("limit", "return limit", 2),
+  );
+  await checkBinding(root, snapshot, site("limit", "= 1;"), site("limit", "return limit", 3));
+  await checkBinding(
+    root,
+    snapshot,
+    site("count", "var count"),
+    site("count", "result.count"),
+    site("count", "return limit"),
+  );
+  await checkBinding(root, snapshot, site("count", "const Result"), site("count", "result.count", 2));
+  await checkBinding(root, snapshot, site("len", "const len"), site("len", "text.len", 2));
+  const answer = await probeAnswers(root, snapshot, {
+    uses: [site("len", "text.len")],
+    declarations: [],
+    rename: false,
+  });
+  expect(answer.gotos).toEqual(["not_found"]);
+});
+
+async function checkBinding(root: string, snapshot: AgentProjectSnapshot, declaration: Site, ...uses: Site[]) {
+  const place = async (site: Site) => `${site.file}:${site.line}:${(await requestAt(root, site)).column}`;
+  const target = await place(declaration);
+  const answer = await probeAnswers(root, snapshot, { uses, declarations: [declaration], rename: true });
+  expect(answer.gotos, target).toEqual(uses.map(() => target));
+  const sites = await Promise.all([declaration, ...uses].map(place));
+  expect(answer.references, target).toMatchObject([{ coverage: "partial", sites: sites.sort() }]);
+  expect(answer.renames, target).toMatchObject([{ safe: false }]);
 }
 
 it("refreshes calls and use lists across a missing, edited, moved and restored file", async () => {
