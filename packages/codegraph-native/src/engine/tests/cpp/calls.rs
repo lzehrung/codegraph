@@ -141,7 +141,7 @@ int use(float some, char letter, int32_t whole, Leaf leaf, Safe<int> safe) {
         ("main.cpp", "leaf.|mark(9)", "int |mark(int by)"),
         ("main.cpp", "leaf.|mark(9.5)", "int |mark(double by)"),
         ("main.cpp", "|show(safe)", "int |show(const Safe<T> &by)"),
-        ("kit.h", "friend int |show<T>", "int |show(const Safe<T> &by)"),
+        ("kit.h", "friend int |show<T>", "~int |show(const Safe<T> &by)"),
     ]);
 }
 

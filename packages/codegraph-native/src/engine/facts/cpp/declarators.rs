@@ -342,9 +342,9 @@ impl Cpp<'_, '_> {
         let entered = std::mem::take(&mut self.entered);
         let is_template = self.b.facts.scopes[self.b.scope()].kind == ScopeKind::Head;
         let friend_of = self.friend_of.take();
-        // `friend int show<T>(Box<T>);` names a template that stands outside.
+        // `friend int show<T>(Box<T>);` names a template that stands outside. Nobody works out which of several it is.
         if friend_of.is_some() && name.kind() == "template_function" {
-            self.path(name, None, Usage::Read);
+            self.path(name, None, Usage::Perhaps);
             self.signature(node, signature);
             self.entered = entered;
             return None;
