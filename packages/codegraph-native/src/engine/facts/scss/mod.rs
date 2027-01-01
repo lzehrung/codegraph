@@ -121,6 +121,11 @@ impl Sheet<'_, '_> {
             let text = self.b.text(node);
             let name = self.b.name_as(text, &text[1..]);
             if self.extends {
+                if text.starts_with('%') {
+                    let dynamic = self.b.name("%");
+                    let span = self.b.span(node);
+                    self.b.facts.quotes.push((dynamic, span));
+                }
                 self.b.add_use_as(node, name, Place::Unplaced, Usage::Perhaps);
             } else {
                 self.declare(node, name, DeclKind::Class, Builder::module_scope(), Flags::INTERNAL);
@@ -148,9 +153,12 @@ impl Sheet<'_, '_> {
             self.b.name_as(&format!("{marker}{text}"), text)
         };
         let class = self.module && node.kind() == "class_selector" && !self.extends;
-        if self.extends || class && self.b.meant(Builder::module_scope(), name).0.is_some() {
-            let usage = if self.extends { Usage::Read } else { Usage::Write };
-            self.b.add_use_as(word, name, Place::Bare, usage);
+        if self.extends {
+            self.b.add_use_as(word, name, Place::Key(Builder::unknown()), Usage::Read);
+            return;
+        }
+        if (class || node.kind() == "placeholder_selector") && self.b.meant(Builder::module_scope(), name).0.is_some() {
+            self.b.add_use_as(word, name, Place::Bare, Usage::Write);
             return;
         }
         let flags = if class || node.kind() == "placeholder_selector" { Flags::default() } else { Flags::INTERNAL };
@@ -369,7 +377,7 @@ impl Sheet<'_, '_> {
             if !is_use && !forward { continue; }
             let term = self.b.term(Term::Loaded(id));
             if forward {
-                self.forward(node, from, term);
+                self.forward(node, from, id, term);
             } else if !star {
                 let leaf = from.rsplit(['/', ':']).next().unwrap_or(from);
                 let inferred = leaf.rsplit_once('.').map_or(leaf, |(base, _)| base);
@@ -389,8 +397,8 @@ impl Sheet<'_, '_> {
         }
     }
 
-    fn forward(&mut self, node: Node, from: &str, term: TermId) {
-        let mut clause = Forward { from: from.into(), prefix: "".into(), only: false, names: Vec::new() };
+    fn forward(&mut self, node: Node, from: &str, import: ImportId, term: TermId) {
+        let mut clause = Forward { import, from: from.into(), prefix: "".into(), only: false, names: Vec::new() };
         let mut cursor = node.walk();
         for word in node.children(&mut cursor) {
             match word.kind() {

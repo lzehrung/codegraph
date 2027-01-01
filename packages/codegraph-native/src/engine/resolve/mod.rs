@@ -558,6 +558,7 @@ pub(crate) fn likely(file: FileId, facts: &FileFacts, mut reader: Reader, result
         };
         match found {
             Resolution::Local(_) => Some(found),
+            Resolution::Module(Module::File(_)) if matches!(facts.uses[id].place, Place::Address(_)) => Some(found),
             _ => resolver.first_target(found).map(Resolution::Target),
         }
     };

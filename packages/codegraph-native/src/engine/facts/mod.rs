@@ -1020,6 +1020,7 @@ impl Condition {
 /// One public surface passed on with a prefix and a list of names to keep or hide.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Forward {
+    pub import: ImportId,
     pub from: Box<str>,
     pub prefix: Box<str>,
     pub only: bool,

@@ -18,6 +18,8 @@ pub(crate) enum Answer<'g> {
     Nothing,
     /// The declaration that it most likely means, which nobody can prove.
     Likely(Declared, How),
+    /// A module that a search root outside the source text could select.
+    LikelyModule(FileId),
     Open(Reason),
     /// Only another build reads the place. See [`Generation::elsewhere`].
     LeftOut,
@@ -120,6 +122,7 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
             let roles = facts.uses_at(facts.uses[id].span.start);
             let mut led = roles.filter(|role| !matches!(facts.uses[*role].place, Place::Declaration(_)));
             let found = led.find_map(|role| generation.likely(file, role));
+            if let Some(Resolution::Module(Module::File(to))) = found { return Answer::LikelyModule(to); }
             let target = found.and_then(|found| Declared::one(generation, file, found));
             target.map_or(Answer::Open(reason), |target| Answer::Likely(target, How::of(generation, file, id, target)))
         }

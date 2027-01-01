@@ -34,10 +34,7 @@ fn forwarded(g: &Generation, target: Declared, name: &str, mut visit: impl FnMut
             let PublicApi::Forwards(clauses) = &other.public_api else { continue };
             let Some(leads) = g.imports(caller) else { continue };
             for clause in clauses {
-                let matches = other.imports.iter().any(|(id, import)| {
-                    import.from == clause.from && leads.targets[id.index()] == ImportTarget::File(file)
-                });
-                if !matches { continue; }
+                if leads.targets[clause.import.index()] != ImportTarget::File(file) { continue; }
                 let next = format!("{}{}{}", &spelling[..marker], clause.prefix, &spelling[marker..]);
                 let visible = next.strip_prefix('@').unwrap_or(&next);
                 let listed = clause.names.iter().any(|s| s.as_ref() == visible);
@@ -47,6 +44,34 @@ fn forwarded(g: &Generation, target: Declared, name: &str, mut visit: impl FnMut
         }
     }
     true
+}
+
+// A legacy import runs in the caller's scope. Another declaration of the same
+// name can write this slot, even when a separate @use reads it as a module.
+fn overlapping(g: &Generation, target: Declared, key: Name) -> Option<Doubt> {
+    use crate::engine::facts::ImportKind;
+    let loaders = |file| g.mentions().of([About::Holds(file)]).into_iter().filter(move |&from| {
+        let Some((other, leads)) = g.facts(from).zip(g.imports(from)) else { return false };
+        other.imports.iter().any(|(id, import)| import.kind == ImportKind::Whole
+            && leads.targets[id.index()] == ImportTarget::File(file))
+    });
+    let mut seen = HashSet::new();
+    let mut todo: Vec<_> = loaders(target.file).collect();
+    while let Some(file) = todo.pop() {
+        if !seen.insert(file) { continue; }
+        let facts = g.facts(file)?;
+        if file != target.file {
+            for (decl, item) in facts.decls.iter() {
+                if facts.scopes[item.scope].kind != ScopeKind::Module || facts.name(item.name) != key { continue; }
+                let at = facts.declaring_use(decl)?;
+                if Declared::one(g, file, g.results(file)?.of(at)) != Some(target) {
+                    return Some(Doubt { kind: DoubtKind::Linked, file, at: Some(at) });
+                }
+            }
+        }
+        todo.extend(loaders(file));
+    }
+    None
 }
 
 // A spread map can name a parameter without spelling its name at the call.
@@ -93,7 +118,13 @@ pub(crate) fn unlisted(g: &Generation, target: Declared, visible: &mut crate::en
             if listed { names.insert(Name::new(alias.strip_prefix('@').unwrap_or(alias))); }
         }) { return own(DoubtKind::Exposed); }
     }
-    let marker = if name.starts_with('$') { "$" } else if name.starts_with('@') { "@" } else { "()" };
+    if word.contains('\\') { return own(DoubtKind::Linked); }
+    if decl.kind == DeclKind::Variable && facts.scopes[decl.scope].kind == ScopeKind::Module {
+        if let Some(doubt) = overlapping(g, target, key) { return Some(doubt); }
+    }
+    let marker = match name.as_bytes().first() {
+        Some(b'$') => "$", Some(b'@') => "@", Some(b'%') => "%", _ => "()",
+    };
     let dynamic = Name::new(marker);
     let files = g.mentions().of(names.iter().copied().chain([dynamic]).map(About::Name));
     for file in files {
@@ -104,7 +135,9 @@ pub(crate) fn unlisted(g: &Generation, target: Declared, visible: &mut crate::en
             let local = g.results(file).is_some_and(|results| other.uses_at(span.start).any(|id| {
                 matches!(results.of(id), Resolution::Local(_) | Resolution::Target(_))
             }));
-            if !local { return Some(Doubt { kind: DoubtKind::Quoted(span), file, at: None }); }
+            let visible = if facts.scopes[decl.scope].kind == ScopeKind::Module { true }
+                else { file == target.file && facts.scopes[decl.scope].span.contains(span) };
+            if !local && visible { return Some(Doubt { kind: DoubtKind::Linked, file, at: None }); }
         }
     }
     None
@@ -160,7 +193,7 @@ pub(crate) fn globs<'g>(g: &'g Generation, file: crate::engine::tables::FileId, 
     for (id, import) in facts.imports.iter() {
         let legacy = import.kind == crate::engine::facts::ImportKind::Whole;
         let clause = match &facts.public_api {
-            PublicApi::Forwards(all) => all.iter().find(|clause| clause.from == import.from),
+            PublicApi::Forwards(all) => all.iter().find(|clause| clause.import == id),
             _ => None,
         };
         let ImportTarget::File(from) = leads.targets[id.index()] else { continue };

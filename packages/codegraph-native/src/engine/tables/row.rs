@@ -132,7 +132,8 @@ fn module_rows(path: &str, module: ModuleName, rules: &PathRules, rows: &mut Vec
     let (directory, name, rank) = match module {
         ModuleName::Directory { directory, name, rank } => (directory, name, rank),
         ModuleName::Qualified(name, _) => {
-            rows.push((Key::QualifiedModule(name).into(), Row::Open));
+            // This file publishes a name. A trusting reader skips Row::Open, but must still see this file.
+            rows.push((Key::QualifiedModule(name).into(), Row::Module { rank: 0, inside: None }));
             return;
         }
         ModuleName::Relative(_) => return,

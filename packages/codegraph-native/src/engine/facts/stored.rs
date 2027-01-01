@@ -457,7 +457,7 @@ stored_rows! {
 }
 
 stored_fields! {
-    Forward { from, prefix, only, names }
+    Forward { import, from, prefix, only, names }
     Projection { decl, owner, name, usage, flags, spelling }
     List { start, len }
     Signature { receiver, params, results, min_args, max_args, construct_only }

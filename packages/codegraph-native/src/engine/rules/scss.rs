@@ -7,6 +7,9 @@ use crate::engine::facts::{scss, Kind};
 pub(super) static RULES: Rules = Rules {
     lower: scss::lower,
     takes_text: true,
+    module_name: |path, _| Some(super::ModuleName::Qualified(
+        crate::engine::resolve::scss::published(path), crate::engine::facts::ROOT_PATH,
+    )),
     // The public outline has always listed stylesheet selectors as variables.
     presentation: Some(|decl| super::DeclPresentation {
         kind: if decl.kind == crate::engine::facts::DeclKind::Class { crate::engine::facts::DeclKind::Variable } else { decl.kind },
@@ -15,6 +18,7 @@ pub(super) static RULES: Rules = Rules {
     }),
     globs: Some(answers::globs),
     passes: |resolver| resolver.ecma_passes(),
+    key: |resolver, _, name, _| resolver.sass_extension(name),
     // A selector pattern is one outline name but its interpolation still contains uses.
     roles: |node, _, _| (!scss::pattern(node)).then_some(crate::engine::facts::Roles::ANY),
     known_as: Some(answers::known_as),
@@ -37,6 +41,7 @@ pub(super) static RULES: Rules = Rules {
         (At::Bare, &[Reach::Shown, Reach::Hidden]),
         (At::Label, &[Reach::Parameter]),
         (At::Dot, &[Reach::Shown]),
+        (At::Key, &[Reach::Shown, Reach::Hidden]),
         (At::Clause, &[Reach::Shown]),
     ],
     ..Rules::OPEN

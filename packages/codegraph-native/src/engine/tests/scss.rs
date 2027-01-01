@@ -156,6 +156,86 @@ fn prefix_filters_and_keyword_targets_survive_edits_and_reopen() {
 }
 
 #[test]
+fn an_import_can_change_an_earlier_global_even_after_a_use() {
+    use super::support::declared_in;
+    use crate::engine::answers::rename_references;
+    let tokens = "$size: 17;";
+    let main = r#"@use "tokens"; $size: 3; @import "part";
+.probe { --truth:#{$size + tokens.$size - 17}; }"#;
+    for (via, blocked) in [("@import 'tokens';", true), ("@use 'tokens';", false)] {
+        let now = Fixture::new(&[("_tokens.scss", tokens), ("_part.scss", via), ("main.scss", main)]).now();
+        let target = declared_in(&now, "_tokens.scss", tokens, "|$size");
+        let rename = rename_references(&now, target, "$width", 1);
+        assert_eq!(!rename.is_complete() || !rename.obstacles.is_empty(), blocked, "{via}");
+    }
+}
+
+#[test]
+fn an_interpolated_extend_can_name_a_placeholder_but_not_a_function() {
+    use super::support::declared_in;
+    use crate::engine::answers::{references, Purpose};
+    let base = "%card { color: red; } @function card() { @return red; }";
+    let page = r#"@use "base"; $kind: card; .probe { @extend %#{$kind}; }"#;
+    let now = Fixture::new(&[("_base.scss", base), ("main.scss", page)]).now();
+    let listed = |q| references(&now, declared_in(&now, "_base.scss", base, q), Purpose::Read, 1);
+    assert!(!listed("%|card").is_complete());
+    assert!(listed("function |card").is_complete());
+}
+
+#[test]
+fn a_search_root_is_evidence_for_a_reader_only() {
+    use super::support::file_id;
+    use crate::engine::answers::{definition, Answer};
+    let now = Fixture::new(&[("page.scss", "@use 'colors';"), ("lib/colors/_index.scss", "$ink: red;")]).now();
+    let page = file_id(&now, "page.scss");
+    let index = file_id(&now, "lib/colors/_index.scss");
+    assert_eq!(definition(&now, page, 1, 7), Answer::LikelyModule(index));
+}
+
+#[test]
+fn a_guarded_declaration_is_a_possible_write_to_the_callers_variable() {
+    use super::support::declared_in;
+    use crate::engine::answers::{references, Purpose};
+    let page = "$value: 17; @import 'legacy';";
+    let part = "$value: 99 !default;";
+    let now = Fixture::new(&[("main.scss", page), ("_legacy.scss", part)]).now();
+    let found = references(&now, declared_in(&now, "main.scss", page, "|$value"), Purpose::Read, 1);
+    assert!(!found.is_complete());
+    assert!(!ask(&now, "_legacy.scss", part, "|$value").join(",").starts_with("_legacy.scss:"));
+}
+
+#[test]
+fn repeated_forwards_use_their_own_prefix() {
+    let text = r#"@forward "leaf" as thin-* show $thin-size; @forward "leaf" as wide-* show $wide-size;"#;
+    let now = Fixture::new(&[("api.scss", text), ("_leaf.scss", "$size: 17;")]).now();
+    for at in ["|$thin-size", "|$wide-size"] {
+        assert_eq!(ask(&now, "api.scss", text, at), ["_leaf.scss:1:1 $size"]);
+    }
+}
+
+#[test]
+fn a_partial_reads_the_callers_variable_but_not_an_unrelated_one() {
+    use super::support::{declared_in, file_id};
+    use crate::engine::answers::{references, Purpose};
+    let page = "$value: 17; @import 'legacy';";
+    let part = "@function read() { @return $value; }";
+    let now = Fixture::new(&[("main.scss", page), ("_legacy.scss", part), ("_decoy.scss", "$value: 99;")]).now();
+    let found = references(&now, declared_in(&now, "main.scss", page, "|$value"), Purpose::Read, 1);
+    assert_eq!(found.sites.len(), 1);
+    assert_eq!(found.sites[0].file, file_id(&now, "_legacy.scss"));
+}
+
+#[test]
+fn escaped_spellings_are_not_proof_of_a_complete_list() {
+    use super::support::declared_in;
+    use crate::engine::answers::{references, Purpose};
+    let text = r#"$a\6d ount: 17; .box { width: $amount; }"#;
+    let now = Fixture::new(&[("main.scss", text)]).now();
+    let target = declared_in(&now, "main.scss", text, "|$a");
+    assert!(!references(&now, target, Purpose::Read, 1).is_complete());
+}
+
+#[test]
 fn import_only_partials_and_preceding_loads() {
     let text = r#"@use "kit";
 .a { x: $ink; y: kit.$ink; }

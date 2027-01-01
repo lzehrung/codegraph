@@ -260,6 +260,43 @@ describe("a language on trial in the Rust engine", () => {
     }
   });
 
+  it("keeps every upstream extension in its own list, even behind a local selector", async () => {
+    await fsp.writeFile(at("_base.scss"), "%card { color: red; }\n.box { width: 1px; }\n");
+    await fsp.writeFile(at("_barrel.scss"), '@forward "base";\n');
+    await fsp.writeFile(at("page.scss"), '@use "barrel";\n%card { color: blue; }\n.box {}\n.probe { @extend %card; @extend .box; }\n');
+    await fsp.writeFile(at("other.scss"), "%card {} .box {}\n");
+    const index = await build("SCSS");
+    for (const [file, line] of [["_base.scss", 1], ["_base.scss", 2], ["page.scss", 2], ["page.scss", 3]] as const) {
+      const result = await findReferences(index, { file: at(file), line, column: 2 });
+      if (result.status !== "ok") throw new Error(result.reason);
+      expect(result.references.map(({ file, range }) => [path.basename(file), range.start.line])).toEqual([
+        [file, line],
+        ["page.scss", 4],
+      ]);
+      const rename = await previewRename({ root, handle: symbolId(result.definition), newName: "panel", buildOptions: BUILD });
+      expect(rename.safe).toBe(false);
+    }
+  });
+
+  it("never opens the implicit namespace in an unresolved URL and marks a unique load path as likely", async () => {
+    await fsp.writeFile(at("page.scss"), '@use "colors";\n');
+    const open = async () => goToDefinition(await build("SCSS"), { file: at("page.scss"), line: 1, column: 7 });
+    expect((await open()).status).toBe("not_found");
+    await fsp.mkdir(at("lib/colors"), { recursive: true });
+    await fsp.writeFile(at("lib/colors/_index.scss"), "$ink: red;\n");
+    const unique = await open();
+    if (unique.status !== "ok") throw new Error(unique.status);
+    expect(unique.definition.file).toBe(at("lib/colors/_index.scss"));
+    expect(unique.provenance?.confidence).toBe("low");
+    await fsp.writeFile(at("lib/_colors.scss"), "$ink: green;\n");
+    expect((await open()).status).toBe("not_found");
+    await fsp.writeFile(at("_colors.scss"), "$ink: blue;\n");
+    const relative = await open();
+    if (relative.status !== "ok") throw new Error(relative.status);
+    expect(relative.definition.file).toBe(at("_colors.scss"));
+    expect(relative.provenance?.confidence).not.toBe("low");
+  });
+
   it("lists selector patterns and imports the names of legacy partials into the graph", async () => {
     await fsp.writeFile(at("_lib.scss"), "$space: 2;\n@mixin spacing {}\n");
     await fsp.writeFile(at("page.scss"), '@import "lib";\n.p-#{$space} { @include spacing; }\n');

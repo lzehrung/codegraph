@@ -8,9 +8,25 @@ use std::borrow::Cow;
 
 #[derive(Default)]
 pub(crate) struct Memory {
-    inherited: OnceCell<Vec<FileId>>,
+    inherited: OnceCell<(Vec<FileId>, bool)>,
     unread: OnceCell<HashSet<(ScopeId, Name)>>,
     paths: RefCell<HashedMap<(FileId, Name, bool), ImportTarget>>,
+}
+
+// A configured search root is unknown. Index by the last component so that a unique
+// matching suffix can still give a reader a likely answer, never a dependency or edit.
+fn sheet_name(path: &str) -> (&str, &str) {
+    let (stem, _) = path.rsplit_once('.').filter(|(_, ext)| matches!(*ext, "scss" | "css" | "sass" | "less"))
+        .unwrap_or((path, ""));
+    let stem = stem.strip_suffix(".import").unwrap_or(stem);
+    let (dir, leaf) = stem.rsplit_once('/').unwrap_or(("", stem));
+    let leaf = leaf.strip_prefix('_').unwrap_or(leaf);
+    if leaf == "index" { return dir.rsplit_once('/').unwrap_or(("", dir)); }
+    (dir, leaf)
+}
+
+pub(crate) fn published(path: &str) -> Name {
+    Name(crate::engine::name::hash_of(("sheet", sheet_name(path).1)))
 }
 
 fn path(reader: &Reader, file: FileId, from: &str, legacy: bool) -> ImportTarget {
@@ -96,7 +112,21 @@ impl<'g> Resolver<'g> {
 
     pub(crate) fn stylesheet(&self, id: Option<ImportId>, from: &str) -> Lead<ImportTarget> {
         let legacy = id.is_some_and(|id| self.facts.imports[id].kind == ImportKind::Whole);
-        Lead::only(self.sheet(self.file, from, legacy))
+        let relative = self.sheet(self.file, from, legacy);
+        if relative != ImportTarget::Missing || !self.reader.is_trusting || from.starts_with(['.', '/']) {
+            return Lead::only(relative);
+        }
+        let (directory, _) = sheet_name(from);
+        let mut paths = self.reader.qualified_module(published(from)).filter(|file| {
+            let path = self.reader.path_of(*file);
+            let (dir, _) = sheet_name(path);
+            let matches = directory.is_empty() || dir == directory || dir.strip_suffix(directory).is_some_and(|s| s.ends_with('/'));
+            matches && (legacy || !path.ends_with(".import.scss"))
+        });
+        match (paths.next(), paths.next()) {
+            (Some(file), None) => Lead::only(ImportTarget::File(file)),
+            _ => Lead::only(relative),
+        }
     }
 
     pub(crate) fn sass_module(&self, at: Written<'g>, id: ImportId) -> Ty<'g> {
@@ -123,7 +153,8 @@ impl<'g> Resolver<'g> {
             if let Place::Member(term) = site.place {
                 if matches!(self.facts.terms[term], Term::Loaded(_)) {
                     // A configuration keyword means the !default, not an earlier write to the slot.
-                    let result = see(&text);
+                    // A private default may be configured but not read through a namespace.
+                    let result = self.surface(*file, &text, true, &mut Vec::new());
                     if let Said::Here(Resolution::Target(symbol)) = result {
                         if !self.reader.item(symbol).is_some_and(|item| item.flags.has(Flags::OPTIONAL)) {
                             return Said::Unread(Reason::Unsupported);
@@ -137,8 +168,7 @@ impl<'g> Resolver<'g> {
         let PublicApi::Forwards(all) = &self.facts.public_api else { return Said::No };
         let Place::Member(term) = site.place else { return Said::No };
         let Term::Loaded(import) = self.facts.terms[term] else { return Said::No };
-        let from = &self.facts.imports[import].from;
-        let Some(clause) = all.iter().find(|c| c.from == *from) else { return Said::No };
+        let Some(clause) = all.iter().find(|c| c.import == import) else { return Said::No };
         let Some(name) = unprefix(&text, &clause.prefix) else { return Said::No };
         if name.starts_with('$') { return see(&name); }
         self.equals([see(&name), see(&format!("@{name}"))].into_iter())
@@ -170,9 +200,10 @@ impl<'g> Resolver<'g> {
     }
 
     // An old-style partial executes in its caller's scope. Only earlier loads can contribute.
-    // Caller paths are evidence for a likely answer, never proof of the chosen entry point.
-    fn from_importers(&self, text: &str) -> Said {
-        let sources = self.memory.scss.inherited.get_or_init(|| {
+    // A configured load path is evidence only for a likely answer.
+    fn from_importers(&self, text: &str, assigning: bool) -> Said {
+        let (sources, uncertain) = self.memory.scss.inherited.get_or_init(|| {
+            let mut uncertain = false;
             let mut visible = Vec::new();
             let mut prior = Vec::new();
             let mut visited = HashSet::new();
@@ -192,6 +223,7 @@ impl<'g> Resolver<'g> {
                         // root. An existing file beside the caller always wins.
                         let loaded = self.sheet(parent, &import.from, true);
                         if loaded != ImportTarget::File(child) && loaded != ImportTarget::Missing { continue; }
+                        uncertain |= loaded == ImportTarget::Missing;
                         pending.push(parent);
                         visible.push(parent);
                         for earlier in self.reader.imports(parent).filter(|i| i.file_scope && i.kind == ImportKind::Whole) {
@@ -221,7 +253,7 @@ impl<'g> Resolver<'g> {
             }
             visible.retain(|file| unique.insert(*file));
             visible.extend(loaded);
-            visible
+            (visible, uncertain)
         });
         let name = Name::new(text);
         let choices = sources.iter().filter_map(|file| {
@@ -229,7 +261,7 @@ impl<'g> Resolver<'g> {
             (!known.found.is_empty()).then(|| self.said(&known))
         });
         match self.equals(choices) {
-            Said::Here(found) => Said::Here(self.unless_hidden(found)),
+            Said::Here(found) if assigning || *uncertain || !text.starts_with('$') => Said::Here(self.unless_hidden(found)),
             other => other,
         }
     }
@@ -257,6 +289,31 @@ impl<'g> Resolver<'g> {
             .take_while(|(id, _)| *id != outer).any(|(id, _)| unread.contains(&(id, name)))
     }
 
+    // Unlike a member lookup, an extension applies to every matching rule in this sheet
+    // and its upstream sheets, including rules brought along by a forward or nested import.
+    pub(crate) fn sass_extension(&self, name: Name) -> Resolution {
+        let mut pending = vec![(self.file, true)];
+        let mut visited = HashSet::new();
+        let mut targets = Vec::new();
+        let mut rest = None;
+        while let Some((file, private)) = pending.pop() {
+            if !visited.insert((file, private)) { continue; }
+            let here = self.reader.names(UnitId::file(file), Meaning::VALUE, name);
+            for item in here.found {
+                if private || !item.flags.has(Flags::PRIVATE) { targets.push(Target::Declaration(item.symbol)); }
+            }
+            for import in self.reader.imports(file) {
+                let old = import.kind == ImportKind::Whole;
+                match self.sheet(file, &import.from, old) {
+                    ImportTarget::File(other) => pending.push((other, private && old)),
+                    ImportTarget::Missing => rest = Some(Resolution::Unresolved(Reason::MayBeHidden)),
+                    _ => {}
+                }
+            }
+        }
+        self.several(targets.into_iter(), rest).or(rest).unwrap_or(Resolution::Unresolved(Reason::UnknownName))
+    }
+
     // A file-level assignment can be a write to a slot declared by a partial. This includes a
     // guarded default: it never replaces the original slot. A possible caller isn't proof.
     pub(crate) fn sass_slot(&self, id: UseId, found: Resolution) -> Resolution {
@@ -265,14 +322,21 @@ impl<'g> Resolver<'g> {
             (Place::Declaration(decl), _) | (Place::Bare, Lexical::Local(decl)) => &self.facts.decls[decl],
             _ => return found,
         };
+        // The default namespace is inferred from a URL. A click on that URL must never
+        // fall back to its own implicit declaration when loading it failed.
+        if decl.kind == DeclKind::Namespace && matches!(site.place, Place::Declaration(_))
+            && self.facts.uses_at(site.span.start).any(|id| matches!(self.facts.uses[id].place, Place::Address(_)))
+        {
+            return Resolution::Unresolved(Reason::MissingModule);
+        }
         if site.place == Place::Bare && self.sass_shadow(site.scope, decl.scope, self.facts.name(site.name)) {
             return Resolution::Unresolved(Reason::MayBeHidden);
         }
         if decl.kind != DeclKind::Variable || self.facts.scopes[decl.scope].kind != ScopeKind::Module { return found; }
         let text = spelling(self.facts.text(decl.name), self.facts.name(decl.name));
-        let from = self.before(&text, decl.scope, decl.span.start);
+        let from = self.before(&text, decl.scope, decl.span.start, Some(site.place));
         // A guarded write can create its own slot in one build and use the caller's in another.
-        if decl.flags.has(Flags::OPTIONAL) {
+        if matches!(site.place, Place::Declaration(_)) || decl.flags.has(Flags::OPTIONAL) {
             if let Said::Here(other @ Resolution::OneOf(_)) = from {
                 return self.one_of_these(&[found, other], Reason::MayBeHidden);
             }
@@ -285,10 +349,10 @@ impl<'g> Resolver<'g> {
         let site = &self.facts.uses[id];
         if site.usage == Usage::Qualifier { return Said::No; }
         let text = spelling(self.facts.text(site.name), ask.name);
-        self.before(&text, site.scope, site.span.start)
+        self.before(&text, site.scope, site.span.start, None)
     }
 
-    fn before(&self, text: &str, scope: ScopeId, at: u32) -> Said {
+    fn before(&self, text: &str, scope: ScopeId, at: u32, slot: Option<Place>) -> Said {
         let before = self.facts.imports.iter().filter(|(_, import)| {
             import.place < at && (import.scope == crate::engine::facts::Builder::module_scope()
                 || self.facts.scopes_from(scope).any(|(scope, _)| scope == import.scope))
@@ -303,7 +367,8 @@ impl<'g> Resolver<'g> {
             })
         });
         match self.equals(choices) {
-            Said::No => self.from_importers(text),
+            // In a partial even the first declaration can update the caller's existing variable.
+            Said::No => self.from_importers(text, slot.is_some()),
             other => other,
         }
     }

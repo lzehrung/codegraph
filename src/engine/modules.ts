@@ -27,6 +27,8 @@ export type EngineModule = {
   /** Whether the file spells `angular`, the global object of AngularJS. */
   hasAngular: boolean;
   hasGlobs?: boolean;
+  /** Files whose names this text passes on, for a reader outside the engine. */
+  passesOn?: readonly string[];
   isPython: boolean;
   /** What `scriptOf` said about the files that a component leads to. */
   note?: string;
@@ -233,6 +235,7 @@ export function decodeModules(
     const edges: Edge[] = [];
     const loaded = new Set<string>();
     let hasGlobs = false;
+    let passesOn: string[] | undefined;
     const specifiers: NonNullable<EngineModule["specifiers"]>[number][] | undefined =
       writtenSpecifiers && isEcma ? [] : undefined;
     let nested: Set<ImportBinding> | undefined;
@@ -252,6 +255,7 @@ export function decodeModules(
       if (takesText) {
         const { from, form } = writtenInclude(written);
         const resolved = decodeTarget(columns.imports, importAt + 4, from, pathOf, strings);
+        if (columns.imports[importAt + 6]! & 16 && typeof resolved === "string") (passesOn ??= []).push(resolved);
         const binding: ImportBinding = { kind: "star", from, resolved, isExpanded: true, ...form };
         imports.push(binding);
         module.imports.push(binding);
@@ -329,6 +333,7 @@ export function decodeModules(
       hasAngular,
       isPython,
       ...(hasGlobs ? { hasGlobs } : {}),
+      ...(passesOn ? { passesOn } : {}),
       ...(specifiers ? { specifiers } : {}),
       ...(nested ? { nested } : {}),
       ...(note ? { note: strings[note - 1]! } : {}),

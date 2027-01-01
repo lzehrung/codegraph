@@ -230,6 +230,7 @@ export interface GraphColumns {
  * export clauses, 2 if it spells the given word, 4 for renameable imports, 8 for an unchecked list, 16 for a literal one,
  * 32 for a program whose files share their names, 64 for module names relative to the path, 128 for textual
  * includes and 256 for a language that supplies the names of wildcard imports.
+ * The mark 16 identifies a text that passes names on to another reader.
  * `imports`: [kind, from, local, imported, target kind, target file or path string, marks, local range, imported
  * range]. The marks are 1 for types only, 2 for tests only and 4 for `require`. The kind 5 is a package around another import, on which the file does not depend by itself.
  * What other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.
