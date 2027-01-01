@@ -171,6 +171,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         is_torn: root.is_error(),
         read: HashSet::new(),
         methods: HashMap::new(),
+        is_loose: false,
         hands_on: false,
         hands_to: Vec::new(),
         passes_all: false,
@@ -354,6 +355,8 @@ struct Ruby<'b, 's, 't> {
     read: HashSet<(TypePath, &'s str)>,
     /// The last definition of each method so far, by the path of the name.
     methods: HashMap<TypePath, DeclId>,
+    /// Whether the place stands in a module without a name.
+    is_loose: bool,
     /// Whether the method around the place hands its block on to what nobody follows.
     hands_on: bool,
     /// The calls of its own object that get its block.

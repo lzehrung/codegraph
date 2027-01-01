@@ -44,6 +44,7 @@ pub(super) static RULES: Rules = Rules {
     key: |resolver, _, name, of| resolver.ruby_label(name, of),
     built_in_call: |resolver, at, callee, args| Some(resolver.ruby_call(at, callee, args)),
     depends: crate::engine::resolve::ruby::depends,
+    depends_silently: true,
     embeds: answers::EdgeLabel::Mixin,
     exported_as: Some(answers::ruby::exported_as),
     ..Rules::OPEN

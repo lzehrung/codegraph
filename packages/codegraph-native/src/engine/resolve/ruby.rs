@@ -52,6 +52,7 @@ pub(crate) struct Memory {
     pub(super) steps: Cell<usize>,
     orders: RefCell<HashedMap<ThingKey, Rc<Order>>>,
     below: RefCell<HashedMap<ThingKey, Rc<Below>>>,
+    heirs: RefCell<HashedMap<ThingKey, Rc<Heirs>>>,
     /// The modules that have more than this many below them.
     many: RefCell<HashedMap<ThingKey, usize>>,
 }
@@ -73,14 +74,21 @@ pub(super) struct Below {
     pub before: Vec<ThingKey>,
     /// Asked after it: what stands above a class that includes a module.
     pub after: Vec<ThingKey>,
-    /// The classes and modules below themselves.
-    heirs: Vec<(ThingKey, Symbol)>,
+    pub heirs: Rc<Heirs>,
+}
+
+/// The classes and modules below one.
+#[derive(Debug, Default)]
+pub(super) struct Heirs {
+    all: Vec<(ThingKey, Symbol)>,
     /// Whether there is more than anybody follows.
     pub is_cut: bool,
     /// Whether every object can have the module: `include Kit` outside of every class.
     is_for_all: bool,
 }
 
+/// How many classes below one are asked for a method each. With more of them the index says who has it.
+const MAX_ASKED: usize = 16;
 /// How many classes that include a module say what its `super` runs.
 const MAX_INCLUDERS: usize = 64;
 
@@ -399,11 +407,16 @@ impl<'g> Resolver<'g> {
         if is_known && (self.reader.is_trusting || self.ruby_is_variable(ask)) {
             return own;
         }
-        let below = self.ruby_below(of);
-        let after = below.after.iter().filter(|_| !is_known);
+        let few = self.ruby_below_within(of, MAX_ASKED);
+        let named = if few.is_none() { self.ruby_with_name(ask, key, is_known) } else { None };
+        let (modules, is_cut) = named.map(|modules| (modules, false)).unwrap_or_else(|| {
+            let below = few.unwrap_or_else(|| self.ruby_below(of));
+            let after = below.after.iter().filter(|_| !is_known);
+            (below.before.iter().chain(after).copied().collect(), below.heirs.is_cut)
+        });
         let mut others = Vec::new();
-        for module in below.before.iter().chain(after) {
-            if let Said::Here(found) | Said::Perhaps(found) = self.ruby_member(ask, self.ruby_plain(ask), *module) {
+        for module in modules {
+            if let Said::Here(found) | Said::Perhaps(found) = self.ruby_member(ask, self.ruby_plain(ask), module) {
                 if !others.contains(&found) {
                     others.push(found);
                 }
@@ -413,8 +426,8 @@ impl<'g> Resolver<'g> {
             _ if others.is_empty() => match own {
                 // Only who includes a module says what else its objects have.
                 Said::No if self.ruby_is_mixin(symbol) => Said::Unread(Reason::MayBeHidden),
-                Said::Here(found) if below.is_cut => Said::Perhaps(found),
-                Said::No if below.is_cut => Said::Unread(Reason::TooFar),
+                Said::Here(found) if is_cut => Said::Perhaps(found),
+                Said::No if is_cut => Said::Unread(Reason::TooFar),
                 own => own,
             },
             Said::Here(found) | Said::Perhaps(found) if !others.contains(&found) => {
@@ -423,6 +436,45 @@ impl<'g> Resolver<'g> {
             }
             _ => self.ruby_either(own, &others),
         }
+    }
+
+    /// The modules with a method of the name that come before a class for an object of one below it. The index tells who has
+    /// one at all, and to look through everything below a common class takes far longer. Nothing if that does not decide: for
+    /// a module without a name, or if the class itself has no such method and somebody else does.
+    fn ruby_with_name(&self, ask: &Ask, key: ThingKey, is_known: bool) -> Option<Vec<ThingKey>> {
+        let above = self.ruby_order(key);
+        let plain = self.ruby_plain(ask).filter(|plain| *plain != ask.name);
+        let mut found = Vec::new();
+        let mut asked = HashedSet::default();
+        for (holder, symbol) in std::iter::once(ask.name).chain(plain).flat_map(|name| self.reader.givers(name)) {
+            if above.modules.contains(&holder) {
+                continue;
+            }
+            let item = self.item_of(symbol).filter(|item| is_known && !item.flags.has(Flags::LOOSE))?;
+            let copy = Some(holder.of_name()).filter(|copy| *copy != holder && marks::function(item.flags));
+            for module in std::iter::once(holder).chain(copy) {
+                if asked.insert(module) && self.ruby_comes_before(module, item, key)? {
+                    found.push(module);
+                }
+            }
+        }
+        Some(found)
+    }
+
+    /// Whether the module around a member comes before another one for some object. Nothing if too much stands below it.
+    fn ruby_comes_before(&self, module: ThingKey, member: Item<'g>, key: ThingKey) -> Option<bool> {
+        let is_before = |heir: ThingKey| {
+            let order = self.ruby_order(heir);
+            let mut both = order.modules.iter().filter(|each| [module, key].contains(each));
+            both.next() == Some(&module) && both.next().is_some()
+        };
+        if is_before(module) {
+            return Some(true);
+        }
+        let of = self.type_at(member.symbol.file, of_values(member.container));
+        let Some(of) = of.filter(|of| self.ruby_is_mixin(of.thing().and_then(|(_, symbol)| symbol))) else { return Some(false) };
+        let heirs = self.ruby_heirs(&of, MAX_BELOW).filter(|heirs| !heirs.is_cut)?;
+        Some(heirs.all.iter().any(|(heir, _)| is_before(*heir)))
     }
 
     /// One of those that a class and the ones below it have. Who cannot read all of the class cannot rule out others.
@@ -505,11 +557,11 @@ impl<'g> Resolver<'g> {
         let Some(of) = of.filter(|of| key != key.of_name() && self.ruby_is_mixin(of.thing().and_then(|(_, symbol)| symbol))) else {
             return self.ruby_or_outside(self.ruby_find_after(&ask, plain, key, Some(key)));
         };
-        let Some(below) = self.ruby_below_within(&of, MAX_INCLUDERS).filter(|below| !below.is_cut) else {
+        let Some(below) = self.ruby_below_within(&of, MAX_INCLUDERS).filter(|below| !below.heirs.is_cut) else {
             return Said::Unread(Reason::TooFar);
         };
         let (mut found, mut is_open) = (Vec::new(), false);
-        for (heir, _) in below.heirs.iter().filter(|(_, symbol)| !self.ruby_is_mixin(Some(*symbol))) {
+        for (heir, _) in below.heirs.all.iter().filter(|(_, symbol)| !self.ruby_is_mixin(Some(*symbol))) {
             let said = self.ruby_find_after(&ask, plain, *heir, Some(key));
             is_open |= !matches!(said, Said::Here(_));
             if let Said::Here(next) | Said::Perhaps(next) = said {
@@ -785,15 +837,45 @@ impl<'g> Resolver<'g> {
     /// The same if there are no more than `most` of them. A base class can have a thousand, and to order what each of them has
     /// takes longer than all other questions of a file.
     pub(super) fn ruby_below_within(&self, of: &Ty<'g>, most: usize) -> Option<Rc<Below>> {
-        let Some((key, Some(symbol))) = of.clone().value().thing() else { return Some(Rc::default()) };
+        let heirs = self.ruby_heirs(of, most)?;
+        let Some((key, _)) = of.clone().value().thing() else { return Some(Rc::default()) };
         let key = if matches!(of, Ty::TypeName(_)) { key.of_name() } else { key };
         if let Some(known) = self.memory.ruby.below.borrow().get(&key) {
-            return (known.heirs.len() <= most).then(|| known.clone());
+            return Some(known.clone());
+        }
+        let mut below = Below { heirs, ..Below::default() };
+        let mut seen: HashedSet<_> = self.ruby_order(key).modules.iter().copied().collect();
+        // A class stands behind the one that it extends, which has brought the rest already.
+        let mut done = HashedSet::default();
+        for (heir, _) in &below.heirs.all {
+            let mut is_before = true;
+            for module in &self.ruby_order(*heir).modules {
+                if done.contains(module) {
+                    break;
+                }
+                is_before &= *module != key;
+                if seen.insert(*module) {
+                    if is_before { &mut below.before } else { &mut below.after }.push(*module);
+                }
+            }
+            done.insert(*heir);
+        }
+        let below = Rc::new(below);
+        self.memory.ruby.below.borrow_mut().insert(key, below.clone());
+        Some(below)
+    }
+
+    /// The classes and modules below one, if there are no more than `most`.
+    fn ruby_heirs(&self, of: &Ty<'g>, most: usize) -> Option<Rc<Heirs>> {
+        let Some((key, Some(symbol))) = of.clone().value().thing() else { return Some(Rc::default()) };
+        let key = if matches!(of, Ty::TypeName(_)) { key.of_name() } else { key };
+        if let Some(known) = self.memory.ruby.heirs.borrow().get(&key) {
+            return (known.all.len() <= most).then(|| known.clone());
         }
         if self.memory.ruby.many.borrow().get(&key).is_some_and(|more_than| most <= *more_than) {
             return None;
         }
-        let mut below = Below::default();
+        let mut heirs = Heirs::default();
         // With each class, how far below it stands.
         let mut found = vec![(key, symbol, 0)];
         let mut known = HashedSet::from_iter([key]);
@@ -805,7 +887,7 @@ impl<'g> Resolver<'g> {
             for base in self.bases(rows) {
                 let Term::Dispatch(above, heir) = base.written.term() else { continue };
                 if base.written.at(heir).term() == Term::Unknown {
-                    below.is_for_all = true;
+                    heirs.is_for_all = true;
                     continue;
                 }
                 // Another module can have the same last name.
@@ -823,7 +905,7 @@ impl<'g> Resolver<'g> {
                 };
                 // So far below, the order of a class ends before it comes to this one.
                 if found.len() == MAX_BELOW || depth == MAX_ABOVE {
-                    below.is_cut = true;
+                    heirs.is_cut = true;
                 } else if known.insert(heir) {
                     if found.len() > most {
                         self.memory.ruby.many.borrow_mut().insert(key, most);
@@ -833,26 +915,10 @@ impl<'g> Resolver<'g> {
                 }
             }
         }
-        let mut seen: HashedSet<_> = self.ruby_order(key).modules.iter().copied().collect();
-        // A class stands behind the one that it extends, which has brought the rest already.
-        let mut done = HashedSet::default();
-        for (heir, ..) in &found[1..] {
-            let mut is_before = true;
-            for module in &self.ruby_order(*heir).modules {
-                if done.contains(module) {
-                    break;
-                }
-                is_before &= *module != key;
-                if seen.insert(*module) {
-                    if is_before { &mut below.before } else { &mut below.after }.push(*module);
-                }
-            }
-            done.insert(*heir);
-        }
-        below.heirs = found[1..].iter().map(|(heir, symbol, _)| (*heir, *symbol)).collect();
-        let below = Rc::new(below);
-        self.memory.ruby.below.borrow_mut().insert(key, below.clone());
-        Some(below)
+        heirs.all = found[1..].iter().map(|(heir, symbol, _)| (*heir, *symbol)).collect();
+        let heirs = Rc::new(heirs);
+        self.memory.ruby.heirs.borrow_mut().insert(key, heirs.clone());
+        Some(heirs)
     }
 
     /// What a module declares itself, in whichever files.
@@ -1034,6 +1100,8 @@ impl<'g> Resolver<'g> {
                 let is_shared = self.ruby_order(base).modules.iter().any(|module| other.modules.contains(module));
                 return if is_shared { Said::Perhaps(found) } else { said };
             }
+            // The next clause brings it, so whatever was looked at for this one counts again.
+            seen.truncate(asked);
         }
         Said::No
     }
@@ -1232,7 +1300,7 @@ impl<'g> Kin<'g> {
     pub(crate) fn is_for_others(&self) -> bool {
         let is_its_own = || self.resolver.ruby_order(self.own.of_name()).modules.contains(&self.own);
         let has_no_user = || self.below.before.is_empty() && self.below.after.is_empty() && !is_its_own();
-        self.is_mixin && self.own != self.own.of_name() && (self.below.is_for_all || has_no_user())
+        self.is_mixin && self.own != self.own.of_name() && (self.below.heirs.is_for_all || has_no_user())
     }
 
     /// Whether something from outside the project is among them.

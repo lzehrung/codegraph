@@ -133,6 +133,7 @@ pub(super) static RULES: Rules = Rules {
     },
     parted: None,
     depends: super::is_no_namespace,
+    depends_silently: false,
     overloads: None,
     files_behind: |_, _, _| Vec::new(),
     held: None,

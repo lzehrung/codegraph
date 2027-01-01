@@ -228,7 +228,10 @@ impl Ruby<'_, '_, '_> {
                 is_group: false,
                 ..self.around
             };
+            let is_loose = self.is_loose || decl.is_none() && self.b.text(node).trim_start_matches("::").starts_with("Module");
+            let outer = std::mem::replace(&mut self.is_loose, is_loose);
             self.block(block, around, None);
+            self.is_loose = outer;
         }
         self.b.term(Term::Inline(path))
     }

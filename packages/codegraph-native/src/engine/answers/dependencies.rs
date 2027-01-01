@@ -22,13 +22,15 @@ pub(crate) struct Dependency {
     pub is_brought: bool,
 }
 
-/// The dependencies of each of these files that has no imports to say so.
+/// The dependencies of each of these files that has no imports to say so. Without `has_edges` only those that its module shows.
 pub(crate) fn dependencies(
     generation: &Generation,
     files: &[FileId],
+    has_edges: bool,
     threads: usize,
 ) -> HashedMap<FileId, Vec<Dependency>> {
-    let is_silent = |rules: &Rules| rules.sharing == Sharing::Program && !rules.takes_text;
+    let is_wanted = |rules: &Rules| has_edges || !rules.depends_silently;
+    let is_silent = |rules: &Rules| rules.sharing == Sharing::Program && !rules.takes_text && is_wanted(rules);
     let shares = |file: &FileId| generation.head(*file).is_some_and(|facts| is_silent(facts.rules()));
     let files: Vec<_> = files.iter().copied().filter(shares).collect();
     let each = in_turn(generation, &files, threads, |generation, file| of_file(generation, file).unwrap_or_default());
@@ -46,7 +48,7 @@ fn of_file(generation: &Generation, file: FileId) -> Option<Vec<Dependency>> {
         };
         let from = path_of(facts, name);
         if !found.iter().any(|known| known.from == from) {
-            found.push(Dependency { from, target, is_brought: true });
+            found.push(Dependency { from, target, is_brought: !facts.rules().depends_silently });
         }
     }
     let spaces = facts.scopes.iter().filter(|(_, scope)| scope.kind == ScopeKind::Namespace);

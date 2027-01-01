@@ -5013,6 +5013,7 @@ async function buildProjectIndexIncrementalInProbeCache(
             opts,
             history: plan?.engineHistory,
             workspaceConfig,
+            hasGraph: true,
           })
         : undefined;
       const inputs = await collectIndexInputs(projectRoot, {

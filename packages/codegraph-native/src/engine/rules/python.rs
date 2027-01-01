@@ -103,6 +103,7 @@ pub(super) static RULES: Rules = Rules {
     new_name_obstacle: answers::python::new_name_obstacle,
     parted: Some(answers::python::alike),
     depends: super::is_no_namespace,
+    depends_silently: false,
     overloads: None,
     files_behind: |_, _, _| Vec::new(),
     held: Some(answers::python::held),

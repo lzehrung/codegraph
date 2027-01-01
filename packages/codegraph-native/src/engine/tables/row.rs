@@ -452,7 +452,9 @@ impl Rows<'_> {
     /// values of another.
     fn attributes(&mut self) {
         let facts = self.facts;
-        let is_given = |decl: &&Decl| decl.flags.has(Flags::MEMBER) && decl.typing != Typing::Unknown;
+        // Where files share their names, others ask who has a method at all.
+        let is_shared = facts.rules().sharing == Sharing::Program;
+        let is_given = |decl: &&Decl| decl.flags.has(Flags::MEMBER) && (is_shared || decl.typing != Typing::Unknown);
         for decl in facts.decls.as_slice().iter().filter(is_given) {
             let row = Row::Gives { class: self.type_key(decl.container), stable: decl.stable };
             self.push(Key::Given(facts.name(decl.name)), row);

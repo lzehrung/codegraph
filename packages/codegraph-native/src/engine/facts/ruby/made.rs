@@ -308,6 +308,10 @@ impl Ruby<'_, '_, '_> {
             self.b.facts.decls[decl].flags |= marks::FUNCTION;
         }
         let path = path_of(container, method) | container & 1;
+        // Whoever includes `Module.new { def size = 1 }` has it, and no name leads there.
+        if self.is_loose {
+            self.b.facts.decls[decl].flags |= Flags::LOOSE;
+        }
         if let Some(before) = self.methods.insert(path, decl).filter(|_| is_plain) {
             self.b.facts.decls[before].flags |= marks::REPLACED;
         }

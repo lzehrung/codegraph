@@ -182,7 +182,7 @@ impl<'g> Resolver<'g> {
         let mut is_open = set.is_some_and(|set| !self.bases(set).is_empty());
         if let Some(of) = below {
             let below = self.ruby_below_within(of, MAX_WRITERS);
-            let below = below.filter(|below| !below.is_cut && below.before.len() + below.after.len() <= MAX_WRITERS);
+            let below = below.filter(|below| !below.heirs.is_cut && below.before.len() + below.after.len() <= MAX_WRITERS);
             is_open |= below.is_none();
             modules.extend(below.iter().flat_map(|below| below.before.iter().chain(&below.after)).filter(|_| !is_open));
         }

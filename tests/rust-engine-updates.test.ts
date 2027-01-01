@@ -112,9 +112,9 @@ function breaking(generation: EngineGeneration, step: Step): EngineGeneration {
               broken("files");
               return next.files();
             },
-            modules: (wanted, word) => {
+            modules: (wanted, word, hasEdges) => {
               broken("modules");
-              return next.modules(wanted, word, generation);
+              return next.modules(wanted, word, hasEdges, generation);
             },
           });
         },

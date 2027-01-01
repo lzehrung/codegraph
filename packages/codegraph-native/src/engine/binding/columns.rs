@@ -184,8 +184,14 @@ fn optional_range(facts: &FileFacts, span: Option<Span>) -> [u32; 6] {
     span.map_or([0; 6], |span| range(facts, span))
 }
 
-pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, threads: usize) -> ModuleColumns {
-    let dependencies = dependencies(generation, files, threads);
+pub(super) fn modules(
+    generation: &Generation,
+    files: &[FileId],
+    word: Name,
+    has_edges: bool,
+    threads: usize,
+) -> ModuleColumns {
+    let dependencies = dependencies(generation, files, has_edges, threads);
     let mut strings = Strings::new(generation);
     let mut rows: [Vec<u32>; 3] = Default::default();
     let mut public_names = Vec::new();
