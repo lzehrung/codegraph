@@ -21,7 +21,7 @@ import * as filePrep from "../src/languages/file-prep.js";
 import * as nativeCaptures from "../src/indexer/imports/native-captures.js";
 import { __resetNativeTreeSitterBindingForTests } from "../src/native/tree-sitter-native.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
-import { cacheFolder } from "./helpers/engine.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { failNativeExtractionFor, failNativeTreeReconstructionFor } from "./helpers/native-tree.js";
 
@@ -334,6 +334,7 @@ describe("analysis summary", () => {
       },
     ],
   ])("reports degradation when %s and checks it again on rebuild", async (_title, scenario) => {
+    useTypeScriptEngine("parser fault injection");
     const root = await createProject("cg-analysis-parser-degraded-sites-", {
       [scenario.degradedFile]: scenario.source,
       "src/small.ts": "export const small = 1;\n",

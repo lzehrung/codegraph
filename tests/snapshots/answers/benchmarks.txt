@@ -10,8 +10,8 @@ file installer-preservation/tests/installer.test.ts language=ts identifiers=47 d
 file mixed-docs-source/docs/request-flow.md language=markdown identifiers=0 declarations=0 syntax=available
 file mixed-docs-source/src/client.ts language=ts identifiers=5 declarations=2 syntax=available
 file mixed-docs-source/src/transport.ts language=ts identifiers=3 declarations=2 syntax=available
-file sql-application-review/migrations/001_add_account_status.sql language=sql identifiers=2 declarations=0 syntax=available
-file sql-application-review/schema.sql language=sql identifiers=3 declarations=1 syntax=available
+file sql-application-review/migrations/001_add_account_status.sql language=sql identifiers=2 declarations=1 syntax=available
+file sql-application-review/schema.sql language=sql identifiers=3 declarations=3 syntax=available
 file sql-application-review/src/list-active-accounts.ts language=ts identifiers=5 declarations=5 syntax=available
 file typescript-service/src/handlers/health.ts language=ts identifiers=1 declarations=1 syntax=available
 file typescript-service/src/routes.ts language=ts identifiers=9 declarations=4 syntax=available
@@ -151,11 +151,11 @@ goto mixed-docs-source/src/client.ts:4:24 "resource" -> ok mixed-docs-source/src
 goto mixed-docs-source/src/transport.ts:1:17 "formatRequest" -> ok mixed-docs-source/src/transport.ts:1:17-1:30 function "formatRequest" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto mixed-docs-source/src/transport.ts:1:31 "resource" -> ok mixed-docs-source/src/transport.ts:1:31-1:39 variable "resource" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto mixed-docs-source/src/transport.ts:2:17 "resource" -> ok mixed-docs-source/src/transport.ts:1:31-1:39 variable "resource" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto sql-application-review/migrations/001_add_account_status.sql:1:13 "accounts" -> ok sql-application-review/schema.sql:1:1-4:2 table "accounts" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto sql-application-review/migrations/001_add_account_status.sql:2:12 "status" -> not_found "No matching SQL object definition"
-goto sql-application-review/schema.sql:1:14 "accounts" -> ok sql-application-review/schema.sql:1:1-4:2 table "accounts" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto sql-application-review/schema.sql:2:3 "id" -> not_found "No matching SQL object definition"
-goto sql-application-review/schema.sql:3:3 "email" -> not_found "No matching SQL object definition"
+goto sql-application-review/migrations/001_add_account_status.sql:1:13 "accounts" -> ok sql-application-review/schema.sql:1:14-1:22 table "accounts" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto sql-application-review/migrations/001_add_account_status.sql:2:12 "status" -> ok sql-application-review/migrations/001_add_account_status.sql:2:12-2:18 variable "status" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto sql-application-review/schema.sql:1:14 "accounts" -> ok sql-application-review/schema.sql:1:14-1:22 table "accounts" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto sql-application-review/schema.sql:2:3 "id" -> ok sql-application-review/schema.sql:2:3-2:5 variable "id" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto sql-application-review/schema.sql:3:3 "email" -> ok sql-application-review/schema.sql:3:3-3:8 variable "email" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto sql-application-review/src/list-active-accounts.ts:1:18 "AccountRow" -> ok sql-application-review/src/list-active-accounts.ts:1:18-1:28 type "AccountRow" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto sql-application-review/src/list-active-accounts.ts:2:3 "id" -> ok sql-application-review/src/list-active-accounts.ts:2:3-2:5 variable "id" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto sql-application-review/src/list-active-accounts.ts:3:3 "email" -> ok sql-application-review/src/list-active-accounts.ts:3:3-3:8 variable "email" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -179,7 +179,7 @@ goto typescript-service/src/server.ts:7:30 "request" -> ok typescript-service/sr
 goto typescript-service/src/server.ts:7:39 "Request" -> ok typescript-service/src/server.ts:3:18-3:25 type "Request" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto typescript-service/src/server.ts:8:10 "dispatchRequest" -> ok typescript-service/src/routes.ts:7:17-7:32 function "dispatchRequest" via={"exportedName":"dispatchRequest","importedFrom":"typescript-service/src/routes.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto typescript-service/src/server.ts:8:26 "request" -> ok typescript-service/src/server.ts:7:30-7:37 variable "request" prov={"backend":"native","confidence":"high","resolution":"exact"}
-project tests/samples/benchmarks files=14 goto=163 declarations=54 referenceTargets=65
+project tests/samples/benchmarks files=14 goto=163 declarations=57 referenceTargets=68
 ref installer-preservation/src/benchmarks/realpathExisting.ts:11:17-11:45 function "realpathExistingMcpBenchmark" -> installer-preservation/src/benchmarks/realpathExisting.ts:11:17-11:45 order=0
 ref installer-preservation/src/benchmarks/realpathExisting.ts:11:46-11:51 variable "entry" -> installer-preservation/src/benchmarks/realpathExisting.ts:11:46-11:51 order=0
 ref installer-preservation/src/benchmarks/realpathExisting.ts:11:46-11:51 variable "entry" -> installer-preservation/src/benchmarks/realpathExisting.ts:12:23-12:28 order=1
@@ -292,8 +292,11 @@ ref mixed-docs-source/src/transport.ts:1:17-1:30 function "formatRequest" -> mix
 ref mixed-docs-source/src/transport.ts:1:17-1:30 function "formatRequest" -> mixed-docs-source/src/transport.ts:1:17-1:30 order=2
 ref mixed-docs-source/src/transport.ts:1:31-1:39 variable "resource" -> mixed-docs-source/src/transport.ts:1:31-1:39 order=0
 ref mixed-docs-source/src/transport.ts:1:31-1:39 variable "resource" -> mixed-docs-source/src/transport.ts:2:17-2:25 order=1
-ref sql-application-review/schema.sql:1:1-4:2 table "accounts" -> sql-application-review/migrations/001_add_account_status.sql:1:13-1:21 order=0
-ref sql-application-review/schema.sql:1:1-4:2 table "accounts" -> sql-application-review/schema.sql:1:14-1:22 order=1
+ref sql-application-review/migrations/001_add_account_status.sql:2:12-2:18 variable "status" -> sql-application-review/migrations/001_add_account_status.sql:2:12-2:18 order=0
+ref sql-application-review/schema.sql:1:14-1:22 table "accounts" -> sql-application-review/migrations/001_add_account_status.sql:1:13-1:21 order=0 prov={"backend":"native","confidence":"high","resolution":"exact"}
+ref sql-application-review/schema.sql:1:14-1:22 table "accounts" -> sql-application-review/schema.sql:1:14-1:22 order=1
+ref sql-application-review/schema.sql:2:3-2:5 variable "id" -> sql-application-review/schema.sql:2:3-2:5 order=0
+ref sql-application-review/schema.sql:3:3-3:8 variable "email" -> sql-application-review/schema.sql:3:3-3:8 order=0
 ref sql-application-review/src/list-active-accounts.ts:1:18-1:28 type "AccountRow" -> sql-application-review/src/list-active-accounts.ts:1:18-1:28 order=0
 ref sql-application-review/src/list-active-accounts.ts:2:3-2:5 variable "id" -> sql-application-review/src/list-active-accounts.ts:2:3-2:5 order=0
 ref sql-application-review/src/list-active-accounts.ts:3:3-3:8 variable "email" -> sql-application-review/src/list-active-accounts.ts:3:3-3:8 order=0
@@ -367,7 +370,10 @@ refs mixed-docs-source/src/client.ts:3:17-3:28 function "sendRequest" -> ok mixe
 refs mixed-docs-source/src/client.ts:3:29-3:37 variable "resource" -> ok mixed-docs-source/src/client.ts:3:29-3:37 variable "resource" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs mixed-docs-source/src/transport.ts:1:17-1:30 function "formatRequest" -> ok mixed-docs-source/src/transport.ts:1:17-1:30 function "formatRequest" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs mixed-docs-source/src/transport.ts:1:31-1:39 variable "resource" -> ok mixed-docs-source/src/transport.ts:1:31-1:39 variable "resource" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs sql-application-review/schema.sql:1:1-4:2 table "accounts" -> ok sql-application-review/schema.sql:1:1-4:2 table "accounts" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs sql-application-review/migrations/001_add_account_status.sql:2:12-2:18 variable "status" -> ok sql-application-review/migrations/001_add_account_status.sql:2:12-2:18 variable "status" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs sql-application-review/schema.sql:1:14-1:22 table "accounts" -> ok sql-application-review/schema.sql:1:14-1:22 table "accounts" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs sql-application-review/schema.sql:2:3-2:5 variable "id" -> ok sql-application-review/schema.sql:2:3-2:5 variable "id" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs sql-application-review/schema.sql:3:3-3:8 variable "email" -> ok sql-application-review/schema.sql:3:3-3:8 variable "email" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs sql-application-review/src/list-active-accounts.ts:1:18-1:28 type "AccountRow" -> ok sql-application-review/src/list-active-accounts.ts:1:18-1:28 type "AccountRow" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs sql-application-review/src/list-active-accounts.ts:2:3-2:5 variable "id" -> ok sql-application-review/src/list-active-accounts.ts:2:3-2:5 variable "id" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs sql-application-review/src/list-active-accounts.ts:3:3-3:8 variable "email" -> ok sql-application-review/src/list-active-accounts.ts:3:3-3:8 variable "email" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

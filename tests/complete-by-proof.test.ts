@@ -253,7 +253,7 @@ function omitVerifiedReferenceAt(
 
 describe("reference coverage accounts for same-name tokens", () => {
   it.each(fixtures)("preserves listed sites and reports the appropriate coverage for $name", async (fixture) => {
-    if (fixture.omitWithCollector) useTypeScriptEngine("reference collector", /\b(?:Java|Terraform)\b/);
+    if (fixture.omitWithCollector) useTypeScriptEngine("reference collector", /\b(?:Java|SQL|Terraform)\b/);
     const root = await roots.create("cg-proof-");
     const { [fixture.omitted.file]: use, ...available } = fixture.files;
     await writeFiles(root, available);

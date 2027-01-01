@@ -14,6 +14,7 @@ import {
   __setNativeTreeSitterBindingForTests,
 } from "../src/native/tree-sitter-native.js";
 import { loadBinding } from "../src/native/runtime.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { createStubNativeSyntaxTree } from "./helpers/native.js";
 import * as filePrep from "../src/languages/file-prep.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
@@ -156,7 +157,9 @@ describe("parse-error reference coverage", () => {
       expect(result.status).toBe("ok");
       if (result.status !== "ok") return;
       expect(parseErrorRanges.length).toBeGreaterThan(0);
-      const isNamed = ["TypeScript", "Python"].includes(language.name);
+      const isNamed = ["TypeScript", "Python", ...byEngine("the place of a doubt", [], ["SQL"])].includes(
+        language.name,
+      );
       const place = { file: consumerFile, range: expect.anything() };
       expect(result.referenceCoverage).toEqual({
         scope: "indexed_candidates",
@@ -250,6 +253,7 @@ describe("parse-error reference coverage", () => {
   });
 
   it("marks SQL coverage parser-degraded when native parse-error projection is unavailable, including warm cache", async () => {
+    useTypeScriptEngine("parser fault injection");
     const loaded = loadBinding();
     if (!loaded.loaded) throw new Error("Native addon required for SQL projection fallback test");
     const originalExtractLanguage = loaded.binding.extractLanguage;
@@ -341,6 +345,7 @@ describe("parse-error reference coverage", () => {
     }
   });
   it("marks a failed SQL candidate parser-degraded on cold and incremental builds", async () => {
+    useTypeScriptEngine("parser fault injection");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-parse-error-failed-sql-"));
     const definitionFile = path.join(root, "schema.sql").replace(/\\/g, "/");
     const candidateFile = path.join(root, "query.sql").replace(/\\/g, "/");

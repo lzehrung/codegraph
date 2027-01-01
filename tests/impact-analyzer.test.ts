@@ -22,7 +22,7 @@ import type { Edge } from "../src/types.js";
 import type { FileChange, ImpactItem } from "../src/impact/types.js";
 import { goToSqlDefinition } from "../src/languages/sql/navigation.js";
 import { createTestIndex } from "./test-utils.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { makeTestProjectIndex } from "./helpers/narrow.js";
 import { withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
 import { locateChangedSymbols } from "./helpers/changed-symbols.js";
@@ -3402,7 +3402,7 @@ describe("SQL object-level impact mapping", () => {
         }),
       );
       expect(users?.range.start.line).toBe(1);
-      expect(users?.range.end.line).toBeGreaterThanOrEqual(3);
+      expect(users?.range.end.line).toBe(byEngine("the range of a SQL definition", 4, 1));
       expect(users?.changedLines).toEqual(expect.arrayContaining([3]));
 
       const reportItem = result.impacted.find((item) => item.file === "db/report.sql");

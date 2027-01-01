@@ -1544,6 +1544,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("persists SQL corpus signatures so disk graph cache reuses SQL edges", async () => {
+    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-sql-edge-cache-manifest-");
     const schemaPath = path.join(root, "schema.sql");
     const reportPath = path.join(root, "report.sql");
@@ -1574,6 +1575,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("rebuilds cross-file SQL edges when a custom-mapped SQL definition changes", async () => {
+    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-mapped-sql-corpus-cache-");
     const schemaPath = path.join(root, "schema.ddl");
     const reportPath = path.join(root, "report.sql");
@@ -1620,6 +1622,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("reuses cached SQL edges without rereading the SQL corpus", async () => {
+    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-sql-edge-cache-no-read-");
     const schemaPath = path.join(root, "schema.sql");
     const reportPath = path.join(root, "report.sql");
