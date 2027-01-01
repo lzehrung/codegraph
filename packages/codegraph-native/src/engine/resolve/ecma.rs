@@ -179,7 +179,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// The type of `require("./other")` and of `import("./other")`, or the module that `declare module "./other"` names.
-    pub(super) fn loaded(&self, at: Written<'g>, import: ImportId) -> Ty<'g> {
+    pub(crate) fn loaded(&self, at: Written<'g>, import: ImportId) -> Ty<'g> {
         let (from, kind, by_require) = at.import(import);
         let loading = Loading::of(kind, by_require);
         let lead = self.ecma_lead(at.file(), from, loading);

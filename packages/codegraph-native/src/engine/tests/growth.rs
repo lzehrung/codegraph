@@ -35,7 +35,29 @@ fn file(path: &str, text: impl Into<String>) -> (String, String) {
     (path.into(), text.into())
 }
 
-const SHAPES: [Shape; 46] = [
+const SHAPES: [Shape; 48] = [
+    Shape {
+        name: "Terraform: modules in a row",
+        edited: "m1/main.tf",
+        files: |n| {
+            let text = |at: usize| {
+                let call = format!("module \"next\" {{\n  source = \"../m{}\"\n  size = var.size\n}}\n", at + 1);
+                let own = format!("locals {{\n  l{at} = module.next.size\n}}\n");
+                format!("variable \"size\" {{}}\noutput \"size\" {{\n  value = local.l{at}\n}}\n{call}{own}")
+            };
+            each(n, |at| (format!("m{at}/main.tf"), text(at))).collect()
+        },
+        faster: &[],
+    },
+    Shape {
+        name: "Terraform: one folder with many files",
+        edited: "f1.tf",
+        files: |n| {
+            let text = |at| format!("variable \"v{at}\" {{}}\nlocals {{\n  l{at} = [var.v{}, var.v0, var.gone]\n}}\n", (at + 1) % n);
+            each(n, |at| (format!("f{at}.tf"), text(at))).collect()
+        },
+        faster: &[],
+    },
     Shape {
         name: "Ruby: classes below each other",
         edited: "a1.rb",

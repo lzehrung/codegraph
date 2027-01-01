@@ -42,6 +42,7 @@ pub(super) fn language_of(path: &str) -> Option<Language> {
         "cc" | "cpp" | "hpp" => Some(Language::Cpp),
         "h" => Some(Language::CHeader),
         "rb" | "rake" | "gemspec" => Some(Language::Ruby),
+        "tf" => Some(Language::Terraform),
         _ => None,
     }
 }
