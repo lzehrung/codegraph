@@ -171,8 +171,13 @@ impl Tokens {
 
     /// Takes every word for a name, because nothing is known about the syntax.
     pub(super) fn of_text(source: &str) -> Self {
-        let errors = std::iter::once(0..source.len()).collect();
-        let names = words(source).map(|word| (word, Roles::ANY)).collect();
+        Self::of_part(source, 0..source.len())
+    }
+
+    pub(super) fn of_part(source: &str, part: Range<usize>) -> Self {
+        let name = |word: Range<usize>| (part.start + word.start..part.start + word.end, Roles::ANY);
+        let names = words(&source[part.clone()]).map(name).collect();
+        let errors = vec![part];
         Self { names, quotes: Vec::new(), errors, docs: Docs::default() }
     }
 }
@@ -421,9 +426,15 @@ impl Builder<'_> {
     /// Reads one tree. The rules take the names they know, and every other name that the walk found becomes a use
     /// without a role, and so does every role that a name still needs.
     pub(crate) fn read_tree(&mut self, tokens: Tokens, rules: impl FnOnce(&mut Self)) {
-        let Tokens { names, quotes, errors, docs } = tokens;
+        let Tokens { mut names, quotes, mut errors, docs } = tokens;
         self.docs = docs;
         rules(self);
+        for inner in std::mem::take(&mut self.inner) {
+            names.extend(inner.names);
+            errors.extend(inner.errors);
+            names.sort_by_key(|(range, _)| range.start);
+            errors.sort_by_key(|range| range.start);
+        }
         #[cfg(test)]
         testing::forget(self);
         debug_assert!(self.facts.uses.as_slice().is_sorted_by_key(|each| (each.span.start, each.span.end)));
