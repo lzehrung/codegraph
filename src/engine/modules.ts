@@ -105,12 +105,17 @@ const KINDS: readonly SymbolKind[] = [
   SymbolKind.Variable,
 ];
 
-/** What Terraform calls a declaration, by the high half of the kind word less one. */
+/** What Terraform and SQL call a declaration, by the high half of the kind word less one. */
 const BLOCK_KINDS: readonly SymbolKind[] = [
   SymbolKind.Resource,
   SymbolKind.DataSource,
   SymbolKind.Module,
   SymbolKind.Output,
+  SymbolKind.Table,
+  SymbolKind.View,
+  SymbolKind.Index,
+  SymbolKind.Constraint,
+  SymbolKind.Routine,
 ];
 
 /** The number of an interface, which only C# has a kind of its own for. */

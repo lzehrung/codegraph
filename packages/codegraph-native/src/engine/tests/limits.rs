@@ -53,6 +53,10 @@ fn one_limit_holds_for_every_way_to_nest() {
         (Language::Terraform, format!("locals {{\n  value = {}\n}}\n", nested("[", "]", 540))),
         (Language::Terraform, format!("locals {{\n  value = {}local.value{}\n}}\n", "local.value[".repeat(540), "]".repeat(540))),
         (Language::Terraform, format!("{}{}", "a {\n".repeat(540), "}\n".repeat(540))),
+        (Language::Sql, format!("select {};\n", nested("(", ")", 540))),
+        (Language::Sql, format!("select 1{};\n", " from (select 1".repeat(540) + &") t".repeat(540))),
+        (Language::Zig, format!("const t = {}Item;", "[]".repeat(540))),
+        (Language::Zig, format!("test {{ _ = x{}; }}", ".next".repeat(540))),
         (Language::CSharp, format!("class C {{ object V = {}1{}; }}\n", "(".repeat(540), ")".repeat(540))),
         (Language::CSharp, format!("class C {{ {}int{} V; }}\n", "List<".repeat(540), ">".repeat(540))),
     ];

@@ -17,7 +17,9 @@ pub(crate) mod jvm;
 mod python;
 mod ruby;
 mod rust;
+mod sql;
 mod terraform;
+mod zig;
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -52,6 +54,8 @@ impl Family {
             Self::Cpp => &cpp::RULES,
             Self::Ruby => &ruby::RULES,
             Self::Terraform => &terraform::RULES,
+            Self::Sql => &sql::RULES,
+            Self::Zig => &zig::RULES,
         }
     }
 }

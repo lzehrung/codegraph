@@ -42,6 +42,8 @@ pub(super) fn language_of(path: &str) -> Option<Language> {
         "cc" | "cpp" | "cppm" | "hpp" => Some(Language::Cpp),
         "h" => Some(Language::CHeader),
         "rb" | "rake" | "gemspec" => Some(Language::Ruby),
+        "sql" => Some(Language::Sql),
+        "zig" => Some(Language::Zig),
         "tf" => Some(Language::Terraform),
         "tfvars" | "hcl" => Some(Language::TerraformValues),
         "json" if path.ends_with(".tfvars.json") => Some(Language::TerraformValues),
