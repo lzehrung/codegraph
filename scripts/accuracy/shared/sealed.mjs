@@ -19,14 +19,14 @@ const pick = (value, keys) => Object.fromEntries(keys.map((key) => [key, value[k
 /**
  * @typedef {number[]} Place
  * @typedef {{ at: Place, name: string, role: string, targets: Place[], alternates: Place[], reason?: string, unknown?: boolean, declares?: boolean }} Site
- * @typedef {{ files: string[], sites: Site[], declarations: { at: Place, optional?: Place[], linked?: Place[] }[], relations: unknown[][], disagreements: unknown[][], errors: unknown, hasUnseen?: boolean }} Answers
+ * @typedef {{ files: string[], sites: Site[], declarations: { at: Place, optional?: Place[], linked?: Place[] }[], relations: unknown[][], disagreements: unknown[][], errors: unknown, hasUnseen?: boolean, calls?: [Place, Place, Place[]][] }} Answers
  */
 
 /**
  * @param checker {{
  *   language: string, folder: string, judge: string, tool: string, release: string, answers: string, extra: string[],
  *   projects: Function, projectInput: Function, inputSha: Function, judgeSha: () => string, runJudge: Function,
- *   scoreRelease: Function, planViews: Function, finishViews: Function, verify: Function, count?: Function, hasUnseen?: boolean, named?: boolean,
+ *   scoreRelease: Function, planViews: Function, finishViews: Function, verify: Function, count?: Function, hasUnseen?: boolean, named?: boolean, calls?: boolean,
  * }}
  * `extra` names what the judge says beside the answers. `verify` returns what contradicts a generated program.
  * `count` adds numbers of the language to a report. `hasUnseen`: the project uses names in places that the judge has no site for. `named`: a definition of the engine can
@@ -181,6 +181,7 @@ export function createChecker(checker) {
       hidden: false,
       large: false,
       named: checker.named,
+      calls: checker.calls,
     };
     let engine;
 

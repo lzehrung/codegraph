@@ -1,11 +1,13 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 import { isDeepStrictEqual } from "node:util";
 import { fileURLToPath } from "node:url";
 import {
   answerCacheKey,
+  DEFAULT_MAX_TARGETS,
   distIdentity,
   ledgerInputs,
   ledgerSnapshotRoots,
@@ -29,6 +31,9 @@ import {
 
 const source = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const DEFAULT_TIMEOUT_SECONDS = 30;
+const MINUTE = 60_000;
+const LOCK_TURN_MS = 5 * MINUTE;
+const script = fileURLToPath(import.meta.url);
 const CONFIRMATION_SAMPLE_SIZE = 40;
 const SIDES = ["base", "head"];
 const PHASES = ["batch", "secondBatch", "solo"];
@@ -40,6 +45,8 @@ const USAGE = `Usage:
   --cache-dir DIR   Reuse queries (default: OUT/cache, or REVIEW_CACHE_DIR/answer-ledger)
   --review-cache-dir DIR  Publish reports for verified review snapshots
   --jobs N          Maximum simultaneous child processes (default: 1)
+  --max-targets N   Changed targets to replay per project (default: ${DEFAULT_MAX_TARGETS}; 0 replays all)
+  --heavy-lock FILE Take a shared machine-lock turn for each replay phase
   --timeout SECONDS Time limit per API query (default: 30)
   --solo-all        Confirm every changed or differing target in a fresh process instead of a second batch
   --targets FILE    JSON array of {file, line, column} positions; paths relative to --root, coordinates 1-based
@@ -65,12 +72,14 @@ function optionsFor(argv) {
     "targets",
     "cache-dir",
     "review-cache-dir",
+    "heavy-lock",
   ];
   const { values } = parseArgs({
     args: argv,
     options: {
       ...Object.fromEntries(keys.map((key) => [key, { type: "string" }])),
       sample: { type: "string", default: "0" },
+      "max-targets": { type: "string" },
       jobs: { type: "string", default: "1" },
       timeout: { type: "string", default: String(DEFAULT_TIMEOUT_SECONDS) },
       "solo-all": { type: "boolean" },
@@ -78,16 +87,27 @@ function optionsFor(argv) {
     },
   });
   if (values.help) return undefined;
-  const [baseDist, headDist, out, baseAnswers, headAnswers, corpusDir, root, targets, cacheDir, reviewCacheDir] =
-    keys.map((key) => {
-      if (values[key] !== undefined && !values[key].trim()) throw new Error(`--${key} requires a path.`);
-      return values[key] === undefined ? undefined : path.resolve(values[key]);
-    });
+  const [
+    baseDist,
+    headDist,
+    out,
+    baseAnswers,
+    headAnswers,
+    corpusDir,
+    root,
+    targets,
+    cacheDir,
+    reviewCacheDir,
+    heavyLock,
+  ] = keys.map((key) => {
+    if (values[key] !== undefined && !values[key].trim()) throw new Error(`--${key} requires a path.`);
+    return values[key] === undefined ? undefined : path.resolve(values[key]);
+  });
   if (!baseDist || !headDist || !out) throw new Error("--base-dist, --head-dist and --out are required.");
   const sample = integer(values.sample, "sample", 0);
   const explicit = root || targets;
   if (explicit) {
-    if (!root || !targets || baseAnswers || headAnswers || corpusDir || sample) {
+    if (!root || !targets || baseAnswers || headAnswers || corpusDir || sample || values["max-targets"] !== undefined) {
       throw new Error("Use --root and --targets without snapshot options.");
     }
   } else if (!baseAnswers || !headAnswers) throw new Error("Use both --base-answers and --head-answers.");
@@ -101,6 +121,8 @@ function optionsFor(argv) {
     root,
     targets,
     sample,
+    maxTargets: integer(values["max-targets"] ?? String(DEFAULT_MAX_TARGETS), "max-targets", 0),
+    heavyLock,
     cacheDir: cacheDir ?? (reviewCacheDir ? path.join(reviewCacheDir, "answer-ledger") : path.join(out, "cache")),
     reviewCacheDir,
     soloAll: values["solo-all"],
@@ -109,20 +131,102 @@ function optionsFor(argv) {
   };
 }
 
-async function runJobs(jobs, limit, run) {
-  let next = 0;
+async function runJobs(jobs, limit, run, start = 0, endTime = Infinity) {
+  let next = start;
   let failure;
   async function lane() {
-    while (!failure && next < jobs.length) {
+    while (!failure && next < jobs.length && (next === start || performance.now() < endTime)) {
       try {
-        await run(jobs[next++]);
+        const index = next++;
+        await run(jobs[index], index);
       } catch (error) {
         failure ??= error;
       }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(limit, jobs.length) }, lane));
+  await Promise.all(Array.from({ length: Math.min(limit, jobs.length - start) }, lane));
   if (failure) throw failure;
+}
+
+async function probeTurn(planFile, resultFile, start) {
+  const started = performance.now();
+  const { jobs, limit, timeoutMs, operation } = JSON.parse(fs.readFileSync(planFile, "utf8"));
+  const output = fs.openSync(resultFile, "w");
+  let completed = 0;
+  let remaining = 0;
+  for (let i = start; i < jobs.length; i += 1) remaining += jobs[i].targets.length;
+  const ticker = setInterval(
+    () => console.log(`${operation}: ${completed}/${remaining} remaining targets probed this turn`),
+    MINUTE,
+  );
+  try {
+    await runJobs(
+      jobs,
+      limit,
+      async ({ settings, targets }, index) => {
+        const answers = [];
+        await probeBatch(settings, targets, timeoutMs, (_target, answer) => {
+          completed += 1;
+          answers.push(answer);
+        });
+        fs.writeFileSync(output, `${JSON.stringify({ index, answers })}\n`);
+      },
+      start,
+      started + LOCK_TURN_MS,
+    );
+  } finally {
+    clearInterval(ticker);
+    fs.closeSync(output);
+  }
+  console.log(
+    `${operation}: completed ${completed} targets in ${((performance.now() - started) / 1000).toFixed(2)}s under the lock`,
+  );
+}
+
+async function lockedJobs(jobs, options, operation, save) {
+  if (!jobs.length) return;
+  const [{ runHeavy }, { parseHeavyArgs }] = await Promise.all([
+    import("./maintainer/heavy-lock.mjs"),
+    import("./maintainer/merge-pr-lib.mjs"),
+  ]);
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "cg-ledger-turn-"));
+  try {
+    const plan = path.join(scratch, "plan.json");
+    const result = path.join(scratch, "result.jsonl");
+    const { jobs: limit, timeoutMs, heavyLock, signal } = options;
+    fs.writeFileSync(
+      plan,
+      JSON.stringify({
+        jobs: jobs.map(({ settings, targets }) => ({ settings, targets })),
+        limit,
+        timeoutMs,
+        operation,
+      }),
+    );
+    for (let next = 0; next < jobs.length; ) {
+      options.progress = `${operation}: ${next}/${jobs.length} batches collected`;
+      // Do not use the general shared-job grace period to pass an exclusive waiter again.
+      const code = await runHeavy(
+        {
+          ...parseHeavyArgs(["--lock", heavyLock, "--", "node", script, "--probe-turn", plan, result, String(next)]),
+          patience: 0,
+        },
+        { signal },
+      );
+      if (code) throw new Error(`${operation}: replay turn exited with code ${code}.`);
+      const results = createInterface({ input: fs.createReadStream(result), crlfDelay: Infinity });
+      const start = next;
+      for await (const line of results) {
+        const { index, answers } = JSON.parse(line);
+        const { batch, keys } = jobs[index];
+        save(batch, keys, answers);
+        next += 1;
+      }
+      if (next === start) throw new Error(`${operation}: replay turn ended without completing a batch.`);
+    }
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });
+  }
 }
 
 function ranked(entries, seed) {
@@ -179,23 +283,31 @@ async function probeSide(entries, side, phase, build, options, cache, stats, lab
   console.log(`${operation}: probing ${count} targets`);
   const started = performance.now();
   let completed = 0;
-  async function run({ settings, batch, targets, keys }) {
-    let next = 0;
-    let interrupted = false;
-    await probeBatch(settings, targets, options.timeoutMs, (_target, answer) => {
-      (batch[next++][side] ??= {})[phase] = answer;
-      interrupted ||= Object.values(answer).some(queryInterrupted);
+  function save(batch, keys, answers) {
+    // A timeout or crash restarts the worker mid-batch; do not cache that history as the planned batch.
+    const cacheable = keys && !answers.some((answer) => Object.values(answer).some(queryInterrupted));
+    for (const [i, entry] of batch.entries()) {
+      const answer = answers[i];
+      (entry[side] ??= {})[phase] = answer;
+      if (cacheable) cache.write(keys[i], answer);
       stats.queried += 1;
       completed += 1;
       if (completed % 250 === 0 || completed === count) console.log(`${operation}: ${completed}/${count} targets`);
-    });
-    // A timeout or crash restarts the worker mid-batch; do not cache that history as the planned batch.
-    if (keys && !interrupted) {
-      for (const [i, entry] of batch.entries()) cache.write(keys[i], entry[side][phase]);
     }
   }
-  await runJobs(warmups, options.jobs, run);
-  await runJobs(jobs, options.jobs, run);
+  async function run({ settings, batch, targets, keys }) {
+    const answers = [];
+    await probeBatch(settings, targets, options.timeoutMs, (_target, answer) => answers.push(answer));
+    save(batch, keys, answers);
+  }
+  options.progress = () => `${operation}: ${completed}/${count} targets`;
+  if (options.heavyLock) {
+    await lockedJobs(warmups, options, operation, save);
+    await lockedJobs(jobs, options, operation, save);
+  } else {
+    await runJobs(warmups, options.jobs, run);
+    await runJobs(jobs, options.jobs, run);
+  }
   console.log(`${operation} elapsed: ${((performance.now() - started) / 1000).toFixed(2)}s`);
 }
 
@@ -385,6 +497,11 @@ function markdown(ledger) {
     "| --- | ---: |",
   ];
   for (const [name, count] of Object.entries(counts)) lines.push(`| ${name} | ${count} |`);
+  for (const { message, omittedByKind } of ledger.summary.replayCoverage ?? []) {
+    lines.push("", message, "", "| Stored change kind (may overlap) | Not replayed |", "| --- | ---: |");
+    for (const [kind, count] of Object.entries(omittedByKind)) lines.push(`| ${kind} | ${count} |`);
+    lines.push("", "Stored snapshots do not record rename safety.");
+  }
   lines.push("", "| Class | Rule | Targets |", "| --- | --- | ---: |");
   for (const [name, byRule] of Object.entries(rules)) {
     for (const [rule, count] of Object.entries(byRule)) lines.push(`| ${name} | ${rule} | ${count} |`);
@@ -426,7 +543,7 @@ function markdown(ledger) {
 }
 
 async function reviewPublication(options) {
-  const customReplay = options.root || options.sample || options.soloAll;
+  const customReplay = options.root || options.sample || options.soloAll || options.maxTargets !== DEFAULT_MAX_TARGETS;
   if (!options.reviewCacheDir || customReplay || options.timeoutMs !== 1000 * DEFAULT_TIMEOUT_SECONDS) return undefined;
   const cache = evidenceCache(options.reviewCacheDir);
   const kind = options.corpusDir ? "pinned-answers" : "fixture-answers";
@@ -520,6 +637,7 @@ async function replay(options, entries, base, head) {
       ...(positional ? { exactDeclaration: { base: before, head: after }, positional } : {}),
     };
   });
+  options.progress = "classifying replayed answers";
   collectOracleEvidence(rows);
   for (const row of rows) {
     const verdict = classifyAnswerPair(row.base, row.head, row.oracle, {
@@ -557,7 +675,14 @@ async function replay(options, entries, base, head) {
 
 async function run(options) {
   const started = performance.now();
-  const entries = ledgerInputs(options);
+  options.progress = "selecting changed snapshot targets";
+  const { entries, coverage } = ledgerInputs(options);
+  const replayCoverage = coverage.map((entry) => ({
+    ...entry,
+    message: `asked ${entry.asked} of ${entry.changed} changed answers in ${entry.project}`,
+  }));
+  for (const { message } of replayCoverage) console.log(message);
+  options.progress = "checking build and snapshot identities";
   const base = { dist: options.baseDist, id: await distIdentity(options.baseDist) };
   const head =
     options.headDist === options.baseDist ? base : { dist: options.headDist, id: await distIdentity(options.headDist) };
@@ -568,9 +693,11 @@ async function run(options) {
   let ledger;
   try {
     ledger = await replay(options, entries, base, head);
+    if (replayCoverage.length) ledger.summary.replayCoverage = replayCoverage;
   } finally {
     if (scratch) fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });
   }
+  options.progress = "writing and publishing replay reports";
   fs.mkdirSync(options.out, { recursive: true });
   fs.writeFileSync(path.join(options.out, "ledger.json"), `${JSON.stringify(ledger)}\n`);
   fs.writeFileSync(path.join(options.out, "summary.md"), markdown(ledger));
@@ -581,11 +708,40 @@ async function run(options) {
   );
 }
 
+async function main(args) {
+  if (args[0] === "--probe-turn") return probeTurn(args[1], args[2], Number(args[3]));
+  const options = optionsFor(args);
+  if (!options) {
+    console.log(USAGE.trimEnd());
+    return;
+  }
+  const interrupt = new AbortController();
+  options.signal = interrupt.signal;
+  const interrupted = (name, exitCode) => () => {
+    process.exitCode = exitCode;
+    interrupt.abort(Object.assign(new Error(`Interrupted (${name}).`), { signal: name }));
+  };
+  const sigint = interrupted("SIGINT", 130);
+  const sigterm = interrupted("SIGTERM", 143);
+  if (options.heavyLock) {
+    process.on("SIGINT", sigint);
+    process.on("SIGTERM", sigterm);
+  }
+  const ticker = setInterval(() => {
+    console.log(typeof options.progress === "function" ? options.progress() : options.progress);
+  }, MINUTE);
+  try {
+    await run(options);
+  } finally {
+    clearInterval(ticker);
+    process.off("SIGINT", sigint);
+    process.off("SIGTERM", sigterm);
+  }
+}
+
 try {
-  const options = optionsFor(process.argv.slice(2));
-  if (!options) console.log(USAGE.trimEnd());
-  else await run(options);
+  await main(process.argv.slice(2));
 } catch (error) {
   console.error(error.message);
-  process.exitCode = 1;
+  process.exitCode ||= 1;
 }

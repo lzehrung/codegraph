@@ -119,7 +119,6 @@ class Bridge: Outside {}
 class Known { func indexed() {} }
 `,
     ],
-    indexedSafe: true,
     unrelated: ["mine"],
   },
   {
@@ -169,7 +168,6 @@ class Known { public function indexed() {} }
 class PrivateBase { private function privateBaseSlot() {} }
 `,
     ],
-    indexedSafe: true,
     affected: ["outside", "through", "privateBaseSlot"],
     unrelated: ["mine"],
   },

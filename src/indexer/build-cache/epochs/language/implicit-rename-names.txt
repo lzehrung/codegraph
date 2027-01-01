@@ -1,0 +1,1 @@
+Swift implicit hooks and case strings and C++ range-for callables constrain rename previews.

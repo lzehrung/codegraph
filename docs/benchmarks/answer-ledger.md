@@ -10,7 +10,9 @@ npm run answers:ledger -- --base-dist /checkouts/base/dist --head-dist /checkout
   --corpus-dir /data/corpora --out /review/ledger --cache-dir /review/query-cache
 ```
 
-The ledger selects changed goto positions and declarations with changed reference records. It does not enumerate new candidates. `--sample N` adds a deterministic sample of up to N unchanged reference declarations from those snapshots. For fixtures, omit `--corpus-dir`; the tool uses the current checkout's sample and edge-corpus projects.
+The ledger selects changed goto positions and declarations with changed reference records. It does not enumerate new candidates. Over 3,000 changed targets in one project, it picks a deterministic sample across the kinds of change, keeping rare kinds where the limit allows. The reports say how many were replayed and count the remaining targets by kind from the stored records; those records do not contain rename safety.
+
+Use `--max-targets 0` to replay every changed target, or `--max-targets N` to change the limit per project. `--sample N` separately adds up to N unchanged reference declarations. For fixtures, omit `--corpus-dir`; the tool uses the current checkout's sample and edge-corpus projects.
 
 To compare explicit positions instead, replace the snapshot options with `--root /data/project --targets /review/targets.json`. The target file is a JSON array, for example `[{"file":"main.py","line":7,"column":9}]`. Coordinates are 1-based and paths are relative to `--root`. Keep the project and both builds unchanged while the command runs.
 
@@ -69,6 +71,8 @@ All three targets are `equal`, and `fix`, `regression`, `conservative-loss`, and
 `different: false` means base and head agree. The `goto` answer is the declaration, and the `refs` answer has `complete` coverage.
 
 The tool records `goToDefinition`, `findReferences` with exact sites and coverage reasons, and `previewRename` with safety and edits when available. It does not apply edits. Each child runs at most 250 API queries. `--timeout SECONDS` sets the per-query limit after index and graph setup (default 30); `--jobs N` sets the child process limit (default 1).
+
+To share a machine with other reviews, add `--heavy-lock /path/to/codegraph-heavy.lock`. Use the same path as `npm run heavy`, without wrapping the ledger in that command. The ledger ends the replay process between phases, or stops starting batches after about five minutes and lets in-flight batches finish, before taking another shared turn.
 
 Changed snapshot targets and targets with differing or failed answers run in a second, deterministically reordered set of batches. On each build, answers that agree across both batches are accepted unless selected for the fixed solo sample of up to 40 targets. Batch disagreements, timed-out targets, and targets whose process crashed are checked in a fresh process; an error that both batches repeat, such as the rename of a parameter, is accepted like any other answer; any sample disagreement triggers solo checks for all remaining selected targets on both builds. Use `--solo-all` to skip the second batch and use the original solo confirmation policy.
 
