@@ -2,7 +2,7 @@
 
 use super::support::{ask, declared_in, describe, everything, file_id, uses_of, Fixture};
 use crate::engine::answers::{rename_references, DoubtKind, Purpose};
-use crate::engine::facts::terraform::ANY_VARIABLE;
+use crate::engine::facts::terraform::{ANY_VARIABLE, ROOTS};
 use crate::engine::facts::{lower, words_of, FileFacts, Language, Use, UseId};
 
 /// One name for a thing of every kind.
@@ -598,5 +598,218 @@ fn a_whole_module_opens_the_lists_of_its_outputs() {
             let doubts: Vec<_> = used.iter().filter(|line| line.starts_with(char::is_uppercase)).collect();
             assert_eq!(!doubts.is_empty(), is_whole, "{form} {path}: {used:?}");
         }
+    }
+}
+
+/// Terraform reads override files last. What they say about a call counts, and the rest stays as it was.
+#[test]
+fn an_override_file_changes_what_a_call_loads() {
+    let call = |body: &str| format!("module \"net\" {{\n{body}}}\n");
+    let (size, far) = ("output \"size\" {}\nvariable \"zone\" {}\n", "output \"far\" {}\n");
+    let base = "  source = \"./child\"\n  zone = 1\n";
+    let found = |base: &str, overrides: &[(&str, &str)], form: &str| {
+        let main = format!("{}output \"x\" {{\n  value = {}\n}}\n", call(base), form.replace('|', ""));
+        let calls: Vec<_> = overrides.iter().map(|(path, body)| (*path, call(body))).collect();
+        let files = [("main.tf", &main[..]), ("child/a.tf", size), ("other/a.tf", size), ("other/b.tf", far)];
+        let files: Vec<_> = files.into_iter().chain(calls.iter().map(|(path, text)| (*path, &text[..]))).collect();
+        let now = Fixture::new(&files).now();
+        let lists = ["child/a.tf", "other/a.tf"].map(|file| {
+            let used = uses_of(&now, file, size, "\"|size", Purpose::Read);
+            used.iter().filter(|each| !each.starts_with("main.tf")).count() == 0
+        });
+        (ask(&now, "main.tf", &main, form).join(" and "), ask(&now, "main.tf", &main, "  |zone").join(" and "), lists)
+    };
+    const UNKNOWN: &str = "Unresolved(UnknownReceiver)";
+    let (child, other) = ("child/a.tf:1:9 size", "other/a.tf:1:9 size");
+    let (in_child, in_other) = ("child/a.tf:2:11 zone", "other/a.tf:2:11 zone");
+    let to_other = "  source = \"./other\"\n";
+    let cases: [(&[(&str, &str)], &str, &str, &str); 9] = [
+        (&[], "module.net.|size", child, in_child),
+        (&[("override.tf", to_other)], "module.net.|size", other, in_other),
+        (&[("x_override.tf", to_other)], "module.net.|size", other, in_other),
+        // The order of the names decides, and not that of the files in a list.
+        (&[("b_override.tf", "  source = \"./child\"\n"), ("a_override.tf", to_other)], "module.net.|size", child, in_child),
+        (&[("override.tf", "  version = 1\n")], "module.net.|size", child, in_child),
+        (&[("override.tf", "  count = 1\n")], "module.net[0].|size", child, in_child),
+        (&[("override.tf", "  for_each = {}\n")], "module.net[\"a\"].|size", child, in_child),
+        (&[("override.tf", "  source = var.a\n")], "module.net.|size", UNKNOWN, UNKNOWN),
+        // Not a name that Terraform reads last.
+        (&[("overrides.tf", to_other)], "module.net.|size", UNKNOWN, UNKNOWN),
+    ];
+    for (overrides, form, size, zone) in cases {
+        let (found, set, is_closed) = found(base, overrides, form);
+        assert_eq!((&found[..], &set[..]), (size, zone), "{overrides:?}");
+        assert_eq!(is_closed, [size != UNKNOWN; 2], "{overrides:?}");
+    }
+    // Without `count`, an index leads into an output.
+    assert_eq!(found(base, &[("override.tf", to_other)], "module.net[0].|size").0, "External");
+}
+
+/// An argument in an override file is one of the module that another file names.
+#[test]
+fn an_override_file_can_leave_out_what_it_keeps() {
+    let (main, more) = ("module \"net\" {\n  source = \"./child\"\n}\n", "module \"net\" {\n  zone = 2\n}\n");
+    let child = "variable \"zone\" {}\n";
+    let files = [("main.tf", main), ("override.tf", more), ("child/a.tf", child)];
+    let now = Fixture::new(&files).now();
+    assert_eq!(ask(&now, "override.tf", more, "|zone"), ["child/a.tf:1:11 zone"]);
+    assert_eq!(uses_of(&now, "child/a.tf", child, "|zone", Purpose::Rename), ["override.tf:2:3 zone"]);
+}
+
+/// Both blocks take the new name.
+#[test]
+fn an_override_file_declares_the_same_thing_again() {
+    for (block, path) in [
+        ("locals {\n  |size = 1\n}\n", "local.size"),
+        ("variable \"|size\" {}\n", "var.size"),
+        ("module \"|size\" {}\n", "module.size"),
+        ("resource \"box_thing\" \"|size\" {}\n", "box_thing.size"),
+        ("data \"box_thing\" \"|size\" {}\n", "data.box_thing.size"),
+        ("output \"|size\" {}\n", "1"),
+    ] {
+        let (text, used) = (block.replace('|', ""), format!("output \"all\" {{\n  value = {path}\n}}\n"));
+        let files = ["a_override.tf", "b_override.tf", "main.tf"].map(|file| (file, &text[..]));
+        let now = Fixture::new(&[files[0], files[1], files[2], ("used.tf", &used)]).now();
+        for (file, _) in files {
+            let target = declared_in(&now, file, &text, block);
+            let found = rename_references(&now, target, "fresh", 1);
+            let all = files.map(|(file, _)| declared_in(&now, file, &text, block));
+            assert!(all.iter().all(|each| *each == target || found.twins.contains(each)), "{path} in {file}: {:?}", found.twins);
+            assert!(found.is_complete() && found.obstacles.is_empty(), "{path} in {file}");
+        }
+    }
+}
+
+/// A variable of `for` or `dynamic` stands without a word in front of it, so its new name can hide such a word.
+#[test]
+fn a_variable_of_a_loop_hides_the_first_word_of_a_path() {
+    let obstacles = |text: &str, quote: &str, name: &str| {
+        let now = Fixture::new(&[("main.tf", text)]).now();
+        let found = rename_references(&now, declared_in(&now, "main.tf", text, quote), name, 1);
+        assert!(found.is_complete(), "{text}");
+        found.obstacles.iter().map(|doubt| format!("{:?}", doubt.kind)).collect::<Vec<_>>()
+    };
+    let local = |value: &str| format!("locals {{\n  size = {value}\n}}\n");
+    let hidden = ["Captured"];
+    let none: [&str; 0] = [];
+    for root in ROOTS {
+        assert_eq!(obstacles(&local("[for v in [1] : v]"), "for |v", root), ["Reserved"], "{root}");
+    }
+    let uses = "{ for v in box_near.all : v => [box_thing.main.id, v.box_part, box_name(v), { box_key = 1 }, box_far[0].id] }";
+    let forms = ["box_thing", "box_far", "box_near", "box_part", "box_name", "box_key", "main", "w"];
+    let expected = [&hidden[..], &hidden, &none, &none, &none, &none, &none, &none];
+    assert_eq!(forms.map(|name| obstacles(&local(uses), "for |v", name)), expected);
+    // Only the inside of the loop counts, with what stands in another one there.
+    let two = local("[[for v in [1] : [for w in [v] : box_thing.main.id]], [for x in [2] : x], box_far.main.id]");
+    assert_eq!(["|v in", "|w in", "|x in"].map(|quote| obstacles(&two, quote, "box_thing")), [&hidden[..], &hidden, &none]);
+    assert_eq!(["|v in", "|w in", "|x in"].map(|quote| obstacles(&two, quote, "box_far")), [none; 3]);
+    let text = local("\"%{ for v in [1] }${v}${box_thing.main.id}%{ endfor }${box_far.main.id}\"");
+    assert_eq!(["box_thing", "box_far"].map(|name| obstacles(&text, "for |v", name)), [&hidden[..], &none]);
+    let body = "    for_each = box_far.all\n    iterator = each_one\n    content {\n      a = [each_one.value, box_thing.main.id]\n    }\n";
+    let block = format!("resource \"box\" \"a\" {{\n  dynamic \"part\" {{\n{body}  }}\n}}\n");
+    let found = ["box_thing", "box_far", "var", "one"].map(|name| obstacles(&block, "= |each_one", name));
+    assert_eq!(found, [&hidden[..], &none, &["Reserved"], &none]);
+}
+
+/// The list of a `dynamic` block is worked out outside of it, and its labels inside.
+#[test]
+fn a_dynamic_block_sees_its_variable_in_its_labels() {
+    let block = |iterator: &str| {
+        format!("resource \"box\" \"key\" {{}}\nresource \"far\" \"a\" {{\n  dynamic \"box\" {{\n    for_each = [box.key]\n{iterator}    \
+                 labels = [box.key, box.value]\n    content {{\n      size = box.key\n    }}\n  }}\n}}\n")
+    };
+    for (iterator, declared) in [("", "main.tf:3:12 box"), ("    iterator = box\n", "main.tf:5:16 box")] {
+        let text = block(iterator);
+        let now = Fixture::new(&[("main.tf", &text)]).now();
+        assert_eq!(ask(&now, "main.tf", &text, "= [box.|key]"), ["main.tf:1:17 key"]);
+        for quote in ["labels = [|box.key", "size = |box.key"] {
+            assert_eq!(ask(&now, "main.tf", &text, quote), [declared], "{quote}");
+        }
+        for quote in ["labels = [box.|key", "size = box.|key"] {
+            assert_eq!(ask(&now, "main.tf", &text, quote), ["NotAReference"], "{quote}");
+        }
+    }
+}
+
+/// Everything else stands behind a word that says its kind, so its new name never meets the variable of a loop.
+#[test]
+fn a_loop_hides_nothing_that_gets_its_name() {
+    let blocks = "variable \"a\" {}\nlocals {\n  b = 1\n}\nmodule \"c\" {\n  source = \"./box\"\n}\n\
+                  resource \"box\" \"d\" {}\ndata \"box\" \"e\" {}\n";
+    let paths = "[for v in [1] : [v, var.a, local.b, module.c.size, box.d.id, data.box.e.id]]";
+    let text = format!("{blocks}output \"all\" {{\n  value = {paths}\n}}\n");
+    let now = Fixture::new(&[("main.tf", &text), ("box/box.tf", BOX)]).now();
+    for (quote, path) in [("\"|a\"", "var.|v"), ("|b = ", "local.|v"), ("\"|c\"", "module.|v"), ("\"|d\"", "box.|v"), ("\"|e\"", "data.box.|v")] {
+        let found = rename_references(&now, declared_in(&now, "main.tf", &text, quote), "v", 1);
+        assert!(found.is_complete() && found.obstacles.is_empty(), "{quote}");
+        let old = quote.replace(['|', '"', '=', ' '], "");
+        let renamed = text.replacen(&quote.replace('|', ""), &quote.replace('|', "").replacen(&old, "v", 1), 1);
+        let renamed = renamed.replace(&path.replace("|v", &old), &path.replace('|', ""));
+        let now = Fixture::new(&[("main.tf", &renamed), ("box/box.tf", BOX)]).now();
+        let declared = ask(&now, "main.tf", &renamed, &quote.replacen(&format!("|{old}"), "|v", 1));
+        assert_eq!(ask(&now, "main.tf", &renamed, path), declared, "{path}");
+    }
+}
+
+/// Some paths look like a resource and are none: the alias of a provider, and an attribute of the resource around them.
+#[test]
+fn a_path_to_something_else_is_no_resource() {
+    let blocks = "resource \"box\" \"west\" {}\nvariable \"west\" {}\n";
+    let inside = |body: &str| format!("resource \"box_thing\" \"a\" {{\n  {body}\n}}\n");
+    let call = |body: &str| format!("module \"net\" {{\n  {body}\n}}\n");
+    let found = |text: String| {
+        let text = text + blocks;
+        let now = Fixture::new(&[("main.tf", &text.replace('|', ""))]).now();
+        let used = uses_of(&now, "main.tf", &text.replace('|', ""), "\"box\" \"|west", Purpose::Read);
+        (ask(&now, "main.tf", &text.replace('|', ""), text.lines().find(|line| line.contains('|')).unwrap()).join(""), used)
+    };
+    let others = [
+        inside("provider = box.|west"),
+        call("providers = { box = box.|west }"),
+        call("providers = { box.|west = box }"),
+        "import {\n  to = box_thing.b\n  id = 1\n  provider = box.|west\n}\n".to_string(),
+        "check \"c\" {\n  data \"box_thing\" \"d\" {\n    provider = box.|west\n  }\n}\n".to_string(),
+        "terraform {\n  required_providers {\n    box = { configuration_aliases = [box.|west] }\n  }\n}\n".to_string(),
+        inside("lifecycle {\n    ignore_changes = [box.|west]\n  }"),
+    ];
+    for text in others {
+        assert_eq!(found(text.clone()), ("NotAReference".to_string(), Vec::new()), "{text}");
+    }
+    let uses = [
+        inside("input = box.|west"),
+        // A block that the provider declares can have an argument with such a name.
+        inside("part {\n    provider = box.|west\n  }"),
+        inside("part {\n    ignore_changes = [box.|west]\n  }"),
+        inside("lifecycle {\n    replace_triggered_by = [box.|west.id]\n  }"),
+        inside("lifecycle {\n    precondition {\n      condition = box.|west.id\n    }\n  }"),
+        call("provider = box.|west"),
+        inside("depends_on = [\"box.|west\"]"),
+        inside("depends_on = [\"box.|west[0]\"]"),
+        inside("depends_on = [\"box.|west[\\\"a.b\\\"]\"]"),
+        inside("depends_on = [\"resource.box.|west[0]\"]"),
+    ];
+    for text in uses {
+        let (meant, used) = found(text.clone());
+        assert!(meant.ends_with(" west") && used.len() == 1, "{text} {meant} {used:?}");
+    }
+    let (_, used) = found(inside("provider = box.|by[var.west]"));
+    assert_eq!(used, [""; 0]);
+}
+
+/// Only a `check` sees the data sources in it, and no two of a module can have one name.
+#[test]
+fn a_data_source_in_a_check_takes_its_name_from_the_module() {
+    let check = |name: &str, data: &str| format!("check \"{name}\" {{\n  data \"box_thing\" \"{data}\" {{}}\n}}\n");
+    let main = format!("data \"box_thing\" \"far\" {{}}\ndata \"box_other\" \"other\" {{}}\n{}", check("one", "near"));
+    let more = check("two", "third");
+    let files = [("main.tf", &main[..]), ("more.tf", &more), ("box/box.tf", "data \"box_thing\" \"away\" {}\n")];
+    let now = Fixture::new(&files).now();
+    for (quote, taken) in [("\"|far", ["near", "third"]), ("\"|near", ["far", "third"])] {
+        let kinds = |name: &str| {
+            let found = rename_references(&now, declared_in(&now, "main.tf", &main, quote), name, 1);
+            found.obstacles.iter().map(|doubt| doubt.kind).collect::<Vec<_>>()
+        };
+        assert!(taken.iter().all(|name| kinds(name).contains(&DoubtKind::Taken)), "{quote}");
+        assert!(["other", "away", "free"].iter().all(|name| kinds(name).is_empty()), "{quote}");
     }
 }

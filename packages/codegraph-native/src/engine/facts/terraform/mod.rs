@@ -118,8 +118,31 @@ impl Object {
 /// Stands for each variable that a text can set which nobody can read. No text can write such a name.
 pub(crate) const ANY_VARIABLE: &str = "var.";
 
+/// Says that a file has a `check` with a data source, whose name only the check sees, and which no other one can have.
+pub(crate) const CHECKED_DATA: &str = "data.";
+
 /// Stands for each output of a module that is a value as a whole, as in `value = module.net`.
 pub(crate) const ANY_OUTPUT: &str = "output.";
+
+/// The words that mean something where a path can start, besides the types of resources. A variable of `for` can have such a
+/// name and then hides that.
+pub(crate) const ROOTS: [&str; 15] = [
+    "action",
+    "count",
+    "data",
+    "each",
+    "ephemeral",
+    "false",
+    "local",
+    "module",
+    "null",
+    "path",
+    "resource",
+    "self",
+    "terraform",
+    "true",
+    "var",
+];
 
 /// What a module call says to Terraform. Every other argument is a variable of the module.
 pub(crate) const OF_CALL: [&str; 7] = ["count", "depends_on", "for_each", "lifecycle", "providers", "source", "version"];
@@ -127,10 +150,14 @@ pub(crate) const OF_CALL: [&str; 7] = ["count", "depends_on", "for_each", "lifec
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
     // All files of a folder belong together, and none says so.
     builder.facts.package = Some(builder.name(""));
-    Terraform { b: builder, around: Around::Top, is_address: false }.node(root);
+    Terraform { b: builder, around: Around::Top, paths: Paths::Values }.node(root);
 }
 
-/// What declared this. Nothing if it is a variable of `for` or `dynamic`.
+/// Whether a block of the module declares this, and no `for` or `dynamic`.
+pub(crate) fn is_object(decl: &Decl) -> bool {
+    object_of(decl).is_some()
+}
+
 fn object_of(decl: &Decl) -> Option<&'static Object> {
     OBJECTS.iter().find(|object| (object.is_one)(decl.flags))
 }
@@ -180,13 +207,30 @@ pub(crate) fn roles<'t>(_: Node<'t>, around: &mut dyn Iterator<Item = Node<'t>>,
 enum Around {
     Top,
     Locals,
-    /// The module that the block calls, as a term.
+    /// Each instance of the module that the block calls, as a term.
     Call(TermId),
     /// It can declare data sources for itself.
     Check,
     /// `from` and `to` are addresses: `moved`, `import`, `removed`.
     Move,
+    /// A resource, or whatever else a provider gives.
+    Resource,
+    Lifecycle,
+    /// The settings of Terraform itself.
+    Settings,
+    /// `required_providers`
+    Providers,
     Other,
+}
+
+/// What the paths of an attribute name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Paths {
+    Values,
+    /// They can lead into a module and stand between quotes.
+    Addresses,
+    /// Something that no rule here knows: the alias of a provider, or an attribute of the resource around them.
+    Others,
 }
 
 /// One step of a path such as `module.net["a"].id`.
@@ -199,8 +243,7 @@ enum Step<'s, 't> {
 struct Terraform<'b, 's> {
     b: &'b mut Builder<'s>,
     around: Around,
-    /// Paths can lead into a module and stand between quotes.
-    is_address: bool,
+    paths: Paths,
 }
 
 impl<'s> Lowering<'s> for Terraform<'_, 's> {
@@ -217,7 +260,7 @@ impl<'s> Lowering<'s> for Terraform<'_, 's> {
             "expression" | "operation" | "binary_operation" | "unary_operation" => self.expression(node, &[]),
             "object_elem" => self.element(node),
             "for_tuple_expr" | "for_object_expr" | "template_for" => self.repeated(node),
-            "string_lit" if self.is_address => self.quoted_address(node),
+            "string_lit" if self.paths == Paths::Addresses => self.quoted_address(node),
             _ => {}
         }
         Builder::unknown()
@@ -248,20 +291,23 @@ impl<'s> Terraform<'_, 's> {
         let is_top = matches!(around, Around::Top);
         let object = OBJECTS.iter().find(|object| object.block == text);
         let object = object.filter(|_| is_top || matches!(around, Around::Check) && text == "data");
-        let mut inside = match text {
-            _ if !is_top => Around::Other,
-            "locals" => Around::Locals,
-            "check" => Around::Check,
-            "import" | "moved" | "removed" => Around::Move,
+        let mut inside = match (around, text) {
+            _ if object.is_some_and(|object| object.is_typed) => Around::Resource,
+            (Around::Top, "locals") => Around::Locals,
+            (Around::Top, "check") => Around::Check,
+            (Around::Top, "import" | "moved" | "removed") => Around::Move,
+            (Around::Top, "terraform") => Around::Settings,
+            (Around::Settings, "required_providers") => Around::Providers,
+            (Around::Resource, "lifecycle") => Around::Lifecycle,
             _ => Around::Other,
         };
         match (object, &labels[..]) {
             (Some(object), [name]) if !object.is_typed => {
-                let called = body.filter(|_| text == "module").and_then(|body| self.called(body));
-                let instances = called.zip(body).map(|(called, body)| self.instances(body, called));
-                self.declare(*name, object, instances.map_or(Typing::Unknown, Typing::Value));
+                let said = body.filter(|_| text == "module").map(|body| self.instances(body));
+                let named = self.declare(*name, object, said.map_or(Typing::Unknown, Typing::Value));
                 if text == "module" {
-                    inside = Around::Call(called.unwrap_or(Builder::unknown()));
+                    let called = named.map_or(Builder::unknown(), |named| self.call(named));
+                    inside = Around::Call(self.instance(called, Part::Rest));
                 }
             }
             (Some(object), [ty, name]) if object.is_typed && is_name(*ty, self.b.source) => {
@@ -269,6 +315,9 @@ impl<'s> Terraform<'_, 's> {
                 let ty = self.b.spelled(*ty).1;
                 let ty = self.b.term(Term::BuiltIn(ty));
                 self.declare(*name, object, Typing::Written(ty));
+                if !is_top {
+                    self.stands_for(CHECKED_DATA, Builder::unknown(), self.b.span(*name).end);
+                }
             }
             (None, [name]) if !is_top && text == "dynamic" => return self.dynamic(node, *name, body),
             // What a block declares that nobody here knows stays open. No rule finds providers yet, but nothing else has
@@ -287,9 +336,10 @@ impl<'s> Terraform<'_, 's> {
         self.around = around;
     }
 
-    fn declare(&mut self, node: Node, object: &Object, typing: Typing) {
+    /// Gives the use that the name of the block is.
+    fn declare(&mut self, node: Node, object: &Object, typing: Typing) -> Option<UseId> {
         if !is_name(node, self.b.source) {
-            return;
+            return None;
         }
         let plain = self.b.spelled(node).1;
         let text = self.b.facts.text(plain).to_string();
@@ -297,26 +347,34 @@ impl<'s> Terraform<'_, 's> {
         let name = self.b.name_as(&known, &text);
         // Only these two are for the code around the module.
         let is_shown = matches!(object.block, "variable" | "output");
-        let flags = if is_shown { Flags::EXPORTED } else { Flags::INTERNAL } | object.mark;
+        let flags = if is_shown { Flags::EXPORTED } else { Flags::INTERNAL } | Flags::PART | object.mark;
         let (scope, container) = (self.b.scope(), self.b.container());
         let decl = self.b.declare_at(node, name, DeclKind::Variable, flags, scope, container);
         self.b.facts.decls[decl].typing = typing;
         // Text that nobody can read names it by its text alone.
         self.b.facts.also.push((decl, plain));
+        self.b.facts.declaring_use(decl)
     }
 
-    /// The module that a call loads, if its address is a plain string.
-    fn called(&mut self, body: Node) -> Option<TermId> {
+    /// What a block says about the module that it calls. Another block can say the rest ([`Resolver::terraform_call`]).
+    fn called(&mut self, body: Node) -> TermId {
         let source = self.b.source;
-        let value = attribute_of(body, "source", source)?;
-        let text = first_part(value).filter(|value| value.kind() == "literal_value").and_then(first_part)?;
-        let from = source[written(text)?].into();
-        let import = self.b.import(Import::new(from, ImportKind::Effect, self.b.scope()));
-        Some(self.b.term(Term::Loaded(import)))
+        let Some(value) = attribute_of(body, "source", source) else { return Builder::unknown() };
+        let text = first_part(value).filter(|value| value.kind() == "literal_value").and_then(first_part);
+        let said = match text.and_then(written) {
+            Some(text) => {
+                let import = Import::new(source[text].into(), ImportKind::Effect, self.b.scope());
+                Term::Loaded(self.b.import(import))
+            }
+            // An address that only Terraform can work out.
+            None => Term::Literal(Literal::String),
+        };
+        self.b.term(said)
     }
 
-    /// What the name of a call stands for: its module, a list with one for each number, or a map with one for each key.
-    fn instances(&mut self, body: Node, module: TermId) -> TermId {
+    /// The module that a call loads, a list with one for each number, or a map with one for each key.
+    fn instances(&mut self, body: Node) -> TermId {
+        let module = self.called(body);
         let has = |name| attribute_of(body, name, self.b.source).is_some();
         match (has("count"), has("for_each")) {
             (true, _) => self.b.term(Term::Sequence(module)),
@@ -333,16 +391,25 @@ impl<'s> Terraform<'_, 's> {
         let Some(name) = inside.next() else { return };
         let text = self.b.text(name);
         match self.around {
-            Around::Locals => self.declare(name, &LOCALS, Typing::Unknown),
+            Around::Locals => {
+                self.declare(name, &LOCALS, Typing::Unknown);
+            }
             Around::Call(module) if !OF_CALL.contains(&text) => {
                 let known = self.b.name_as(&format!("var.{text}"), text);
                 self.b.add_use_as(name, known, Place::Member(module), Usage::Write);
             }
             _ => self.describe(name),
         }
-        self.is_address = text == "depends_on" || matches!(self.around, Around::Move) && matches!(text, "from" | "to");
+        self.paths = match (self.around, text) {
+            (_, "depends_on") | (Around::Move, "from" | "to") => Paths::Addresses,
+            (Around::Resource | Around::Move, "provider")
+            | (Around::Call(_), "providers")
+            | (Around::Lifecycle, "ignore_changes")
+            | (Around::Providers, _) => Paths::Others,
+            _ => Paths::Values,
+        };
         self.each(inside);
-        self.is_address = false;
+        self.paths = Paths::Values;
     }
 
     /// The parts of an expression. The grammar hangs the steps behind the last operand of an operation behind the whole
@@ -387,17 +454,28 @@ impl<'s> Terraform<'_, 's> {
         self.path(steps);
     }
 
-    /// `depends_on = ["aws_vpc.main"]`
+    /// `depends_on = ["aws_vpc.main[0]"]`
     fn quoted_address(&mut self, node: Node) {
-        let source = self.b.source;
-        let Some(range) = written(node).filter(|range| source[range.clone()].split('.').all(is_identifier)) else { return };
-        let mut at = range.start;
-        let words = source[range].split('.').map(|word| {
-            let start = at;
-            at += word.len() + 1;
-            Step::Word(word, start..start + word.len())
-        });
-        self.path(words.collect());
+        let (source, range) = (self.b.source, node.byte_range());
+        let (mut at, end) = (range.start + 1, range.end - 1);
+        let mut words = Vec::new();
+        while at < end {
+            let text = &source[at..end];
+            let word = &text[..text.find(['.', '[']).unwrap_or(text.len())];
+            if !is_identifier(word) {
+                return;
+            }
+            words.push(Step::Word(word, at..at + word.len()));
+            // An address means all instances, so nobody has to know the key.
+            let mut behind = &text[word.len()..];
+            while behind.starts_with('[') {
+                let ends = |(i, _): &(usize, &str)| behind[i + 1..].is_empty() || behind[i + 1..].starts_with(['.', '[']);
+                let Some((close, _)) = behind.match_indices(']').find(ends) else { return };
+                behind = &behind[close + 1..];
+            }
+            at = end - behind.len() + 1;
+        }
+        self.path(words);
     }
 
     fn path(&mut self, steps: Vec<Step>) {
@@ -405,8 +483,12 @@ impl<'s> Terraform<'_, 's> {
         let root = texts.first().copied().unwrap_or_default();
         // What `for` and `dynamic` name comes before everything else.
         let is_variable = self.b.declaring_scope(root).is_some();
-        let is_call = !is_variable && !self.is_address && root == "module";
-        let objects = if is_variable { vec![(0, root.to_string())] } else { self.objects(&texts) };
+        let is_call = !is_variable && self.paths == Paths::Values && root == "module";
+        let objects = match self.paths {
+            Paths::Others => Vec::new(),
+            _ if is_variable => vec![(0, root.to_string())],
+            _ => self.objects(&texts),
+        };
         let mut objects = objects.into_iter().peekable();
         // What stands before the next name, how many words behind a call can still be an output, and where the path ends.
         let (mut last, mut outputs, mut end) = (None, 0, 0);
@@ -420,9 +502,9 @@ impl<'s> Terraform<'_, 's> {
                     }
                     last = last.map(|of| if is_call { self.instance(of, part) } else { of });
                     end = index.map_or(end, |index| self.b.span(index).end);
-                    let is_address = std::mem::take(&mut self.is_address);
+                    let paths = std::mem::replace(&mut self.paths, Paths::Values);
                     self.each(index);
-                    self.is_address = is_address;
+                    self.paths = paths;
                     continue;
                 }
             };
@@ -436,20 +518,22 @@ impl<'s> Terraform<'_, 's> {
             if let Some(known) = known {
                 let name = self.b.name_as(&known, text);
                 let id = self.b.push_use(name, span, last.map_or(Place::Bare, Place::Member), Usage::Read);
-                let named = self.b.term(Term::Name(id));
+                let call = known.starts_with("module.").then(|| self.call(id));
                 last = match last {
                     // With `for_each`, the first word is the key of an instance, and the second one its output.
                     Some(of) if is_call => (outputs > 0).then(|| self.instance(of, Part::Key)),
                     _ if is_call => {
                         outputs = 2;
-                        Some(named)
+                        call
                     }
                     // An address can leave out the key, and then means all instances.
-                    _ => self.is_address.then(|| self.instance(named, Part::Rest)),
+                    _ => call.map(|call| self.instance(call, Part::Rest)),
                 };
             } else if at > 0 || !matches!(root, "count" | "each" | "self") {
                 let name = self.b.name(text);
-                self.b.push_use(name, span, Place::Excluded(Exclusion::Description), Usage::Read);
+                // A variable of `for` with this name would hide what the first word means.
+                let usage = if at == 0 { Usage::Qualifier } else { Usage::Read };
+                self.b.push_use(name, span, Place::Excluded(Exclusion::Description), usage);
             }
         }
         if let Some(whole) = last.filter(|_| is_call) {
@@ -457,9 +541,21 @@ impl<'s> Terraform<'_, 's> {
         }
     }
 
+    /// The module behind the name of a call.
+    fn call(&mut self, name: UseId) -> TermId {
+        let callee = self.b.term(Term::Name(name));
+        let args = self.b.list(&[]);
+        self.b.term(Term::Call { callee, args })
+    }
+
     fn takes_whole(&mut self, module: TermId, at: u32) {
-        let name = self.b.name(ANY_OUTPUT);
-        self.b.push_use(name, Span { start: at, end: at }, Place::Key(module), Usage::Read);
+        self.stands_for(ANY_OUTPUT, module, at);
+    }
+
+    /// A use of a name that no text can write.
+    fn stands_for(&mut self, name: &str, of: TermId, at: u32) {
+        let name = self.b.name(name);
+        self.b.push_use(name, Span { start: at, end: at }, Place::Key(of), Usage::Read);
     }
 
     /// `module.net["id"]` is the output of a single module. Any other index than a plain string can give each of them.
@@ -489,7 +585,7 @@ impl<'s> Terraform<'_, 's> {
             found.push((at + 1, format!("module.{name}")));
             at += 2;
             at += texts[at..].iter().take_while(|text| text.is_empty()).count();
-            if !self.is_address {
+            if self.paths != Paths::Addresses {
                 return found;
             }
         }
@@ -553,7 +649,8 @@ impl<'s> Terraform<'_, 's> {
                     first_part(part).into_iter().for_each(|name| self.describe(name));
                     self.bind(scope, word, Properties::default());
                 }
-                None if part.kind() == "block" => {
+                // Only the list is worked out before the variable has a value. The labels and the content see it.
+                None if first_part(part).is_none_or(|name| self.b.text(name) != "for_each") => {
                     self.inside(scope, |terraform| {
                         let around = std::mem::replace(&mut terraform.around, Around::Other);
                         terraform.each([part]);
