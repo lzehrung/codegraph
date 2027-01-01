@@ -360,6 +360,7 @@ export const TYPE_PARAMETER_RECEIVER_ROWS: readonly TypeParameterReceiverRow[] =
     },
     use: "a.swift",
     declaration: { file: "a.swift", line: 2, token: "hello" },
+    constraint: { file: "a.swift", line: 1, token: "hello" },
     sites: [
       { line: 3, token: "hello", caller: "bounded", resolves: false },
       { line: 4, token: "hello", caller: "method", resolves: false },

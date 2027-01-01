@@ -236,6 +236,7 @@ pub(crate) mod python;
 pub(crate) mod ruby;
 pub(crate) mod rust;
 pub(crate) mod sql;
+pub(crate) mod swift;
 pub(crate) mod terraform;
 pub(crate) mod zig;
 
@@ -255,6 +256,7 @@ mod tests {
             ruby::BITS,
             rust::BITS,
             sql::BITS,
+            swift::BITS,
             terraform::BITS,
             zig::BITS,
         ] {

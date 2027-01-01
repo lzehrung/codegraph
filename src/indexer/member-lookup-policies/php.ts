@@ -2,18 +2,22 @@
  * PHP additions to member lookup and reference collection. This module imports no navigation module: those import the
  * policy registry.
  */
+import path from "node:path";
 import { AMBIGUOUS_PHP_CONSTANT_REASON } from "../ambiguous-resolution.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import type { MemberLookupPolicy, UnprovenReferenceContext } from "./types.js";
 import { containsNode } from "../../util/ast.js";
 import { foldPhpIdentifierCase } from "../../util/identifiers.js";
 import { fileIdentityKey } from "../../util/paths.js";
+import { renamedPhpAutoloadFile } from "../../util/resolution/php-composer.js";
 import {
   comparePhpReferenceNames,
   isPhpQualifiedReferenceNode,
   phpConstructorPromotedVariable,
+  readPhpNamespaceFromRange,
 } from "../navigation-php.js";
 import { tryEnsureParsedContextForIndex } from "../parsed-cache.js";
+import { PHP_CLASS_LIKE_KINDS } from "../php-namespace-symbols.js";
 import { SymbolKind } from "../types.js";
 import { phpReceiverSyntax } from "./php-receiver.js";
 
@@ -70,6 +74,15 @@ async function phpNewMayUsePromotedParameter(
 }
 
 export const phpMemberLookupPolicy: MemberLookupPolicy = {
+  async renamedTypeFile(index, { file, kind, localName, range }, newName) {
+    if (!PHP_CLASS_LIKE_KINDS.has(kind) || path.basename(file) !== `${localName}.php`) return;
+    if (localName === newName || !index.projectRoot) return;
+    const parsed = await tryEnsureParsedContextForIndex(index, file);
+    if (!parsed) return;
+    const namespace = readPhpNamespaceFromRange(parsed.tree, parsed.source, range);
+    const prefix = namespace ? `${namespace}\\` : "";
+    return renamedPhpAutoloadFile(index.projectRoot, file, prefix + localName, prefix + newName);
+  },
   selection: { caseInsensitiveCallableNames: true },
   compareMemberNames: comparePhpReferenceNames,
   staticDeclarationTypes: { const_declaration: true, enum_case: true },

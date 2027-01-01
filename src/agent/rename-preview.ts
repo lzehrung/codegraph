@@ -257,8 +257,10 @@ export async function previewRenameInSnapshot(
     ? scssRenamedName(resolved.def.localName, request.newName)
     : sigil + bareName;
   const policy = memberLookupPolicyFor(targetLanguage);
-  const unprovenLinkage = policy.renameLinkageUnproven?.(snapshot.symbolGraph, resolved.def, resolved.id);
   const findsRelatives = !!policy.engineFindsRelatives && !!engineFileOf(snapshot.index, resolved.def.file);
+  const unprovenLinkage = findsRelatives
+    ? undefined
+    : policy.renameLinkageUnproven?.(snapshot.symbolGraph, resolved.def, resolved.id);
   let implementationResult: ImplementationsResult = { status: "unsupported_target", reason: "" };
   if (unprovenLinkage) implementationResult = { ...implementationResult, reason: unprovenLinkage.unsupportedReason };
   else if (!findsRelatives) {
@@ -513,6 +515,7 @@ export async function previewRenameInSnapshot(
   const selectedReferences = boundedSemanticReferences.items;
   // The Rust engine lists each name in an import or export clause that changes, and leaves out those that stay.
   const listsClauses = !!engineFileOf(snapshot.index, resolved.def.file);
+  const usePrefix = listsClauses ? policy.engineUsePrefix : undefined;
   const importDeclarations: ImportDeclarationScan = listsClauses
     ? { candidates: [], missing: [] }
     : await collectImportDeclarationCandidates(selectedReferences, resolved.def.localName, loadSource);
@@ -601,6 +604,7 @@ export async function previewRenameInSnapshot(
     ) {
       continue;
     }
+    const derived = usePrefix?.(resolved.def.localName, oldText);
     let newText = sigil && !oldText.startsWith(sigil) ? bareName : newName;
     if (written && written !== newName) {
       const language = supportForFileWithoutHeaderSample(candidate.file, snapshot.index.languageExtensions);
@@ -631,6 +635,8 @@ export async function previewRenameInSnapshot(
         continue;
       }
       newText = replaced;
+    } else if (derived) {
+      newText = derived + newName;
     } else if (listsClauses && targetSupport?.alternateUseNames?.(resolved.def.localName).includes(oldText)) {
       newText = targetSupport.alternateUseNames(newName)[0] ?? newName;
     } else if (
@@ -689,7 +695,12 @@ export async function previewRenameInSnapshot(
       sourceName &&
       edits.some((edit) => edit.kind === "definition" && sourceName(edit.oldText) === resolved.def.localName)
     );
-  const unplainEdit = declarationPlain && edits.find((edit) => !isPlainName(targetSupport, resolved.def, edit.oldText));
+  const unplainEdit =
+    declarationPlain &&
+    edits.find(
+      (edit) =>
+        !isPlainName(targetSupport, resolved.def, edit.oldText) && !usePrefix?.(resolved.def.localName, edit.oldText),
+    );
   if (sigilProperty || !declarationPlain || unplainEdit) {
     const text = unplainEdit ? unplainEdit.oldText : resolved.def.localName;
     let reason = `"${text}" is not a plain name; its uses may be written in another form.`;
@@ -818,6 +829,23 @@ export async function previewRenameInSnapshot(
       safe = false;
       break;
     }
+  }
+
+  const renamedFile = !conflicts.length && (await policy.renamedTypeFile?.(snapshot.index, resolved.def, newName));
+  if (renamedFile) {
+    const file = normalizeAgentFilePath(snapshot.root, resolved.def.file);
+    const destination = normalizeAgentFilePath(snapshot.root, renamedFile);
+    unsafeSites.push({
+      location: { file, range: resolved.def.range },
+      text: resolved.def.localName,
+      reason: "unsupported_syntax",
+      provenance: {
+        ...provenance,
+        confidence: "low",
+        reason: `The public type must have the same name as its source file. Rename the file to "${destination}" too.`,
+      },
+    });
+    safe = false;
   }
 
   return {

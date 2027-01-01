@@ -405,7 +405,7 @@ export async function expectPhpNestedManifestGraph(index: ProjectIndex, root: st
  */
 export async function expectPhpNestedManifestRenames(root: string): Promise<void> {
   expect(await phpRenameAnswer(root, { file: "src/Lib/Support/Arr.php", line: 3, name: "Arr" }, "Items")).toEqual({
-    safe: true,
+    safe: false,
     edits: [
       "src/Lib/Cache/Store.php:10",
       "src/Lib/Cache/Store.php:11",
@@ -413,12 +413,16 @@ export async function expectPhpNestedManifestRenames(root: string): Promise<void
       "src/Lib/Cache/Store.php:9",
       "src/Lib/Support/Arr.php:3",
     ],
-    unsafe: [],
+    unsafe: [
+      'unsupported_syntax: The public type must have the same name as its source file. Rename the file to "src/Lib/Support/Items.php" too.',
+    ],
   });
   expect(await phpRenameAnswer(root, { file: "src/Lib/Cache/Arr.php", line: 3, name: "Arr" }, "Items")).toEqual({
-    safe: true,
+    safe: false,
     edits: ["src/Lib/Cache/Arr.php:3"],
-    unsafe: [],
+    unsafe: [
+      'unsupported_syntax: The public type must have the same name as its source file. Rename the file to "src/Lib/Cache/Items.php" too.',
+    ],
   });
   expect(
     await phpRenameAnswer(root, { file: "tests/Fixtures/PusherStub.php", line: 3, name: "Pusher" }, "Notifier"),
@@ -429,13 +433,17 @@ export async function expectPhpNestedManifestRenames(root: string): Promise<void
   });
   // A rename of the copy `Order` reaches edits its uses; one of the root's copy edits only its declaration.
   expect(await phpRenameAnswer(root, { file: "src/Lib/Shared/Thing.php", line: 3, name: "Thing" }, "Piece")).toEqual({
-    safe: true,
+    safe: false,
     edits: ["src/Lib/Cache/Order.php:10", "src/Lib/Cache/Order.php:3", "src/Lib/Shared/Thing.php:3"],
-    unsafe: [],
+    unsafe: [
+      'unsupported_syntax: The public type must have the same name as its source file. Rename the file to "src/Lib/Shared/Piece.php" too.',
+    ],
   });
   expect(await phpRenameAnswer(root, { file: "shared/Thing.php", line: 3, name: "Thing" }, "Piece")).toEqual({
-    safe: true,
+    safe: false,
     edits: ["shared/Thing.php:3"],
-    unsafe: [],
+    unsafe: [
+      'unsupported_syntax: The public type must have the same name as its source file. Rename the file to "shared/Piece.php" too.',
+    ],
   });
 }

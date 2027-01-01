@@ -134,7 +134,7 @@ fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
         Family::Ecma if leaf.kind() == "undefined" => leaf.parent().is_some_and(|up| up.kind() == "literal_type"),
         Family::Ecma => !is_name && RESERVED.contains(&word),
         Family::Rust => !is_name && !matches!(leaf.kind(), "self" | "crate" | "super"),
-        Family::Python | Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby | Family::Terraform | Family::Sql | Family::Zig => {
+        Family::Python | Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby | Family::Terraform | Family::Sql | Family::Zig | Family::Swift => {
             // The parser skipped what stands directly in an error, or in the file itself.
             let is_skipped = leaf.child_count() > 0 && (leaf.is_error() || leaf.parent().is_none());
             !is_name && !is_skipped
@@ -199,7 +199,15 @@ fn to_account_for(text: &str, root: Node, language: Language) -> BTreeSet<(usize
         let is_keyword = !leaf.is_named() || is_reserved(leaf, &text[word.clone()], language);
         !is_keyword || !leaf.is_named() && around.any(|node| node.is_error())
     };
-    words(text).into_iter().filter(needs_account).map(whole).map(|word| (word.start, word.end)).collect()
+    // The backslash introducing a Swift key path is punctuation, not
+    // the start of an escape inside its first identifier.
+    let key_path = |mut word: Range<usize>| {
+        if language == Language::Swift && text[word.clone()].starts_with('\\') {
+            word.start += 1;
+        }
+        word
+    };
+    words(text).into_iter().map(key_path).filter(needs_account).map(whole).map(|word| (word.start, word.end)).collect()
 }
 
 fn source_files(root: &Path, found: &mut Vec<PathBuf>) {
@@ -312,6 +320,7 @@ fn every_name_in_a_text_is_accounted_for() {
                 let is_sign = !word.contains(char::is_alphanumeric);
                 let is_maker = ["add", "init", "remove", "set", "this", "implicit", "true", "false"].contains(&word);
                 language == Language::CSharp && (is_sign || is_maker) || language == Language::Ruby && is_sign
+                    || language == Language::Swift && (is_sign || matches!(word, "init" | "deinit" | "subscript"))
             };
             let is_known = |(start, end): &&(usize, usize)| {
                 is_blank(*start, *end) || is_quoted(*start) || is_text(*start, *end) || makes_value(*start, *end)
@@ -353,7 +362,7 @@ fn lists(generation: &Generation, purpose: Purpose) -> BTreeMap<String, (BTreeSe
         let imports: Vec<_> = match facts.language.family() {
             Family::Go => facts.imports.ids().map(Some).collect(),
             Family::Ecma | Family::Python | Family::Rust => vec![None],
-            Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby | Family::Terraform | Family::Sql | Family::Zig => Vec::new(),
+            Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby | Family::Terraform | Family::Sql | Family::Zig | Family::Swift => Vec::new(),
         };
         for import in imports {
             let found = module_references(generation, ModuleName { file, import }, 1);

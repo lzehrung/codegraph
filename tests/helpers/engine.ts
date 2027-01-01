@@ -6,6 +6,7 @@
 import path from "node:path";
 import { expect, onTestFinished } from "vitest";
 
+import { engineChoice } from "../../src/engine/choice.js";
 import { __setNativeTreeSitterBindingForTests, loadBinding } from "../../src/native/runtime.js";
 import type { EngineDifference } from "./engine-differences.js";
 
@@ -33,6 +34,7 @@ export const RUST_LANGUAGES: Readonly<Record<string, { hasOlderRules: boolean }>
 
 /** Whether the Rust engine reads a language in this run. */
 export function isInRust(language: string): boolean {
+  if (language === "swift") return SWIFT_TRIAL;
   const known = RUST_LANGUAGES[language];
   return !!known && (PREFERS_RUST || !known.hasOlderRules);
 }
@@ -186,3 +188,5 @@ type DifferenceAfterEdit =
 export function byEngine<T, R = T>(_difference: EngineDifference | DifferenceAfterEdit, typescript: T, rust: R): T | R {
   return PREFERS_RUST ? rust : typescript;
 }
+
+export const SWIFT_TRIAL = PREFERS_RUST && engineChoice().trials.has("swift");

@@ -98,7 +98,7 @@ pub struct EngineWork {
 /// of several files at the import there whose number plus one is `decl`.
 /// `how` is a number of `How`, plus [`LIKELY`] for a declaration that nobody can prove. Kind 8 is a place that only another
 /// build reads. If [`EngineGeneration::read_elsewhere`] needs the texts of `files` first, there are some. Otherwise
-/// `declared` is the declaration that the name means there.
+/// `declared` is the declaration that the name means there. Kind 9 is an implicit local with no declaration.
 #[derive(Default)]
 #[napi(object)]
 pub struct EngineDefinition {
@@ -448,6 +448,7 @@ impl EngineGeneration {
                 Answer::Data(file) => EngineDefinition { kind: 6, file: file.0, ..none },
                 Answer::Directory => EngineDefinition { kind: 7, ..none },
                 Answer::External => EngineDefinition { kind: 2, ..none },
+                Answer::Implicit => EngineDefinition { kind: 9, ..none },
                 Answer::Nothing => none,
                 Answer::Open(reason) => EngineDefinition { kind: 4, reason: reason as u32, ..none },
                 Answer::Unavailable(outcome) => EngineDefinition { kind: 5, reason: outcome.code(), ..none },

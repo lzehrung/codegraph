@@ -7,6 +7,7 @@ import { clearMemoryCache } from "../src/indexer/build-cache.js";
 import { defNodeId } from "../src/graphs/symbol-graph.js";
 import { columnOf, writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
 import { expectReferenceDoubt } from "./helpers/coverage-witness.js";
+import { SWIFT_TRIAL, useTypeScriptEngine } from "./helpers/engine.js";
 import * as sharedOwnerIdentity from "../src/indexer/shared-owner-identity.js";
 import { __setQuerySyntaxCacheLimitsForTests } from "../src/indexer/parsed-cache.js";
 
@@ -151,8 +152,8 @@ describe("Swift accuracy consumers", () => {
           ["from", cases[2]![0], "calls"],
           ["viaDefault", cases[4]![0], "calls"],
           ["viaOwn", cases[5]![0], "calls"],
-          ["nested", cases[7]![0], "instantiates"],
-          ["useLower", cases[14]![0], "instantiates"],
+          ["nested", cases[7]![0], SWIFT_TRIAL ? "calls" : "instantiates"],
+          ["useLower", cases[14]![0], SWIFT_TRIAL ? "calls" : "instantiates"],
         ] as const) {
           const resolved = await goToDefinition(index, use);
           if (resolved.status !== "ok") throw new Error(`Missing target for ${caller}`);
@@ -379,7 +380,9 @@ describe("Swift free function overloads", () => {
         expect(refs.status).toBe("ok");
         if (refs.status === "ok") {
           expect(refs.referenceCoverage.state).toBe("partial");
-          expect(refs.referenceCoverage.reasons).toContain("strategy_unavailable");
+          expect(refs.referenceCoverage.reasons).toContain(
+            SWIFT_TRIAL ? "unaccounted_occurrence" : "strategy_unavailable",
+          );
           expect(refs.referenceCoverage.affectedFiles).toContain(paths["FreeUse.swift"]);
         }
       }
@@ -409,7 +412,9 @@ describe("Swift uncertain enum contexts", () => {
         expect(refs.status).toBe("ok");
         if (refs.status !== "ok") continue;
         expect(refs.referenceCoverage.state).toBe("partial");
-        expect(refs.referenceCoverage.reasons).toContain("strategy_unavailable");
+        expect(refs.referenceCoverage.reasons).toContain(
+          SWIFT_TRIAL ? "unaccounted_occurrence" : "strategy_unavailable",
+        );
         expect(refs.referenceCoverage.affectedFiles).toContain(file);
         expect(refs.references.map((ref) => ref.range.start.line)).toEqual([line]);
       }
@@ -460,6 +465,7 @@ describe("Swift cross-file hidden methods", () => {
 
 describe("Swift module-qualified construction", () => {
   it("preserves construction edges through a module alias without selecting a same-named type", async () => {
+    useTypeScriptEngine("the module of a Swift file");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-swift-module-construction-"));
     const lines = [
       "import Utils",
@@ -499,7 +505,7 @@ describe("Swift module-qualified construction", () => {
 });
 
 describe("Swift ambiguous extension overloads", () => {
-  it("reports partial references when labels do not distinguish inherited choices", async () => {
+  it("uses a written argument type to distinguish overloads only in the Swift trial", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-swift-ambiguous-extension-"));
     const model = [
       "struct AmbiguousBox {",
@@ -517,7 +523,15 @@ describe("Swift ambiguous extension overloads", () => {
         clearMemoryCache();
         const index = await buildProjectIndex(root, { cache: "disk", threads: 1 });
         const use = { file: paths["AmbiguousExtension.swift"]!, line: 2, column: columnOf(extension, 2, "choose") };
-        expect((await goToDefinition(index, use)).status).toBe("not_found");
+        const answer = await goToDefinition(index, use);
+        if (SWIFT_TRIAL) {
+          expect(answer).toMatchObject({
+            status: "ok",
+            definition: { file: paths["AmbiguousModel.swift"], range: { start: { line: 2 } } },
+          });
+        } else {
+          expect(answer.status).toBe("not_found");
+        }
         for (const line of [2, 3]) {
           const refs = await findReferences(index, {
             file: paths["AmbiguousModel.swift"]!,
@@ -526,9 +540,16 @@ describe("Swift ambiguous extension overloads", () => {
           });
           expect(refs.status).toBe("ok");
           if (refs.status !== "ok") continue;
-          expect(refs.referenceCoverage.state).toBe("partial");
-          expect(refs.referenceCoverage.reasons).toContain("strategy_unavailable");
-          expect(refs.referenceCoverage.affectedFiles).toContain(paths["AmbiguousExtension.swift"]);
+          if (SWIFT_TRIAL) {
+            expect(refs.referenceCoverage.state).toBe("complete");
+            const declaration = `${paths["AmbiguousModel.swift"]}:${line}`;
+            const expected = line === 2 ? [`${use.file}:2`, declaration] : [declaration];
+            expect(refs.references.map(({ file, range }) => `${file}:${range.start.line}`).sort()).toEqual(expected);
+          } else {
+            expect(refs.referenceCoverage.state).toBe("partial");
+            expect(refs.referenceCoverage.reasons).toContain("strategy_unavailable");
+            expect(refs.referenceCoverage.affectedFiles).toContain(paths["AmbiguousExtension.swift"]);
+          }
         }
       }
     } finally {
@@ -592,6 +613,7 @@ describe("Swift compilation-unit callable cache", () => {
 
 describe("Swift shared-owner fact cache", () => {
   it("reuses owner facts across calls and rebuilds them for evicted trees and changed indexes", async () => {
+    useTypeScriptEngine("reference collector");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-swift-owner-facts-"));
     const useLines = ["func use(_ box: Box) { box.deliver() }"];
     const extensionLines = (owner: string): string[] => [`extension ${owner} { func deliver() {} }`];
