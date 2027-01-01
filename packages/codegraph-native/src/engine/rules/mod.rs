@@ -16,6 +16,7 @@ mod go;
 pub(crate) mod jvm;
 mod python;
 mod ruby;
+mod scss;
 mod rust;
 mod sql;
 mod terraform;
@@ -56,6 +57,7 @@ impl Family {
             Self::Terraform => &terraform::RULES,
             Self::Sql => &sql::RULES,
             Self::Zig => &zig::RULES,
+            Self::Scss => &scss::RULES,
         }
     }
 }

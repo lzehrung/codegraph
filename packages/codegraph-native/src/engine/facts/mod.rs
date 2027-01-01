@@ -19,6 +19,7 @@ mod lower;
 mod lowering;
 pub(crate) mod python;
 pub(crate) mod ruby;
+pub(crate) mod scss;
 pub(crate) mod rust;
 mod shape;
 mod spelling;
