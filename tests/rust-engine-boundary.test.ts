@@ -1170,7 +1170,9 @@ describe("the choice of an engine", () => {
       await build(root, BUILD);
       expect(warn).not.toHaveBeenCalled();
       for (const _ of [1, 2]) await build(root, { ...BUILD, logLevel: "warn" });
-      const messages = warn.mock.calls.flat().filter((message) => String(message).includes("CODEGRAPH_ENGINE=typescript"));
+      const messages = warn.mock.calls
+        .flat()
+        .filter((message) => String(message).includes("CODEGRAPH_ENGINE=typescript"));
       expect(messages).toEqual([expect.stringContaining("no longer changes how Codegraph reads")]);
     } finally {
       warn.mockRestore();

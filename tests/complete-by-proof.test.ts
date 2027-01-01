@@ -309,8 +309,7 @@ describe("reference coverage accounts for same-name tokens", () => {
         range: { start: { line: at.line, column: at.column } },
       },
     });
-    const affected =
-      fixture === kotlin ? [at.file.split(path.sep).join("/")] : undefined;
+    const affected = fixture === kotlin ? [at.file.split(path.sep).join("/")] : undefined;
     expect(result.referenceCoverage.affectedFiles).toEqual(affected);
     expect(preview.safe).toBe(false);
     expect(preview.edits).toEqual(baseline.preview.edits);

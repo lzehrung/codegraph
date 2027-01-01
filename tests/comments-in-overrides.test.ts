@@ -15,7 +15,6 @@ import {
   type ProbedAnswers,
   type Site,
 } from "./helpers/warm-builds.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 
@@ -138,10 +137,6 @@ describe.each(CASES)("comments in the override parameter lists and calls in $tit
   }
 
   it.each(COMBINATIONS)("answers as without comments with a comment in %s", async (_label, comments) => {
-    useTypeScriptEngine(
-      "an override in Java or Kotlin",
-      /no comment|the base only|the override only|the call only|the base, the override and the call/,
-    );
     const root = await roots.create(`cg-comment-override-${name}-`);
     await writeFiles(root, language.files(comments, abstract));
     const answers = await answersOf(root, await coldSnapshot(root), language);
@@ -158,10 +153,6 @@ describe.each(CASES)("comments in the override parameter lists and calls in $tit
     ];
 
     it.each(WARM_BUILDS)("answers like a cold build as the comments change ($name)", async (warm) => {
-      useTypeScriptEngine(
-        "an override in Java or Kotlin",
-        /memory update|memory-cache full build|disk update|disk-cache full build/,
-      );
       const root = await roots.create(`cg-comment-override-warm-${name}-`);
       for (const [step, comments] of steps) {
         await writeFiles(root, language.files(comments, abstract));
@@ -173,7 +164,6 @@ describe.each(CASES)("comments in the override parameter lists and calls in $tit
     });
 
     it("answers like a cold build when a later process reads the disk cache alone", async () => {
-      useTypeScriptEngine("an override in Java or Kotlin", /java|kotlin/i);
       const root = await roots.create(`cg-comment-override-reopened-${name}-`);
       const cacheDir = await roots.create(`cg-comment-override-reopened-cache-${name}-`);
       const options: BuildOptions = { cache: "disk", cacheDir, threads: 1, logLevel: "silent" };

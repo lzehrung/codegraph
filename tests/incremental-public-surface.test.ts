@@ -24,7 +24,6 @@ import {
   publicSurfaceKind,
 } from "../src/indexer/public-surface.js";
 import type { DeclarationNameChanges } from "../src/indexer/public-surface-types.js";
-import * as publicSurface from "../src/indexer/public-surface.js";
 import { cacheFolder } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 

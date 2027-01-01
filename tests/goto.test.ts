@@ -10,7 +10,6 @@ import {
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
 import { TERRAFORM_DEPENDENCY } from "./helpers/terraform-dependency-fixture.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import { expectRustSuperGoto, RUST_PARENT_PATHS, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
 import {
   RUST_BLOCK_PARENT_GLOB_SOURCES,
@@ -329,20 +328,12 @@ describe("Go to Definition", () => {
     });
   });
   it.each(BATCH6_CASES)("resolves $language $name without same-name decoys", async ({ sources, check }) => {
-    useTypeScriptEngine(
-      "a label of a Java switch",
-      /java' 'unproven switch subject enum and fiel…|java' 'same-package enum label uncertainty|java' 'unrelated switch label constants/,
-    );
     await withBatch3Fixture("cg-batch6-goto-", sources, async (fixture) => {
       await eachIndexMode(fixture, (index) => check(fixture, index));
     });
   });
 
   it.each(BATCH6_CASES)("keeps $language $name current through cache transitions", async ({ sources, check }) => {
-    useTypeScriptEngine(
-      "a label of a Java switch",
-      /java' 'unproven switch subject enum and fiel…|java' 'same-package enum label uncertainty|java' 'unrelated switch label constants/,
-    );
     await withBatch3Fixture("cg-batch6-cache-transitions-", sources, (fixture) =>
       expectBatch6CacheTransitions(fixture, check),
     );
@@ -648,7 +639,6 @@ describe("Go to Definition", () => {
   });
 
   it("separates Kotlin accessor call targets and factory-named receiver types", async () => {
-    useTypeScriptEngine("a receiver in Kotlin");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-receiver-review-goto-"));
     try {
       const files = await writeFixtureFiles(root, KOTLIN_RECEIVER_REVIEW_SOURCES);
@@ -3451,7 +3441,6 @@ describe("Go to Definition", () => {
     });
 
     it("resolves CJK, Hangul, and supplementary-plane names across packages and keeps a same-named decoy out", async () => {
-      useTypeScriptEngine("the package of a Java or Kotlin file");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-unicode-goto-"));
       try {
         const { cls, fn, astral } = KOTLIN_UNICODE_NAMES;
@@ -3580,7 +3569,6 @@ describe("Go to Definition", () => {
     });
 
     it("resolves backtick-quoted and plain spellings of one Kotlin declaration across packages and keeps the decoy out", async () => {
-      useTypeScriptEngine("a receiver in Kotlin");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-quoted-goto-"));
       try {
         const paths = await writeFixtureFiles(root, KOTLIN_QUOTED_SOURCES);
@@ -3632,7 +3620,6 @@ describe("Go to Definition", () => {
     });
 
     it("resolves quoted Kotlin boundary names without linking shadowed aliases or foreign-package decoys", async () => {
-      useTypeScriptEngine("the package of a Java or Kotlin file");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-quoted-boundary-goto-"));
       try {
         const paths = await writeFixtureFiles(root, KOTLIN_QUOTED_BOUNDARY_SOURCES);
@@ -3806,7 +3793,6 @@ describe("Go to Definition", () => {
 
   describe("JVM authoritative package imports", () => {
     it("withholds incomplete wildcard function and factory calls without losing proven types", async () => {
-      useTypeScriptEngine("a JVM package with a file that nobody could read");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-jvm-incomplete-wildcard-goto-"));
       try {
         const sources = jvmIncompleteWildcardSources();
@@ -3865,7 +3851,6 @@ describe("Go to Definition", () => {
 
   describe("Java", () => {
     it("binds switch labels and lambda parameters without capturing fields", async () => {
-      useTypeScriptEngine("a label of a Java switch");
       await withBatch3Fixture("cg-java-switch-lambda-", JAVA_BATCH5_SOURCES, async (fixture) => {
         await eachIndexMode(fixture, (index) => expectJavaBatch5(fixture, index));
       });
@@ -5245,7 +5230,6 @@ describe("Go to Definition: Unicode cross-file fixtures", () => {
   // may declare the aliased function, so the alias import is unproven and go-to-definition finds nothing. With a
   // complete package the alias resolves (tests/languages/kotlin.test.ts).
   it("leaves a Kotlin Unicode import alias unresolved while a peer in its package has a syntax error", async () => {
-    useTypeScriptEngine("a JVM package with a file that nobody could read");
     const samplePath = path.resolve(process.cwd(), "tests", "samples", "kotlin");
     const consumerFile = path.join(samplePath, ".regressions", "unicode_consumer.kt").replace(/\\/g, "/");
     const peerFile = path.join(samplePath, ".regressions", "unicode_nfd_consumer.kt").replace(/\\/g, "/");
@@ -7250,7 +7234,6 @@ describe("Supertype keyword member navigation", () => {
   });
 
   it("does not resolve a Kotlin super member through an interface-only base list", async () => {
-    useTypeScriptEngine("a super call in an interface");
     const source = [
       "interface Face {",
       "  fun helper(): Int {",

@@ -9,7 +9,6 @@ import {
   type ConsumerAgreementFixture,
   type ConsumerAgreementSite,
 } from "./helpers/consumer-agreement.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 /**
  * `super`, `this`, and bare member calls inside an unnamed type body (Java `new Base() { ... }`, Kotlin
@@ -383,7 +382,6 @@ nativeDescribe("anonymous class and object bodies own super and this", () => {
   });
 
   it("gives an object expression over an interface no super edge", async () => {
-    useTypeScriptEngine("a super call in an interface");
     const fixture = await fixtureFor("cg-anon-owner-kotlin-face-", KOTLIN_FILES);
     const app = "app/Outer.kt";
     // `super` follows class ancestors only, so a sole interface supertype leaves `super.act()` open.
@@ -948,7 +946,6 @@ nativeDescribe("anonymous class and object bodies own super and this", () => {
   });
 
   it("binds a call to the method that shares its name with a field or property, anonymous and named", async () => {
-    useTypeScriptEngine("a member of a known Java or Kotlin value");
     // The Java and Kotlin sources below compile unchanged with javac and kotlinc.
     const sources = {
       java: [

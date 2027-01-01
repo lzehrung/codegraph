@@ -28,7 +28,6 @@ import {
   type Site,
   type WarmBuild,
 } from "./helpers/warm-builds.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 

@@ -1,4 +1,3 @@
-import { byEngine } from "../helpers/engine.js";
 import { BATCH3_CASES } from "../helpers/header-parameter-fixture.js";
 import { withBatch3Fixture } from "../helpers/csharp-java-batch3-fixture.js";
 import { expectReferenceDoubt } from "../helpers/coverage-witness.js";
@@ -4977,7 +4976,7 @@ describe("C# type-qualified overloads", () => {
       expect(await gotoLine(use, useLines, 5)).toBe(3);
       expect(await gotoLine(use, useLines, 6)).toBe(4);
       // A method group names no argument count, so the overload is ambiguous.
-      expect(await gotoLine(use, useLines, 7)).toBe(byEngine("a likely definition", null, 3));
+      expect(await gotoLine(use, useLines, 7)).toBe(3);
       expect(await gotoLine(util, utilLines, 3)).toBe(3);
       expect(await gotoLine(util, utilLines, 4)).toBe(4);
 

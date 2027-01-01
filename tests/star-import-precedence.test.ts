@@ -7,7 +7,6 @@ import { buildProjectIndex, findReferences, goToDefinition } from "../src/index.
 import { STAR_IMPORT_PRECEDENCE } from "../src/indexer/star-import-precedence.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
 import { fileIdentityKey } from "../src/util/paths.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots: string[] = [];
 
@@ -282,7 +281,6 @@ describe("star-import precedence", () => {
   );
 
   it("lets an explicit Java import beat an earlier wildcard and rejects two wildcards", async () => {
-    useTypeScriptEngine("a Java or Kotlin call among overloads");
     const baseA = "package pkg.a;\n\npublic class Base {}\n";
     const baseB = "package pkg.b;\n\npublic class Base {}\n";
     const explicit = "package app;\n\nimport pkg.b.*;\nimport pkg.a.Base;\n\npublic class Main {\n    Base value;\n}\n";
@@ -523,7 +521,6 @@ describe("star-import precedence", () => {
   });
 
   it("lets a Java same-package class beat an on-demand wildcard", async () => {
-    useTypeScriptEngine("a Java or Kotlin call among overloads");
     const localBase = "package pkg;\n\npublic class Base {}\n";
     const otherBase = "package other;\n\npublic class Base {}\n";
     const wildcard = "package pkg;\n\nimport other.*;\n\npublic class Use {\n    Base value;\n}\n";

@@ -17,7 +17,6 @@ import { fileIdentityKey } from "../src/util/paths.js";
 import { collectJvmFileFacts, type JvmFileFacts } from "../src/util/jvm-tree.js";
 import { parseSyntaxTree, type JvmLanguageId } from "../src/util/syntax-tree.js";
 import { createTempProjectRoot, type TempProjectFile } from "./helpers/filesystem.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import { expectResolvedDef, makeTestProjectIndex } from "./helpers/narrow.js";
 
 const GO_CALLER = "package app\n\nfunc Main() {\n\tWidget()\n}\n";
@@ -91,7 +90,6 @@ describe("package export resolution", () => {
   });
 
   it("takes JVM package declarations from indexed facts even after the source moves to another package", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await createTempProjectRoot("cg-package-jvm-parsed-", [
       { path: "app/Beta.kt", contents: KOTLIN_BETA },
       { path: "app/Widget.java", contents: JAVA_WIDGET },
@@ -115,7 +113,6 @@ describe("package export resolution", () => {
   });
 
   it("keeps a Java sibling visible to Kotlin package resolution and skips other languages", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await createTempProjectRoot("cg-package-jvm-", [
       { path: "app/Beta.kt", contents: KOTLIN_BETA },
       { path: "app/Alpha.java", contents: JAVA_ALPHA },
@@ -142,7 +139,6 @@ describe("package export resolution", () => {
   });
 
   it("uses custom language extensions for JVM sibling package resolution", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await createTempProjectRoot("cg-package-jvm-mapped-", [
       { path: "app/Beta.jvm", contents: KOTLIN_BETA },
       { path: "app/Alpha.java", contents: JAVA_ALPHA },
@@ -168,7 +164,6 @@ describe("package export resolution", () => {
   });
 
   it("resolves a Kotlin package member from a Java anchor, except when the package spans directories", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
     const files = [
       { path: "pkg/Anchor.java", contents: "package p;\nclass Anchor {}\n" },
       { path: "pkg/Sibling.kt", contents: "package p\nclass Sibling { fun Widget() {} }\n" },

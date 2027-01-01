@@ -874,7 +874,8 @@ export const kotlinCells: MatrixCell[] = [
     language: "kotlin",
     callForm: "bare-call",
     files: {
-      "owner.kt": "package app\nimport external.outside\n\nclass Owner {\n    fun append(x: Int) {}\n    fun run() { outside { append(1) } }\n}\n",
+      "owner.kt":
+        "package app\nimport external.outside\n\nclass Owner {\n    fun append(x: Int) {}\n    fun run() { outside { append(1) } }\n}\n",
     },
     use: { file: "owner.kt", line: 6, token: "append" },
     expected: "not_found",

@@ -45,13 +45,11 @@ import {
 } from "../helpers/duplicate-declaration-import-fixture.js";
 import { createAgentSession } from "../../src/agent/session.js";
 import { answersAt, doubtedBy, unaccountedAt } from "../helpers/jvm-ambiguous-package.js";
-import { lookupJvmImport } from "../../src/util/resolution/jvm.js";
 import {
   JAVA_QUALIFIED_TYPE_SOURCES,
   JVM_QUALIFIED_REVIEW_CASES,
   JVM_VALUE_SHADOW_CASES,
 } from "../helpers/qualified-type-import-fixture.js";
-import { useTypeScriptEngine } from "../helpers/engine.js";
 
 const definition: LanguageTestDefinition = {
   id: "java",
@@ -346,7 +344,6 @@ const definition: LanguageTestDefinition = {
 runLanguageTests(definition);
 
 it("does not use a same-named static import at Java annotation element labels", async () => {
-  useTypeScriptEngine("the package of a Java or Kotlin file");
   const fixture = DESIGNATOR_USES_FIXTURES.java;
   await withBatch3Fixture("cg-java-annotation-uses-", fixture.sources, async (project) => {
     await expectDesignatorUses(project, await buildProjectIndex(project.root, { cache: "off" }), fixture);
@@ -388,7 +385,6 @@ record Point(int x, int y) {}
 });
 
 it("uses the written Java receiver type in the declaring scope, not an unrelated nested class", async () => {
-  useTypeScriptEngine("a member of a known Java or Kotlin value");
   await expectWrittenCalls(
     {
       "a/Repo.java": "package a;\npublic class Repo { public void save() {} }\n",
@@ -480,7 +476,6 @@ describe("Java statement-bound variables", () => {
   const oopsLines = ["package app;", "public class Oops extends RuntimeException { public int save() { return 3; } }"];
 
   it("binds loop, resource, and catch variables in their statements so a same-named field never types them", async () => {
-    useTypeScriptEngine("a member of a known Java or Kotlin value");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-java-statement-binders-"));
     try {
       const paths = await writeFixtureFiles(root, {
@@ -618,7 +613,6 @@ describe("Java Unicode symbol ranges (C11)", () => {
 
 describe("Java imports with a same-named package", () => {
   it("binds a class import and its edge to the class, not a same-named package", async () => {
-    useTypeScriptEngine("a member of a known Java or Kotlin value");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-java-package-class-import-"));
     try {
       const useLines = ["package client;", "import p.C;", "class Use { C make() { return new C(); } }"];
@@ -696,7 +690,6 @@ describe("Java imports with a same-named package", () => {
     }
   });
   it("keeps colliding package and static wildcard imports distinct", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-java-dual-star-"));
     try {
       const classLines = ["package p;", "public class C { public static int util() { return 1; } }"];
@@ -765,7 +758,6 @@ describe("Java imports with a same-named package", () => {
     }
   });
   it("limits Java static wildcards to the declared type's static members and nested classifiers", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-java-static-owner-"));
     const util = [
       "package p;",
@@ -1034,7 +1026,6 @@ describe("Java imports with a same-named package", () => {
     }
   });
   it("binds named Java static imports only to the declared owner's visible static members", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-java-named-static-owner-"));
     const util = [
       "package p;",
@@ -1127,7 +1118,6 @@ describe("Java imports with a same-named package", () => {
   });
 });
 it("keeps a Java interface method partial when an anonymous class implements it through a child interface", async () => {
-  useTypeScriptEngine("a member of a known Java or Kotlin value");
   await withBatch3Fixture(
     "cg-java-anonymous-implementation-",
     {
@@ -1152,7 +1142,6 @@ it("keeps a Java interface method partial when an anonymous class implements it 
 });
 
 it("keeps Java overrides partial when an inherited nested type can shadow an explicit import", async () => {
-  useTypeScriptEngine("a JVM package with a file that nobody could read");
   const sources = {
     "a/Holder.java": [
       "package a;",
@@ -1364,7 +1353,6 @@ describe("Java package files without a usable syntax tree", () => {
   // A file over the native source limit is never parsed whole, so its package comes from a bounded parse of its head. It
   // stays in the package index and declares no names, as it did when packages were read from source text.
   it("keeps a file over the native source limit in its package for wildcard and same-named imports", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-java-no-tree-package-"));
     try {
       const padding = "// padding\n".repeat(Math.ceil(DEFAULT_NATIVE_SOURCE_MAX_BYTES / 11) + 1);
@@ -1408,7 +1396,6 @@ describe("Java package files without a usable syntax tree", () => {
   // declare only that one type; an incomplete Kotlin file can declare any class, but a type that a file proves rules
   // out another type of that name, and a Kotlin function (such as a factory named like its interface) is not imported.
   it("binds a type a file proves beside an incomplete file, and leaves a name only an incomplete Kotlin file may declare", async () => {
-    useTypeScriptEngine("a JVM package with a file that nobody could read");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-java-no-tree-siblings-"));
     try {
       const padding = "// padding\n".repeat(Math.ceil(DEFAULT_NATIVE_SOURCE_MAX_BYTES / 11) + 1);
@@ -1468,7 +1455,6 @@ describe("Java package files without a usable syntax tree", () => {
   // Directories shaped like the package let the generic fallback find a file by its name (`com/acme/p6/Hidden`), which
   // is how `Outer.Inner` reaches `Outer.java`. That fallback must not answer for a name the lookup left unproven.
   it("does not bind a file by its path while an incomplete file may declare the imported type", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-java-no-tree-path-fallback-"));
     try {
       const padding = "// padding\n".repeat(Math.ceil(DEFAULT_NATIVE_SOURCE_MAX_BYTES / 11) + 1);
@@ -1552,7 +1538,6 @@ describe("Java package files without a usable syntax tree", () => {
   }
 
   it("resolves the edge of a static member import through its owner, as its binding does", async () => {
-    useTypeScriptEngine("a JVM package with a file that nobody could read");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-java-no-tree-static-owner-"));
     try {
       const { index, paths, moduleOf, bindingsOf, edgesOf } = await indexOwnerProject(root);
@@ -1586,7 +1571,6 @@ describe("Java package files without a usable syntax tree", () => {
   });
 
   it("marks the importer of a static or type wildcard whose owner an incomplete file may declare", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-java-no-tree-wildcard-owner-"));
     try {
       const { moduleOf, bindingsOf, edgesOf } = await indexOwnerProject(root);
@@ -1606,7 +1590,6 @@ describe("Java package files without a usable syntax tree", () => {
   // A package-private class can sit in any file of its package, so an importer of that package cannot rule an incomplete
   // Java file out by its name. Another package can import only a public type, which lives in the file its name spells.
   it("keeps a Java file with another name as a possible declarer for an importer in its own package", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-java-no-tree-same-package-"));
     try {
       const padding = "// padding\n".repeat(Math.ceil(DEFAULT_NATIVE_SOURCE_MAX_BYTES / 11) + 1);
@@ -1647,7 +1630,6 @@ describe("Java package files without a usable syntax tree", () => {
   // `import p.*;` names every public type of package `p`, whichever language declares it, so a file of `p` that was not
   // read in full may declare types the wildcard binds. The wildcard still lists the file; its importer is marked.
   it("marks the importer of a package wildcard while a package file was not read in full, and still lists the file", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-java-wildcard-incomplete-"));
     try {
       const padding = "// padding\n".repeat(Math.ceil(DEFAULT_NATIVE_SOURCE_MAX_BYTES / 11) + 1);
@@ -1685,7 +1667,6 @@ describe("Java package files without a usable syntax tree", () => {
   });
 
   it("keeps the wildcard edge after a warm edit and rename", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-java-wildcard-"));
     const cacheDir = await mkdtemp(path.join(os.tmpdir(), "cg-java-wildcard-cache-"));
     const fields = Array.from({ length: 70000 }, (_, index) => `  public int f${index};`).join("\n");
@@ -2036,7 +2017,6 @@ describe("Java implicit-receiver precedence", () => {
   });
 
   it("treats same-arity inherited overloads as ambiguous and skips a private middle declaration", async () => {
-    useTypeScriptEngine("a member of a known Java or Kotlin value");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-java-overload-ambiguity-"));
     try {
       await mkdir(path.join(root, "a"), { recursive: true });
@@ -2145,7 +2125,6 @@ describe("Java implicit-receiver precedence", () => {
   });
 
   it("does not treat same-spelled parameter types from different imports as an override", async () => {
-    useTypeScriptEngine("a member of a known Java or Kotlin value");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-java-override-identity-"));
     try {
       await mkdir(path.join(root, "a"), { recursive: true });
@@ -2179,7 +2158,6 @@ describe("Java implicit-receiver precedence", () => {
   });
 
   it("keeps a fixed-arity and a varargs inherited overload of one count ambiguous", async () => {
-    useTypeScriptEngine("a member of a known Java or Kotlin value");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-java-varargs-ambiguity-"));
     try {
       await writeFile(
@@ -2205,7 +2183,6 @@ describe("Java implicit-receiver precedence", () => {
   });
 
   it("calls a method past a same-named local variable, and keeps generic parameters from proving an override", async () => {
-    useTypeScriptEngine("a member of a known Java or Kotlin value");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-java-namespaces-generics-"));
     try {
       const cLines = [
@@ -2315,7 +2292,6 @@ describe("Java type-qualified overloads", () => {
   });
 
   it("chooses among static overloads only", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-java-qualified-static-"));
     try {
       const utilLines = [
@@ -2450,7 +2426,6 @@ describe("Java removed duplicate declarations", () => {
 
 describe("Java classes that two files of a package declare", () => {
   it("reports the unbound import as partial coverage without adding a decoy reference", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-java-duplicate-class-"));
     try {
       await writeFixtureFiles(root, {
@@ -2498,7 +2473,6 @@ describe("Java restored declaration imports", () => {
 
 describe("Java default-package imports", () => {
   it("does not resolve an invalid single-segment import to a default-package class", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-java-default-import-"));
     try {
       const files = await writeFixtureFiles(root, {
@@ -2506,11 +2480,6 @@ describe("Java default-package imports", () => {
         "app/Use.java": "package app;\nimport DefaultThing;\nclass Use { DefaultThing value; }\n",
         "other/DefaultThing.java": "package other;\npublic class DefaultThing {}\n",
       });
-      const result = await lookupJvmImport(root, "DefaultThing", {
-        languageId: "java",
-        fromFile: files["app/Use.java"]!,
-      });
-      expect(result).toEqual({ file: null, incomplete: false, packageKnown: true });
       const index = await buildProjectIndex(root, { cache: "off" });
       expect(index.graph.edges.some((edge) => edge.from === files["app/Use.java"] && edge.to.type === "file")).toBe(
         false,
@@ -2850,7 +2819,6 @@ describe("Java record member identity", () => {
     "Java record components: $name",
     ({ sources, check }) => {
       it("resolves through goto, references, and the detailed graph", async () => {
-        useTypeScriptEngine("a label of a Java switch", /switch|enum label|pattern variables|annotation/);
         await withBatch3Fixture("cg-java-batch3-", sources, async (fixture) => {
           await check(fixture, await buildProjectIndex(fixture.root, { cache: "off" }));
         });

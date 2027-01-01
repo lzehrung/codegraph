@@ -8,7 +8,6 @@ import {
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
 import { TERRAFORM_DEPENDENCY } from "./helpers/terraform-dependency-fixture.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import { expectRustSuperReferences, RUST_PARENT_PATHS, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
 import {
   RUST_BLOCK_PARENT_GLOB_SOURCES,
@@ -318,7 +317,6 @@ import {
 it.each(INHERITED_METHOD_LANGUAGES)(
   "reports partial %s inherited method references without adding sites",
   async (language) => {
-    useTypeScriptEngine("an override in Java or Kotlin", /java|kt/);
     await withBatch3Fixture("cg-inherited-method-refs-", INHERITED_METHOD_SOURCES[language], async (fixture) => {
       const index = await buildProjectIndex(fixture.root, { cache: "off", threads: 1 });
       await expectInheritedMethodSafety(fixture, index, language);
@@ -548,7 +546,6 @@ describe("declaration header reference namespaces", () => {
   });
 
   it("excludes Kotlin accessor decoys and keeps factory-named receiver references", async () => {
-    useTypeScriptEngine("a receiver in Kotlin");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-receiver-review-refs-"));
     try {
       const files = await writeFixtureFiles(root, KOTLIN_RECEIVER_REVIEW_SOURCES);
@@ -654,7 +651,6 @@ describe("declaration header reference namespaces", () => {
   });
 
   it("keeps Kotlin type-parameter uses out of a same-named import alias and attaches them to the parameter", async () => {
-    useTypeScriptEngine("a receiver in Kotlin");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-type-parameter-refs-"));
     try {
       const files = await writeFixtureFiles(root, KOTLIN_TYPE_PARAMETER_FILES);
@@ -5358,7 +5354,6 @@ describe("Find References", () => {
 
   describe("Kotlin", () => {
     it("excludes unread wildcard overload calls and callable references from reference sets", async () => {
-      useTypeScriptEngine("a JVM package with a file that nobody could read");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-jvm-incomplete-wildcard-refs-"));
       try {
         const sources = jvmIncompleteWildcardSources();
@@ -5744,7 +5739,6 @@ describe("Find References", () => {
     });
 
     it("keeps Kotlin quoted receiver and inherited-member references separate from companion and alias decoys", async () => {
-      useTypeScriptEngine("a receiver in Kotlin");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-quoted-scope-refs-"));
       try {
         const paths = await writeFixtureFiles(root, KOTLIN_QUOTED_SCOPE_SOURCES);
@@ -5782,7 +5776,6 @@ describe("Find References", () => {
     });
 
     it("finds exact references to backtick-quoted and plain spellings of Kotlin declarations, including Java, and excludes the decoy", async () => {
-      useTypeScriptEngine("a receiver in Kotlin");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-quoted-refs-"));
       try {
         const paths = await writeFixtureFiles(root, KOTLIN_QUOTED_SOURCES);
@@ -6513,7 +6506,6 @@ describe("Find References", () => {
       "Java record component references: $name",
       ({ sources, check }) => {
         it("lists exactly the uses goto resolves to the declaration, with their coverage", async () => {
-          useTypeScriptEngine("a label of a Java switch", /switch|enum label|pattern variables|annotation/);
           await withBatch3Fixture("cg-java-batch3-references-", sources, async (fixture) => {
             await check(fixture, await buildProjectIndex(fixture.root, { cache: "off" }));
           });
@@ -7322,7 +7314,6 @@ describe("Find References: Unicode cross-file fixtures", () => {
   // import is unproven and its use is not a reference, and the coverage says why: a file with a parse error. With a
   // complete package the alias use is found (tests/languages/kotlin.test.ts).
   it("reports partial coverage for a Kotlin Unicode import alias while a peer in its package has a syntax error", async () => {
-    useTypeScriptEngine("a JVM package with a file that nobody could read");
     const samplePath = path.resolve(process.cwd(), "tests", "samples", "kotlin");
     const consumerFile = path.join(samplePath, ".regressions", "unicode_consumer.kt").replace(/\\/g, "/");
     const definitionFile = path.join(samplePath, ".regressions", "unicode_def.kt").replace(/\\/g, "/");
@@ -9245,7 +9236,6 @@ describe("Find References: imported superclass member through super", () => {
 
 describe("Find References: authoritative JVM package imports", () => {
   it("includes declared imports and excludes undeclared names and Java imports of Kotlin functions", async () => {
-    useTypeScriptEngine("a member of a known Java or Kotlin value");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-jvm-authoritative-package-refs-"));
     try {
       const paths = await writeFixtureFiles(root, JVM_PACKAGE_IMPORT_SOURCES);
@@ -9708,7 +9698,6 @@ describe("Find References: implicit compilation-unit peers", () => {
   });
 
   it("retains proven JVM package results while reporting partial coverage when the package exists in another directory", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-jvm-unit-incomplete-refs-"));
     try {
       await fsp.mkdir(path.join(root, "other"), { recursive: true });
@@ -10709,7 +10698,6 @@ describe("restored declaration import references", () => {
   it.each(RESTORED_DECLARATION_FIXTURES)(
     "finds the restored $languageId importer's uses and excludes decoys",
     async (fixture) => {
-      useTypeScriptEngine("the package of a Java or Kotlin file", /\bkotlin\b/);
       await withRestoredDeclarationImport(fixture, "disk", async (project) => {
         const { restored, cold, declaration, consumer, decoy, unrelated, root } = project;
         const actual = await findReferences(restored, declaration);
@@ -10746,7 +10734,6 @@ describe("restored declaration import references", () => {
 });
 describe("Find References: Kotlin default-package imports", () => {
   it("includes class and aliased function uses and excludes named-package decoys", async () => {
-    useTypeScriptEngine("a member of a known Java or Kotlin value");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-default-refs-"));
     try {
       const files = await writeFixtureFiles(root, KOTLIN_DEFAULT_PACKAGE_SOURCES);
@@ -10894,7 +10881,6 @@ describe("Find References: JVM package and nested type identities", () => {
     }
   });
   it.each(JVM_QUALIFIED_REVIEW_CASES)("leaves ambiguous $language package paths unresolved", async (row) => {
-    useTypeScriptEngine("a receiver in Kotlin");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), `cg-${row.language}-ambiguous-qualified-`));
     try {
       const sources: Readonly<Record<string, string>> = row.sources;
