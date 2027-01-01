@@ -465,7 +465,7 @@ describe("the files of the Rust engine", () => {
     }
     expect([...ported].filter(([, each]) => each.size > 1)).toEqual([]);
     const isPorted = [...ported].filter(([, each]) => each.has(true)).map(([family]) => family);
-    expect(isPorted.sort()).toEqual(["csharp", "go", "js", "jvm", "python", "rust"]);
+    expect(isPorted.sort()).toEqual(["csharp", "go", "js", "jvm", "python", "rust", "terraform"]);
   });
 
   it("stand beside Astro pages, whose script nobody reads", async () => {

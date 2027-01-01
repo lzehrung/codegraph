@@ -4,7 +4,7 @@ use super::go_builtins::is_go_builtin;
 use super::go_imports::{GoImports, GoTarget};
 use super::ty::{Module, Origin, Ty};
 use super::*;
-use crate::engine::facts::{go::is_exported, BaseKind, BuildTag, DeclKind};
+use crate::engine::facts::{go::is_exported, BaseKind, BuildTag, DeclKind, Family};
 use crate::engine::tables::{directory_of, go_condition::Builds, Candidates};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -135,7 +135,7 @@ impl<'g> Resolver<'g> {
 
     /// Whether a file next to this one could not be read, so that it could declare anything in the same package.
     fn has_unread(&self, file: FileId) -> bool {
-        self.reader.has_unread(directory_of(self.reader.path_of(file)).unwrap_or_default())
+        self.reader.has_unread(Family::Go, directory_of(self.reader.path_of(file)).unwrap_or_default())
     }
 
     /// What a use in this file means.

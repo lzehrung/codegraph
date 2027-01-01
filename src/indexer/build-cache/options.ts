@@ -121,6 +121,7 @@ export const languageDefinitionFingerprintCoverage: Readonly<Record<keyof Langua
   bloomAlternateKey: true, // Function-valued Bloom behavior is covered by LANGUAGE_BEHAVIOR_EPOCH.
   bloomSourceTokens: true, // Function-valued Bloom behavior is covered by LANGUAGE_BEHAVIOR_EPOCH.
   capturesDocstrings: true, // Included in the declarative fingerprint.
+  hasDescriptions: true, // Query-only list of undocumented declarations.
   referenceBlockPriorities: true, // Query-only reference context.
   impactDefinitionTypes: true, // Query-only impact classification.
   usesQueryDrivenLocals: true,
