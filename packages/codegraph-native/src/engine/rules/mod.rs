@@ -18,6 +18,7 @@ mod python;
 mod ruby;
 mod rust;
 mod terraform;
+mod zig;
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -52,6 +53,7 @@ impl Family {
             Self::Cpp => &cpp::RULES,
             Self::Ruby => &ruby::RULES,
             Self::Terraform => &terraform::RULES,
+            Self::Zig => &zig::RULES,
         }
     }
 }
