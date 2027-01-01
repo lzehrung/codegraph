@@ -5,7 +5,7 @@ use super::jvm_members::Java;
 use super::jvm_platform::{platform_type, qualified_platform};
 use super::search::{Ask, Said};
 use super::*;
-use crate::engine::facts::{jvm::package_path, of_name, path_of, ImportShape, Language, ROOT_PATH};
+use crate::engine::facts::{jvm::package_path, of_name, path_of, Family, ImportShape, Language, ROOT_PATH};
 use crate::engine::tables::Candidates;
 pub(super) const MISSING: Resolution = Resolution::Unresolved(Reason::UnknownName);
 pub(super) const OPEN: Resolution = Resolution::Unresolved(Reason::Unsupported);
@@ -91,7 +91,7 @@ impl<'g> Resolver<'g> {
                 return Lead::only(ImportTarget::File(owner.file));
             }
             if !star || !import.type_only {
-                let mut owners = self.reader.qualified_module(Name::new(path));
+                let mut owners = self.reader.qualified_module(Family::Jvm, Name::new(path));
                 if let Some(file) = owners.next().filter(|_| owners.next().is_none()) {
                     return Lead::only(ImportTarget::File(file));
                 }

@@ -6,6 +6,7 @@ import { maskJsLikeCommentsAndStrings } from "./util/comments.js";
 import "./languages/all.js";
 import { compareStrings } from "./util/strings.js";
 import { mappedLanguageIdForFile } from "./languages/extension-mapping.js";
+import { isTerraformIgnoredBasename } from "./languages/terraform/files.js";
 
 export type IdentifierNodeType = string;
 
@@ -52,6 +53,7 @@ export type LanguageSupport = {
   bloomAlternateKey?: LanguageDefinition["bloomAlternateKey"];
   bloomSourceTokens?: LanguageDefinition["bloomSourceTokens"];
   capturesDocstrings?: LanguageDefinition["capturesDocstrings"];
+  hasDescriptions?: true;
   referenceBlockPriorities?: LanguageDefinition["referenceBlockPriorities"];
   impactDefinitionTypes?: LanguageDefinition["impactDefinitionTypes"];
   referenceRange?: LanguageDefinition["referenceRange"];
@@ -88,6 +90,7 @@ function adaptDefinition(def: LanguageDefinition): LanguageSupport {
     usesQueryDrivenLocals: def.usesQueryDrivenLocals || false,
     normalizeIdentifier: def.normalizeIdentifier || ((name) => name),
     capturesDocstrings: def.capturesDocstrings ?? false,
+    ...(def.hasDescriptions ? { hasDescriptions: def.hasDescriptions } : {}),
     referenceBlockPriorities: def.referenceBlockPriorities ?? EMPTY_REFERENCE_BLOCK_PRIORITIES,
     ...(def.identifierValidation ? { identifierValidation: def.identifierValidation } : {}),
     ...(def.exportedNamePattern ? { exportedNamePattern: def.exportedNamePattern } : {}),
@@ -214,6 +217,7 @@ export function supportForFileWithoutHeaderSample(
   const mapped = mappedSupportForFile(filename, extensionMap);
   if (mapped) return mapped;
   const ext = path.extname(filename).toLowerCase();
+  if (ext === ".tf" && isTerraformIgnoredBasename(path.basename(filename))) return undefined;
   return LANGUAGE_SUPPORTS.find((s) => s.matchExts.includes(ext)) ?? supportForLongEnding(filename);
 }
 
