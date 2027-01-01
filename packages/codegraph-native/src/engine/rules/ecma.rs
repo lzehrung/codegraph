@@ -35,6 +35,7 @@ pub(super) static RULES: Rules = Rules {
     symbols: None,
     quoted: |node, _| ecma::quoted(node),
     documented: None,
+    known_as: None,
     normal: None,
     type_names: Some(Meaning::VALUE),
     // Inference, defaults and conditional types decide as well, so nothing is known outside of the declaration.
@@ -52,6 +53,7 @@ pub(super) static RULES: Rules = Rules {
     constructor: None,
     telling_decls: 1,
     import_target: |resolver, import, from| resolver.ecma_import_target(import, from),
+    loaded: |resolver, at, import| resolver.loaded(at, import),
     imported: |resolver, at, import, usage| resolver.ecma_import(at, import, usage),
     // `export *` gives names to other files, and none to this one.
     ordered: None,

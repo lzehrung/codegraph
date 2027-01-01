@@ -50,6 +50,9 @@ fn one_limit_holds_for_every_way_to_nest() {
         (Language::Ruby, format!("value = {}\n", nested("[", "]", 540))),
         (Language::Ruby, format!("value{}\n", ".next".repeat(540))),
         (Language::Ruby, format!("{}{}", "module A\n".repeat(540), "end\n".repeat(540))),
+        (Language::Terraform, format!("locals {{\n  value = {}\n}}\n", nested("[", "]", 540))),
+        (Language::Terraform, format!("locals {{\n  value = {}local.value{}\n}}\n", "local.value[".repeat(540), "]".repeat(540))),
+        (Language::Terraform, format!("{}{}", "a {\n".repeat(540), "}\n".repeat(540))),
         (Language::CSharp, format!("class C {{ object V = {}1{}; }}\n", "(".repeat(540), ")".repeat(540))),
         (Language::CSharp, format!("class C {{ {}int{} V; }}\n", "List<".repeat(540), ">".repeat(540))),
     ];

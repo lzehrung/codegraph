@@ -105,6 +105,14 @@ const KINDS: readonly SymbolKind[] = [
   SymbolKind.Variable,
 ];
 
+/** What Terraform calls a declaration, by the high half of the kind word less one. */
+const BLOCK_KINDS: readonly SymbolKind[] = [
+  SymbolKind.Resource,
+  SymbolKind.DataSource,
+  SymbolKind.Module,
+  SymbolKind.Output,
+];
+
 /** The number of an interface, which only C# has a kind of its own for. */
 const INTERFACE = 2;
 
@@ -542,6 +550,13 @@ export function decodeDeclarations(
   }
 }
 
+function shownKind(word: number, isPython: boolean, isProgram: boolean): SymbolKind {
+  const blockKind = isPython ? 0 : word >>> 16;
+  if (blockKind) return BLOCK_KINDS[blockKind - 1]!;
+  const declaredKind = word & DECL_KIND_MASK;
+  return isProgram && declaredKind === INTERFACE ? SymbolKind.Interface : KINDS[declaredKind]!;
+}
+
 function decodeDeclaration(
   words: Uint32Array,
   at: number,
@@ -551,9 +566,7 @@ function decodeDeclaration(
 ): SymbolDef {
   const flags = words[at + 3]!;
   const localName = strings[words[at + 1]!]!;
-  const declaredKind = words[at + 2]! & DECL_KIND_MASK;
-  const isInterface = isProgram && declaredKind === INTERFACE;
-  const kind = isInterface ? SymbolKind.Interface : KINDS[declaredKind]!;
+  const kind = shownKind(words[at + 2]!, isPython, isProgram);
   const range = readRange(words, at + 4);
   const def: SymbolDef = { file, localName, kind, range, lineSpan: 1 };
   const isFunction = kind === SymbolKind.Function;

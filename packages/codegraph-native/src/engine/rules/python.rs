@@ -9,7 +9,7 @@ use crate::engine::answers;
 use crate::engine::facts::flags::python as marks;
 use crate::engine::facts::{python, Kind};
 use crate::engine::name::HashedSet;
-use crate::engine::resolve::{python_modules, python_names, Reason, Resolution, Said};
+use crate::engine::resolve::{python_modules, python_names, Reason, Resolution, Said, Ty};
 use crate::engine::tables::Passes;
 
 pub(super) static RULES: Rules = Rules {
@@ -36,6 +36,7 @@ pub(super) static RULES: Rules = Rules {
     quoted: |node, _| python::quoted(node),
     documented: None,
     // `\u{fb01}le` is `file`, and `account._Account__limit` is what the class calls `__limit`.
+    known_as: None,
     normal: Some(|name| match python::behind_class(&name) {
         Some(at) => name[at..].to_string().into(),
         None if name.is_ascii() => name,
@@ -56,6 +57,7 @@ pub(super) static RULES: Rules = Rules {
     // Each definition of a name is one of its own.
     telling_decls: usize::MAX,
     import_target: |resolver, import, _| resolver.python_target(import),
+    loaded: |_, _, _| Ty::Unknown,
     imported: |resolver, at, import, _| resolver.python_import(at, import),
     ordered: None,
     in_build: None,

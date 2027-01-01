@@ -155,15 +155,10 @@ impl FileFacts {
         }).count()
     }
 
-    /// The name that a declaration has with another spelling. That of a generic type can say how many types it is given.
+    /// The name that a declaration has with another spelling.
     pub(crate) fn known_as(&self, id: DeclId, text: &str) -> Name {
-        let own = self.decls[id].name;
-        let count = if self.name(own) == Name::new(self.text(own)) { 0 } else { self.type_parameters(id) };
-        if count == 0 {
-            Name::new(text)
-        } else {
-            Name::new(&format!("{text}`{count}"))
-        }
+        let known = self.rules().known_as.and_then(|known_as| known_as(self, id, text));
+        Name::new(known.as_deref().unwrap_or(text))
     }
 
     pub(crate) fn name_shape(&self, id: UseId) -> NameShape {
