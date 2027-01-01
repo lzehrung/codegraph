@@ -5,12 +5,7 @@ import type { FileId } from "../../types.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { moduleStem } from "./syntax.js";
 
-const HOST_EXTENSIONS = [".vue", ".svelte"];
-
-function hasHostExtension(file: FileId): boolean {
-  const lower = file.toLowerCase();
-  return HOST_EXTENSIONS.some((extension) => lower.endsWith(extension));
-}
+const HOST_EXTENSION = /\.(?:vue|svelte)$/i;
 
 /**
  * Vue and Svelte files import stylesheets from `<style>` blocks that SCSS navigation does not
@@ -28,7 +23,7 @@ export function hostImports(index: ProjectIndex): {
     else if (!files.includes(host)) files.push(host);
   };
   for (const edge of index.graph.edges) {
-    if (!hasHostExtension(edge.from)) continue;
+    if (!HOST_EXTENSION.test(edge.from)) continue;
     if (edge.to.type === "file") add(byTarget, fileIdentityKey(edge.to.path), edge.from);
     else add(byStem, moduleStem(edge.raw), edge.from);
   }

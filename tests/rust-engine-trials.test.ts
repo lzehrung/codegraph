@@ -194,7 +194,7 @@ describe("a language on trial in the Rust engine", () => {
         'import * as all from "./a.module.scss";\n' +
         'import other from "./b.module.css";\n' +
         's.card; s["card"]; named; all.card; s.cardTitle; other.card; all.default["card"];\n' +
-        'function shadow(s: { card: number }) { return s.card; }\n',
+        "function shadow(s: { card: number }) { return s.card; }\n",
     );
     await fsp.writeFile(at("use.js"), 'const styles = require("./a.module.scss");\nstyles.card;\n');
     const index = await build("SCSS");
@@ -263,17 +263,30 @@ describe("a language on trial in the Rust engine", () => {
   it("keeps every upstream extension in its own list, even behind a local selector", async () => {
     await fsp.writeFile(at("_base.scss"), "%card { color: red; }\n.box { width: 1px; }\n");
     await fsp.writeFile(at("_barrel.scss"), '@forward "base";\n');
-    await fsp.writeFile(at("page.scss"), '@use "barrel";\n%card { color: blue; }\n.box {}\n.probe { @extend %card; @extend .box; }\n');
+    await fsp.writeFile(
+      at("page.scss"),
+      '@use "barrel";\n%card { color: blue; }\n.box {}\n.probe { @extend %card; @extend .box; }\n',
+    );
     await fsp.writeFile(at("other.scss"), "%card {} .box {}\n");
     const index = await build("SCSS");
-    for (const [file, line] of [["_base.scss", 1], ["_base.scss", 2], ["page.scss", 2], ["page.scss", 3]] as const) {
+    for (const [file, line] of [
+      ["_base.scss", 1],
+      ["_base.scss", 2],
+      ["page.scss", 2],
+      ["page.scss", 3],
+    ] as const) {
       const result = await findReferences(index, { file: at(file), line, column: 2 });
       if (result.status !== "ok") throw new Error(result.reason);
       expect(result.references.map(({ file, range }) => [path.basename(file), range.start.line])).toEqual([
         [file, line],
         ["page.scss", 4],
       ]);
-      const rename = await previewRename({ root, handle: symbolId(result.definition), newName: "panel", buildOptions: BUILD });
+      const rename = await previewRename({
+        root,
+        handle: symbolId(result.definition),
+        newName: "panel",
+        buildOptions: BUILD,
+      });
       expect(rename.safe).toBe(false);
     }
   });
