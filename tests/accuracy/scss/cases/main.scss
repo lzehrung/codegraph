@@ -1,0 +1,24 @@
+@use 'core' with ($amount: 4px); // @use amount=$amount
+@use 'api' as a; // @def alias=a
+@use 'sass:math';
+$local: 2px; // @def local=$local
+
+.card { // @def sassCard=card
+  @include a.ui-decorate($base: 11px) using ($passed) { // @use alias=a @use decorate=ui-decorate @use base=$base @def passed=$passed
+    border-width: $passed; // @use passed=$passed
+  }
+  width: a.ui-doubled($n: $local); // @use doubled=ui-doubled @use n=$n @use local=$local
+  height: math.div(8px, 2); // @outside div
+  @extend %common; // @use common
+  $local: 7px; // @def inner=$local
+  margin: $local; // @use inner=$local
+}
+.plain {
+  @include a.ui-decorate using ($bound) { border-width: $bound; }
+}
+.guard {
+  @if false { width: $unreached; } // @unknown $unreached
+}
+@each $step in (1, 2) { // @def step=$step
+  .step-#{$step} { z-index: $step; }
+}
