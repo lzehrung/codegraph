@@ -60,7 +60,9 @@ describe("Ruby answers", () => {
   it("link a key without a value only to the parameter of a method that is known", () => {
     expect(site("keywords.rb", "def double", "count").alternates).toEqual([at("tally_count")]);
     expect(site("keywords.rb", "def add", "count")).toMatchObject({ targets: [at("add_count")], alternates: [] });
-    const optional = data.declarations.find((each) => positionKey(each.at) === positionKey(at("tally_count")))?.optional;
+    const optional = data.declarations.find(
+      (each) => positionKey(each.at) === positionKey(at("tally_count")),
+    )?.optional;
     expect(optional).toContainEqual(site("keywords.rb", "def add", "count").at);
   });
 

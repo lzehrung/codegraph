@@ -13,12 +13,12 @@ use std::collections::HashSet;
 use super::references::roles;
 use super::{is_type, Declared, Doubt, DoubtKind, Site};
 use crate::engine::facts::ruby::ANY_KEY;
-use crate::engine::facts::{flags::ruby as marks, Decl, DeclId, FileFacts, Flags, Meaning, ScopeId, Usage, UseId, ROOT_PATH};
+use crate::engine::facts::{flags::ruby as marks, Decl, DeclId, FileFacts, Flags, Meaning, Place, ScopeId, Usage, UseId, ROOT_PATH};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
 use crate::engine::resolve::ruby::{is_filled, Kin};
-use crate::engine::resolve::{ImportTarget, Resolution};
+use crate::engine::resolve::{ImportTarget, Reason, Resolution};
 use crate::engine::tables::{FileId, Symbol};
 
 /// Methods that Ruby, its library or a test library calls by their names.
@@ -46,11 +46,23 @@ fn is_object_variable(facts: &FileFacts, decl: &Decl) -> bool {
     decl.flags.has(Flags::MEMBER) && facts.text(decl.name).starts_with('@')
 }
 
+/// A word that no rule took, in a file that spells the name. It can be the class above the code there, or a call that changes
+/// what the name stands for.
+fn unread_word(generation: &Generation, name: Name) -> Option<Doubt> {
+    generation.mentions().of([About::Name(name)]).into_iter().find_map(|file| {
+        let (at, _) = generation.facts(file)?.uses.iter().find(|(_, each)| each.place == Place::Unplaced)?;
+        Some(Doubt { kind: DoubtKind::OpenUse(Reason::Unsupported), file, at: Some(at) })
+    })
+}
+
 /// A gem that adds to a module of the project can use it as well, and somebody else includes one that nobody here does. Keys
 /// reach a method without a call that spells them. And one object has one `@name`, whichever of its classes and modules
 /// write it.
 pub(crate) fn unlisted(generation: &Generation, target: Declared) -> Option<Doubt> {
     let (facts, decl) = (generation.facts(target.file)?, target.get(generation)?);
+    if let Some(unread) = Some(facts.name(decl.name)).filter(|_| !decl.flags.has(Flags::LOCAL)).and_then(|name| unread_word(generation, name)) {
+        return Some(unread);
+    }
     if is_filled(target.file, facts, generation.reader(), decl) {
         return at(generation, DoubtKind::Outside, target);
     }

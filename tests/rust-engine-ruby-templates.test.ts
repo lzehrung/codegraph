@@ -7,6 +7,7 @@ import { createTempProjectRoot } from "./helpers/filesystem.js";
 
 // Which files are Ruby is decided when the languages are registered.
 vi.hoisted(() => {
+  process.env.CODEGRAPH_ENGINE = "rust";
   process.env.CODEGRAPH_RUST_RUBY = "1";
 });
 

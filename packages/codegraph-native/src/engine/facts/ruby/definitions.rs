@@ -290,6 +290,12 @@ impl Ruby<'_, '_, '_> {
         // A bare name that is no variable is a constant or a call, and neither can stand in a function.
         (own.opening, own.decl) = (None, Some(decl));
         self.stand_for(Around { itself, is_body: false, is_meta: false, is_made: false, callee: None, ..around });
+        // The words by which code calls them.
+        let text = self.b.text(token);
+        let word = if text == "initialize" { Some("new") } else { Some(text).filter(|_| self.b.facts.name(name) != Name::new(text)) };
+        if let Some(word) = word.map(|word| self.b.name(word)) {
+            self.b.facts.also.push((decl, word));
+        }
         let outer_hands_on = std::mem::take(&mut self.hands_on);
         let outer_hands_to = std::mem::take(&mut self.hands_to);
         let outer_passes_all = std::mem::take(&mut self.passes_all);
