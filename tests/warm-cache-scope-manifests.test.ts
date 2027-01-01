@@ -33,7 +33,6 @@ import {
 } from "../src/util/paths.js";
 import { spyOnDetailedGraphBuilds } from "./helpers/detailed-graph-builds.js";
 import { detailedSidecarPath } from "./helpers/detailed-sidecar.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import {
@@ -2655,7 +2654,6 @@ describe("same-stat root manifest remaps invalidate stale saved detailed graphs"
   ])(
     "keeps the saved detailed graph after a named $label that changes no governed bindings",
     async ({ manifest, before, after, files }) => {
-      useTypeScriptEngine("detailed graph units", /same-stat Gradle comment edit/);
       const allFiles = { ...files, [manifest]: before };
       const root = await createProject(allFiles, "no git");
       for (const file of Object.keys(allFiles)) await fsp.utimes(path.join(root, file), STAMP, STAMP);
@@ -2671,13 +2669,18 @@ describe("same-stat root manifest remaps invalidate stale saved detailed graphs"
       expect(afterStat.mtimeMs).toBe(beforeStat.mtimeMs);
 
       const updated = await buildProjectIndexIncremental(root, { ...buildOptions, files: [manifestPath] });
-      expect(updated.projectSnapshotIdentity).toBe(seeded.index.projectSnapshotIdentity);
+      if (manifest.endsWith(".kts")) {
+        // Gradle scripts are also Kotlin source inputs. Their offsets must not be served from the previous snapshot.
+        expect(updated.projectSnapshotIdentity).not.toBe(seeded.index.projectSnapshotIdentity);
+      } else {
+        expect(updated.projectSnapshotIdentity).toBe(seeded.index.projectSnapshotIdentity);
+      }
 
       clearMemoryCache();
       closeDiskCacheDatabase(root);
       const rebuilds = spyOnDetailedGraphBuilds();
       const reopened = await createAgentSession({ root, buildOptions }).loadProject();
-      expect(rebuilds).not.toHaveBeenCalled();
+      expect(rebuilds).toHaveBeenCalledTimes(manifest.endsWith(".kts") ? 1 : 0);
       const cold = await coldSnapshot(root);
       expect(detailedEdges(root, reopened.symbolGraph, "calls")).toEqual(
         detailedEdges(root, cold.symbolGraph, "calls"),
