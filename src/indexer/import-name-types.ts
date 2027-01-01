@@ -12,6 +12,8 @@ export type ImportNameResolutionOptions = Readonly<{
   preferredKind?: SymbolDef["kind"];
   allowLocalFallback?: boolean;
   cNamespace?: "tag" | "ordinary";
+  /** @deprecated Without effect, since the Rust engine reads C#. */
+  referenceIndex?: number;
   csharpGenericArity?: number;
   argumentCount?: number;
   isCallableUse?: boolean;

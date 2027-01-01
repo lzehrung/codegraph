@@ -121,7 +121,6 @@ const UNICODE_IDENTIFIER_SAMPLES = [
 // identifiers (Rust XID_Start/XID_Continue, PHP high-byte identifiers, JVM/C# Unicode
 // letters, Go's Unicode "letter" production, JS/TS ID_Start/ID_Continue, PEP 3131 Python).
 describe("Import/alias extraction accepts Unicode identifiers", () => {
-
   it("PHP: use-clause alias", () => {
     expect(parsePhpImportStatement("use App\\Foo as créer;")).toEqual([
       {
@@ -142,6 +141,31 @@ describe("Import/alias extraction accepts Unicode identifiers", () => {
       expect.objectContaining({ imported: "Foo", local: "\u{1f600}" }),
       expect.objectContaining({ imported: "Bar", local: "Bar" }),
     ]);
+  });
+
+  it("Kotlin: import alias", async () => {
+    expect(await jvmImports("Consumer.kt", "import com.example.Foo as créer\n")).toEqual([
+      expect.objectContaining({
+        kind: "named",
+        from: "com.example.Foo",
+        imported: "Foo",
+        local: "créer",
+        explicitAlias: true,
+      }),
+    ]);
+  });
+
+  it("Java: import of a Unicode-named class", async () => {
+    // JLS JavaLetter includes `$` and connecting-punctuation characters at every position, not just Unicode
+    // letters/digits, and isJavaIdentifierPart accepts combining marks (Mn/Mc): a decomposed "café" written as
+    // "cafe" + combining acute accent (U+0301) is a single valid import.
+    const names = ["Créer", "$Widget", "cafe\u0301", "\u2160Widget\u200c"];
+    const source = names.map((name) => `import com.example.${name};`).join("\n") + "\n";
+    expect(await jvmImports("Consumer.java", source)).toEqual(
+      names.map((name) =>
+        expect.objectContaining({ kind: "named", from: `com.example.${name}`, imported: name, local: name }),
+      ),
+    );
   });
 
   it("JS CommonJS destructuring require(): Unicode property name binding", async () => {

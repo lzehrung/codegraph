@@ -73,6 +73,8 @@ export type EngineBuildInput = {
 export type EngineBuild = {
   /** What the engine made of each owned file, by its listed spelling. */
   rows: ReadonlyMap<string, EngineModule>;
+  /** What answers questions about these files, also before an index has them. */
+  view: EngineView;
   /** The files for which this build could not restore source facts. */
   read: ReadonlySet<string>;
   /** Names this engine and all texts that the answers follow. */
@@ -315,6 +317,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   const rows = new Map(Array.from(view.files.values(), (row) => [row.module.file, row]));
   return {
     rows,
+    view,
     read: new Set(stale.map(({ file }) => file)),
     texts: `${engineBuild}:${generation.texts()}`,
     inputs,
