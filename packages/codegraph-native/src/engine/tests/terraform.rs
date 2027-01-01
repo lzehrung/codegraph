@@ -517,6 +517,40 @@ fn dotfiles_and_editor_backups_cannot_replace_a_module_source() {
     assert_eq!(ask(&now, "main.tf", main, "module.box.|size"), ["other/main.tf:2:9 size"]);
 }
 
+#[test]
+fn a_literal_module_source_can_be_parenthesized_or_escaped() {
+    for source in [r#"("./box")"#, r#""./b\u006fx""#, r#""./b\U0000006fx""#] {
+        let main = format!("module \"box\" {{ source = {source} }}\nlocals {{ whole = module.box }}\n\
+                            output \"one\" {{ value = [module.box.size, local.whole.far] }}\n");
+        let now = Fixture::new(&[("main.tf", &main), ("box/main.tf", BOX), ("other/main.tf", BOX)]).now();
+        assert_eq!(ask(&now, "main.tf", &main, "module.box.|size"), ["box/main.tf:2:9 size"]);
+        let child = declared_in(&now, "box/main.tf", BOX, "\"|far");
+        assert!(!rename_references(&now, child, "away", 1).is_complete(), "{source}");
+        let decoy = declared_in(&now, "other/main.tf", BOX, "\"|far");
+        let rename = rename_references(&now, decoy, "away", 1);
+        assert!(rename.is_complete() && rename.obstacles.is_empty(), "{source}");
+    }
+}
+
+#[test]
+fn a_rename_cannot_pick_up_an_existing_assignment() {
+    let main = "variable \"region\" { default = \"eu\" }\noutput \"where\" { value = var.region }\n";
+    let now = Fixture::new(&[
+        ("main.tf", main),
+        ("terraform.tfvars", "location = \"us\"\n"),
+        ("other/main.tf", main),
+        ("other/terraform.tfvars", "place = \"ap\"\n"),
+    ]).now();
+    let target = declared_in(&now, "main.tf", main, "\"|region");
+    let taken = rename_references(&now, target, "location", 1);
+    assert!(taken.is_complete());
+    assert!(taken.obstacles.iter().any(|doubt| {
+        doubt.kind == DoubtKind::Captured && doubt.file == file_id(&now, "terraform.tfvars")
+    }), "{:?}", taken.obstacles);
+    let free = rename_references(&now, target, "place", 1);
+    assert!(free.is_complete() && free.obstacles.is_empty());
+}
+
 /// The keys that give a variable a value, as the place of each and what it means.
 fn keys(path: &str, text: &str, files: &[(&str, &str)]) -> Vec<String> {
     let files: Vec<_> = files.iter().copied().chain([(path, text)]).collect();

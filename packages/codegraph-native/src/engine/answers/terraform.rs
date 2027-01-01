@@ -57,6 +57,17 @@ pub(crate) fn new_name_obstacle(generation: &Generation, target: Declared, name:
     if is_reserved {
         return doubt(DoubtKind::Reserved, target.file, facts.declaring_use(target.decl));
     }
+    if marks::variable(decl.flags) {
+        let reader = generation.reader();
+        let known = Name::new(&format!("var.{name}"));
+        return generation.mentions().of([About::Name(known)]).into_iter().find_map(|file| {
+            let values = generation.facts(file)?;
+            let at = uses_of(values, known).find(|at| matches!(values.uses[*at].place, Place::Key(_)))?;
+            let is_own = module_with_values(&reader, file)
+                .is_none_or(|(_, module)| Some(module) == generation.unit(target.file));
+            is_own.then(|| Doubt { kind: DoubtKind::Captured, file, at: Some(at) })
+        });
+    }
     if marks::data(decl.flags) {
         // Only a `check` sees the data sources in it, and still no other one of the module can have the same name.
         let known = Name::new(&terraform::known_as(facts, target.decl, name)?);

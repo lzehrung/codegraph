@@ -368,15 +368,19 @@ impl<'s> Terraform<'_, 's> {
     }
 
     /// What a block says about the module that it calls. Another block can say the rest ([`Resolver::terraform_call`]).
-    fn called(&mut self, body: Node) -> TermId {
+    fn called<'t>(&mut self, body: Node<'t>) -> TermId {
         let source = self.b.source;
         let Some(value) = attribute_of(body, "source", source) else { return Builder::unknown() };
-        let text = first_part(value).filter(|value| value.kind() == "literal_value").and_then(first_part);
-        let said = match text.and_then(written) {
-            Some(text) => {
-                let import = Import::new(source[text].into(), ImportKind::Effect, self.b.scope());
-                Term::Loaded(self.b.import(import))
+        let only = |node: &Node<'t>| {
+            if !matches!(node.kind(), "expression" | "literal_value") {
+                return None;
             }
+            let mut each = parts(*node);
+            each.next().filter(|_| each.next().is_none())
+        };
+        let text = std::iter::successors(Some(value), only).find(|node| node.kind() == "string_lit");
+        let said = match text.and_then(|node| source_string(self.b.text(node))) {
+            Some(from) => Term::Loaded(self.b.import(Import::new(from, ImportKind::Effect, self.b.scope()))),
             // An address that only Terraform can work out.
             None => Term::Literal(Literal::String),
         };
@@ -697,6 +701,34 @@ impl<'s> Terraform<'_, 's> {
             terraform.b.declare(name, DeclKind::Variable, flags);
         });
     }
+}
+
+/// The text of a literal HCL source path, including HCL's two widths of Unicode escape.
+fn source_string(quoted: &str) -> Option<Box<str>> {
+    let mut text = quoted.strip_prefix('"')?.strip_suffix('"')?;
+    if !text.contains('\\') {
+        return Some(text.into());
+    }
+    let mut decoded = String::with_capacity(text.len());
+    while let Some((literal, rest)) = text.split_once('\\') {
+        decoded.push_str(literal);
+        let (escape, rest) = rest.split_at_checked(1)?;
+        let width = match escape { "u" => 4, "U" => 8, _ => 0 };
+        let (digits, rest) = rest.split_at_checked(width)?;
+        let ch = match escape {
+            "u" | "U" => char::from_u32(u32::from_str_radix(digits, 16).ok()?)?,
+            "\\" => '\\',
+            "\"" => '"',
+            "n" => '\n',
+            "r" => '\r',
+            "t" => '\t',
+            _ => return None,
+        };
+        decoded.push(ch);
+        text = rest;
+    }
+    decoded.push_str(text);
+    Some(decoded.into_boxed_str())
 }
 
 /// Whether a label spells a name, with quotes or without.
