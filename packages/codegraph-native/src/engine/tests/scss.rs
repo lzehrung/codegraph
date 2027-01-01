@@ -315,11 +315,81 @@ fn names_of_imported_partials_follow_the_order_of_the_calling_file() {
 }
 
 #[test]
-fn configuration_does_not_target_an_earlier_unguarded_write() {
+fn writes_to_imported_variables_are_in_the_rename() {
+    use super::support::{declared_in, listed_as};
+    use crate::engine::answers::rename_references;
+    let lib = "$x: 1;";
+    for (load, shared) in [("@import 'lib';", true), ("@use 'lib' as *;", false)] {
+        let source = format!("{load}\n@if true {{ $x: 2; $x: 3; }}\n@each $x in 1, 2 {{ $x: 4; }}\n@each $i in 1, 2 {{ $x: $i; }}\n.a {{ $x: 5; width: $x; }}\n.b {{ width: $x; }}");
+        let now = Fixture::new(&[("_lib.scss", lib), ("main.scss", &source)]).now();
+        let at = |q| ask(&now, "main.scss", &source, q).join(",");
+        for q in ["|$x: 2", "|$x: 3", "|$x: $i"] {
+            assert_eq!(at(q) == "_lib.scss:1:1 $x", shared, "{q}: {}", at(q));
+        }
+        assert!(at("|$x: 4").starts_with("main.scss:3:"));
+        assert!(at("|$x: 5").starts_with("main.scss:5:"));
+        let target = declared_in(&now, "_lib.scss", lib, "|$x");
+        let changes = rename_references(&now, target, "$size", 1);
+        let positions = listed_as(&now, &changes);
+        assert!(changes.is_complete() && changes.obstacles.is_empty(), "{positions:?}");
+        assert_eq!(positions.len(), if shared { 4 } else { 1 }, "{positions:?}");
+
+        let source = format!("{load}\n$x: 7;\n.a {{ width: $x; }}");
+        let now = Fixture::new(&[("_lib.scss", lib), ("main.scss", &source)]).now();
+        let target = declared_in(&now, "_lib.scss", lib, "|$x");
+        let changes = rename_references(&now, target, "$size", 1);
+        assert_eq!(listed_as(&now, &changes), ["main.scss:2:1 $x", "main.scss:3:13 $x"]);
+    }
+}
+
+#[test]
+fn configuration_binds_the_slot_when_any_assignment_is_guarded() {
+    use super::stored::{kept, reopen};
+    use super::support::{everything, uses_of};
+    use crate::engine::answers::Purpose;
     let src = "@use 'tone' with ($color: blue); .box { color: tone.$color; }";
-    let now = Fixture::new(&[("main.scss", src), ("_tone.scss", "$color: null; $color: red !default;")]).now();
-    assert!(!ask(&now, "main.scss", src, "with (|$color").join(",").contains("_tone.scss:1:1 "));
-    assert_eq!(ask(&now, "main.scss", src, "tone.|$color"), ["_tone.scss:1:1 $color"]);
+    let guarded = "$color: null; $color: red !default;";
+    let plain = "$color: null; $color: red;";
+    let mut project = Fixture::new(&[("main.scss", src), ("_tone.scss", plain)]);
+    for input in [Some(guarded), Some(plain), None, Some(guarded)] {
+        let now = project.edit("_tone.scss", input);
+        let target = "_tone.scss:1:1 $color";
+        let points = |q| ask(&now, "main.scss", src, q).join(",") == target;
+        assert_eq!(points("with (|$color"), input == Some(guarded));
+        assert_eq!(points("tone.|$color"), input.is_some());
+        if let Some(text) = input {
+            let uses = uses_of(&now, "_tone.scss", text, "|$color", Purpose::Read);
+            assert_eq!(uses.iter().any(|p| p == "main.scss:1:19 $color"), text == guarded, "{uses:?}");
+        }
+        let want = everything(&project.fresh());
+        assert_eq!(everything(&now), want);
+        assert_eq!(everything(&reopen(&project, &kept(&now)).0), want);
+    }
+}
+
+#[test]
+fn an_inferred_namespace_drops_the_leading_partial_marker() {
+    let src = "@use './_theme'; .box { color: theme.$tone; }";
+    let theme = "$tone: red;";
+    let mut project = Fixture::new(&[("main.scss", src), ("_theme/_index.scss", theme)]);
+    assert_eq!(ask(&project.now(), "main.scss", src, "theme.|$tone"), ["_theme/_index.scss:1:1 $tone"]);
+    let with_file = project.edit("_theme.scss", Some(theme));
+    assert_eq!(ask(&with_file, "main.scss", src, "theme.|$tone"), ["_theme.scss:1:1 $tone"]);
+}
+
+#[test]
+fn a_css_import_evaluates_media_and_url_but_not_a_quoted_path() {
+    use super::support::uses_of;
+    use crate::engine::answers::Purpose;
+    let src = r#"$bp: 40em;
+$asset: logo;
+@import 'print.css' screen and (min-width: $bp);
+@import url('https://test/#{$asset}.css');
+@import 'https://test/#{$asset}.css';"#;
+    let now = Fixture::new(&[("main.scss", src)]).now();
+    let list = |q| uses_of(&now, "main.scss", src, q, Purpose::Read);
+    assert_eq!(list("|$bp"), ["main.scss:3:44 $bp"]);
+    assert_eq!(list("|$asset"), ["main.scss:4:29 $asset"]);
 }
 
 #[test]

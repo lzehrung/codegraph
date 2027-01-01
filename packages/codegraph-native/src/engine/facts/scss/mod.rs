@@ -1,5 +1,6 @@
 //! Sass variable slots, callable parameters and selectors, in the order of the source.
 
+use super::flags::scss as marks;
 use super::lowering::Lowering;
 use super::*;
 use tree_sitter::Node;
@@ -35,7 +36,14 @@ fn camel(text: &str) -> Option<String> {
 pub(crate) fn lower(root: Node, b: &mut Builder) {
     b.facts.is_module = true;
     let module = module_sheet(b.path);
-    Sheet { b, in_flow: false, extends: false, module, global: false }.node(root);
+    Sheet { b, flow: None, extends: false, module, global: false }.node(root);
+    // A later assignment cannot supply the initial value of an earlier legacy import.
+    let last = b.facts.imports.as_slice().iter().rev().find(|i| i.kind == ImportKind::Whole).map(|i| i.place);
+    if let Some(last) = last {
+        for decl in b.facts.decls.as_mut_slice().iter_mut().rev().take_while(|d| d.span.start > last) {
+            if decl.kind == DeclKind::Variable && decl.scope == Builder::module_scope() { decl.flags |= marks::AFTER_IMPORTS; }
+        }
+    }
 }
 
 pub(crate) fn pattern(node: Node) -> bool {
@@ -52,7 +60,7 @@ pub(crate) fn selector_name(node: Node, _: &str) -> Option<std::ops::Range<usize
 
 struct Sheet<'b, 's> {
     b: &'b mut Builder<'s>,
-    in_flow: bool,
+    flow: Option<ScopeId>,
     extends: bool,
     module: bool,
     global: bool,
@@ -245,16 +253,19 @@ impl Sheet<'_, '_> {
     fn block(&mut self, node: Node) {
         let parent = node.parent().map_or("", |n| n.kind());
         let flow = matches!(parent, "if_statement" | "else_clause" | "while_statement" | "for_statement" | "each_statement");
-        let saved = std::mem::replace(&mut self.in_flow, flow);
+        let saved = self.flow;
+        self.flow = flow.then(|| saved.unwrap_or_else(|| self.b.scope()));
         self.b.enter(ScopeKind::Block, self.b.span(node));
         self.children(node);
         self.b.leave();
-        self.in_flow = saved;
+        self.flow = saved;
     }
 
     fn repeated(&mut self, node: Node) {
         let scope = self.b.enter(ScopeKind::Block, self.b.span(node));
         let Some(body) = parts(node).find(|part| part.kind() == "declaration_block") else { return self.b.leave() };
+        let saved = self.flow;
+        self.flow = saved.or(self.b.facts.scopes[scope].parent);
         let mut header = true;
         let mut cursor = node.walk();
         for part in node.children(&mut cursor) {
@@ -268,6 +279,7 @@ impl Sheet<'_, '_> {
                 self.node(part);
             }
         }
+        self.flow = saved;
         self.b.leave();
     }
 
@@ -279,12 +291,14 @@ impl Sheet<'_, '_> {
         let scope = if global { Builder::module_scope() } else { self.b.scope() };
         let (previous, _) = self.b.meant(scope, name);
         // A flow assignment can reach outside the block. An ordinary block instead shadows an outer variable.
-        if let Some(id) = previous.filter(|&id| self.in_flow || self.b.facts.decls[id].scope == scope) {
+        if let Some(id) = previous.filter(|&id| self.flow.is_some() || self.b.facts.decls[id].scope == scope) {
+            if flag("default") && scope == Builder::module_scope() { self.b.facts.decls[id].flags |= Flags::OPTIONAL; }
             let site = self.b.add_use_as(word, name, Place::Bare, Usage::Write);
             self.b.facts.uses[site].lexical = Lexical::Local(id);
         } else {
             let flags = if flag("default") { Flags::OPTIONAL } else { Flags::default() };
             let id = self.declare(word, name, DeclKind::Variable, scope, flags);
+            if !global && self.flow == Some(Builder::module_scope()) { self.b.facts.decls[id].flags |= marks::FLOW; }
             self.b.facts.decls[id].visible_from = self.b.span(node).end;
         }
         for part in parts(node).filter(|p| *p != word) {
@@ -303,9 +317,9 @@ impl Sheet<'_, '_> {
         let sig = self.b.facts.signatures.push(Signature { params, ..Signature::default() });
         self.b.facts.decls[id].signature = Some(sig);
         for body in parts(node).filter(|n| n.kind() == "declaration_block") {
-            let saved = std::mem::take(&mut self.in_flow);
+            let saved = std::mem::take(&mut self.flow);
             self.children(body);
-            self.in_flow = saved;
+            self.flow = saved;
         }
         self.b.leave();
     }
@@ -354,6 +368,16 @@ impl Sheet<'_, '_> {
         }
     }
 
+    // A direct quoted CSS import is literal, unlike url(...) and media conditions.
+    fn literal_url(&mut self, node: Node) {
+        for child in parts(node) {
+            if child.named_child_count() != 0 { self.literal_url(child); }
+            else if child.kind() != "string_content" {
+                self.b.add_use(child, Place::Excluded(Exclusion::LoaderOption), Usage::Read);
+            }
+        }
+    }
+
     fn directive(&mut self, node: Node) {
         let is_use = node.kind() == "use_statement";
         let forward = node.kind() == "forward_statement";
@@ -361,10 +385,15 @@ impl Sheet<'_, '_> {
         let star = alias.is_some_and(|n| n.kind() == "*");
         let mut kind = ImportKind::Whole;
         if forward || is_use { kind = if star { ImportKind::Star } else { ImportKind::Effect }; }
-        for path in parts(node).filter(|n| matches!(n.kind(), "string" | "string_value")) {
+        for path in parts(node) {
+            if !matches!(path.kind(), "string" | "string_value") {
+                if node.kind() == "query_statement" { self.node(path); }
+                continue;
+            }
             let word = if path.kind() == "string" {
                 let Some(word) = first_part(path).filter(|w| w.kind() == "string_content" && path.named_child_count() == 1) else {
-                    self.children(path);
+                    if node.kind() == "query_statement" { self.literal_url(path); }
+                    else { self.children(path); }
                     continue;
                 };
                 word
@@ -381,6 +410,7 @@ impl Sheet<'_, '_> {
             } else if !star {
                 let leaf = from.rsplit(['/', ':']).next().unwrap_or(from);
                 let inferred = leaf.rsplit_once('.').map_or(leaf, |(base, _)| base);
+                let inferred = inferred.strip_prefix('_').unwrap_or(inferred);
                 let text = alias.map_or(inferred, |n| self.b.text(n));
                 let name = self.namespace(text);
                 let decl = self.b.declare_at(alias.unwrap_or(word), name, DeclKind::Namespace,

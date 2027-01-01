@@ -7,6 +7,8 @@ use crate::engine::facts::{scss, Kind};
 pub(super) static RULES: Rules = Rules {
     lower: scss::lower,
     takes_text: true,
+    declaration: |flags, role| matches!(role, super::DeclRole::Rebinds)
+        && (crate::engine::facts::flags::scss::flow(flags) || !flags.has(crate::engine::facts::Flags::LOCAL)),
     module_name: |path, _| Some(super::ModuleName::Qualified(
         crate::engine::resolve::scss::published(path), crate::engine::facts::ROOT_PATH,
     )),

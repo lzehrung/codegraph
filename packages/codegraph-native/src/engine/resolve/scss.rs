@@ -2,6 +2,7 @@
 //! not their labels, the namespace in this file or the file that declared them.
 
 use super::*;
+use crate::engine::facts::flags::scss as marks;
 use crate::engine::facts::{Forward, PublicApi};
 use crate::engine::tables::{directory_of, join, Key, Row, Standing as Path};
 use std::borrow::Cow;
@@ -152,12 +153,12 @@ impl<'g> Resolver<'g> {
         if ask.usage == Usage::Write {
             if let Place::Member(term) = site.place {
                 if matches!(self.facts.terms[term], Term::Loaded(_)) {
-                    // A configuration keyword means the !default, not an earlier write to the slot.
+                    // An eligible slot can have a !default after its first assignment.
                     // A private default may be configured but not read through a namespace.
                     let result = self.surface(*file, &text, true, &mut Vec::new());
                     if let Said::Here(Resolution::Target(symbol)) = result {
                         if !self.reader.item(symbol).is_some_and(|item| item.flags.has(Flags::OPTIONAL)) {
-                            return Said::Unread(Reason::Unsupported);
+                            return Said::Here(Resolution::NotAReference);
                         }
                     }
                     return result;
@@ -257,7 +258,8 @@ impl<'g> Resolver<'g> {
         });
         let name = Name::new(text);
         let choices = sources.iter().filter_map(|file| {
-            let known = self.reader.names(UnitId::file(*file), Meaning::VALUE, name);
+            let mut known = self.reader.names(UnitId::file(*file), Meaning::VALUE, name);
+            known.found.retain(|item| !marks::after_imports(item.flags));
             (!known.found.is_empty()).then(|| self.said(&known))
         });
         match self.equals(choices) {
@@ -332,9 +334,10 @@ impl<'g> Resolver<'g> {
         if site.place == Place::Bare && self.sass_shadow(site.scope, decl.scope, self.facts.name(site.name)) {
             return Resolution::Unresolved(Reason::MayBeHidden);
         }
-        if decl.kind != DeclKind::Variable || self.facts.scopes[decl.scope].kind != ScopeKind::Module { return found; }
+        let flow = marks::flow(decl.flags);
+        if decl.kind != DeclKind::Variable || !flow && self.facts.scopes[decl.scope].kind != ScopeKind::Module { return found; }
         let text = spelling(self.facts.text(decl.name), self.facts.name(decl.name));
-        let from = self.before(&text, decl.scope, decl.span.start, Some(site.place));
+        let from = self.before(&text, decl.scope, decl.span.start, Some(flow));
         // A guarded write can create its own slot in one build and use the caller's in another.
         if matches!(site.place, Place::Declaration(_)) || decl.flags.has(Flags::OPTIONAL) {
             if let Said::Here(other @ Resolution::OneOf(_)) = from {
@@ -352,14 +355,15 @@ impl<'g> Resolver<'g> {
         self.before(&text, site.scope, site.span.start, None)
     }
 
-    fn before(&self, text: &str, scope: ScopeId, at: u32, slot: Option<Place>) -> Said {
+    fn before(&self, text: &str, scope: ScopeId, at: u32, slot: Option<bool>) -> Said {
         let before = self.facts.imports.iter().filter(|(_, import)| {
             import.place < at && (import.scope == crate::engine::facts::Builder::module_scope()
                 || self.facts.scopes_from(scope).any(|(scope, _)| scope == import.scope))
         });
         let choices = before.filter_map(|(_, import)| {
             let old = import.kind == ImportKind::Whole;
-            if !old && import.kind != ImportKind::Star && !selector(text) { return None; }
+            // Only legacy imports install variables in the global scope that a flow block can modify.
+            if !old && (slot == Some(true) || import.kind != ImportKind::Star && !selector(text)) { return None; }
             Some(match self.sheet(self.file, &import.from, old) {
                 ImportTarget::File(other) => self.surface(other, text, old, &mut vec![self.file]),
                 ImportTarget::Missing => Said::Unread(Reason::MissingModule),
