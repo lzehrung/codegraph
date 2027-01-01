@@ -36,7 +36,12 @@ export type AgentFileGraphContext = {
   symbols: Array<{ name: string; kind: string; line: number }>;
 };
 
-export type AgentFileViewSensitiveKind = "environment" | "authentication-config" | "credential-config" | "key-material";
+export type AgentFileViewSensitiveKind =
+  | "environment"
+  | "authentication-config"
+  | "credential-config"
+  | "key-material"
+  | "terraform-values";
 
 export type AgentFileViewSensitiveInfo = {
   kind: AgentFileViewSensitiveKind;
@@ -512,6 +517,7 @@ export function classifySensitiveFile(filePath: string): AgentFileViewSensitiveK
   if (/^(?:credentials?|secrets?|service-account)(?:\.[^.]+)*\.(?:json|ya?ml|toml|ini)$/i.test(basename)) {
     return "credential-config";
   }
+  if (/\.(?:tfvars(?:\.json)?|tfstate(?:\.[^.]+)*)$/i.test(basename)) return "terraform-values";
   const customSshKey = /^id_[a-z0-9_-]+$/i.test(basename);
   if (/\.(?:key|pem|p12|pfx)$/i.test(basename) || customSshKey) return "key-material";
   return undefined;
@@ -526,6 +532,10 @@ async function buildSensitiveSummary(
       text: `Sensitive key material omitted.\nSize: ${opened.size} bytes.`,
       scanTruncated: false,
     };
+  }
+  if (kind === "terraform-values") {
+    // A line of a value over several lines, such as a private key, can look like a key.
+    return { text: `Sensitive Terraform values omitted.\nSize: ${opened.size} bytes.`, scanTruncated: false };
   }
   const scan = await scanTextFilePrefix(opened, SENSITIVE_SCAN_BYTES);
 
@@ -600,7 +610,8 @@ function createUtf8ValidationState(): Utf8ValidationState {
 function extractSensitiveKeys(text: string): string[] {
   const keys: string[] = [];
   const patterns = [
-    /(?:^|\n)\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.:-]*)\s*(?:=|:)/g,
+    // `=` or `==` at the end of a line closes Base64 text, such as the last line of a private key.
+    /(?:^|\n)\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.:-]*)\s*(?:=(?!=?[ \t\r]*(?:\n|$))|:)/g,
     /"([^"\n]+)"\s*:/g,
     /(?:^|\s)(machine|login|password|account)\s+/g,
   ];
