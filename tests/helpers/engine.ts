@@ -175,6 +175,11 @@ export function byEngine<T, R = T>(_difference: EngineDifference | DifferenceAft
   return PREFERS_RUST ? rust : typescript;
 }
 
+/** The stylesheet tests use Rust only while its trial switch is enabled. */
+export function byStylesheetEngine<T, R = T>(_difference: EngineDifference, typescript: T, rust: R): T | R {
+  return engineChoice().trials.has("scss") ? rust : typescript;
+}
+
 export const ZIG_TRIAL = byEngine(
   "a Zig declaration, including a field or a local import alias",
   false,
