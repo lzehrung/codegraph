@@ -50,6 +50,7 @@ fn what_others_need_by_its_name_keeps_it() {
     refuses("|code", "Outside");
     refuses("int |begin();", "Framework");
     refuses("int |begin(Error", "Framework");
+    assert_eq!(renamed(&[("main.c", "int begin(void) { return 1; }\n")], "main.c", "|begin", "other"), "");
     assert_eq!(renamed(&[("kit.h", kit)], "kit.h", "|size", "other"), "");
 }
 

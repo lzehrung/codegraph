@@ -19,16 +19,18 @@ use super::things::same;
 use super::{is_type, Declared};
 use crate::engine::facts::cpp::{is_loud, MACROS};
 use crate::engine::facts::flags::cpp as marks;
-use crate::engine::facts::{name_in, of_values, path_of, ROOT_PATH, Decl, DeclId, DeclKind, FileFacts, Flags, Import, Lexical, Place, ScopeKind, Term, Usage, Use, UseId};
+use crate::engine::facts::{name_in, of_values, path_of, ROOT_PATH, Decl, DeclId, DeclKind, FileFacts, Flags, Import, Language, Lexical, Place, ScopeKind, Term, Usage, Use, UseId};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::{HashedMap, Name};
 use crate::engine::resolve::cpp::STANDARD;
 use crate::engine::resolve::{ImportTarget, Resolution};
 
-/// Functions that the program starts with, or that the library and a `for` over a value look for beside its type.
-const FIXED: &str = "main wmain WinMain wWinMain DllMain begin end swap get hash_value tag_invoke \
-    LLVMFuzzerTestOneInput LLVMFuzzerInitialize";
+/// Functions that the program starts with.
+const FIXED: &str = "main wmain WinMain wWinMain DllMain LLVMFuzzerTestOneInput LLVMFuzzerInitialize";
+
+/// Functions that the library or a `for` over a value of C++ finds by the type of what they are given.
+const OF_TYPES: &str = "begin end swap get hash_value tag_invoke";
 
 /// Members that the library, a `for` over a value, a coroutine or `auto [first, second]` look for in any type.
 const OF_MEMBERS: &str = "allocate await_ready await_resume await_suspend back begin c_str capacity cbegin cend char_type clear \
@@ -45,7 +47,7 @@ const OF_MEMBERS: &str = "allocate await_ready await_resume await_suspend back b
 pub(crate) fn unproven(generation: &Generation, facts: &FileFacts, decl: &Decl) -> Option<DoubtKind> {
     let text = facts.text(decl.name);
     let is_one_of = |names: &str| names.split_whitespace().any(|name| name == text);
-    let is_local = decl.flags.has(Flags::LOCAL);
+    let (is_local, is_cpp) = (decl.flags.has(Flags::LOCAL), facts.language == Language::Cpp);
     match () {
         _ if decl.kind == DeclKind::Namespace => None,
         _ if marks::picky(decl.flags) && decl.kind == DeclKind::Variable => Some(DoubtKind::Generated),
@@ -59,7 +61,7 @@ pub(crate) fn unproven(generation: &Generation, facts: &FileFacts, decl: &Decl) 
         // Nobody looks for a value of the object itself: `row.size` with `int size;` is only what the code writes.
         _ if decl.kind == DeclKind::Variable && !decl.flags.has(Flags::STATIC) && decl.flags.has(Flags::MEMBER) => None,
         _ if decl.flags.has(Flags::MEMBER) && is_one_of(OF_MEMBERS) => Some(DoubtKind::Framework),
-        _ if !is_type(decl.kind) && !decl.flags.has(Flags::MEMBER) && is_one_of(FIXED) => Some(DoubtKind::Framework),
+        _ if !is_type(decl.kind) && !decl.flags.has(Flags::MEMBER) && (is_one_of(FIXED) || is_cpp && is_one_of(OF_TYPES)) => Some(DoubtKind::Framework),
         // `typename Box<T>::held` is the member of whichever of these templates takes the type.
         _ if decl.flags.has(Flags::MEMBER) && has_special(generation, facts, decl) => Some(DoubtKind::Linked),
         // The arms of an `#if` can each have one, and a build that nobody reads another one still.
