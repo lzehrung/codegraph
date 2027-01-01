@@ -14,6 +14,7 @@ const PORTED = {
   rust: "rust",
   sql: "sql",
   terraform: "terraform",
+  zig: "zig",
 };
 const JS_INPUTS = [
   "src",

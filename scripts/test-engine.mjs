@@ -39,13 +39,14 @@ const WITHOUT_ENGINE = [
   "release-script.test.ts",
 ];
 
-// That engine still has older rules for C#, Java, Kotlin, Rust, SQL and Terraform. They change no more, so these suites are enough:
+// That engine still has older rules for C#, Java, Kotlin, Rust, SQL, Terraform and Zig. They change no more, so these suites are enough:
 // definitions, references, renames, calls, imports, and updates of a cache and a session.
 const GUARD = [
   "call-form-matrix.csharp",
   "call-form-matrix.java",
   "call-form-matrix.kotlin",
   "call-form-matrix.rust",
+  "call-form-matrix.zig",
   "complete-by-proof",
   "cross-consumer-agreement",
   "csharp-binder-scopes",
@@ -73,6 +74,7 @@ const GUARD = [
   "languages/rust",
   "languages/sql",
   "languages/terraform",
+  "languages/zig",
   "loop-catch-shadow",
   "module-alias-shadowing",
   "monorepo-navigation",
@@ -92,6 +94,7 @@ const GUARD = [
   "terraform-rename-safety",
   "type-hierarchy-language-parity",
   "written-receivers",
+  "zig-parameters",
 ];
 
 const [engine, ...options] = process.argv.slice(2);
@@ -117,12 +120,13 @@ try {
     "route.rs": "pub fn route() -> i32 { 1 }\n",
     "route.sql": "create table route (id int);\n",
     "route.tf": 'variable "route" {}\n',
+    "route.zig": "pub fn route() i32 { return 1; }\n",
   };
   for (const [name, text] of Object.entries(sources)) fs.writeFileSync(path.join(probe, name), text);
   const files = Object.keys(sources).map((name) => path.join(probe, name));
   const index = await api.buildProjectIndexFromFiles(probe, files, { cache: "off", threads: 1, logLevel: "silent" });
   api.checkEngine(index, files, "test-engine positive control");
-  for (const family of ["js", "go", "python", "csharp", "jvm", "rust", "sql", "terraform"]) {
+  for (const family of ["js", "go", "python", "csharp", "jvm", "rust", "sql", "terraform", "zig"]) {
     if (index.buildReport.engine.families[family].fallback) {
       throw new Error(`ENGINE_ROUTE test-engine positive control fell back for ${family}`);
     }
