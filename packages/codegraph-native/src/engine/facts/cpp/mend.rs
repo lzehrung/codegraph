@@ -177,8 +177,10 @@ impl Mender<'_> {
         let close = self.closing(at + 1).filter(|_| self.tokens[at + 1].token == Sign(b'('));
         let last = close.unwrap_or(at);
         let before = self.before[1];
-        if self.is_alone(at, last) {
-            self.mended[self.tokens[last].range.end] = b';';
+        let end = self.tokens[last].range.end;
+        // At the end of the text there is no place for the `;`.
+        if end < self.mended.len() && self.is_alone(at, last) {
+            self.mended[end] = b';';
             self.is_changed = true;
             if close.is_some_and(|close| self.is_pragma(at + 2, close)) {
                 self.blank(at + 2, last - 1);

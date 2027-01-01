@@ -198,10 +198,11 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     }
     drop(names);
     let mut hidden = passed_over(root, builder);
-    // `extern int size;` in a function names what other files have.
+    // `extern int size;` in a function names what other files have, and `int KIT_NAME = 0;` can be a macro.
     let facts = &builder.facts;
     let inner = facts.decls.iter().filter(|(_, decl)| {
-        matches!(decl.kind, DeclKind::Function | DeclKind::Variable) && decl.flags.has(Flags::LOCAL) && marks::bodiless(decl.flags)
+        let is_value = matches!(decl.kind, DeclKind::Function | DeclKind::Variable) && decl.flags.has(Flags::LOCAL);
+        is_value && (marks::bodiless(decl.flags) || marks::called(decl.flags) || is_loud(facts.text(decl.name)))
     });
     hidden.extend(inner.map(|(_, decl)| Beside { is_bare: true, ..Beside::new(facts.text(decl.name), decl.span) }));
     builder.beside(&hidden);
@@ -919,6 +920,8 @@ impl Cpp<'_, '_> {
             true => Usage::Qualifier,
             // Another template can stand in for the class: `using Shelf<Row>::size;`.
             false if self.b.text(path).contains('<') => Usage::Perhaps,
+            // `using Box::Box;` means the constructors.
+            false if self.b.text(path).rsplit_once("::").is_some_and(|(of, name)| of.rsplit("::").next() == Some(name)) => Usage::Perhaps,
             false => Usage::Read,
         };
         let term = self.path(path, None, usage);

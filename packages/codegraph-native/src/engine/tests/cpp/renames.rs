@@ -109,3 +109,9 @@ template <class T> struct Row { typedef T held; }; template <class T> typename B
     assert!(renamed(&files, "kit.h", "Box<const T> { typedef T |held", "other").contains("Linked"));
     assert!(!renamed(&files, "kit.h", "struct Row { typedef T |held", "other").contains("Linked"));
 }
+
+#[test]
+fn a_part_of_the_library_keeps_its_name() {
+    let text = "#include <functional>\nstruct Row {};\nnamespace std { template <> struct hash<Row> { int size(); }; }\n";
+    assert!(renamed(&[("main.cpp", text)], "main.cpp", "struct |hash", "other").contains("Outside"));
+}

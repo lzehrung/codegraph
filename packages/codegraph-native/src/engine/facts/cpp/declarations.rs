@@ -110,7 +110,10 @@ impl Cpp<'_, '_> {
         // `unsigned : kWidth;`, which the grammar takes for a field of that name.
         let is_colon = |part: Node| part.is_error() && self.b.text(part) == ":";
         if let Some(width) = part(node, "declarator").filter(|_| node.kind() == "field_declaration" && parts(node).any(is_colon)) {
-            self.path(width, None, Usage::Read);
+            let list = part(width, "parameters");
+            let name = function_name(width).filter(|_| list.is_some()).unwrap_or(width);
+            self.path(name, None, if list.is_some() { Usage::Call(None) } else { Usage::Read });
+            list.into_iter().for_each(|list| self.arguments(list));
             return;
         }
         if self.is_behind_macro(node, form) {

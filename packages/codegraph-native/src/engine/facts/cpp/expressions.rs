@@ -70,6 +70,18 @@ impl Cpp<'_, '_> {
             }
             "new_expression" => return self.construct(node),
             "lambda_expression" => return self.lambda(node),
+            "requires_expression" => {
+                self.b.enter(ScopeKind::Block, self.b.span(node));
+                for (field, part) in fields(node) {
+                    if field == "parameters" {
+                        self.parameters(part);
+                    } else {
+                        self.node(part);
+                    }
+                }
+                self.b.leave();
+                return self.value_of("bool");
+            }
             "offsetof_expression" => {
                 let ty = node.child_by_field_name("type").map_or(Builder::unknown(), |ty| self.ty(ty));
                 if let Some(member) = node.child_by_field_name("member") {

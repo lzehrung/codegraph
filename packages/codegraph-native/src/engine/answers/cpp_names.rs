@@ -19,7 +19,7 @@ use super::things::same;
 use super::{is_type, Declared};
 use crate::engine::facts::cpp::{is_loud, MACROS};
 use crate::engine::facts::flags::cpp as marks;
-use crate::engine::facts::{name_in, of_values, Decl, DeclId, DeclKind, FileFacts, Flags, Lexical, Place, ScopeKind, Term, Usage, Use, UseId};
+use crate::engine::facts::{name_in, of_values, path_of, ROOT_PATH, Decl, DeclId, DeclKind, FileFacts, Flags, Lexical, Place, ScopeKind, Term, Usage, Use, UseId};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::{HashedMap, Name};
@@ -50,6 +50,8 @@ pub(crate) fn unproven(generation: &Generation, facts: &FileFacts, decl: &Decl) 
         _ if decl.kind == DeclKind::Namespace && !decl.flags.has(Flags::ALIAS) => Some(DoubtKind::Linked),
         _ if marks::picky(decl.flags) && decl.kind == DeclKind::Variable => Some(DoubtKind::Generated),
         _ if text.starts_with("operator") => Some(DoubtKind::Fixed),
+        // `namespace std { template <> struct hash<Row> {}; }`
+        _ if decl.container == of_values(path_of(ROOT_PATH, Name::new("std"))) => Some(DoubtKind::Outside),
         _ if is_local => None,
         // Nobody looks for a value of the object itself: `row.size` with `int size;` is only what the code writes.
         _ if decl.kind == DeclKind::Variable && !decl.flags.has(Flags::STATIC) && decl.flags.has(Flags::MEMBER) => None,

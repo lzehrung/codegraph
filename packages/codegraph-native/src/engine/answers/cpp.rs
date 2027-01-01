@@ -77,8 +77,8 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
     // parameters are written in another way than in the class.
     let is_homeless = |each: &Decl| marks::outside(each.flags) && !homes.contains(&each.path);
     let is_member = own.flags.has(Flags::MEMBER);
-    let stray = strays.into_iter().find(|(_, each, is_lost)| *is_lost || is_member && (is_homeless(own) || is_homeless(each)));
-    found.doubts.extend(stray.map(|(at, ..)| doubt(DoubtKind::Linked, at)));
+    let stray = strays.iter().find(|(_, each, is_lost)| *is_lost || is_member && (is_homeless(own) || is_homeless(each)));
+    found.doubts.extend(stray.map(|(at, ..)| doubt(DoubtKind::Linked, *at)));
     if is_macro {
         // Each `#define` is one of its own, which counts up to the next.
         all.retain(|(each, _)| *each == target);
@@ -87,8 +87,8 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
     let is_own = |each: &Declared| each.file == target.file && at_token.contains(&each.decl);
     let of_target: Vec<_> = all.iter().zip(&groups).filter(|((each, _), _)| is_own(each)).map(|(_, group)| *group).collect();
     let has_body = |group: usize| all.iter().zip(&groups).any(|((_, each), own)| *own == group && !marks::bodiless(each.flags));
-    let mut bodies: Vec<_> = groups.iter().copied().filter(|group| has_body(*group)).collect();
-    bodies.dedup();
+    // Each file with a body is a program of its own, whatever header they share.
+    let bodies: HashSet<_> = all.iter().filter(|(_, each)| !marks::bodiless(each.flags)).map(|(each, _)| each.file).collect();
     // Whoever gives a member its body has to see the class.
     let is_apart = own.flags.has(Flags::MEMBER) || marks::internal(own.flags);
     let is_linked = !is_type(own.kind) && bodies.len() < 2;
@@ -102,6 +102,17 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
             found.doubts.push(doubt(DoubtKind::Linked, *each));
         }
     }
+    // `int area(Width by);` and `int area(int by) {}` can be one function if a `typedef` stands between them.
+    let count_of = |at: &Declared, each: &Decl| generation.facts(at.file).zip(each.signature).map(|(facts, own)| facts.signatures[own].params.range().len());
+    let is_said = of_target.iter().map(|own| all.iter().zip(&groups).filter(|(_, group)| *group == own).any(|((_, each), _)| marks::bodiless(each.flags)));
+    let (is_said, is_made) = (is_said.fold(false, |one, other| one | other), of_target.iter().any(|own| has_body(*own)));
+    if own.kind == DeclKind::Function && !is_member && is_said != is_made {
+        let is_half = |(at, each, _): &&(Declared, &Decl, bool)| {
+            each.container == own.container && marks::bodiless(each.flags) == is_made && count_of(at, each) == count_of(&target, own)
+                && !strays.iter().any(|(_, other, _)| other.path == each.path && marks::bodiless(other.flags) != is_made)
+        };
+        found.doubts.extend(strays.iter().find(is_half).map(|(at, ..)| doubt(DoubtKind::Linked, *at)));
+    }
     // Two templates that only take some types can look alike.
     let is_body = |(each, decl): &&(Declared, &Decl)| each.file == target.file && decl.path == own.path && !marks::bodiless(decl.flags) && !marks::chosen(decl.flags);
     if own.kind == DeclKind::Function && all.iter().filter(is_body).count() > 1 {
@@ -112,7 +123,8 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
     let module = facts.package.filter(|_| ![Flags::PRIVATE, Flags::LOCAL].iter().any(|flag| own.flags.has(*flag)));
     let is_one_of = |name: &Name| generation.unit(target.file).is_some_and(|unit| generation.reader().in_package(unit, *name).nth(1).is_some());
     if let Some(name) = module.filter(|name| is_one_of(&facts.name(*name))) {
-        let is_importer = |file: &&FileId| generation.facts(**file).is_some_and(|other| {
+        let family = facts.language.family();
+        let is_importer = |file: &&FileId| generation.facts(**file).filter(|other| other.language.family() == family).is_some_and(|other| {
             count(Work::PartsCompared, other.imports.len());
             other.imports.iter().any(|(_, import)| *import.from == *facts.text(name) && import.kind != ImportKind::Around)
         });

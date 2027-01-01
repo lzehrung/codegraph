@@ -55,6 +55,8 @@ pub(crate) struct Memory {
     starts: OnceCell<HashedMap<FileId, u32>>,
     /// What the names of templates are given.
     given: OnceCell<HashedMap<UseId, List>>,
+    /// See [`Resolver::local_tag`].
+    tags: OnceCell<HashedMap<(ScopeId, Name), Vec<DeclId>>>,
 }
 
 type Opened = (Option<Symbol>, Option<Symbol>);
@@ -310,11 +312,16 @@ impl<'g> Resolver<'g> {
             return self.cpp_macro(ask, true).map_or(Said::Outside(None), |(found, _)| Said::Here(found));
         }
         if is_it(TAGS) {
+            if let Some(own) = self.local_tag(ask) {
+                return Said::Here(Resolution::Local(own));
+            }
             let mut known = self.reader.names(self.unit, Meaning::TYPE, ask.name);
             known.found.retain(|each| !each.flags.has(Flags::ALIAS));
             return match self.cpp_choice(ask, known, None, &[]) {
                 // The class can stand in a namespace, and something nearer has the name that is no class.
                 Said::No if self.facts.language != Language::C => Said::Unread(Reason::UnknownReceiver),
+                // `struct row *by;` is all that the program says about it.
+                Said::No => Said::Given,
                 said => said,
             };
         }
@@ -362,6 +369,22 @@ impl<'g> Resolver<'g> {
             Said::No if sources.is_outside => Said::Outside(None),
             _ => above,
         }
+    }
+
+    /// The class or enum that a function declares before a `struct Row` in it.
+    fn local_tag(&self, ask: &Ask) -> Option<DeclId> {
+        let asking = &self.facts.uses[ask.id?];
+        let is_tag = |own: &Decl| is_type(own.kind) && own.flags.has(Flags::LOCAL) && !own.flags.has(Flags::ALIAS) && !own.flags.has(Flags::TYPE_PARAMETER);
+        let known = self.memory.cpp.tags.get_or_init(|| {
+            let mut known = HashedMap::<_, Vec<_>>::default();
+            for (id, own) in self.facts.decls.iter().filter(|(_, own)| is_tag(own)) {
+                known.entry((own.scope, self.facts.name(own.name))).or_default().push(id);
+            }
+            known
+        });
+        let is_before = |id: &&DeclId| self.facts.decls[**id].span.start < asking.span.start;
+        let mut scopes = self.facts.scopes_from(asking.scope).filter(|_| !known.is_empty());
+        scopes.find_map(|(scope, _)| known.get(&(scope, ask.name))?.iter().rfind(is_before).copied())
     }
 
     /// The functions of a name that a `using` puts beside those that a namespace or a class has itself, and whether a
@@ -497,7 +520,7 @@ impl<'g> Resolver<'g> {
         let start = |own: &Symbol| self.facts.decl_with_stable(own.stable).map_or(0, |own| self.facts.decls[own].span.start);
         // A part further down in the file is none yet.
         let is_open = |own: &Symbol| ask.id.is_none_or(|id| start(own) <= self.facts.uses[id].span.start);
-        let is_usual = |part: Symbol| self.item_of(part).is_some_and(|item| !marks::unusual(item.flags));
+        let is_usual = |part: Symbol| self.item_of(part).is_some_and(|item| !marks::unusual(item.flags) && !marks::chosen(item.flags));
         let (near, is_first) = (own.filter(is_open), |own: &Symbol| self.is_first(*own));
         match near.filter(is_first).or(other).or(near) {
             Some(part) if is_usual(part) => Said::Here(Resolution::Target(part)),

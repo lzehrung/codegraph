@@ -452,8 +452,8 @@ class Redirects {
     private readonly options: GraphBuildOptions,
   ) {
     // A language on trial says nothing about manifests, and the options can hold for it.
-    const isFollowed = ({ language }: ListedFile): boolean =>
-      readsManifests(language, "node-package") || readsManifests(language, undefined);
+    const followed = ["node-package", "include-path", undefined] as const;
+    const isFollowed = ({ language }: ListedFile): boolean => followed.some((kind) => readsManifests(language, kind));
     const importers = listed.filter(isFollowed).filter(isOwned);
     this.languages = new Map(importers.map(({ file, language }) => [file, language]));
     this.listed = new Set(listed.map(({ file }) => fileIdentityKey(file)));

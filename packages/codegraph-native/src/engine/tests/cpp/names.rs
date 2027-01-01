@@ -789,7 +789,7 @@ int third(void) { int item = 1; struct item made = { item }; return made.by; }
         let files = [("kit.h", kit), (main_path, main)];
         check(&files, &[
             (main_path, "unsigned : |Width", "enum { |Width"),
-            (main_path, "int |DECLARE(own)", "#define |DECLARE"),
+            (main_path, "int |DECLARE(own)", "kit.h:5:9 DECLARE and one of kit.h:5:9 DECLARE"),
             (main_path, "struct |item made", "struct |item"),
             (main_path, "{ |item }", "int |item = 1"),
         ]);
@@ -820,5 +820,55 @@ struct Row : Base { int by; Row() : Base{}, by(1) {} };
         ("main.cpp", "|empty(nullptr)", "int |empty(int (*"),
         ("main.cpp", ": |Base{}", "using |Base"),
         ("main.cpp", ", |by(1)", "int |by; Row"),
+    ]);
+}
+
+#[test]
+fn a_tag_is_no_value() {
+    let kit = "struct row { int size; };\n";
+    let main = "#include \"kit.h\"
+int one(void) { int row = 1; struct row *by = 0; return by != 0 && row; }
+int two(void) { int lone = 1; struct lone *by = 0; return by != 0 && lone; }
+int three(void) { int own = 1; struct own; struct own *by = 0; return by != 0 && own; }
+int four(void) { struct row { int wide; }; struct row it = { 1 }; return it.wide; }
+";
+    check(&[("kit.h", kit), ("main.c", main)], &[
+        ("main.c", "1; struct |row", "struct |row"),
+        ("main.c", "0 && |row;", "int |row"),
+        ("main.c", "1; struct |lone", "External"),
+        ("main.c", "0 && |lone", "int |lone"),
+        ("main.c", "; struct |own *by", "1; struct |own"),
+        ("main.c", "}; struct |row it", "{ struct |row"),
+        ("main.c", "it.|wide", "int |wide"),
+    ]);
+}
+
+#[test]
+fn a_text_can_end_with_a_macro() {
+    let kit = "#define KIT_BEGIN namespace kit {\n#define KIT_END }\n#define KIT_NOEXCEPT noexcept\n";
+    let main = "#include \"kit.h\"\nKIT_BEGIN\nstruct Row { Row(Row&& by) KIT_NOEXCEPT : size(by.size) {} int size; };\nRow first;\nKIT_END";
+    check(&[("kit.h", kit), ("main.cpp", main)], &[("main.cpp", "|Row first", "struct |Row")]);
+}
+
+#[test]
+fn rare_places_of_names() {
+    let main = "#define KIT_ON 1
+constexpr int bits() { return 2; }
+struct Base { Base(int) {} int by; };
+struct Row : Base { using Base::Base; unsigned : /* rest */ bits(); };
+template <class T> concept Sized = requires(T one) { one.size(); };
+#if KIT_ODD
+namespace old { int size(); }
+#else
+namespace old { int width(); }
+#endif
+int use() { using namespace old; return 0; }
+";
+    check(&[("main.cpp", main)], &[
+        ("main.cpp", "*/ |bits()", "int |bits"),
+        ("main.cpp", "{ |one.size", "T |one"),
+        // The class has no constructor for it in every build, and a part of the namespace is there in each.
+        ("main.cpp", "Base::|Base;", "~struct |Base"),
+        ("main.cpp", "namespace |old; return", "~namespace |old { int size"),
     ]);
 }

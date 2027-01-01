@@ -173,3 +173,29 @@ fn a_module_of_two_files_leaves_each_list_open() {
     assert_eq!(listed(&files, "one.cppm", "|both()"), "UnresolvedImport main.cpp");
     assert_eq!(listed(&files, "one.cppm", "|own()"), "");
 }
+
+#[test]
+fn what_two_texts_write_in_two_ways_can_be_one() {
+    let other = "#include \"kit.hpp\"\nint area(int by) { return by; }\n";
+    let files = [("kit.hpp", "typedef int Width;\nint area(Width by);\nint size(Width by);\n"), ("kit.cpp", other)];
+    assert_eq!(listed(&files, "kit.hpp", "int |area"), "Linked kit.cpp:2:5 area");
+    assert_eq!(listed(&files, "kit.cpp", "int |area"), "Linked kit.hpp:2:5 area");
+    assert_eq!(listed(&files, "kit.hpp", "int |size"), "");
+    // Two programs have a body, and nobody says which of them the other header is for.
+    let two = [("kit.hpp", "int area(int by);\n"), ("one.cpp", other), ("two.cpp", other), ("far.hpp", "int area(int by);\n")];
+    assert!(listed(&two, "one.cpp", "int |area").contains("Linked far.hpp:1:5 area"));
+}
+
+#[test]
+fn a_macro_can_name_a_local() {
+    let files = [("kit.h", "#define KIT_LOCAL local\n"), ("main.c", "#include \"kit.h\"\nint use(void) { int KIT_LOCAL = 0; return 0; }\n")];
+    let found = listed(&files, "kit.h", "define |KIT_LOCAL");
+    assert!(found.contains("main.c:2:21 KIT_LOCAL"), "{found}");
+}
+
+#[test]
+fn only_the_same_family_imports_a_module() {
+    let module = "export module kit;\nexport int size();\n";
+    let files = [("one.cppm", module), ("two.cppm", module), ("main.cpp", "import kit;\n"), ("Main.java", "import kit.*;\nclass Main {}\n")];
+    assert_eq!(listed(&files, "one.cppm", "int |size"), "UnresolvedImport main.cpp");
+}
