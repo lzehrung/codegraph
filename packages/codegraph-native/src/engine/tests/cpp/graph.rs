@@ -144,3 +144,12 @@ fn what_a_function_has_itself_is_no_relation() {
     let to = |at: Declared| now.facts(at.file).map(|facts| facts.text(facts.decls[at.decl].name)).unwrap();
     assert_eq!(graph.edges.iter().map(|edge| to(edge.to)).collect::<Vec<_>>(), ["limit"]);
 }
+
+#[test]
+fn a_value_that_is_made_by_the_name_of_its_type_is_a_call() {
+    let kit = "struct Row { int by; explicit Row(int by); };\nstruct Far { int by; };\nusing days = long;\n";
+    let main = "#include \"kit.h\"\nint use(Row row) { Far far; Row made = Row(1); return made.by + Far().by + (int)days(3); }\n";
+    let calls = drawn(&[("kit.h", kit), ("main.cpp", main)])[0].clone();
+    let called = ["Row", "Far", "days"].map(|name| calls.iter().filter(|call| call.ends_with(&format!(" {name}"))).count());
+    assert_eq!((called, calls.len()), ([1; 3], 3), "{calls:?}");
+}

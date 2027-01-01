@@ -90,7 +90,7 @@ pub(crate) enum MemberEdges {
     Accesses,
     /// Member accesses and type references across namespace units of a file.
     InlineUnits,
-    /// Whatever a function names that is not its own, also in its own file.
+    /// Whatever a function names that is not its own, also in its own file. `Row(1)` is a call of the type `Row`.
     Every,
 }
 

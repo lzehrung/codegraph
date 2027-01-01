@@ -368,7 +368,8 @@ impl<'g> FileGraph<'g> {
             && (decl.kind == DeclKind::Function
                 || decl.flags.has(Flags::CALLABLE)
                 || decl.flags.has(Flags::CHECK_CALLABLE)
-                    && self.generation.field_is_callable(target.file, target.decl));
+                    && self.generation.field_is_callable(target.file, target.decl)
+                || is_type(decl.kind) && facts.rules().member_edges == MemberEdges::Every);
         let label = match each.usage {
             // What is called by the name of a type only converts to it, and no function runs, unless a member says what does.
             Usage::Call(_) if is_type(decl.kind) && !callable => facts.rules().constructor.map(|_| EdgeLabel::Instantiates),

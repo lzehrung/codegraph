@@ -747,7 +747,7 @@ impl<'g> Resolver<'g> {
                 self.cpp_thing(only).map_or(Said::No, Said::Here)
             }
             // What nobody here has a body for can come from a library, and so can what stands in another arm of an `#if`.
-            [only] if only.iter().all(|each| self.is_elsewhere(ask, each)) => {
+            [only] if only.iter().all(|each| self.is_elsewhere(ask, each, class)) => {
                 self.cpp_thing(only).map_or(Said::No, Said::Perhaps)
             }
             [only] => self.cpp_thing(only).map_or(Said::No, Said::Here),
@@ -792,14 +792,41 @@ impl<'g> Resolver<'g> {
     }
 
     /// Whether a declaration only says that something else has the thing, or stands where few builds read it.
-    fn is_elsewhere(&self, ask: &Ask, found: &Found) -> bool {
+    fn is_elsewhere(&self, ask: &Ask, found: &Found, class: Option<Symbol>) -> bool {
         let is_promised = marks::bodiless(found.flags) && is_type(found.kind);
         // Behind a dot nothing else has the name, also if some builds leave the member out.
         let is_behind_dot = ask.id.is_some_and(|id| matches!(self.facts.uses[id].place, Place::Member(_))) && found.flags.has(Flags::MEMBER);
         if is_behind_dot && !is_type(found.kind) && !marks::picky(found.flags) {
             return false;
         }
-        is_promised || marks::picky(found.flags) || (marks::unusual(found.flags) || marks::chosen(found.flags)) && !self.is_inside(ask, found)
+        let is_in_arm = marks::unusual(found.flags) || marks::chosen(found.flags);
+        is_promised || marks::picky(found.flags) || is_in_arm && !self.is_inside(ask, found) && !self.is_needed(ask, found, class)
+    }
+
+    /// Whether the code that asks is only there if the declaration is: `int Box::fill() {}` needs the class, and whoever
+    /// finds a member by its name alone stands in a class that has it.
+    fn is_needed(&self, ask: &Ask, found: &Found, class: Option<Symbol>) -> bool {
+        let Some(id) = ask.id else { return false };
+        if is_type(found.kind) {
+            let mut behind = self.facts.uses.as_slice()[id.index()..].iter().skip_while(|each| each.usage == Usage::Qualifier);
+            let is_head = |each: &Use| matches!(each.place, Place::Declaration(decl) if marks::outside(self.facts.decls[decl].flags));
+            return self.facts.uses[id].usage == Usage::Qualifier && behind.next().is_some_and(is_head);
+        }
+        let arm = |symbol: Symbol| self.item_of(symbol).map(|item| item.conditions());
+        class.is_some_and(|class| arm(class) == arm(found.symbol) && self.has_one_body(class))
+    }
+
+    /// Whether no build has another class in the place of this one.
+    fn has_one_body(&self, class: Symbol) -> bool {
+        let Some(item) = self.item_of(class) else { return false };
+        let holder = ThingKey::new(self.unit, class.file, of_values(item.container));
+        let all = if holder == self.cpp_top() {
+            self.reader.names(self.unit, Meaning::TYPE, item.name)
+        } else {
+            self.reader.members(holder, Meaning::TYPE, item.name)
+        };
+        let is_body = |each: &&Found| is_type(each.kind) && !marks::bodiless(each.flags) && self.cpp_sees(each.symbol.file);
+        all.found.iter().filter(is_body).count() == 1
     }
 
     /// Whether a use stands in the arm of an `#if` that a declaration of the same file stands in, something in there, or

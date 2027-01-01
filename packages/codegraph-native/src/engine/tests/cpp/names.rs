@@ -1055,3 +1055,30 @@ typedef struct Near Near;
         ("one", "one"), ("two", "two"), ("Box", "Box"), ("run", "run"), ("run", "outside"), ("LIMIT", "LIMIT"), ("Near", "Near"),
     ]);
 }
+
+#[test]
+fn a_body_outside_of_its_class_says_that_the_class_is_there() {
+    let kit = "struct Row { int size(); };
+#ifndef KIT_SMALL
+class Box { public: int fill(Row *row); int all(); static int held;
+#ifdef KIT_MORE
+  int more();
+#endif
+};
+#endif
+";
+    let main = "#include \"kit.h\"
+int Box::fill(Row *row) { more(); return row->size() + all() + held; }
+int use(Row *row) { return row->size() + Box::held; }
+";
+    check(&[("kit.h", kit), ("main.cpp", main)], &[
+        ("main.cpp", "int |Box::fill", "class |Box"),
+        ("main.cpp", "fill(|Row", "struct |Row"),
+        ("main.cpp", "return row->|size() + all", "int |size"),
+        ("main.cpp", "+ |all()", "int |all"),
+        ("main.cpp", "+ |held; }\nint use", "static int |held"),
+        // Another build has the class without the function, and nothing here says that the class is there.
+        ("main.cpp", "{ |more()", "~int |more"),
+        ("main.cpp", "+ |Box::held", "~class |Box"),
+    ]);
+}
