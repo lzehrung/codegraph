@@ -337,7 +337,7 @@ See [Agent workflows](./docs/agent-workflows.md) for command order, warm session
 - **Source languages (15):** JavaScript, TypeScript, TSX, Python, PHP, Go, Java, C#, Ruby, Rust, Kotlin, Swift, Zig, C, and C++.
 - **SQL:** statement chunking, object symbols, common table, view, and query facts, SQL-to-SQL edges, and object navigation. Column definitions are not resolved.
 - **Terraform:** module symbols, edges to local module sources, and navigation for `var`, `local`, `module`, data source, and resource references.
-- **Graph-first formats:** HTML, Astro, Handlebars, Markdown, MDX, reStructuredText, AsciiDoc, CSS, SCSS, and Less. SCSS also supports symbols, go-to-definition, and references. Razor and XAML are indexed as text.
+- **Graph-first formats:** HTML, Astro, Handlebars, Markdown, MDX, reStructuredText, AsciiDoc, CSS, SCSS, and Less. SCSS also supports symbols, go-to-definition, and references. Razor, XAML, and Terraform variable files (`.tfvars`) are indexed as text.
 - **Single-file components:** Vue and Svelte script blocks join dependency graphs and chunking; navigation is narrower.
 
 See [Language parity](./docs/language-parity.md) for the capability matrix and [Scenario catalog](./docs/scenario-catalog.md) for the fixtures behind these claims.

@@ -35,7 +35,7 @@ fn file(path: &str, text: impl Into<String>) -> (String, String) {
     (path.into(), text.into())
 }
 
-const SHAPES: [Shape; 44] = [
+const SHAPES: [Shape; 46] = [
     Shape {
         name: "Ruby: classes below each other",
         edited: "a1.rb",
@@ -80,6 +80,27 @@ const SHAPES: [Shape; 44] = [
         files: |n| {
             let base = "class Base\n  def go = [run, stop, @kept]\n  def stop = 1\nend\n";
             let below = |at| format!("class A{at} < Base\n  def run = stop\n  def mine = run\nend\n");
+            each(n, |at| (format!("a{at}.rb"), below(at))).chain([file("base.rb", base)]).collect()
+        },
+        faster: &[],
+    },
+    Shape {
+        name: "Ruby: values that come from each other",
+        edited: "a.rb",
+        files: |n| {
+            let methods = many(n, |at| format!("  def m{}(x) = @v{at} = x ? m{at}(x) : @v{}\n", at + 1, at / 2));
+            let variables = many(n, |at| format!("v{} = v{at}.twin || Row.new\n", at + 1));
+            let calls = many(n, |at| format!("v{at}.m{at}(v{at}).m0\n"));
+            vec![file("a.rb", format!("class Row\n  def twin = self\n  def m0(x) = Row.new\n{methods}end\nv0 = Row.new\n{variables}{calls}"))]
+        },
+        faster: &[],
+    },
+    Shape {
+        name: "Ruby: a variable that every class below writes",
+        edited: "base.rb",
+        files: |n| {
+            let base = "class Base\n  def go = @row.go\n  def self.make = new\nend\n";
+            let below = |at| format!("class A{at} < Base\n  def initialize = @row = A{at}.make\n  def run = @row.run\nend\n");
             each(n, |at| (format!("a{at}.rb"), below(at))).chain([file("base.rb", base)]).collect()
         },
         faster: &[],

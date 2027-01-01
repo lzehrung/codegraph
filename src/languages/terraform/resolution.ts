@@ -113,6 +113,23 @@ function indexedTerraformFileInDirectory(index: ProjectIndex, directory: string)
   return lookup.files.get(fileIdentityKey(directory));
 }
 
+/**
+ * Whether a file that sets input variables can set those of the module that declares `def`. It sets
+ * the ones of its own directory, or of the nearest module above it (`env/prod.tfvars`). A
+ * `terragrunt.hcl` with no module beside it names one in its `source`, and a `.tfvars` file with
+ * none above it is named on a command line. Nobody reads either, so both can mean any module.
+ */
+export function terraformValuesCanReach(index: ProjectIndex, def: SymbolDef): (entry: { file: FileId }) => boolean {
+  const moduleKey = fileIdentityKey(path.dirname(def.file));
+  return ({ file }) => {
+    const namesModule = path.extname(file).toLowerCase() === ".hcl";
+    for (let directory = path.dirname(file); ; directory = path.dirname(directory)) {
+      if (indexedTerraformFileInDirectory(index, directory)) return fileIdentityKey(directory) === moduleKey;
+      if (namesModule || path.dirname(directory) === directory) return true;
+    }
+  };
+}
+
 /** Every indexed Terraform file, in path order. */
 export function indexedTerraformFiles(index: ProjectIndex): FileId[] {
   return [...index.byFile.values()]
@@ -334,6 +351,23 @@ export async function terraformScopedDataCaptures(
     if (inCapturingCheck) captured.push(reference);
   }
   return captured;
+}
+
+/**
+ * The addresses of a resource or a module call before and after a rename. Terraform keeps what it
+ * created under this address, so it replaces everything there when the address changes.
+ */
+export async function terraformAddressChange(
+  index: ProjectIndex,
+  def: SymbolDef,
+  newName: string,
+): Promise<{ kind: "resource" | "module"; from: string; to: string } | undefined> {
+  if (!isTerraformFile(index, def.file)) return undefined;
+  const declaration = await terraformDeclarationForDefinition(index, def);
+  if (declaration?.kind !== "resource" && declaration?.kind !== "module") return undefined;
+  if (declaration.name === newName) return undefined;
+  const type = declaration.kind === "module" ? "module" : declaration.type;
+  return { kind: declaration.kind, from: `${type}.${declaration.name}`, to: `${type}.${newName}` };
 }
 
 /** Input variable names Terraform reserves because module calls use them as meta-arguments. */

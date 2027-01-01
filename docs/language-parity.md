@@ -1089,9 +1089,12 @@ The following limits apply when the [TypeScript engine](#engines) reads Rust ins
 - Every `.tf` file in a directory shares one module namespace; `.terraform/` directories are not discovered.
 - A local module `source` (`./`, `../`, or absolute in the root) depends on every `.tf` file there; remote sources stay external.
 - Rename: same-kind names in a module collide (`name_collision`); meta-argument names such as `source` give `invalid_identifier`; a `check` data-source name is `shadowing`.
+- Renaming a `resource` or a `module` call is never `safe` and reports `recreates_resource`: Terraform finds what it created by this name, so it deletes it and creates it again unless a `moved` block names both addresses. The edits are still complete.
+- A rename does not look for the name in files of other languages. Check scripts, workflows, and tests that read an output or set `TF_VAR_<name>` yourself.
+- `.tfvars`, `.tfvars.json`, and `terragrunt.hcl` files are indexed as text and have no edges. Search finds them by path only; it neither stores nor shows their text, which can hold secrets. References of an input variable are `partial` while such a file holds its name as a word, also inside a value, and its rename is not `safe`. A JSON key written with escapes (`\u0072egion`) is not recognized. A file counts for the module in its own directory, or else for the nearest one above it (`env/prod.tfvars`). A `terragrunt.hcl` with no module beside it, and a `.tfvars` file with none above it, count for every module. Codegraph does not open a file that Git ignores, as `*.tfvars` often is. If one lies in the directory of the module, a rename of its variables is not `safe` and names the file in `uncheckedFiles`; one in another directory, such as `env/`, is not noticed.
 - References are `partial` for a name declared twice, an unreadable file, a whole-module value (`value = module.net`), indexes that do not fit `count`/`for_each`, and addresses in `import`, `moved`, `removed`.
 - Not references: `for`, template `for`, `dynamic` iterators; `count`, `each`, `self`, `path`, `terraform` values; a `check` block's data sources.
-- Not supported: unquoted block labels, provider configurations and aliases, `ephemeral` resources, `terraform_remote_state` and remote module outputs, `.tf.json`, `.tfvars`, `.tftest.hcl`, `.tofu`.
+- Not supported: unquoted block labels, provider configurations and aliases, `ephemeral` resources, `terraform_remote_state` and remote module outputs, `.tf.json`, `.tftest.hcl`, `.tofu`.
 
 ## Project file discovery coverage
 

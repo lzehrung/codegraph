@@ -9,75 +9,131 @@ impl Ruby<'_, '_, '_> {
     /// The forms that write variables, and the variables of objects.
     pub(super) fn variable_form(&mut self, node: Node) -> TermId {
         match node.kind() {
-            "instance_variable" | "class_variable" | "global_variable" => return self.object_variable(node, false),
-            "assignment" => self.assignment(node),
-            "operator_assignment" => {
-                let (left, right) = (node.child_by_field_name("left"), node.child_by_field_name("right"));
-                match left {
-                    // It reads what it writes, and one name can only mean one of the two methods.
-                    Some(left) if left.kind() == "call" => {
-                        self.node(left);
-                    }
-                    left => left.into_iter().for_each(|left| self.target(left)),
-                }
-                right.map(|right| self.node(right));
-            }
-            "exception_variable" => first_part(node).into_iter().for_each(|name| self.target(name)),
+            "instance_variable" | "class_variable" | "global_variable" => return self.object_variable(node),
+            "assignment" => return self.assignment(node),
+            "operator_assignment" => return self.changed(node),
             "for" => {
-                node.child_by_field_name("pattern").into_iter().for_each(|pattern| self.target(pattern));
+                node.child_by_field_name("pattern").into_iter().for_each(|pattern| self.lose(pattern));
                 self.field(node, "value");
                 self.field(node, "body");
             }
             "in_clause" | "match_pattern" | "test_pattern" => {
+                let (body, mut value) = (node.child_by_field_name("body"), self.nothing());
                 for part in parts(node) {
                     let is_pattern = node.child_by_field_name("pattern") == Some(part);
                     if is_pattern {
                         self.pattern(part);
                     } else {
-                        self.node(part);
+                        let term = self.node(part);
+                        value = if body == Some(part) { term } else { value };
                     }
                 }
+                return value;
             }
             _ => {}
         }
         Builder::unknown()
     }
 
-    fn assignment(&mut self, node: Node) {
-        let (Some(left), right) = (node.child_by_field_name("left"), node.child_by_field_name("right")) else { return };
-        let right_makes_class = right.filter(|right| right.kind() == "call" && definitions::makes_class(self.b.source, *right));
+    fn assignment(&mut self, node: Node) -> TermId {
+        let (left, right) = (node.child_by_field_name("left"), node.child_by_field_name("right"));
+        let Some((left, right)) = left.zip(right) else { return Builder::unknown() };
         let is_constant = matches!(left.kind(), "constant" | "scope_resolution");
-        if let (true, Some(call)) = (is_constant, right_makes_class) {
+        if is_constant && right.kind() == "call" && definitions::makes_class(self.b.source, right) {
             let decl = self.declare_module(left);
-            self.made_class(call, decl);
-            return;
+            return self.made_class(right, decl);
         }
-        let constant = if is_constant { self.constant(left) } else { self.target(left); None };
-        let value = right.map_or(Builder::unknown(), |right| self.node(right));
-        if let Some(constant) = constant.filter(|_| value != Builder::unknown()) {
-            self.b.facts.decls[constant].typing = Typing::Value(value);
+        if left.kind() == "left_assignment_list" {
+            return self.several(left, right);
+        }
+        let variable = self.target(left);
+        let value = self.node(right);
+        match variable {
+            Some(constant) if is_constant && value != Builder::unknown() => {
+                self.b.facts.decls[constant].typing = Typing::Value(value);
+            }
+            Some(_) if is_constant => {}
+            variable => self.give(variable, value),
+        }
+        value
+    }
+
+    /// `left, right = Row.new, 1`. What is taken out of one value is not known.
+    fn several(&mut self, left: Node, right: Node) -> TermId {
+        let is_each = matches!(right.kind(), "array" | "right_assignment_list")
+            && parts(left).count() == parts(right).count()
+            && !parts(left).chain(parts(right)).any(|part| matches!(part.kind(), "rest_assignment" | "splat_argument"));
+        if !is_each {
+            self.lose(left);
+            return self.node(right);
+        }
+        let variables: Vec<_> = parts(left).map(|part| self.target(part)).collect();
+        for (variable, part) in variables.into_iter().zip(parts(right)) {
+            let value = self.node(part);
+            self.give(variable, value);
+        }
+        Builder::unknown()
+    }
+
+    /// `@row ||= Row.new`, `count += 1`
+    fn changed(&mut self, node: Node) -> TermId {
+        let field = |name| node.child_by_field_name(name);
+        let is_kept = field("operator").is_some_and(|operator| matches!(operator.kind(), "||=" | "&&="));
+        let variable = match field("left") {
+            // It reads what it writes, and one name can only mean one of the two methods.
+            Some(left) if left.kind() == "call" => {
+                self.node(left);
+                None
+            }
+            left => left.and_then(|left| self.target(left)),
+        };
+        let value = field("right").map_or(Builder::unknown(), |right| self.node(right));
+        self.give(variable, if is_kept { value } else { Builder::unknown() });
+        match (variable, field("left").map(|left| left.kind())) {
+            (Some(_), Some("instance_variable")) if is_kept => {
+                let of = self.object(false).map_or(Term::Unknown, |(_, of)| of);
+                let (name, of) = (self.b.text(field("left").unwrap_or(node)), self.b.term(of));
+                self.held(name, of)
+            }
+            (Some(variable), Some("identifier")) => {
+                let ways = self.given.get(&variable.index()).cloned().unwrap_or_default();
+                self.one_of(&ways)
+            }
+            // `rows[:first] ||= Row.new` gives what stood there before, if anything did.
+            _ if is_kept => self.one_of(&[Builder::unknown(), value]),
+            _ => Builder::unknown(),
         }
     }
 
-    /// Whatever gets a value: a variable, several of them, a constant, or what a method of the name does with it.
-    fn target(&mut self, node: Node) {
+    /// Writes into a name what nobody follows.
+    fn lose(&mut self, node: Node) {
+        let variable = self.target(node);
+        self.give(variable, Builder::unknown());
+    }
+
+    /// The same for a name in a pattern.
+    fn bind(&mut self, name: Node) {
+        let variable = self.write(name);
+        self.give(variable, Builder::unknown());
+    }
+
+    /// Whatever gets a value: a variable, several of them, a constant, or what a method of the name does with it. Gives what
+    /// the value goes into.
+    pub(super) fn target(&mut self, node: Node) -> Option<DeclId> {
         match node.kind() {
-            "identifier" => self.write(node),
-            "instance_variable" | "class_variable" | "global_variable" => {
-                self.object_variable(node, true);
-            }
-            "constant" | "scope_resolution" => {
-                self.constant(node);
-            }
+            "identifier" => return self.write(node),
+            "instance_variable" | "class_variable" | "global_variable" => return self.object_write(node),
+            "constant" | "scope_resolution" => return self.constant(node),
             // `self.size = 1` calls `size=`.
             "call" if node.child_by_field_name("arguments").is_none() => self.write_by_call(node),
             "left_assignment_list" | "destructured_left_assignment" | "rest_assignment" => {
-                parts(node).for_each(|part| self.target(part));
+                parts(node).for_each(|part| self.lose(part));
             }
             _ => {
                 self.node(node);
             }
         }
+        None
     }
 
     fn write_by_call(&mut self, node: Node) {
@@ -91,38 +147,57 @@ impl Ruby<'_, '_, '_> {
         self.b.add_use_as(method, name, Place::Member(of), Usage::Call(Some(1)));
     }
 
-    fn write(&mut self, node: Node) {
+    fn write(&mut self, node: Node) -> Option<DeclId> {
         self.read_texts(node.start_byte());
         if self.b.declaring_scope(self.b.text(node)).is_some() {
+            let variable = self.variable(node);
             self.b.add_use(node, Place::Bare, Usage::Write);
-        } else {
-            self.b.declare(node, DeclKind::Variable, Flags::LOCAL | Flags::OPEN_USES);
+            return variable;
         }
+        Some(self.b.declare(node, DeclKind::Variable, Flags::LOCAL | Flags::OPEN_USES))
     }
 
     /// `@name`, `@@name` and `$name`
-    fn object_variable(&mut self, node: Node, is_write: bool) -> TermId {
+    fn object_variable(&mut self, node: Node) -> TermId {
         self.read_texts(node.start_byte());
-        let usage = if is_write { Usage::Write } else { Usage::Read };
-        let name = Name::new(self.b.text(node));
-        let (scope, container, flags, place) = if node.kind() == "global_variable" {
-            (Builder::module_scope(), ROOT_PATH, Flags::EXPORTED, Place::Bare)
-        } else {
-            let Some((container, of)) = self.object(node.kind() == "class_variable") else {
-                return self.b.name_term(node, Place::Member(Builder::unknown()), usage);
-            };
-            let of = self.b.term(of);
-            (self.around.home, container, Flags::MEMBER, Place::Member(of))
+        let place = match self.holder(node) {
+            None => Place::Member(Builder::unknown()),
+            Some((.., None)) => Place::Bare,
+            Some((.., Some(of))) => Place::Member(self.b.term(of)),
         };
-        if is_write && !self.b.has_declared(path_of(container, name)) {
-            self.b.declare_in(node, DeclKind::Variable, flags | Flags::PART | Flags::UNLISTED | Flags::OPEN_USES, scope, container);
-            return Builder::unknown();
+        let callee = self.b.name_term(node, place, Usage::Read);
+        self.b.term(Term::Call { callee, args: List::default() })
+    }
+
+    fn object_write(&mut self, node: Node) -> Option<DeclId> {
+        self.read_texts(node.start_byte());
+        let Some((scope, container, flags, of)) = self.holder(node) else {
+            self.b.name_term(node, Place::Member(Builder::unknown()), Usage::Write);
+            return None;
+        };
+        let path = path_of(container, Name::new(self.b.text(node)));
+        if let Some(known) = self.objects.get(&path).copied() {
+            let place = of.map_or(Place::Bare, |of| Place::Member(self.b.term(of)));
+            self.b.name_term(node, place, Usage::Write);
+            return Some(known);
         }
-        self.b.name_term(node, place, usage)
+        let flags = flags | Flags::PART | Flags::UNLISTED | Flags::OPEN_USES;
+        let decl = self.b.declare_in(node, DeclKind::Variable, flags, scope, container);
+        self.objects.insert(path, decl);
+        Some(decl)
+    }
+
+    /// Where a variable that outlives its method stands, and what has it. Nothing if nobody knows what `self` is.
+    fn holder(&mut self, node: Node) -> Option<(ScopeId, TypePath, Flags, Option<Term>)> {
+        if node.kind() == "global_variable" {
+            return Some((Builder::module_scope(), ROOT_PATH, Flags::EXPORTED, None));
+        }
+        let (container, of) = self.object(node.kind() == "class_variable")?;
+        Some((self.around.home, container, Flags::MEMBER, Some(of)))
     }
 
     /// What has the `@name` of a place, and the term for it. A class and its values share `@@name`.
-    fn object(&mut self, is_shared: bool) -> Option<(TypePath, Term)> {
+    pub(super) fn object(&self, is_shared: bool) -> Option<(TypePath, Term)> {
         let class = self.around.class;
         Some(match self.around.itself {
             Itself::Unknown => return None,
@@ -145,12 +220,16 @@ impl Ruby<'_, '_, '_> {
         match node.kind() {
             "identifier" => {
                 self.read_texts(node.start_byte());
-                self.b.declare(node, DeclKind::Variable, Flags::LOCAL | Flags::PARAMETER | Flags::OPEN_USES);
+                let decl = self.b.declare(node, DeclKind::Variable, Flags::LOCAL | Flags::PARAMETER | Flags::OPEN_USES);
+                self.give(Some(decl), Builder::unknown());
             }
             "destructured_parameter" => parts(node).for_each(|part| self.parameter(part)),
             _ => {
-                node.child_by_field_name("name").into_iter().for_each(|name| self.parameter(name));
-                self.field(node, "value");
+                let name = node.child_by_field_name("name");
+                name.into_iter().for_each(|name| self.parameter(name));
+                if let Some(usual) = self.field(node, "value") {
+                    self.give(name.and_then(|name| self.variable(name)), usual);
+                }
             }
         }
     }
@@ -158,13 +237,13 @@ impl Ruby<'_, '_, '_> {
     /// What `in` compares a value with, and the names that it gives to parts of the value.
     fn pattern(&mut self, node: Node) {
         match node.kind() {
-            "identifier" => self.write(node),
+            "identifier" => self.bind(node),
             "array_pattern" | "find_pattern" | "hash_pattern" | "alternative_pattern" | "parenthesized_pattern" => {
                 parts(node).for_each(|part| self.pattern(part));
             }
             "as_pattern" => {
                 node.child_by_field_name("value").into_iter().for_each(|value| self.pattern(value));
-                node.child_by_field_name("name").into_iter().for_each(|name| self.write(name));
+                node.child_by_field_name("name").into_iter().for_each(|name| self.bind(name));
             }
             "keyword_pattern" => {
                 let Some(key) = node.child_by_field_name("key") else { return };
@@ -173,11 +252,11 @@ impl Ruby<'_, '_, '_> {
                         self.unknown(key);
                         self.pattern(value);
                     }
-                    None => self.write(key),
+                    None => self.bind(key),
                 }
             }
             "splat_parameter" | "hash_splat_parameter" => {
-                node.child_by_field_name("name").into_iter().for_each(|name| self.write(name));
+                node.child_by_field_name("name").into_iter().for_each(|name| self.bind(name));
             }
             "variable_reference_pattern" => {
                 self.children(node);
