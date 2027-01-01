@@ -21,13 +21,32 @@ use crate::engine::resolve::ruby::{is_filled, Kin};
 use crate::engine::resolve::{ImportTarget, Reason, Resolution};
 use crate::engine::tables::{FileId, Symbol};
 
-/// Methods that Ruby, its library or a test library calls by their names.
-const CALLED_BY_OTHERS: &str = "append_features autorun call change class clone coerce const_added const_missing deconstruct \
-    deconstruct_keys down dup each encode_with eql? exception extend_object extended freeze \
-    hash included inherited init_with initialize initialize_clone initialize_copy initialize_dup inspect marshal_dump \
-    marshal_load method method_added method_missing method_removed new perform prepend_features prepended respond_to_missing? run send \
-    setup singleton_method_added succ teardown to_a to_ary to_c to_h to_hash to_i to_int to_io to_json to_open to_path \
-    to_proc to_r to_regexp to_s to_str to_sym up write backtrace";
+/// Methods that Ruby, its library or a test library calls by their names, by what they are for.
+const CALLED_BY_OTHERS: [&str; 9] = [
+    // An object is made, copied, compared, or has no such method.
+    "allocate clone coerce dup eql? equal? hash initialize initialize_clone initialize_copy initialize_dup method_missing new \
+        respond_to? respond_to_missing? succ",
+    // A class or a module changes.
+    "append_features const_added const_missing extend_object extended included inherited method_added method_removed \
+        method_undefined prepend_features prepended singleton_method_added singleton_method_removed singleton_method_undefined",
+    // One value stands for another: `"#{row}"`, `[*row]`, `go(&row)`, `File.open(row)`.
+    "as_json to_a to_ary to_c to_d to_f to_h to_hash to_i to_int to_io to_json to_key to_model to_open to_param to_partial_path \
+        to_path to_proc to_r to_regexp to_s to_set to_str to_sym to_yaml",
+    // `row.(1)`, `{ row: row }.dig(:row, :size)`, `case row in {size:}`, `list[row]`
+    "begin call deconstruct deconstruct_keys dig each end exclude_end? yield",
+    // A mistake is raised and shown.
+    "backtrace backtrace_locations cause detailed_message exception full_message message set_backtrace",
+    // Something is printed or stored.
+    "_dump _load encode_with init_with inspect json_creatable? json_create marshal_dump marshal_load pretty_print \
+        pretty_print_cycle pretty_print_inspect pretty_print_instance_variables yaml_tag",
+    // An object stands for a file.
+    "binmode close closed? each_byte each_char each_line eof eof? external_encoding fileno flush getbyte getc gets isatty pos read \
+        read_nonblock readline readlines readpartial rewind seek tty? ungetbyte ungetc write write_nonblock",
+    // A test library runs it.
+    "autorun does_not_match? failure_message failure_message_when_negated matches? run setup supports_block_expectations? teardown",
+    // A framework runs it.
+    "change down perform send up",
+];
 /// Those are methods of libraries by the start of their names.
 const STARTS: [&str; 3] = ["test_", "before_", "after_"];
 /// Classes and modules that Ruby has itself.
@@ -321,7 +340,7 @@ fn method(
 ) -> Option<Doubt> {
     let (text, name) = (facts.text(decl.name), facts.name(decl.name));
     let refused = |kind| at(generation, kind, target);
-    let is_known = CALLED_BY_OTHERS.split_whitespace().any(|known| known == text) || STARTS.iter().any(|start| text.starts_with(start));
+    let is_known = CALLED_BY_OTHERS.iter().flat_map(|names| names.split_whitespace()).any(|known| known == text) || STARTS.iter().any(|start| text.starts_with(start));
     // The name of `def size=(value)` is `size=`, and an operator has no other.
     // `Box.name` is the name of the class.
     let is_known = is_known || text == "name" && decl.flags.has(Flags::STATIC);

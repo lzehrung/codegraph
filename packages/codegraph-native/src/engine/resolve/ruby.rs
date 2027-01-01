@@ -17,7 +17,7 @@ use std::sync::LazyLock;
 
 use super::*;
 use crate::engine::facts::flags::ruby as marks;
-use crate::engine::facts::ruby::{below, below_unnamed, handed_to, of_main, read_from, CLASS_METHODS};
+use crate::engine::facts::ruby::{below, below_unnamed, given_by, handed_to, of_main, read_from, CLASS_METHODS};
 use crate::engine::facts::{is_own_file, name_in, of_values, path_of, ROOT_PATH};
 use crate::engine::name::{names, HashedSet};
 use crate::engine::tables::{directory_of, join, Candidates, FoundBase, Item};
@@ -57,9 +57,14 @@ pub(super) struct Below {
     pub before: Vec<ThingKey>,
     /// Asked after it: what stands above a class that includes a module.
     pub after: Vec<ThingKey>,
+    /// The classes and modules below themselves.
+    heirs: Vec<(ThingKey, Symbol)>,
     /// Whether there is more than anybody follows.
     pub is_cut: bool,
 }
+
+/// How many classes that include a module say what its `super` runs.
+const MAX_INCLUDERS: usize = 64;
 
 /// The modules that are asked for a method one after the other.
 #[derive(Clone, Debug, Default)]
@@ -75,25 +80,30 @@ pub(super) struct Order {
     has_outside: bool,
 }
 
+/// What stands above a module while it is put together. Nothing is something that nobody can read.
+type Steps = Vec<Option<ThingKey>>;
+
 impl Order {
-    fn add(&mut self, other: &Self) {
+    fn steps(&self) -> Steps {
+        let mut steps: Steps = self.modules.iter().copied().map(Some).collect();
+        self.unread_from.into_iter().for_each(|at| steps.insert(at, None));
+        steps
+    }
+
+    /// Takes over what another one says of its modules.
+    fn note(&mut self, other: &Self) {
         self.hands_on |= other.hands_on;
         self.changed.extend_from_slice(&other.changed);
         self.has_outside |= other.has_outside;
-        let read = other.unread_from.unwrap_or(usize::MAX);
-        for (at, module) in other.modules.iter().enumerate() {
-            if at == read || self.modules.len() == MAX_ABOVE {
-                self.stop();
+    }
+
+    fn add(&mut self, steps: Steps) {
+        for step in steps {
+            match step {
+                Some(module) if self.modules.contains(&module) => {}
+                Some(module) if self.modules.len() < MAX_ABOVE => self.modules.push(module),
+                _ => self.stop(),
             }
-            if self.modules.len() == MAX_ABOVE {
-                return;
-            }
-            if !self.modules.contains(module) {
-                self.modules.push(*module);
-            }
-        }
-        if read != usize::MAX {
-            self.stop();
         }
     }
 
@@ -107,6 +117,29 @@ static EVERYDAY: LazyLock<HashedSet<Name>> = LazyLock::new(|| {
     names("[] all call count each empty? first find get hash id include? inspect key last length map name new open path run set size \
         to_a to_h to_i to_json to_s type update value values")
 });
+
+/// Whether a module is one of those of Rails that leave what they include to the class, by what it gives.
+fn is_concern(given: &[FoundBase]) -> bool {
+    given.iter().any(|base| matches!(base.written.term(), Term::This { .. }))
+}
+
+/// Puts what a module brings behind the one that takes it in. What is there already stays where it is, and nobody adds what
+/// the class above has.
+fn take_in(between: &mut Steps, above: &[ThingKey], brought: Steps) {
+    let mut at = 0;
+    for step in brought {
+        let there = step.and_then(|_| between.iter().position(|each| *each == step));
+        match step {
+            _ if there.is_some() => at = there.map_or(at, |there| there + 1),
+            Some(module) if above.contains(&module) => {}
+            _ if between.len() >= MAX_ABOVE => return between.insert(at, None),
+            _ => {
+                between.insert(at, step);
+                at += 1;
+            }
+        }
+    }
+}
 
 impl<'g> Resolver<'g> {
     pub(crate) fn ruby_has(&self, ask: &Ask, of: &Ty<'g>) -> Said {
@@ -130,6 +163,9 @@ impl<'g> Resolver<'g> {
     }
 
     fn ruby_of(&self, ask: &Ask, of: &Ty<'g>) -> Said {
+        if let Some(id) = ask.id.filter(|id| self.ruby_is_super(*id)) {
+            return self.ruby_super(id);
+        }
         let is_constant = ask.usage.meaning(self.rules) == Meaning::TYPE;
         // Nothing around a place gives a method or a variable its meaning except `self`.
         let of_self = match ask.id.map(|id| self.facts.uses[id].place) {
@@ -307,7 +343,7 @@ impl<'g> Resolver<'g> {
         let after = below.after.iter().filter(|_| !is_known);
         let mut others = Vec::new();
         for module in below.before.iter().chain(after) {
-            if let Said::Here(found) | Said::Perhaps(found) = self.ruby_member(ask, *module) {
+            if let Said::Here(found) | Said::Perhaps(found) = self.ruby_member(ask, self.ruby_plain(ask), *module) {
                 if !others.contains(&found) {
                     others.push(found);
                 }
@@ -390,13 +426,68 @@ impl<'g> Resolver<'g> {
         key == key.of_name() && ask.usage != Usage::Call(None) && ask.name == Name::new("new")
     }
 
+    fn ruby_is_super(&self, id: UseId) -> bool {
+        matches!(self.facts.uses[id].place, Place::Member(of) if matches!(self.facts.terms[of], Term::InstanceSuper(_)))
+    }
+
+    /// What `super` runs: the method with the name of the one around it that comes next. For a module that depends on the
+    /// classes that include it.
+    fn ruby_super(&self, id: UseId) -> Said {
+        let around = self.facts.enclosing_function(self.facts.uses[id].scope, false).map(|method| &self.facts.decls[method]);
+        let Some(method) = around.filter(|method| method.container != ROOT_PATH && !is_own_file(method.container)) else {
+            return Said::Unread(Reason::UnknownReceiver);
+        };
+        let key = ThingKey::new(self.unit, self.file, method.container);
+        // The token of `def size=` is `size`, which a word can have made.
+        let plain = Some(Name::new(self.facts.text(method.name)));
+        let ask = Ask { file: self.file, id: None, name: self.facts.name(method.name), usage: Usage::Call(None), scope: None };
+        let of = self.type_at(self.file, of_values(method.container));
+        let Some(of) = of.filter(|of| key != key.of_name() && self.ruby_is_mixin(of.thing().and_then(|(_, symbol)| symbol))) else {
+            return self.ruby_or_outside(self.ruby_find_after(&ask, plain, key, Some(key)));
+        };
+        let below = self.ruby_below(&of);
+        if below.is_cut || below.heirs.len() > MAX_INCLUDERS {
+            return Said::Unread(Reason::TooFar);
+        }
+        let (mut found, mut is_open) = (Vec::new(), false);
+        for (heir, _) in below.heirs.iter().filter(|(_, symbol)| !self.ruby_is_mixin(Some(*symbol))) {
+            let said = self.ruby_find_after(&ask, plain, *heir, Some(key));
+            is_open |= !matches!(said, Said::Here(_));
+            if let Said::Here(next) | Said::Perhaps(next) = said {
+                if !found.contains(&next) {
+                    found.push(next);
+                }
+            }
+        }
+        let said = match found[..] {
+            [] => return Said::Unread(Reason::MayBeHidden),
+            [only] => Said::Here(only),
+            _ => self.ruby_one_of(&found),
+        };
+        match said {
+            Said::Here(next) if is_open => Said::Perhaps(next),
+            said => said,
+        }
+    }
+
     /// Asks a class and what stands above it for a method or a variable.
     pub(super) fn ruby_find(&self, ask: &Ask, key: ThingKey) -> Said {
+        self.ruby_find_after(ask, self.ruby_plain(ask), key, None)
+    }
+
+    /// How the code writes the name: `self.size = 1` calls `size=`, and the token is `size`.
+    fn ruby_plain(&self, ask: &Ask) -> Option<Name> {
+        ask.id.map(|id| Name::new(self.facts.text(self.facts.uses[id].name)))
+    }
+
+    /// The same for what comes after one of the modules, if one is given.
+    fn ruby_find_after(&self, ask: &Ask, plain: Option<Name>, key: ThingKey, after: Option<ThingKey>) -> Said {
         let order = self.ruby_order(key);
+        let start = after.map_or(0, |after| order.modules.iter().position(|each| *each == after).map_or(order.modules.len(), |at| at + 1));
         let mut is_changed = false;
-        for (at, module) in order.modules.iter().enumerate() {
+        for (at, module) in order.modules.iter().enumerate().skip(start) {
             is_changed |= order.changed.contains(&(*module, ask.name));
-            match self.ruby_member(ask, *module) {
+            match self.ruby_member(ask, plain, *module) {
                 Said::No => {}
                 Said::Here(found) if is_changed || order.unread_from.is_some_and(|from| from <= at) => return Said::Perhaps(found),
                 said => return said,
@@ -409,8 +500,8 @@ impl<'g> Resolver<'g> {
         }
     }
 
-    /// The method or variable that a module declares itself.
-    fn ruby_member(&self, ask: &Ask, key: ThingKey) -> Said {
+    /// The method or variable that a module declares itself. `plain` is how the code writes its name.
+    fn ruby_member(&self, ask: &Ask, plain: Option<Name>, key: ThingKey) -> Said {
         let named = |name| {
             let mut all = self.reader.members(key, Meaning::VALUE, name);
             all.found.retain(|each| !marks::replaced(each.flags));
@@ -419,7 +510,6 @@ impl<'g> Resolver<'g> {
         let mut all = named(ask.name);
         all.found.retain(|each| !marks::only_writes(each.flags));
         // `self.size = 1` calls `size=`, and `attr_accessor :size` makes that one too.
-        let plain = ask.id.map(|id| Name::new(self.facts.text(self.facts.uses[id].name)));
         if let Some(plain) = plain.filter(|plain| all.found.is_empty() && *plain != ask.name) {
             // A later `def size` only takes the place of the reader.
             all = self.reader.members(key, Meaning::VALUE, plain);
@@ -461,49 +551,112 @@ impl<'g> Resolver<'g> {
             order.stop();
             return order;
         }
-        let each: Vec<_> = bases.iter().rev().map(|base| (base.kind, self.eval_value(base.written))).collect();
-        let of_kind = |kind| each.iter().filter(move |(each, _)| *each == kind).map(|(_, of)| of);
-        let add = |order: &mut Order, of: &Ty<'g>, is_class: bool| match of.thing() {
-            Some((above, _)) => order.add(&self.ruby_order(if is_class { above.of_name() } else { above })),
-            // What a gem has is no doubt about what the project declares.
-            None if matches!(of, Ty::Outside(origin) if *origin != Origin::Handed) => order.has_outside = true,
-            None => order.stop(),
-        };
         // Others change what the module has.
         for change in bases.iter().filter(|base| base.kind == BaseKind::Reads) {
             match change.written.term() {
                 Term::BuiltIn(name) => order.changed.push((key, change.written.spelling(name))),
+                Term::Name(_) => {}
                 _ => order.stop(),
             }
         }
-        if is_class {
-            order.modules.push(key);
-            of_kind(BaseKind::Singleton).for_each(|of| add(&mut order, of, false));
-            let mut seen = HashedSet::default();
-            for of in of_kind(BaseKind::Prepends).chain(of_kind(BaseKind::Embeds)) {
-                self.ruby_handed_on(&mut order, of, &mut seen);
-            }
-        } else {
-            of_kind(BaseKind::Prepends).for_each(|of| add(&mut order, of, false));
-            order.modules.push(key);
-            of_kind(BaseKind::Embeds).for_each(|of| add(&mut order, of, false));
+        let mut above = Order::default();
+        for base in bases.iter().rev().filter(|base| base.kind == BaseKind::Extends) {
+            let steps = self.ruby_brought(&mut order, &self.eval_value(base.written), is_class);
+            above.add(steps);
         }
-        of_kind(BaseKind::Extends).for_each(|of| add(&mut order, of, is_class));
+        let above = above.steps();
+        let known: Vec<_> = above.iter().flatten().copied().collect();
+        // Each clause runs in its turn, and the last one comes first.
+        let (mut before, mut behind) = (Steps::new(), Steps::new());
+        let mut seen = HashSet::default();
+        for (base, is_sure) in self.ruby_clauses(&bases) {
+            let of = self.eval_value(base.written);
+            match base.kind {
+                BaseKind::Embeds | BaseKind::Prepends if is_class => {
+                    self.ruby_handed_on(&mut order, &mut behind, &known, (&of, is_sure), &mut seen);
+                }
+                BaseKind::Prepends => self.ruby_take_in(&mut order, &mut before, &[], (&of, is_sure)),
+                BaseKind::Embeds if !is_class => self.ruby_take_in(&mut order, &mut behind, &known, (&of, is_sure)),
+                BaseKind::Singleton if is_class => self.ruby_take_in(&mut order, &mut behind, &known, (&of, is_sure)),
+                _ => {}
+            }
+        }
+        if is_class {
+            let own = self.bases(key);
+            for (base, is_sure) in self.ruby_clauses(&own).filter(|(base, _)| base.kind == BaseKind::Prepends) {
+                self.ruby_take_in(&mut order, &mut before, &[], (&self.eval_value(base.written), is_sure));
+            }
+        }
+        order.add([before, vec![Some(key)], behind, above].concat());
         order.hands_on |= !self.reader.members(key, Meaning::VALUE, Name::new("method_missing")).found.is_empty();
         order
     }
 
-    /// The methods that a class gets by including a module: those of the module `ClassMethods` in it.
-    fn ruby_handed_on(&self, order: &mut Order, of: &Ty<'g>, seen: &mut HashedSet<ThingKey>) {
+    /// The clauses that say what stands above a module, and whether each of them always runs.
+    fn ruby_clauses<'b>(&self, bases: &'b [FoundBase<'g>]) -> impl Iterator<Item = (&'b FoundBase<'g>, bool)> {
+        let in_branches: Vec<_> = bases.iter().filter(|base| base.kind == BaseKind::Reads).map(|base| base.written.id()).collect();
+        let clauses = bases.iter().filter(|base| base.kind != BaseKind::Reads);
+        clauses.map(move |base| (base, !in_branches.contains(&base.written.id())))
+    }
+
+    /// What one clause brings.
+    fn ruby_brought(&self, order: &mut Order, of: &Ty<'g>, is_class: bool) -> Steps {
+        match of.thing() {
+            Some((above, _)) => {
+                let above = self.ruby_order(if is_class { above.of_name() } else { above });
+                order.note(&above);
+                above.steps()
+            }
+            // What a gem has is no doubt about what the project declares.
+            None if matches!(of, Ty::Outside(origin) if *origin != Origin::Handed) => {
+                order.has_outside = true;
+                Steps::new()
+            }
+            None => vec![None],
+        }
+    }
+
+    fn ruby_take_in(&self, order: &mut Order, between: &mut Steps, above: &[ThingKey], (of, is_sure): (&Ty<'g>, bool)) {
+        let mut brought = self.ruby_brought(order, of, false);
+        let is_new = |step: &Option<ThingKey>| !between.contains(step) && step.is_none_or(|module| !above.contains(&module));
+        if !is_sure && brought.first().is_some_and(is_new) {
+            brought.insert(0, None);
+        }
+        take_in(between, above, brought);
+    }
+
+    /// The methods that a class gets by including a module: those that the module extends it with, mostly by `ClassMethods`.
+    fn ruby_handed_on(&self, order: &mut Order, to: &mut Steps, above: &[ThingKey], clause: (&Ty<'g>, bool), seen: &mut HashSet<ThingKey>) {
+        let (of, is_sure) = clause;
         let Some((key, Some(symbol))) = of.thing().filter(|(key, _)| seen.insert(*key)) else { return };
-        if let Some(item) = self.item_of(symbol) {
-            let path = of_values(path_of(item.path, Name::new(CLASS_METHODS)));
-            self.type_key(symbol.file, path).into_iter().for_each(|key| order.add(&self.ruby_order(key)));
+        let given = self.ruby_given_by(symbol);
+        // A concern leaves those that it includes itself to the class, and they come first.
+        for (base, is_always) in self.ruby_clauses(&self.bases(key)).filter(|(base, _)| base.kind == BaseKind::Embeds && is_concern(&given)) {
+            let inner = self.eval_value(base.written);
+            if inner.thing().and_then(|(_, symbol)| symbol).is_some_and(|inner| is_concern(&self.ruby_given_by(inner))) {
+                self.bounded((), || self.ruby_handed_on(order, to, above, (&inner, is_sure && is_always), seen));
+            }
         }
-        for base in self.bases(key).into_iter().rev().filter(|base| base.kind == BaseKind::Embeds) {
-            let above = self.eval_value(base.written);
-            self.bounded((), || self.ruby_handed_on(order, &above, seen));
+        for (base, is_always) in self.ruby_clauses(&given) {
+            self.ruby_take_in(order, to, above, (&self.eval_value(base.written), is_sure && is_always));
         }
+        if given.iter().any(|base| base.kind == BaseKind::Reads && base.written.term() == Term::Unknown) {
+            order.stop();
+        }
+        // Nothing here says so, but a module of a gem can do it.
+        let methods = self.reader.members(key, Meaning::TYPE, Name::new(CLASS_METHODS));
+        if let Some(methods) = methods.found.first().filter(|_| given.is_empty()) {
+            let is_open = |order: &Order| order.has_outside || order.unread_from.is_some();
+            if is_open(&self.ruby_order(key)) || is_open(&self.ruby_order(key.of_name())) {
+                let methods = self.item_of(methods.symbol).and_then(|item| self.type_at(item.symbol.file, item.path));
+                methods.into_iter().for_each(|of| self.ruby_take_in(order, to, above, (&of, false)));
+            }
+        }
+    }
+
+    fn ruby_given_by(&self, module: Symbol) -> Vec<FoundBase<'g>> {
+        let given = self.item_of(module).and_then(|item| self.type_key(module.file, given_by(item.path)));
+        given.map(|key| self.bases(key)).unwrap_or_default()
     }
 
     /// All that stands below a class or a module: classes that extend it, whoever includes it, and so on.
@@ -561,6 +714,7 @@ impl<'g> Resolver<'g> {
             }
             done.insert(*heir);
         }
+        below.heirs = found[1..].iter().map(|(heir, symbol, _)| (*heir, *symbol)).collect();
         let below = Rc::new(below);
         self.memory.ruby.below.borrow_mut().insert(key, below.clone());
         below
@@ -647,21 +801,42 @@ impl<'g> Resolver<'g> {
             let Term::Name(last) = base.written.term() else { return false };
             base.written.is_own() && ask.id.is_some_and(|asked| std::iter::successors(Some(last), before).any(|id| id == asked))
         };
+        let in_branches: HashSet<_> = bases.iter().filter(|base| base.kind == BaseKind::Reads).map(|base| base.written.id()).collect();
         bases.truncate(bases.iter().position(is_asked).unwrap_or(bases.len()));
         bases.retain(|base| !matches!(base.kind, BaseKind::Singleton | BaseKind::Reads));
         bases.reverse();
         bases.sort_by_key(|base| base.kind == BaseKind::Extends);
-        for base in bases {
-            let said = match self.eval_value(base.written) {
-                Ty::Outside(origin) if origin != Origin::Handed => Said::No,
-                of => match of.thing() {
-                    Some((above, _)) => self.bounded(too_far, || self.ruby_line(ask, above, seen)),
-                    // Code works out what stands there: `include(old ? Early : Late)`.
-                    None => Said::Unread(Reason::Unsupported),
-                },
-            };
-            if said != Said::No {
+        let line = |base: &FoundBase<'g>, seen: &mut Vec<ThingKey>| match self.eval_value(base.written) {
+            Ty::Outside(origin) if origin != Origin::Handed => Said::No,
+            of => match of.thing() {
+                Some((above, _)) => self.bounded(too_far, || self.ruby_line(ask, above, seen)),
+                // Code works out what stands there: `include(old ? Early : Late)`.
+                None => Said::Unread(Reason::Unsupported),
+            },
+        };
+        for (at, base) in bases.iter().enumerate() {
+            let mut way = seen.clone();
+            let said = line(base, &mut way);
+            let Said::Here(found) = said else {
+                if said == Said::No {
+                    *seen = way;
+                    continue;
+                }
                 return said;
+            };
+            if in_branches.contains(&base.written.id()) {
+                return Said::Perhaps(found);
+            }
+            // A module that an earlier clause has brought already is not added again, and then comes later.
+            let is_other = |base: &&FoundBase<'g>| ![Said::No, said].contains(&line(base, &mut seen.clone()));
+            let other = bases[at + 1..].iter().find(is_other);
+            let Some((other, base)) = other.and_then(|other| self.eval_value(other.written).thing().zip(self.eval_value(base.written).thing())) else {
+                return said;
+            };
+            let (other, base) = (self.ruby_order(other.0), base.0);
+            if !other.modules.contains(&base) {
+                let is_shared = self.ruby_order(base).modules.iter().any(|module| other.modules.contains(module));
+                return if is_shared { Said::Perhaps(found) } else { said };
             }
         }
         Said::No
@@ -765,7 +940,7 @@ pub(crate) fn depends(facts: &FileFacts, results: &FileResults, id: UseId, decl:
     let next = UseId::new(id.index() + 1);
     let is_told = match facts.uses.as_slice().get(next.index()) {
         Some(Use { place: Place::Member(of), usage, .. }) if facts.terms[*of] == Term::Name(id) => {
-            *usage == Usage::Type || matches!(results.of(id), Resolution::Several(_)) && results.of(next).is_found()
+            matches!(usage, Usage::Type | Usage::Construct(_)) || matches!(results.of(id), Resolution::Several(_)) && results.of(next).is_found()
         }
         // `class Kit::Box`
         Some(Use { place: Place::Declaration(decl), span, .. }) => {
@@ -773,7 +948,8 @@ pub(crate) fn depends(facts: &FileFacts, results: &FileResults, id: UseId, decl:
         }
         _ => false,
     };
-    !is_told && !marks::nests(decl.flags) && !facts.text(facts.uses[id].name).starts_with('$')
+    let is_super = matches!(facts.uses[id].place, Place::Member(of) if matches!(facts.terms[of], Term::InstanceSuper(_)));
+    !is_told && !is_super && !marks::nests(decl.flags) && !facts.text(facts.uses[id].name).starts_with('$')
 }
 
 /// Whether others than the project add to a module that is declared here.

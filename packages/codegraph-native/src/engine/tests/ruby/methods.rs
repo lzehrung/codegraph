@@ -134,13 +134,13 @@ module Rails
     def find = 3
   end
 end
-module Plain
+module Plain; extend ActiveSupport::Concern
   module ClassMethods; def seek = 4; end
 end
-module Deep
+module Deep; extend ActiveSupport::Concern
   include Late
 end
-module Late; module ClassMethods; def late = 6; end; end
+module Late; extend ActiveSupport::Concern; module ClassMethods; def late = 6; end; end
 class Box
   include Rails
   include Plain
@@ -163,7 +163,7 @@ Kit.pour; Mime.type; Own.pour; Box.find; Box.seek; Box.late; Box.build; Box.size
         ("def go = |pour", "main.rb:11:7 pour"),
         ("Box.|find", "main.rb:16:9 find"),
         ("Box.|seek", "main.rb:20:28 seek"),
-        ("Box.|late", "main.rb:25:39 late"),
+        ("Box.|late", "main.rb:25:70 late"),
         ("Box.|build", "main.rb:33:11 build"),
         ("alias build |make", "main.rb:32:9 make"),
         ("Box.|size", "main.rb:31:20 size"),

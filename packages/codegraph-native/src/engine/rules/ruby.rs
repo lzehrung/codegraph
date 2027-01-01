@@ -2,11 +2,18 @@
 
 use super::{At, Reach, Relation, Rules, Sharing, Undeclared};
 use crate::engine::answers;
+use crate::engine::facts::flags::ruby as marks;
 use crate::engine::facts::{ruby, Kind, Meaning};
 use crate::engine::resolve::{Lead, Resolution};
 
 pub(super) static RULES: Rules = Rules {
     lower: ruby::lower,
+    presentation: Some(|decl| super::DeclPresentation {
+        kind: decl.kind,
+        ending: if marks::sets(decl.flags) || marks::only_writes(decl.flags) { "=" } else { "" },
+        expression_local: false,
+        own: 0,
+    }),
     runs_variables: false,
     kinds: &[
         (Kind::NO_NAME, ruby::NOT_NAMES),

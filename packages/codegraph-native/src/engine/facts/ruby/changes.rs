@@ -49,7 +49,9 @@ impl<'s> Ruby<'_, 's, '_> {
         let is_known = match word {
             // Other rules read these in the body of a class.
             "class_eval" | "class_exec" | "module_eval" | "module_exec" | "define_method" | "extend" if is_in_class && !is_sent => true,
-            // Of an object, `include(row)` is no word of Ruby, and `instance_eval(&block)` most often only reads.
+            // Of an object, `include(row)` is no word of Ruby, and `instance_eval(&block)` most often only reads. A block in the
+            // body of a class can add a module to it.
+            "include" | "prepend" if self.around.itself == Itself::Either && !self.around.is_group => false,
             "include" | "prepend" => is_own && (!is_class || is_in_class && !is_sent),
             "instance_eval" | "instance_exec" => is_own,
             // A class makes methods of names that code works out, and these are hardly ever ones that it has.
@@ -113,5 +115,50 @@ impl<'s> Ruby<'_, 's, '_> {
             None => Builder::unknown(),
         };
         self.b.base(path, BaseKind::Reads, what, None);
+    }
+
+    /// Says that whoever includes the module around the place gets the methods of its `ClassMethods`. Gives the path of that one.
+    pub(super) fn gives_class_methods(&mut self) -> TypePath {
+        let module = self.around.class;
+        let path = of_values(path_of(module, Name::new(CLASS_METHODS)));
+        if self.giving.insert(module) {
+            let methods = self.b.term(Term::This { class: path, instance: true });
+            self.b.base(given_by(module), BaseKind::Embeds, methods, None);
+        }
+        path
+    }
+
+    /// Whether this is the class that includes the module, in `def self.included(base)`.
+    pub(super) fn is_includer(&self, receiver: Option<Node>) -> bool {
+        let name = receiver.filter(|receiver| receiver.kind() == "identifier").map(|receiver| self.b.text(receiver));
+        name.is_some() && name == self.includer
+    }
+
+    /// `base.extend(ClassMethods)` there. What else it does to the class, nobody follows.
+    pub(super) fn changes_includer(&mut self, word: &str, arguments: Node, is_sure: bool) {
+        let mut each: Vec<_> = parts(arguments).map(|each| (self.b.text(each).trim_start_matches(':'), self.node(each))).collect();
+        let is_sent = SENDING.contains(&word) && !each.is_empty();
+        let word = if is_sent { each.remove(0).0 } else { word };
+        let module = self.around.class;
+        match word {
+            "extend" => each.into_iter().rev().for_each(|(_, term)| self.adds(given_by(module), BaseKind::Embeds, term, is_sure)),
+            // It comes before the module, which hides nothing but what the module has as well.
+            "include" => each.into_iter().rev().for_each(|(_, term)| self.adds(module, BaseKind::Embeds, term, false)),
+            _ if CHANGING.contains(&word) => self.b.base(given_by(module), BaseKind::Reads, Builder::unknown(), None),
+            _ => {}
+        }
+    }
+
+    /// A module that something takes in, without the way back from the module.
+    pub(super) fn adds(&mut self, to: TypePath, kind: BaseKind, term: TermId, is_sure: bool) {
+        self.b.base(to, kind, term, None);
+        self.doubts(to, term, is_sure);
+    }
+
+    /// Says of a module that something takes in that this can also never happen.
+    pub(super) fn doubts(&mut self, to: TypePath, term: TermId, is_sure: bool) {
+        if !is_sure && matches!(self.b.facts.terms[term], Term::Name(_)) {
+            self.b.base(to, BaseKind::Reads, term, None);
+        }
     }
 }

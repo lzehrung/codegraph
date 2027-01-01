@@ -17,6 +17,7 @@ pub(super) static RULES: Rules = Rules {
     declaration: |_, _| false,
     presentation: Some(|decl| super::DeclPresentation {
         kind: decl.kind,
+        ending: "",
         expression_local: marks::expression_local(decl.flags),
         own: u16::from(marks::class_method(decl.flags)),
     }),

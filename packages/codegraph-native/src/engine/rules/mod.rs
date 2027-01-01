@@ -183,6 +183,8 @@ pub(crate) enum DeclRole {
 /// A declaration's listing can differ from how its name is resolved.
 pub(crate) struct DeclPresentation {
     pub kind: DeclKind,
+    /// What belongs to the name and stands apart from its token, or nowhere: `=` of `def size=(value)`.
+    pub ending: &'static str,
     pub expression_local: bool,
     pub own: u16,
 }

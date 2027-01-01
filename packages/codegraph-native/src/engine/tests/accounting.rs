@@ -131,6 +131,8 @@ fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
         Family::Ecma if leaf.kind() == "undefined" => leaf.parent().is_some_and(|up| up.kind() == "literal_type"),
         Family::Ecma => !is_name && RESERVED.contains(&word),
         Family::Rust => !is_name && !matches!(leaf.kind(), "self" | "crate" | "super"),
+        // It calls the method with the name of the one around it.
+        Family::Ruby if leaf.kind() == "super" => false,
         Family::Python | Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby | Family::Terraform => {
             // The parser skipped what stands directly in an error, or in the file itself.
             let is_skipped = leaf.child_count() > 0 && (leaf.is_error() || leaf.parent().is_none());

@@ -13,9 +13,9 @@ pub(super) fn makes_class(source: &str, call: Node) -> bool {
 }
 
 /// Whether a definition always runs, and not only in one branch.
-fn is_plain(definition: Node) -> bool {
+pub(super) fn is_plain(definition: Node) -> bool {
     let around = definition.parent().map_or("", |parent| parent.kind());
-    matches!(around, "body_statement" | "block_body" | "program" | "argument_list")
+    matches!(around, "body_statement" | "block_body" | "program" | "argument_list" | "method" | "singleton_method")
 }
 
 /// Where the name of a module or a constant is declared.
@@ -296,12 +296,16 @@ impl Ruby<'_, '_, '_> {
         if let Some(word) = word.map(|word| self.b.name(word)) {
             self.b.facts.also.push((decl, word));
         }
+        let parameters = node.child_by_field_name("parameters");
+        let is_hook = is_of_class && matches!(text, "included" | "prepended" | "append_features" | "prepend_features");
+        let includer = parameters.and_then(first_part).filter(|first| is_hook && first.kind() == "identifier");
+        let outer_includer = std::mem::replace(&mut self.includer, includer.map(|name| self.b.text(name)));
         let outer_hands_on = std::mem::take(&mut self.hands_on);
         let outer_hands_to = std::mem::take(&mut self.hands_to);
         let outer_passes_all = std::mem::take(&mut self.passes_all);
         self.b.enter_value(self.b.facts.decls[decl].path);
-        self.parameters(node.child_by_field_name("parameters"));
-        self.b.facts.decls[decl].signature = self.keywords(node.child_by_field_name("parameters"));
+        self.parameters(parameters);
+        self.b.facts.decls[decl].signature = self.keywords(parameters);
         let outer_ends = std::mem::take(&mut self.ends);
         let last = match node.child_by_field_name("body") {
             Some(body) => {
@@ -317,6 +321,7 @@ impl Ruby<'_, '_, '_> {
             Some(signature) => self.b.facts.signatures[signature].results = self.b.list(&[value]),
             None => self.b.facts.decls[decl].typing = Typing::Value(value),
         }
+        self.includer = outer_includer;
         let hands_to = std::mem::replace(&mut self.hands_to, outer_hands_to);
         if std::mem::replace(&mut self.hands_on, outer_hands_on) {
             self.b.facts.decls[decl].flags |= marks::HANDS_ON;

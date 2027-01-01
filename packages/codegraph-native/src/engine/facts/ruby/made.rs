@@ -186,12 +186,15 @@ impl Ruby<'_, '_, '_> {
         let class = self.around.class;
         let (container, level) = match is_of_class {
             // The class that includes the module gets it, as it gets those of `ClassMethods`.
-            true if self.around.is_for_includers => (of_values(path_of(class, Name::new(CLASS_METHODS))), Flags::default()),
+            true if self.around.is_for_includers => (self.gives_class_methods(), Flags::default()),
             true => (of_name(class), Flags::STATIC),
             false => (class, Flags::default()),
         };
         let flags = Flags::MEMBER | Flags::METHOD | level;
         let decl = self.b.declare_at(token, name, DeclKind::Function, flags, self.around.home, container);
+        if self.b.facts.name(name) != Name::new(self.b.facts.text(name)) {
+            self.b.facts.decls[decl].flags |= marks::SETS;
+        }
         let path = path_of(container, method) | container & 1;
         if let Some(before) = self.methods.insert(path, decl).filter(|_| is_plain) {
             self.b.facts.decls[before].flags |= marks::REPLACED;

@@ -171,6 +171,8 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         core: HashMap::new(),
         calling: HashSet::new(),
         taking: HashSet::new(),
+        giving: HashSet::new(),
+        includer: None,
     };
     if ruby.b.source.contains("<<") {
         ruby.collect_texts(root);
@@ -197,6 +199,11 @@ pub(crate) fn below(module: Name) -> TypePath {
 /// Where to find the calls to which a method with this path hands its block.
 pub(crate) fn handed_to(method: TypePath) -> TypePath {
     of_values(path_of(method, Name::new("&")))
+}
+
+/// Where to find what a class gets by including the module with this path: `base.extend(ClassMethods)`.
+pub(crate) fn given_by(module: TypePath) -> TypePath {
+    of_values(path_of(module, Name::new("<<")))
 }
 
 /// The same for a class without a name, which only its own file knows, by its identity.
@@ -312,6 +319,10 @@ struct Ruby<'b, 's, 't> {
     calling: HashSet<NameId>,
     /// The names of calls that can get keys without spelling them.
     taking: HashSet<NameId>,
+    /// The modules whose `ClassMethods` go to whoever includes them.
+    giving: HashSet<TypePath>,
+    /// What `def self.included(base)` calls the class that includes the module.
+    includer: Option<&'s str>,
 }
 
 impl<'s> Lowering<'s> for Ruby<'_, 's, '_> {
@@ -326,7 +337,10 @@ impl<'s> Lowering<'s> for Ruby<'_, 's, '_> {
         }
         match node.kind() {
             "identifier" => return self.identifier(node),
-            "super" => self.passes_all = true,
+            "super" => {
+                self.passes_all = true;
+                self.calls_above(node);
+            }
             "constant" => return self.name_term(node, Place::Bare, Usage::Type),
             "scope_resolution" => return self.path(node),
             "self" => return self.around.asked,
@@ -506,6 +520,13 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         }
     }
 
+    /// `super` runs the method with the name of the one around it that comes next.
+    fn calls_above(&mut self, node: Node) {
+        self.read_texts(node.start_byte());
+        let of = self.b.term(Term::InstanceSuper(self.around.asked));
+        self.b.add_use(node, Place::Member(of), Usage::Call(None));
+    }
+
     /// Lets the uses of a name count for the method that they can run.
     fn can_run(&mut self, name: NameId, method: &str) {
         if self.calling.insert(name) {
@@ -551,10 +572,12 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         let of = receiver.map_or(self.around.asked, |receiver| self.node(receiver));
         let is_own = receiver.is_none_or(|receiver| receiver.kind() == "self");
         let is_in_class = is_own && self.around.is_body && self.around.itself == Itself::Class;
-        let called = method.filter(|method| method.kind() != "super").map(|method| {
-            let count = count(arguments.map_or(0, |arguments| parts(arguments).count()));
-            self.called(method, of, Usage::Call(count))
-        });
+        let count = count(arguments.map_or(0, |arguments| parts(arguments).count()));
+        if name == "new" && receiver.is_some_and(|receiver| matches!(receiver.kind(), "constant" | "scope_resolution")) {
+            self.b.set_usage(of, Usage::Construct(count));
+        }
+        method.filter(|method| method.kind() == "super").into_iter().for_each(|method| self.calls_above(method));
+        let called = method.filter(|method| method.kind() != "super").map(|method| self.called(method, of, Usage::Call(count)));
         let hands_keys = |list: Node| parts(list).any(|each| matches!(each.kind(), "forward_argument" | "hash_splat_argument"));
         if arguments.is_some_and(hands_keys) {
             match called {
@@ -584,7 +607,10 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         match (made::by_word(name).filter(|_| is_own && self.around.itself == Itself::Class), arguments) {
             (_, None) => {}
             (Some(makes), Some(arguments)) => made = self.make(arguments, makes),
-            (None, Some(arguments)) if is_in_class && ADDING.contains(&name) => self.add_modules(name, arguments),
+            (None, Some(arguments)) if is_in_class && ADDING.contains(&name) => {
+                self.add_modules(name, arguments, definitions::is_plain(node) && !self.around.is_in_branch);
+            }
+            (None, Some(arguments)) if self.is_includer(receiver) => self.changes_includer(name, arguments, definitions::is_plain(node)),
             (None, Some(arguments)) => {
                 let given = self.arguments(name, arguments, callee.filter(|_| called.is_some()), of, is_in_class);
                 self.filled_by(name, receiver, given);
@@ -701,11 +727,20 @@ impl<'s, 't> Ruby<'_, 's, 't> {
     }
 
     /// `include Kit`, `extend Kit` and `prepend Kit` in the body of a class.
-    fn add_modules(&mut self, name: &str, arguments: Node) {
+    /// One that stands in a branch may never run.
+    fn add_modules(&mut self, name: &str, arguments: Node, is_sure: bool) {
         let each: Vec<_> = parts(arguments).map(|each| (each, self.node(each))).collect();
         let class = self.around.class;
+        if name == "extend" && each.iter().any(|(each, _)| self.b.text(*each).trim_start_matches("::") == "ActiveSupport::Concern") {
+            self.gives_class_methods();
+        }
         let kind = match name {
-            "include" | "prepend" if self.around.is_meta => BaseKind::Singleton,
+            // The class itself asks that one first.
+            "prepend" if self.around.is_meta => {
+                each.into_iter().rev().for_each(|(_, term)| self.adds(of_name(class), BaseKind::Prepends, term, is_sure));
+                return;
+            }
+            "include" if self.around.is_meta => BaseKind::Singleton,
             "include" => BaseKind::Embeds,
             "prepend" => BaseKind::Prepends,
             _ if self.around.is_meta => return,
@@ -714,6 +749,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         // The first of several comes first, and of several calls the last.
         for (written, term) in each.into_iter().rev() {
             self.base(class, kind, Some(written), term);
+            self.doubts(class, term, is_sure);
         }
     }
 
@@ -756,6 +792,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
 
     /// `class_methods do` writes the module `ClassMethods`.
     fn class_methods(&mut self, block: Node) {
+        self.gives_class_methods();
         let path = of_values(path_of(self.around.class, Name::new(CLASS_METHODS)));
         let home = self.body_scope(block, path, None);
         self.block(block, Around { class: path, home, ..self.around }, None);

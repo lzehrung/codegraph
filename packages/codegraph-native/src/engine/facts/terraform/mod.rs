@@ -137,7 +137,7 @@ fn object_of(decl: &Decl) -> Option<&'static Object> {
 
 pub(crate) fn shown(decl: &Decl) -> DeclPresentation {
     let object = object_of(decl);
-    DeclPresentation { kind: decl.kind, expression_local: object.is_none(), own: object.map_or(0, |object| object.shown_as) }
+    DeclPresentation { kind: decl.kind, ending: "", expression_local: object.is_none(), own: object.map_or(0, |object| object.shown_as) }
 }
 
 /// The name of a declaration with another text.

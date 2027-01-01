@@ -20,4 +20,6 @@ own_flags! {
     CAPTURED = 8 => captured,
     /// `alias run go` gives a method of the class a second name.
     SECOND = 9 => second,
+    /// The name ends with `=`, which the token does not: `def size=(value)`.
+    SETS = 10 => sets,
 }

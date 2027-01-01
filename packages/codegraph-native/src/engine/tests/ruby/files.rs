@@ -2,7 +2,7 @@
 
 use super::super::support::{depends, file_id, Fixture};
 use crate::engine::answers::ruby::exported_as;
-use crate::engine::answers::{graph, EdgeLabel, Extent};
+use crate::engine::answers::{Declared, graph, EdgeLabel, Extent};
 use crate::engine::resolve::ImportTarget;
 
 const KIT: &str = "$level = 1\nmodule Kit\n  def self.go = 1\nend\n";
@@ -139,4 +139,14 @@ fn the_graph_says_which_modules_a_class_takes_in() {
     let graph = graph(&now, now.listed(), Extent::All, 1);
     let labels: Vec<_> = graph.edges.iter().filter(|edge| edge.label != EdgeLabel::MemberOf).map(|edge| edge.label).collect();
     assert_eq!(labels, [EdgeLabel::Extends, EdgeLabel::Mixin, EdgeLabel::Mixin, EdgeLabel::Mixin]);
+}
+
+#[test]
+fn an_object_that_is_made_belongs_to_its_class_and_runs_its_set_up() {
+    let main = "class Plain; end\nclass Kit::Row; def initialize(a) = a; end\ndef go = [Plain.new, Kit::Row.new(1)]\n";
+    let now = Fixture::new(&[("main.rb", main)]).now();
+    let graph = graph(&now, now.listed(), Extent::All, 1);
+    let name = |at: Declared| now.facts(at.file).unwrap().text(at.get(&now).unwrap().name);
+    let edges: Vec<_> = graph.edges.iter().filter(|edge| edge.label != EdgeLabel::MemberOf).map(|edge| (name(edge.to), edge.label)).collect();
+    assert_eq!(edges, [("Plain", EdgeLabel::Instantiates), ("Row", EdgeLabel::Instantiates), ("initialize", EdgeLabel::Calls)]);
 }

@@ -243,3 +243,11 @@ fn a_file_can_promise_a_constant() {
     assert!(!is_safe("class |String; end\n", "Fresh"));
     assert!(!is_safe("class Gem::|Plan; end\n", "Fresh"));
 }
+
+#[test]
+fn a_method_that_ruby_calls_itself_keeps_its_name() {
+    for name in ["dig", "each", "to_s", "call", "begin", "message", "read", "matches?", "pretty_print", "_dump"] {
+        assert!(!is_safe(&format!("class Box; def |{name} = 1; end\n"), "fresh"), "{name}");
+    }
+    assert!(is_safe("class Box; def |digs = 1; end\n", "fresh"));
+}

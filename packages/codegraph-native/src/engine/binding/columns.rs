@@ -418,10 +418,13 @@ pub(super) fn declarations(
 /// The name of a declaration as code has to write it.
 fn shown<'g>(facts: &'g FileFacts, decl: &Decl, strings: &mut Strings<'g>) -> u32 {
     let name = facts.text(decl.name);
+    let ending = facts.rules().presentation.map_or("", |show| show(decl).ending);
     if decl.flags.has(Flags::MARKED) {
         strings.add_owned(format!("@{name}"))
-    } else {
+    } else if ending.is_empty() {
         strings.add(name)
+    } else {
+        strings.add_owned(format!("{name}{ending}"))
     }
 }
 
