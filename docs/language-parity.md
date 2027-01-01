@@ -984,7 +984,9 @@ The following limits apply when the [TypeScript engine](#engines) reads Rust ins
 - A sibling member is reached as `Self.helper()`, `@This().helper()`, or an instance; bare `helper()` has no edge and is `not_found`.
 - `goToDefinition` and `findReferences` bind named function parameters in later parameter types, the return type, and the body. Prototype parameters stay in their own signature; `_` and labels in function types do not bind. `previewRename` keeps same-named selectors and labels out of parameter edits. Relevant parse errors or a possible alternate quoted spelling leave parameter references partial and rename unsafe.
 - `Self.helper(s)` (member called through its type with an explicit receiver) has no graph edge even when go-to-definition resolves it.
-- `findReferences` marks a Zig list partial, and `previewRename` refuses to call it safe, when a listed spelling may instead be a selector, field key, label, or capture, or when an import alias or nested declaration may have an unlisted use in its file. `goToDefinition` can still match a same-named declaration without proving the receiver; fields and enum tags are not generally indexed.
+- Comments do not change import aliases. `@import("api.zig").name` names that file's export even on the right of an assignment or discard, without declaring a name on the left.
+- A selector on a parameter, local value, or capture does not fall back to a same-named file declaration. Fields and enum tags are not generally indexed.
+- `findReferences` marks a Zig list partial, and `previewRename` refuses to call it safe, when a selector's owner is unproven, separate containers declare the same name in a file, or a label, capture, or import alias leaves a use uncertain.
 
 ## HTML, Astro, and Handlebars
 

@@ -282,6 +282,181 @@ it("does not certify Zig rename edits that confuse fields, labels, or import ali
   }
 });
 
+it("keeps repeated and commented Zig import bindings and follows unbound import reads", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "cg-zig-import-writes-"));
+  const main = path.join(root, "main.zig");
+  const leaf = path.join(root, "leaf.zig");
+  const lines = [
+    "fn one() u32 {",
+    "    const // before the local",
+    "        leaf: type = // before the RHS",
+    '        @import("leaf.zig");',
+    "    return leaf.take;",
+    "}",
+    'fn two() u32 { const leaf = @import("leaf.zig"); return leaf.take; }',
+    'test "a" { const leaf = @import("leaf.zig"); _ = leaf.take; }',
+    'test "b" { const leaf = @import("leaf.zig"); _ = leaf.take; }',
+    "const picked = // before a named import",
+    '    @import("leaf.zig").take;',
+    'test "writes" {',
+    "    var take: u32 = picked;",
+    '    _ = @import("leaf.zig").take;',
+    '    take = @import("leaf.zig").take;',
+    "    _ = &take;",
+    "}",
+  ];
+  try {
+    await writeFile(leaf, "pub var take: u32 = 1;\npub const neighbor: u32 = 2;\n");
+    await writeFile(main, 'const leaf = @import("leaf.zig");\nfn read() u32 { return leaf.take; }\n');
+    const warm = WARM_BUILDS.filter(({ name }) => name.endsWith("update"));
+    for (const mode of warm) await mode.build(root, { timings: {} });
+    const useLines = [5, 7, 8, 9, 11, 14, 15];
+    const uses = useLines.map((line) => [line, columnOf(lines, line, ".take") + 1] as const);
+    await writeFile(main, lines.join("\n"));
+    const moved = path.join(root, "moved.zig");
+    await fsp.rename(leaf, moved);
+    for (const mode of warm) {
+      const index = await mode.build(root, { timings: {} });
+      expect(
+        await goToDefinition(index, { file: main, line: 14, column: columnOf(lines, 14, ".take") + 1 }),
+      ).toMatchObject({ status: "not_found" });
+    }
+    await fsp.rename(moved, leaf);
+    const builds = [await buildProjectIndex(root, { cache: "off", logLevel: "silent" })];
+    for (const mode of [...warm, REOPENED]) builds.push(await mode.build(root, { timings: {} }));
+    for (const index of builds) {
+      for (const [line, column] of uses) {
+        const result = await goToDefinition(index, { file: main, line, column });
+        expect(result).toMatchObject({
+          status: "ok",
+          definition: { file: normalizePath(leaf), range: { start: { line: 1 } } },
+        });
+      }
+      const local = await goToDefinition(index, { file: main, line: 15, column: columnOf(lines, 15, "take") });
+      expect(local).toMatchObject({ status: "ok", definition: { range: { start: { line: 13 } } } });
+      const refs = await findReferences(index, { file: leaf, line: 1, column: 9 });
+      expect(refs, JSON.stringify(refs.status === "ok" ? refs.referenceCoverage : refs.reason)).toMatchObject({
+        status: "ok",
+        referenceCoverage: { state: "complete" },
+      });
+      expect(
+        refs.status === "ok" &&
+          refs.references
+            .filter((ref) => fileIdentityKey(ref.file) === fileIdentityKey(main))
+            .map(({ range }) => [range.start.line, range.start.column]),
+      ).toEqual([...uses.slice(0, 4), [10, 7], uses[4], [13, 21], ...uses.slice(5)]);
+      const snapshot = await snapshotOf(root, index);
+      const graph = snapshot.symbolGraph;
+      expect(
+        graph.edges
+          .filter(
+            (edge) =>
+              edge.label === "uses" &&
+              graph.nodes.get(edge.to)?.name === "take" &&
+              fileIdentityKey(graph.nodes.get(edge.to)!.file) === fileIdentityKey(leaf),
+          )
+          .map((edge) => graph.nodes.get(edge.from)?.name),
+      ).toEqual(expect.arrayContaining(["one", "two"]));
+      const rename = await previewRenameInSnapshot(snapshot, { root, handle: "leaf.zig:1:9", newName: "value" });
+      expect(rename.safe).toBe(true);
+      expect(
+        rename.edits
+          .filter((edit) => edit.file === "main.zig")
+          .map(({ range }) => [range.start.line, range.start.column]),
+      ).toEqual(uses);
+      const neighbor = await previewRenameInSnapshot(snapshot, { root, handle: "leaf.zig:2:11", newName: "other" });
+      expect(neighbor.safe).toBe(true);
+      expect(neighbor.edits.map((edit) => edit.file)).toEqual(["leaf.zig"]);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("distinguishes Zig file names from selectors and refuses competing container members", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "cg-zig-selector-proof-"));
+  const file = path.join(root, "main.zig");
+  const lines = [
+    "var level: u32 = 1;",
+    "const Packet = struct { level: u32 };",
+    "fn read(result: Packet) u32 {",
+    "    const item = result;",
+    "    if (@as(?Packet, result)) |captured| return captured.level;",
+    "    return result.level + item.level + level;",
+    "}",
+    "const First = struct { const shared = 1; };",
+    "const Second = struct { const shared = 2; };",
+    "const Limits = struct { const len: usize = 3; const spare: usize = 4; };",
+    "const Bounds = Limits;",
+    "fn length(text: []const u8) usize { return text.len + Limits.len + Bounds.spare; }",
+    "const shared = 3;",
+    "var clean: u32 = 0;",
+    "fn readClean() u32 { return clean; }",
+  ];
+  try {
+    await writeFile(file, lines.join("\n"));
+    await buildProjectIndex(root, { cache: "disk", logLevel: "silent" });
+    for (const index of [
+      await buildProjectIndex(root, { cache: "off", logLevel: "silent" }),
+      await REOPENED.build(root, { timings: {} }),
+    ]) {
+      for (const [line, selector] of [
+        [5, "captured."],
+        [6, "result."],
+        [6, "item."],
+      ] as const) {
+        expect(
+          await goToDefinition(index, { file, line, column: columnOf(lines, line, selector) + selector.length }),
+        ).toMatchObject({ status: "not_found" });
+      }
+      expect(await goToDefinition(index, { file, line: 6, column: lines[5]!.lastIndexOf("level") + 1 })).toMatchObject({
+        status: "ok",
+        definition: { range: { start: { line: 1 } } },
+      });
+      const snapshot = await snapshotOf(root, index);
+      for (const [line, name, state] of [
+        [1, "level", "partial"],
+        [8, "shared", "partial"],
+        [9, "shared", "partial"],
+        [10, "len", "partial"],
+        [13, "shared", "partial"],
+        [14, "clean", "complete"],
+      ] as const) {
+        const column = columnOf(lines, line, name);
+        const refs = await findReferences(index, { file, line, column });
+        expect(
+          refs,
+          `${name}: ${JSON.stringify(refs.status === "ok" ? refs.referenceCoverage : refs.reason)}`,
+        ).toMatchObject({
+          status: "ok",
+          referenceCoverage: { state },
+        });
+        const rename = await previewRenameInSnapshot(snapshot, {
+          root,
+          handle: `main.zig:${line}:${column}`,
+          newName: "freshName",
+        });
+        expect(rename.safe).toBe(state === "complete");
+        if (line === 1) {
+          expect(rename.edits.map(({ range }) => range.start.column)).toEqual([5, lines[5]!.lastIndexOf("level") + 1]);
+        }
+      }
+      const spare = columnOf(lines, 10, "spare");
+      const owned = await goToDefinition(index, { file, line: 12, column: columnOf(lines, 12, ".spare") + 1 });
+      expect(owned).toMatchObject({ status: "ok", definition: { range: { start: { line: 10, column: spare } } } });
+      const rename = await previewRenameInSnapshot(snapshot, {
+        root,
+        handle: `main.zig:10:${spare}`,
+        newName: "extra",
+      });
+      expect(rename.safe).toBe(true);
+      expect(rename.edits.map(({ range }) => range.start.line)).toEqual([10, 12]);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 describe("Zig declaration classification and exports", () => {
   it("keeps typed values variable-classified and function locals private", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-zig-declarations-"));

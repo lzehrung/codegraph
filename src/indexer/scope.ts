@@ -236,7 +236,10 @@ export function buildScopeIndexFromSource(
   };
   /** Imports written in a module body or a block, by the start of that node. */
   const innerImports = new Map<number, ImportBinding[]>();
+  const importNameStarts = row.variableDeclarationNameChildren && new Set<number>();
   for (const imp of imports) {
+    const start = imp.kind !== "star" ? imp.localRange?.start.index : undefined;
+    if (start !== undefined) importNameStarts?.add(start);
     const owner = modules ? modules.importOwner(imp, tree.rootNode) : tree.rootNode;
     if (!owner) continue;
     const written = innerImports.get(owner.startIndex);
@@ -665,12 +668,6 @@ export function buildScopeIndexFromSource(
     if (defaultNode && kind === "param") walk(defaultNode);
   };
 
-  const hasImportBinding = (nameNode: SyntaxNodeLike): boolean => {
-    const name = normalizeIdentifier(sliceText(nameNode, source));
-    const binding = rootScope.map.get(name)?.import;
-    return !!binding && binding.kind !== "star" && binding.localRange?.start.index === nameNode.startIndex;
-  };
-
   const isScopedEnumeratorName = (node: SyntaxNodeLike): boolean => {
     const scopedEnum = row.scopedEnum;
     if (!scopedEnum || !node.parent || !row.enumMemberTypes?.has(node.parent.type)) return false;
@@ -695,7 +692,7 @@ export function buildScopeIndexFromSource(
     }
     if (row.variableDeclarationNameChildren?.[node.type]) {
       for (const child of node.namedChildren) {
-        if (idSet.has(child.type) && support.isDeclarationName(child) && !hasImportBinding(child)) {
+        if (idSet.has(child.type) && support.isDeclarationName(child) && !importNameStarts?.has(child.startIndex)) {
           addBindingToScope(child, "local");
         }
       }

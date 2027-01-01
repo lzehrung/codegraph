@@ -439,6 +439,8 @@ export type GraphHookContext = {
 
 /** Language-specific graph facts at declaration, owner, and resolved-call events. */
 export type GraphHooks = Readonly<{
+  /** A nonidentifier expression that names the exports of an indexed file. */
+  literalNamespace?: (index: ProjectIndex, file: FileId, object: SyntaxNodeLike) => FileId | undefined;
   callableBindingGroups?: "canonical-name" | "equivalent-signature";
   callableNameForm?: "case-folded" | "normalized";
   aliasExportOptions?: ImportNameResolutionOptions;

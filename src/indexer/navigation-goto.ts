@@ -1907,6 +1907,9 @@ export async function resolveMemberAccessDefinition(
       return null;
     }
 
+    const literalNamespace = lookupPolicy?.graph?.literalNamespace?.(index, mod.file, expr);
+    if (literalNamespace) return { kind: "namespace", file: literalNamespace };
+
     if (optionalMemberTypes.has(expr.type)) {
       const parts = getMemberAccessParts(sup, expr);
       const subObj = parts.object;

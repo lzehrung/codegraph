@@ -1,6 +1,13 @@
-import { zigNonLexicalParameterName, zigParameterOwner } from "../../languages/definitions/zig.js";
+import {
+  zigContainerOfReceiver,
+  zigDeclarationContainer,
+  zigNonLexicalParameterName,
+  zigParameterOwner,
+  zigSelectorObject,
+} from "../../languages/definitions/zig.js";
 import { containsNode, toRange } from "../../util/ast.js";
 import { fileIdentityKey } from "../../util/paths.js";
+import { findClosestScopeBinding } from "../scope-lookup.js";
 import type { MemberLookupPolicy } from "./types.js";
 
 /** Alternate quoted spellings can hide a use from lexical references. */
@@ -35,32 +42,40 @@ export const zigUnprovenReferenceFile: NonNullable<MemberLookupPolicy["findUnpro
   index,
   definition,
   declaration,
-  { sup },
+  { sup, source, tree },
   hasReference,
-  _deps,
+  deps,
   _isRename,
   findSameFileName,
 ) => {
   const file = definition.file;
-  const alias = index.byFile
-    .get(fileIdentityKey(file))
-    ?.imports.some(
-      (binding) =>
-        (binding.kind === "namespace" || binding.kind === "named") &&
-        binding.localRange?.start.index === declaration.startIndex,
-    );
-  const owner = declaration.parent?.parent;
-  const nested = !definition.functionScoped && owner?.type.endsWith("_declaration") ? owner : undefined;
+  const mod = index.byFile.get(fileIdentityKey(file))!;
+  const alias = mod.imports.some(
+    (binding) =>
+      (binding.kind === "namespace" || binding.kind === "named") &&
+      binding.localRange?.start.index === declaration.startIndex,
+  );
+  const owner = zigDeclarationContainer(declaration);
+  const nested = owner?.type !== "source_file" ? owner : undefined;
   const witness = findSameFileName((node) => {
+    if (sup.isDeclarationName(node)) {
+      const other = owner && zigDeclarationContainer(node);
+      return !!other && owner?.id !== other.id;
+    }
     const parent = node.parent;
     const otherRole = parent?.type === "payload" || parent?.type === "error_type" || zigNonLexicalParameterName(node);
     if (otherRole) {
-      const mayBeMember =
-        definition.isMember && parent?.type === "field_expression" && parent.childForFieldName("object");
-      return !mayBeMember && hasReference(file, toRange(node));
+      const receiver = zigSelectorObject(node);
+      if ((!nested || !receiver) && !hasReference(file, toRange(node))) return false;
+      if (!receiver) return true;
+      const ownerAtUse = zigContainerOfReceiver(receiver, (use) => {
+        const scope = deps.getScopeIndex(index, mod, source, sup, tree);
+        return findClosestScopeBinding(scope, use.text, use, sup)?.node;
+      });
+      return !owner || owner.id !== ownerAtUse?.id;
     }
     const mayBeUnlisted = alias || (nested && containsNode(nested, node));
-    return !!mayBeUnlisted && !sup.isDeclarationName(node) && !hasReference(file, toRange(node));
+    return !!mayBeUnlisted && !hasReference(file, toRange(node));
   });
   return witness && { file, range: toRange(witness) };
 };
