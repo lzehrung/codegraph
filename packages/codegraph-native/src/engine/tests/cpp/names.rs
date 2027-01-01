@@ -961,3 +961,31 @@ int use(void) {
     let lost = "int first(int by);\nint second() { return first(1) + inner(2); }\nnamespace kit { class Box {\nint inner(int by) { return by; }\nint first(int by) { return by; }\n";
     check(&[("lost.cpp", lost)], &[("lost.cpp", "|first(1)", "int |first(int by) {"), ("lost.cpp", "|inner(2)", "~int |inner")]);
 }
+
+#[test]
+fn a_comment_before_a_declaration_documents_it() {
+    let main = "// one
+int one(int by);
+/* two */
+int *two() { return 0; }
+/// Box
+template <class T> class Box {
+  // run
+  int run();
+  int size; // behind size
+  int bare;
+};
+// outside
+int Box<int>::run() { return 1; }
+// LIMIT
+#define LIMIT 3
+// Near
+typedef struct Near Near;
+";
+    let now = Fixture::new(&[("main.cpp", main)]).now();
+    let facts = now.facts(now.listed()[0]).unwrap();
+    let docs = facts.decls.iter().filter_map(|(_, decl)| Some((facts.text(decl.name), decl.doc.as_deref()?)));
+    assert_eq!(docs.collect::<Vec<_>>(), [
+        ("one", "one"), ("two", "two"), ("Box", "Box"), ("run", "run"), ("run", "outside"), ("LIMIT", "LIMIT"), ("Near", "Near"),
+    ]);
+}

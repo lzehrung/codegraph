@@ -296,7 +296,9 @@ impl<'t> Walk<'_, 't> {
         } else if child.is_named() {
             before = level.run.take();
         }
-        level.row = Some(child.end_position().row);
+        // A line of the preprocessor ends where the next one starts.
+        let end = child.end_position();
+        level.row = Some(end.row - usize::from(end.column == 0 && end.row > child.start_position().row));
         before
     }
 

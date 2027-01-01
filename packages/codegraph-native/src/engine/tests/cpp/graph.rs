@@ -84,7 +84,7 @@ void run() { tick(); }
 
 #[test]
 fn a_class_below_can_replace_what_is_virtual() {
-    let main = "struct A { virtual int a() = 0; int b(); virtual ~A(); };\nstruct B : A { int a() override; int c(); };\n";
+    let main = "struct A { virtual int a() = 0; int b(); virtual ~A(); };\nstruct B : A { int a() override; int c(); };\nnamespace kit { int size(); }\nint kit::size() { return 1; }\n";
     let now = Fixture::new(&[("main.cpp", main)]).now();
     let graph = graph(&now, now.listed(), Extent::All, 1);
     let members = graph.edges.iter().filter(|edge| edge.label == EdgeLabel::MemberOf);

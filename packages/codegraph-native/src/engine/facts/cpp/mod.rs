@@ -720,7 +720,7 @@ impl Cpp<'_, '_> {
     /// Declares a namespace that a macro opens. Nobody knows where it ends, so what it holds is only likely.
     fn hidden_space(&mut self, body: Node, name: NameId, span: Span) {
         let around = self.b.stand_in(Builder::module_scope());
-        let flags = Flags::PART | Flags::UNLISTED | marks::UNUSUAL;
+        let flags = Flags::PART | Flags::UNLISTED | Flags::OUTLINE_HIDDEN | marks::UNUSUAL;
         let decl = self.b.declare_at(body, name, DeclKind::Namespace, flags, Builder::module_scope(), ROOT_PATH);
         let note = self.b.declare_at(body, name, DeclKind::Variable, flags | Flags::MEMBER, Builder::module_scope(), HIDDEN);
         // The token holds the whole body.

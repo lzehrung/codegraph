@@ -244,7 +244,9 @@ impl<'g> FileGraph<'g> {
             // A member also belongs to the other parts of its type. A receiver method can have a separate owner.
             let of = around.map_or(Some(id).filter(|_| !is_type(decl.kind)), |around| Some(around.decl));
             for owner in of.into_iter().flat_map(owners) {
-                if let Some(owner) = Declared::of_symbol(self.generation, owner) {
+                // `int kit::size() {}` is a function of a namespace.
+                let is_type = |owner: &Declared| owner.get(self.generation).is_none_or(|decl| decl.kind != DeclKind::Namespace);
+                if let Some(owner) = Declared::of_symbol(self.generation, owner).filter(is_type) {
                     self.push(from, owner, EdgeLabel::MemberOf, None, callable);
                 }
             }

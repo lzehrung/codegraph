@@ -60,7 +60,7 @@ pub(crate) fn unproven(generation: &Generation, facts: &FileFacts, decl: &Decl) 
         // `typename Box<T>::held` is the member of whichever of these templates takes the type.
         _ if decl.flags.has(Flags::MEMBER) && has_special(generation, facts, decl) => Some(DoubtKind::Linked),
         // The arms of an `#if` can each have one, and a build that nobody reads another one still.
-        _ if marks::chosen(decl.flags) => Some(DoubtKind::OpenUse(crate::engine::resolve::Reason::BuildVariants)),
+        _ if marks::chosen(decl.flags) => Some(DoubtKind::Linked),
         _ => None,
     }
 }
