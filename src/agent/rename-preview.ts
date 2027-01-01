@@ -617,7 +617,16 @@ export async function previewRenameInSnapshot(
       newText = written;
     }
     if (isScssFile(snapshot.index, resolved.def.file)) {
-      const replaced = scssReplacementText(resolved.def.localName, oldText, request.newName);
+      // An exact forward keeps its public prefix, including the spelling of underscores in it.
+      const localName = resolved.def.localName;
+      let replaced = scssReplacementText(localName, oldText, request.newName);
+      if (replaced === null && listsClauses && reference && oldText.startsWith("$") === localName.startsWith("$")) {
+        const suffix = sassCanonical(localName);
+        const publicName = sassCanonical(oldText);
+        if (publicName.length > suffix.length && publicName.endsWith(suffix)) {
+          replaced = oldText.slice(0, -suffix.length) + newName.replace(/^\$/, "");
+        }
+      }
       if (replaced === null) {
         unsafeSites.push({
           location: { file: loaded.displayPath, range: candidate.range },

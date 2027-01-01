@@ -2716,14 +2716,6 @@
     {
       "file": "src/languages/scss/resolution.ts",
       "rule": "path-case",
-      "symbol": "hasHostExtension",
-      "fingerprint": "06eba97f2b9b5c6d4fcf76c7e9e3e927b1858a4dc228d9bd7507211dc2bee834",
-      "expression": "file . toLowerCase ( )",
-      "count": 1
-    },
-    {
-      "file": "src/languages/scss/resolution.ts",
-      "rule": "path-case",
       "symbol": "importUrlLocation",
       "fingerprint": "c4dacd1c5f9dbd082965aa94ac960b7bf6368b743d54fdc5009ba0e61874ae2f",
       "expression": "stemPath . toLowerCase ( )",

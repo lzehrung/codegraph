@@ -441,6 +441,9 @@ impl EngineGeneration {
                     let how = how as u32 + LIKELY;
                     EngineDefinition { kind: 0, file: to.file.0, decl: to.decl.index() as u32, how, ..none }
                 }
+                Answer::LikelyModule(to) => {
+                    EngineDefinition { kind: 1, file: to.0, how: answers::How::Import as u32 + LIKELY, ..none }
+                }
                 Answer::Module(to, how, _) => {
                     let decl = to.import.map_or(0, |import| import.index() as u32 + 1);
                     EngineDefinition { kind: 1, file: to.file.0, decl, how: how as u32 + open, ..none }

@@ -10,6 +10,7 @@ import * as parsedCache from "../src/indexer/parsed-cache.js";
 import * as scss from "../src/languages/scss/navigation.js";
 import * as sql from "../src/languages/sql/navigation.js";
 import { createCodegraphMcpHandlers } from "../src/mcp/handlers.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { captureCli } from "./helpers/cli.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { requestAt, snapshotOf, warmBuildsWith, writeFiles, type Site } from "./helpers/warm-builds.js";
@@ -247,6 +248,7 @@ function omitVerifiedReferenceAt(
 
 describe("reference coverage accounts for same-name tokens", () => {
   it.each(fixtures)("preserves listed sites and reports the appropriate coverage for $name", async (fixture) => {
+    if (fixture.omitWithCollector) useTypeScriptEngine("reference collector", /\bSCSS\b/);
     const root = await roots.create("cg-proof-");
     const { [fixture.omitted.file]: use, ...available } = fixture.files;
     await writeFiles(root, available);

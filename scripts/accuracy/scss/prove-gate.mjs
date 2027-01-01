@@ -70,11 +70,17 @@ async function proveRenames() {
     ...project,
     renames: [[{ ...renamed, edits: [change(1, 1), change(2, 19)] }], [{ ...renamed, edits: [change(1, 1)] }]],
   };
+  const unobserved = projectInput({
+    id: "unobserved-name",
+    files: { "main.scss": project.files["main.scss"] + "@if false { .hidden { width: $size; } }\n" },
+  });
   const {
-    result: [[valid, invalid]],
-  } = await runJudge("rename", [work]);
+    result: [[valid, invalid], [unchanged]],
+  } = await runJudge("rename", [work, { ...unobserved, renames: [work.renames[0]] }]);
   assert.equal(valid[0].verdict, "equivalent");
   assert.equal(invalid[0].why, "new compiler or bundler error");
+  assert.equal(unchanged[0].verdict, "equivalent");
+  assert.equal(unchanged[0].bindings, "incomplete");
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

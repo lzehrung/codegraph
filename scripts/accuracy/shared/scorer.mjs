@@ -206,10 +206,16 @@ export async function prepareScore(model, probe, counts, renameCounts) {
   async function finish() {
     const { results, audit } = await verdicts;
     const equivalent = [];
+    const renamesChecked = { checked: results.length, of: offered.length };
     for (const [i, item] of offered.entries()) {
       const { at, name, next, kind, exact, difference, doubt, violation, limited } = item;
       const question = limited ? "renameApartFromTestLimit" : "rename";
       const { verdict, ...detail } = results[i];
+      // A runtime comparison can succeed even when its trace misses a declaration.
+      const incomplete = detail.bindings === "incomplete";
+      if (incomplete || detail.bindings === "unchanged") {
+        renamesChecked.incompleteBindings = (renamesChecked.incompleteBindings ?? 0) + Number(incomplete);
+      }
       const record = { at: show(at), name, next, kind };
       if (limited) record.safeApartFromTestLimit = true;
       if (verdict === "falseSafe" || violation) {
@@ -218,7 +224,7 @@ export async function prepareScore(model, probe, counts, renameCounts) {
         claims.wrong.push([at, question, null, next]);
         falseSafe.push({ ...record, ...difference, ...detail, violation });
         if (detail.errors?.length) breaks.push({ ...record, errors: detail.errors });
-      } else if (verdict === "unknown" || doubt) {
+      } else if (verdict === "unknown" || (doubt && !(incomplete && doubt === "no judge declaration"))) {
         renameCounts.unknown++;
         if (limited) safeApartFromTestLimit.unknown++;
         const reason = detail.why ?? detail.doubts?.[0]?.[0] ?? doubt;
@@ -233,7 +239,6 @@ export async function prepareScore(model, probe, counts, renameCounts) {
         }
       } else throw new Error(`Unexpected rename verdict: ${verdict}`);
     }
-    const renamesChecked = { checked: results.length, of: offered.length };
     return {
       counts,
       refCounts,
