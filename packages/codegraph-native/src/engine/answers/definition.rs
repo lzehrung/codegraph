@@ -128,7 +128,7 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
             // `using Near = Kit.Box;`: only there the name is something itself.
             let is_declared = matches!(facts.uses[id].place, Place::Declaration(_));
             let target = if is_declared { target } else { target.unaliased(generation) };
-            let target = target.fitting(generation, facts.uses[id].usage);
+            let target = target.fitting(generation, facts.uses[id].usage).nearest(file, facts, id);
             let via = taken(generation, file, facts, id).map(|mut taken| {
                 // A package has no file of its own. Unlike a barrel, it takes its place from the declaration.
                 if facts.rules().sharing == Sharing::Package {

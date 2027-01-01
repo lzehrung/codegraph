@@ -3,6 +3,7 @@
 //! Every expression gives a term. A variable is whatever its writes give, and a method whatever stands at one of its ends.
 
 use super::*;
+use crate::engine::facts::flags::ruby as marks;
 
 /// How many ends of a method anybody follows.
 const MAX_WAYS: usize = 16;
@@ -37,6 +38,11 @@ impl Ruby<'_, '_, '_> {
                     }
                     Some("||" | "or") => self.one_of(&[left, right]),
                     Some("&&" | "and") => right,
+                    Some("<<") => {
+                        node.child_by_field_name("left").into_iter().for_each(|list| self.fill(list, right));
+                        left
+                    }
+                    Some("+" | "-" | "|" | "&") => self.part_of(left, Part::Each),
                     _ => Builder::unknown(),
                 }
             }
@@ -56,8 +62,10 @@ impl Ruby<'_, '_, '_> {
                 self.nothing()
             }
             "nil" => self.nothing(),
-            "array" | "string_array" | "symbol_array" => self.of_core(node, "Array"),
-            "hash" => self.of_core(node, "Hash"),
+            "array" => self.list(node, "Array"),
+            "hash" => self.list(node, "Hash"),
+            "element_reference" => self.element(node),
+            "string_array" | "symbol_array" => self.of_core(node, "Array"),
             "string" | "chained_string" | "heredoc_beginning" | "character" | "subshell" => self.of_core(node, "String"),
             "integer" => self.of_core(node, "Integer"),
             "float" => self.of_core(node, "Float"),
@@ -76,6 +84,7 @@ impl Ruby<'_, '_, '_> {
                 self.captured.insert(name);
             } else if let Some(variable) = self.b.known(name).and_then(|name| self.b.meant(self.b.scope(), name).0) {
                 self.give(Some(variable), Builder::unknown());
+                self.b.facts.decls[variable].flags |= marks::CAPTURED;
             }
         }
     }
@@ -133,6 +142,10 @@ impl Ruby<'_, '_, '_> {
     /// A value of a class of Ruby itself, which the project can add to.
     fn of_core(&mut self, node: Node, class: &'static str) -> TermId {
         self.children(node);
+        self.core(class)
+    }
+
+    pub(super) fn core(&mut self, class: &'static str) -> TermId {
         if let Some(known) = self.core.get(class) {
             return *known;
         }
@@ -186,6 +199,9 @@ impl Ruby<'_, '_, '_> {
         // Whoever has the object can call `size=`.
         for variable in std::mem::take(&mut self.written) {
             self.give(self.objects.get(&variable).copied(), Builder::unknown());
+        }
+        for (variable, list) in std::mem::take(&mut self.filled) {
+            self.give(self.objects.get(&variable).copied(), list);
         }
         for (variable, ways) in std::mem::take(&mut self.given) {
             let value = self.one_of(&ways);

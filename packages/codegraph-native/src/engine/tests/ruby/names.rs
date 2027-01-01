@@ -1,8 +1,7 @@
 //! What a name means in Ruby files. Each form stands beside something of the same name that it does not mean.
 
-use super::super::support::{ask, file_id, uses_of, Fixture};
+use super::super::support::{ask, file_id, Fixture};
 use super::check;
-use crate::engine::answers::Purpose;
 use crate::engine::facts::{is_own_file, DeclKind};
 
 #[test]
@@ -104,8 +103,8 @@ unseen
         ("= |second}", "main.rb:1:9 second"),
         ("TEXT\n|unseen", "main.rb:16:14 unseen"),
         // Without a value, a key stands for the variable of the name.
-        ("{|first:", "main.rb:1:1 first"),
-        ("|other:}", "External"),
+        ("{|first:", "main.rb:1:1 first and Unresolved(UnknownReceiver)"),
+        ("|other:}", "External and Unresolved(UnknownReceiver)"),
         ("|first =>", "main.rb:1:1 first"),
         ("|left: 1", "Unresolved(UnknownReceiver)"),
     ]);
@@ -168,8 +167,8 @@ case left when Box, ::Box then 1 end
     check(&[("kit.rb", kit)], main, &[
         ("class |Box", "main.rb:1:7 Box"),
         ("; |LID", "kit.rb:2:6 LID"),
-        ("when |Box", "kit.rb:1:7 Box + main.rb:1:7 Box"),
-        ("::|Box", "kit.rb:1:7 Box + main.rb:1:7 Box"),
+        ("when |Box", "main.rb:1:7 Box + kit.rb:1:7 Box"),
+        ("::|Box", "main.rb:1:7 Box + kit.rb:1:7 Box"),
         ("(|MODE", "kit.rb:3:1 MODE + main.rb:2:1 MODE"),
         ("Alias::|LID", "kit.rb:2:6 LID"),
         ("LID, |Point", "main.rb:3:1 Point + main.rb:7:7 Point"),
@@ -265,15 +264,14 @@ class Own < Kit::Deep::Box; LID; end
 
 #[test]
 fn a_text_that_the_parser_lost_gives_its_methods_to_nobody() {
-    // Nothing stands behind `&`, which the parser does not know. In a branch the class around it falls apart.
+    // Nothing stands behind `&`, which the parser does not know.
     let line = "tag.div class: \"x\", &";
     let whole = format!("class Kit\n  def show(&)\n    {line}\n  end\n  def fill = @size = 1\nend\n");
-    let torn = format!(
-        "class Kit\n  def show(width, &)\n    if width\n      {line}\n    else\n      {line}\n    end\n  end\n  \
-         def fill\n    @size = 1\n  end\nend\n"
-    );
+    // Without one of its words `end` the class falls apart.
+    let torn = "class Kit\n  def show\n    if width\n      1\n  end\n  def fill\n    @size = 1\n  end\nend\n";
     let main = "def near = @size\n@size = 2\n";
-    let now = Fixture::new(&[("whole.rb", &whole), ("torn.rb", &torn), ("main.rb", main)]).now();
+    let files = [("whole.rb", &whole[..]), ("torn.rb", torn), ("main.rb", main)];
+    let now = Fixture::new(&files).now();
     let of_file = |path: &str| {
         let facts = now.facts(file_id(&now, path)).unwrap();
         let methods = facts.decls.iter().filter(|(_, decl)| decl.kind == DeclKind::Function);
@@ -311,20 +309,28 @@ fn a_constant_at_the_top_is_only_likely_in_a_module_that_others_fill() {
 }
 
 #[test]
-fn no_list_is_complete_yet() {
-    let main = "def go(a, b:, *c)\n  d = a\n  [a, b, c, d]\nend\nSIZE = 1\n@size = SIZE\n";
-    let now = Fixture::new(&[("main.rb", main)]).now();
-    for name in ["go", "a, b:", "b:", "c)", "d =", "SIZE =", "@size ="] {
-        let found = uses_of(&now, "main.rb", main, &format!("|{name}"), Purpose::Read);
-        assert!(found.iter().any(|each| each.contains("OpenUse")), "{name}: {found:?}");
-    }
-}
-
-#[test]
 fn a_module_that_another_file_names_has_what_stands_above_it() {
     let kit = "class Base; class Part; def size = 1; end; end\nclass Kit < Base; end\nclass Lid < Kit::Part; end\n";
     check(&[("kit.rb", kit)], "class Low < Lid; def go = size; end\nKit::Part\n", &[
         ("go = |size", "kit.rb:1:29 size"),
         ("Kit::|Part", "kit.rb:1:19 Part"),
     ]);
+}
+
+#[test]
+fn a_module_leads_to_its_part_in_the_file_first() {
+    let part = |name: &str| format!("module Kit\n  {name} = 1\nend\n");
+    let (one, two) = (part("ONE"), part("TWO"));
+    let nests = "module Kit\n  class Deep; end\nend\n";
+    let main = "module Kit\n  THREE = 1\nend\nKit.go\n";
+    let first = |files: &[(&str, &str)], text: &str| {
+        let all: Vec<_> = files.iter().copied().chain([("main.rb", text)]).collect();
+        ask(&Fixture::new(&all).now(), "main.rb", text, "|Kit.go").join(" ")
+    };
+    let all = [("a.rb", nests), ("b.rb", &*one), ("z.rb", &*two)];
+    assert!(first(&all, main).contains("main.rb:1:8 Kit"), "{}", first(&all, main));
+    assert!(first(&all, main).split("main.rb").next().unwrap().len() < 10, "{}", first(&all, main));
+    // Elsewhere one with members of its own says more than one that only holds others.
+    let elsewhere = first(&all, "Kit.go\n");
+    assert!(elsewhere.find("b.rb") < elsewhere.find("a.rb"), "{elsewhere}");
 }

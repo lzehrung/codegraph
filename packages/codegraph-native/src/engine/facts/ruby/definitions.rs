@@ -42,8 +42,7 @@ impl Ruby<'_, '_, '_> {
         };
         let is_top = container == ROOT_PATH;
         let scope = if is_top { Builder::module_scope() } else { scope };
-        // Calls, symbols and strings can name whatever is no variable, and no rule reads them yet.
-        let flags = Flags::OPEN_USES | if is_top { Flags::EXPORTED } else { Flags::MEMBER };
+        let flags = if is_top { Flags::EXPORTED } else { Flags::MEMBER };
         Some(Spot { name, scope, container, flags })
     }
 
@@ -96,7 +95,9 @@ impl Ruby<'_, '_, '_> {
         let path = self.b.facts.decls[decl].path;
         if let Some(base) = node.child_by_field_name("superclass").and_then(first_part) {
             let term = self.node(base);
-            self.base(path, BaseKind::Extends, Some(base), term);
+            // What such a class does not have itself it asks of the object that it stands for.
+            let stands_for = matches!(self.b.text(base).trim_start_matches("::"), "Delegator" | "SimpleDelegator");
+            self.base(path, BaseKind::Extends, Some(base), if stands_for { Builder::unknown() } else { term });
         }
         let scope = self.body_scope(node, path, Some(decl));
         self.b.facts.scopes[scope].opening = {
@@ -131,10 +132,10 @@ impl Ruby<'_, '_, '_> {
     fn body(&mut self, node: Node, scope: ScopeId, around: Around) {
         let code = self.b.stand_in(scope);
         self.b.enter(ScopeKind::Block, self.b.span(node));
-        let outer = self.stand_for(around);
+        let outer = self.stand_for(Around { is_for_includers: false, ..around });
         self.b.enter_value(around.class);
         self.field(node, "body");
-        self.read_texts(node.end_byte());
+        self.end_texts(node.end_byte());
         self.b.leave_container();
         self.around = outer;
         self.b.stand_in(code);
@@ -186,7 +187,7 @@ impl Ruby<'_, '_, '_> {
             if let (Some(fields), Some(home), "simple_symbol") = (fields, holder, each.kind()) {
                 let inside = Around { class: path, home, is_meta: false, ..self.around };
                 let around = std::mem::replace(&mut self.around, inside);
-                self.made(each, fields);
+                self.made(each, fields, None);
                 self.around = around;
                 continue;
             }
@@ -215,11 +216,15 @@ impl Ruby<'_, '_, '_> {
     pub(super) fn alias(&mut self, node: Node) {
         let is_known = matches!(self.around.itself, Itself::Class | Itself::Instance) && self.around.class != ROOT_PATH;
         for part in parts(node) {
-            if !is_known || part.kind() == "global_variable" {
+            let is_new = node.child_by_field_name("name") == Some(part);
+            if part.kind() == "global_variable" || !is_known && is_new {
                 self.unknown(part);
-            } else if node.child_by_field_name("name") == Some(part) {
+            } else if !is_known {
+                self.called(part, Builder::unknown(), Usage::Call(None));
+            } else if is_new {
                 let (token, name) = self.method_name(part);
-                self.define(token, name, false, is_plain(node));
+                let second = self.define(token, name, false, is_plain(node));
+                self.b.facts.decls[second].flags |= marks::SECOND;
             } else {
                 self.names_method(part, self.around.is_meta);
             }
@@ -271,7 +276,7 @@ impl Ruby<'_, '_, '_> {
                 _ if is_of_self => (Flags::MEMBER | Flags::METHOD, of_main()),
                 _ => (Flags::EXPORTED, ROOT_PATH),
             };
-            self.b.declare_at(token, name, DeclKind::Function, flags | Flags::OPEN_USES, around.home, container)
+            self.b.declare_at(token, name, DeclKind::Function, flags, around.home, container)
         };
         let itself = match around.itself {
             _ if !is_known => Itself::Unknown,
@@ -284,8 +289,16 @@ impl Ruby<'_, '_, '_> {
         let own = &mut self.b.facts.scopes[scope];
         // A bare name that is no variable is a constant or a call, and neither can stand in a function.
         (own.opening, own.decl) = (None, Some(decl));
-        self.stand_for(Around { itself, is_body: false, is_meta: false, is_made: false, ..around });
+        self.stand_for(Around { itself, is_body: false, is_meta: false, is_made: false, callee: None, ..around });
+        // The words by which code calls them.
+        let text = self.b.text(token);
+        let word = if text == "initialize" { Some("new") } else { Some(text).filter(|_| self.b.facts.name(name) != Name::new(text)) };
+        if let Some(word) = word.map(|word| self.b.name(word)) {
+            self.b.facts.also.push((decl, word));
+        }
         let outer_hands_on = std::mem::take(&mut self.hands_on);
+        let outer_hands_to = std::mem::take(&mut self.hands_to);
+        let outer_passes_all = std::mem::take(&mut self.passes_all);
         self.b.enter_value(self.b.facts.decls[decl].path);
         self.parameters(node.child_by_field_name("parameters"));
         self.b.facts.decls[decl].signature = self.keywords(node.child_by_field_name("parameters"));
@@ -297,12 +310,24 @@ impl Ruby<'_, '_, '_> {
             }
             None => self.nothing(),
         };
-        self.read_texts(node.end_byte());
+        self.end_texts(node.end_byte());
         let ends = std::mem::replace(&mut self.ends, outer_ends);
         let value = self.result(last, ends);
-        self.b.facts.decls[decl].typing = Typing::Value(value);
+        match self.b.facts.decls[decl].signature {
+            Some(signature) => self.b.facts.signatures[signature].results = self.b.list(&[value]),
+            None => self.b.facts.decls[decl].typing = Typing::Value(value),
+        }
+        let hands_to = std::mem::replace(&mut self.hands_to, outer_hands_to);
         if std::mem::replace(&mut self.hands_on, outer_hands_on) {
             self.b.facts.decls[decl].flags |= marks::HANDS_ON;
+        } else {
+            for call in hands_to {
+                let call = self.b.term(Term::Name(call));
+                self.b.base(handed_to(self.b.facts.decls[decl].path), BaseKind::Reads, call, None);
+            }
+        }
+        if std::mem::replace(&mut self.passes_all, outer_passes_all) {
+            self.b.facts.decls[decl].flags |= marks::PASSES_ALL;
         }
         self.b.leave_container();
         self.around = outer;
