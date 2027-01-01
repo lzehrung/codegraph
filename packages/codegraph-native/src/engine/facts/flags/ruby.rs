@@ -12,4 +12,12 @@ own_flags! {
     HANDS_ON = 4 => hands_on,
     /// This part of a module only holds other modules, and nothing that somebody takes from the module itself.
     NESTS = 5 => nests,
+    /// A word such as `attr_reader :size` makes the method.
+    MADE = 6 => made,
+    /// Its `super` without arguments passes the keywords on by their names.
+    PASSES_ALL = 7 => passes_all,
+    /// `/(?<year>\d+)/ =~ text` writes the variable by the name in the pattern.
+    CAPTURED = 8 => captured,
+    /// `alias run go` gives a method of the class a second name.
+    SECOND = 9 => second,
 }

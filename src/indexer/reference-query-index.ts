@@ -98,7 +98,7 @@ export const referenceModuleTable = perIndexCache((index): ReferenceModuleTable 
     rankByKey.set(entry.key, rank);
     if (entry.globalNameReferences) globalNameFiles.push(entry.file);
     const unreadFamily = entry.support?.unreadScriptFamily;
-    const canName = unreadFamily && (entry.module.imports.length || IMPLICIT_UNIT_LANGUAGES[unreadFamily]);
+    const canName = unreadFamily && (entry.module.imports.length || entry.support?.unreadScriptSharesNames);
     if (canName) pushDistinct(unreadScripts, unreadFamily, entry);
   }
   return { entries, rankByKey, globalNameFiles, unreadScripts };

@@ -28,6 +28,7 @@ pub(crate) enum EdgeLabel {
     Extends,
     Implements,
     Decorates,
+    Mixin,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -265,7 +266,7 @@ impl<'g> FileGraph<'g> {
             let Some(target) = target.filter(|target| !is_itself(target)) else { continue };
             let is_interface = |decl: &Decl| decl.kind == DeclKind::Interface;
             let label = match base.kind {
-                BaseKind::Embeds if !is_interface(decl) => EdgeLabel::Implements,
+                BaseKind::Embeds | BaseKind::Prepends | BaseKind::Singleton if !is_interface(decl) => facts.rules().embeds,
                 BaseKind::Implements => EdgeLabel::Implements,
                 // Where the clause does not say it, the interface itself does.
                 _ if !is_interface(decl) && target.get(self.generation).is_some_and(is_interface) => {

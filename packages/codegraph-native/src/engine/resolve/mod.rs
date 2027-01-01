@@ -32,6 +32,7 @@ pub(crate) mod python_members;
 pub(crate) mod python_modules;
 pub(crate) mod python_names;
 pub(crate) mod ruby;
+mod ruby_lists;
 mod ruby_values;
 pub(crate) mod rust;
 mod search;
@@ -271,10 +272,12 @@ impl FileResults {
         }
     }
 
-    /// The only declarations that an open token can mean, or nothing if it could be any.
+    /// The only declarations that an open token can mean, or nothing if it could be any. Those for a receiver that nobody
+    /// knows are only the most likely ones.
     pub(crate) fn candidates(&self, id: UseId) -> Option<&Set> {
+        let is_known = |set: &&Set| set.rest != Some(Resolution::Unresolved(Reason::UnknownReceiver));
         match self.undecided(id) {
-            Resolution::OneOf(set) => Some(&self.sets[set as usize]),
+            Resolution::OneOf(set) => Some(&self.sets[set as usize]).filter(is_known),
             _ => None,
         }
     }
