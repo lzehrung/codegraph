@@ -1,0 +1,392 @@
+//! What a name means in SQL: the object that the files before this one have left under it.
+//!
+//! Files of one folder with numbers run one after the other. Files without a number run after them, and nothing says in
+//! which order. Every folder with numbers is a database of its own.
+
+use std::cmp::Ordering;
+use std::collections::BTreeMap;
+
+use super::*;
+use crate::engine::facts::flags::sql as marks;
+use crate::engine::facts::{Bound, DeclKind, List, Typing};
+use crate::engine::tables::{Found as Row, Item, ThingKey};
+
+/// Names of a table that leads to another name are followed this often.
+const MAX_NAMES: usize = 32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    /// Changes the database, in the order of the numbers.
+    Up,
+    /// Takes back what the file with the same number does, and runs in the opposite order.
+    Down,
+    /// Has no number.
+    Rest,
+}
+
+/// When a file runs.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Moment<'p> {
+    /// The folder of the files that run in one order.
+    folder: &'p str,
+    name: &'p str,
+    phase: Phase,
+}
+
+fn has_number(name: &str) -> bool {
+    let name = name.strip_prefix(['V', 'U', 'v', 'u']).unwrap_or(name);
+    name.starts_with(|first: char| first.is_ascii_digit())
+}
+
+impl<'p> Moment<'p> {
+    pub(crate) fn of(path: &'p str) -> Self {
+        let (mut folder, mut name) = path.rsplit_once('/').unwrap_or(("", path));
+        // `20240101_orders/up.sql` has its number in the folder.
+        let above = folder.rsplit_once('/').unwrap_or(("", folder));
+        if !has_number(name) && has_number(above.1) {
+            (folder, name) = (above.0, &path[path.len() - name.len() - 1 - above.1.len()..]);
+        }
+        let parts = || name.split(['.', '_', '-', '/']).skip(1);
+        let phase = match () {
+            () if !has_number(name) => Phase::Rest,
+            () if parts().any(|part| matches!(part, "down" | "undo" | "rollback")) || name.starts_with(['U', 'u']) => Phase::Down,
+            () => Phase::Up,
+        };
+        Self { folder, name, phase }
+    }
+
+    /// Nothing for two files whose order nobody knows.
+    fn compare(&self, other: &Self) -> Option<Ordering> {
+        match (self.phase, other.phase) {
+            (Phase::Rest, Phase::Rest) => None,
+            (Phase::Up, Phase::Rest) => Some(Ordering::Less),
+            (Phase::Rest, Phase::Up) => Some(Ordering::Greater),
+            (Phase::Rest, _) | (_, Phase::Rest) => None,
+            _ if self.folder != other.folder => None,
+            (Phase::Up, Phase::Down) => Some(Ordering::Less),
+            (Phase::Down, Phase::Up) => Some(Ordering::Greater),
+            (Phase::Up, _) => Some(by_number(self.name, other.name)),
+            (Phase::Down, _) => Some(by_number(other.name, self.name)),
+        }
+    }
+}
+
+/// Compares names with their numbers as numbers: `2_a` comes before `10_a`.
+fn by_number(one: &str, other: &str) -> Ordering {
+    let (mut one, mut other) = (one, other);
+    loop {
+        let digits = |text: &str| text.bytes().take_while(u8::is_ascii_digit).count();
+        let (left, right) = (digits(one), digits(other));
+        if left > 0 && right > 0 {
+            let number = |text: &'_ str, end: usize| text[..end].trim_start_matches('0').to_string();
+            let (a, b) = (number(one, left), number(other, right));
+            match a.len().cmp(&b.len()).then(a.cmp(&b)) {
+                Ordering::Equal => (one, other) = (&one[left..], &other[right..]),
+                found => return found,
+            }
+            continue;
+        }
+        match (one.chars().next(), other.chars().next()) {
+            (Some(a), Some(b)) if a == b => (one, other) = (&one[a.len_utf8()..], &other[b.len_utf8()..]),
+            (a, b) => return a.cmp(&b),
+        }
+    }
+}
+
+/// What files have left under a name.
+#[derive(Default)]
+struct Left {
+    /// The one that has it. Nobody doubts it if there is no other.
+    each: Vec<Row>,
+    is_doubted: bool,
+    /// The last of them has ended it.
+    is_gone: bool,
+}
+
+impl Left {
+    /// Takes the next file in order.
+    fn take(&mut self, row: Row) {
+        let (flags, is_soft) = (row.flags, marks::soft(row.flags));
+        if marks::gone(flags) {
+            *self = Self { is_gone: true, ..Self::default() };
+        } else if marks::doubted(flags) {
+            self.is_doubted = true;
+        } else if !is_soft || self.each.is_empty() {
+            *self = Self { each: vec![row], is_doubted: is_soft && self.is_doubted, is_gone: false };
+        }
+    }
+}
+
+impl<'g> Resolver<'g> {
+    /// What a name means that the statements around it in its own file do not explain.
+    pub(crate) fn sql_key(&self, id: UseId, name: Name, of: TermId) -> Resolution {
+        let each = &self.facts.uses[id];
+        let own = if let Lexical::Local(decl) = each.lexical { Some(self.declared(decl)) } else { None };
+        let at = Moment::of(self.reader.path_of(self.file));
+        let unknown = Resolution::Unresolved(Reason::UnknownName);
+        let found = match self.facts.terms[of] {
+            Term::Cast(same) => match self.facts.terms[same] {
+                Term::Name(same) => self.resolve(same),
+                _ => unknown,
+            },
+            Term::Union(levels) => self.sql_member(name, levels, at, own),
+            Term::Unknown => own.unwrap_or(unknown),
+            _ => {
+                let arity = if let Usage::Call(count) = each.usage { count } else { None };
+                let said = self.sql_object(self.own(of), name, arity, at, self.file);
+                self.beside_own(said, own)
+            }
+        };
+        if each.usage == Usage::Perhaps { self.perhaps(found) } else { found }
+    }
+
+    /// What other files have under a name comes before what this one only makes if there is nothing yet.
+    fn beside_own(&self, said: Said, own: Option<Resolution>) -> Resolution {
+        match (said, own) {
+            (Said::Here(found), _) => found,
+            (Said::Perhaps(found), Some(own)) => self.one_of_these(&[found, own], Reason::SeveralMembers),
+            (Said::Perhaps(found), None) => self.perhaps(found),
+            (_, Some(own)) => own,
+            (Said::Unread(why), None) => Resolution::Unresolved(why),
+            _ => Resolution::External,
+        }
+    }
+
+    /// The object that has a name at a moment. `of` says where it is looked for.
+    fn sql_object(&self, of: Written<'g>, name: Name, arity: Option<u16>, at: Moment, from: FileId) -> Said {
+        let (of, types) = match of.term() {
+            Term::Either(of_places, types) => (of.at(of_places), Some(of.at(types))),
+            _ => (of, None),
+        };
+        let places: Vec<TypePath> = match of.term() {
+            Term::Space(place) => vec![place],
+            Term::OneOf(list) => of.list(list).filter_map(|each| if let Term::Space(place) = each.term() { Some(place) } else { None }).collect(),
+            _ => return Said::Unread(Reason::UnknownReceiver),
+        };
+        let is_written = matches!(of.term(), Term::Space(_));
+        let unit = UnitId::program(self.facts.language.family());
+        let rows = self.reader.names(unit, Meaning::VALUE, name).found;
+        let rows: Vec<_> = rows.into_iter().filter(|row| row.symbol.file != from).collect();
+        if rows.is_empty() {
+            return Said::No;
+        }
+        let item = |row: &Row| self.reader.item(row.symbol);
+        let place_of = |row: &Row| item(row).map(|item| item.container);
+        for place in &places {
+            let here: Vec<_> = rows.iter().copied().filter(|row| place_of(row) == Some(*place)).collect();
+            if here.is_empty() {
+                continue;
+            }
+            return self.sql_left(here, types, arity, at);
+        }
+        if is_written {
+            return Said::No;
+        }
+        // Nobody writes the schema if the connection sets where names are looked for.
+        let schemas: HashSet<_> = rows.iter().filter_map(place_of).collect();
+        match self.sql_left(rows, types, arity, at) {
+            Said::Here(found) if schemas.len() > 1 => Said::Perhaps(found),
+            said => said,
+        }
+    }
+
+    /// What rows of one name leave at a moment. Functions can have several versions.
+    fn sql_left(&self, rows: Vec<Row>, types: Option<Written<'g>>, arity: Option<u16>, at: Moment) -> Said {
+        let is_function = rows.iter().any(|row| row.kind == DeclKind::Function);
+        if !is_function {
+            return self.sql_state(rows, at);
+        }
+        let mut versions = BTreeMap::<u64, Vec<Row>>::new();
+        for row in rows {
+            let Some(item) = self.reader.item(row.symbol) else { continue };
+            let written = self.sql_types(&item);
+            if let Some(Term::BuiltIn(wanted)) = types.map(|types| types.term()) {
+                if types.map(|types| types.spelling(wanted)) != written {
+                    continue;
+                }
+            }
+            let fits = arity.is_none_or(|count| {
+                item.signature.is_none_or(|id| item.place.signature(id).takes(count))
+            });
+            if fits {
+                versions.entry(written.map_or(0, |name| name.0)).or_default().push(row);
+            }
+        }
+        let said: Vec<_> = versions.into_values().map(|rows| self.sql_state(rows, at)).collect();
+        let found: Vec<_> = said.iter().filter_map(|said| if let Said::Here(found) | Said::Perhaps(found) = said { Some(*found) } else { None }).collect();
+        match (&found[..], &said[..]) {
+            ([], _) => Said::No,
+            (_, [only]) => *only,
+            ([only], _) if said.iter().all(|said| !matches!(said, Said::Perhaps(_))) => Said::Here(*only),
+            _ => Said::Perhaps(self.one_of_these(&found, Reason::SeveralMembers)),
+        }
+    }
+
+    fn sql_types(&self, item: &Item<'g>) -> Option<Name> {
+        let Typing::Value(types) = item.typing else { return None };
+        let types = item.written(types);
+        if let Term::BuiltIn(name) = types.term() { Some(types.spelling(name)) } else { None }
+    }
+
+    /// What the files that run before a moment leave under one name.
+    fn sql_state(&self, rows: Vec<Row>, at: Moment) -> Said {
+        let mut dated: Vec<_> = rows.into_iter().map(|row| (Moment::of(self.reader.path_of(row.symbol.file)), row)).collect();
+        // By folder, then in the order of their run. What has no order follows its path.
+        dated.sort_by(|(one, left), (other, right)| {
+            let phase = |moment: &Moment| moment.phase == Phase::Rest;
+            let order = || one.compare(other).unwrap_or(Ordering::Equal);
+            let apart = (phase(one), one.folder).cmp(&(phase(other), other.folder));
+            apart.then_with(order).then_with(|| self.reader.path_of(left.symbol.file).cmp(self.reader.path_of(right.symbol.file)))
+        });
+        let mut mine = Left::default();
+        let mut others = Vec::<(&str, Left)>::new();
+        let mut later = Vec::new();
+        for (moment, row) in dated {
+            let is_state = marks::gone(row.flags) || marks::doubted(row.flags);
+            match (moment.compare(&at), moment.phase) {
+                (Some(Ordering::Less), _) if moment.folder == at.folder && at.phase != Phase::Rest => mine.take(row),
+                (Some(Ordering::Equal), _) => mine.take(row),
+                // It takes back what nobody asks about.
+                (_, Phase::Down) => {}
+                (Some(Ordering::Greater), _) if at.phase != Phase::Rest => later.extend((!is_state).then_some(row)),
+                (_, Phase::Up) => match others.last_mut().filter(|(folder, _)| *folder == moment.folder) {
+                    Some((_, left)) => left.take(row),
+                    None => {
+                        let mut left = Left::default();
+                        left.take(row);
+                        others.push((moment.folder, left));
+                    }
+                },
+                (_, Phase::Rest) if !is_state => others.push(("", Left { each: vec![row], ..Left::default() })),
+                _ => {}
+            }
+        }
+        let target = |row: &Row| Resolution::Target(row.symbol);
+        if let [only] = &mine.each[..] {
+            let is_doubted = mine.is_doubted || marks::index(only.flags) && match self.sql_index_is_gone(only, at) {
+                Some(true) => return Said::Unread(Reason::UnknownName),
+                is_gone => is_gone.is_none(),
+            };
+            return if is_doubted { Said::Perhaps(target(only)) } else { Said::Here(target(only)) };
+        }
+        if mine.is_gone {
+            return Said::Unread(Reason::UnknownName);
+        }
+        let is_doubted = mine.is_doubted || !later.is_empty() || others.iter().any(|(_, left)| left.is_doubted);
+        let found: Vec<_> = others.iter().flat_map(|(_, left)| &left.each).chain(&later).map(target).collect();
+        match &found[..] {
+            [] => Said::No,
+            [only] if !is_doubted => Said::Here(*only),
+            _ => Said::Perhaps(self.one_of_these(&found, Reason::SeveralMembers)),
+        }
+    }
+
+    /// Whether an index went with its table, which has another one in its place now. Nothing if nobody can say.
+    fn sql_index_is_gone(&self, index: &Row, at: Moment) -> Option<bool> {
+        let item = self.reader.item(index.symbol)?;
+        let Typing::Value(on) = item.typing else { return Some(false) };
+        let on = item.written(on);
+        let Term::Either(table, _) = on.term() else { return Some(false) };
+        let Term::Name(table) = on.at(table).term() else { return Some(false) };
+        let shape = on.name(table);
+        let made = Moment::of(self.reader.path_of(index.symbol.file));
+        let unit = UnitId::program(self.facts.language.family());
+        let rows = self.reader.names(unit, Meaning::VALUE, shape.name).found;
+        let state = |at: Moment| {
+            let rows = rows.iter().filter(|row| !marks::index(row.flags) && row.symbol.file != self.file);
+            self.sql_state(rows.copied().collect(), at)
+        };
+        let was = match shape.bound {
+            Bound::Here(stable) => Resolution::Target(Symbol { file: index.symbol.file, stable }),
+            _ => if let Said::Here(found) = state(made) { found } else { return None },
+        };
+        match state(at) {
+            Said::Here(now) => Some(now != was),
+            // It was dropped, or has another name.
+            _ => None,
+        }
+    }
+
+    /// The member that one of some tables has, asked level by level from the inside out.
+    fn sql_member(&self, name: Name, levels: List, at: Moment, own: Option<Resolution>) -> Resolution {
+        for level in self.facts.list(levels) {
+            let tables = match self.facts.terms[*level] {
+                Term::OneOf(list) => self.facts.list(list),
+                // What another use of the file means is the last that can have it.
+                Term::Name(same) => return self.resolve(same),
+                _ => continue,
+            };
+            let said = tables.iter().map(|table| match self.facts.terms[*table] {
+                Term::Name(table) => self.sql_member_of(self.resolve(table), name, at, MAX_NAMES),
+                _ => Said::Unread(Reason::UnknownReceiver),
+            });
+            match self.equals(said) {
+                Said::No | Said::Missed(_) | Said::Given => {}
+                Said::Here(found) => return found,
+                Said::Perhaps(found) => return self.perhaps(found),
+                Said::Unread(why) => return own.map_or(Resolution::Unresolved(why), |own| self.perhaps(own)),
+                Said::Outside(_) => return Resolution::External,
+            }
+        }
+        own.unwrap_or(Resolution::Unresolved(Reason::NoSuchMember))
+    }
+
+    fn sql_member_of(&self, table: Resolution, name: Name, at: Moment, names: usize) -> Said {
+        let table = match table {
+            Resolution::Target(table) => table,
+            // A likely table has likely columns.
+            Resolution::OneOf(_) => {
+                let Some(first) = self.first_target(table) else { return Said::Unread(Reason::UnknownReceiver) };
+                return match self.sql_member_of(Resolution::Target(first), name, at, names) {
+                    Said::Here(found) => Said::Perhaps(found),
+                    said => said,
+                };
+            }
+            _ => return Said::Unread(Reason::UnknownReceiver),
+        };
+        let Some(item) = self.reader.item(table).filter(|_| names > 0) else { return Said::Unread(Reason::TooFar) };
+        let made = Moment::of(self.reader.path_of(table.file));
+        let unit = UnitId::program(self.facts.language.family());
+        let rows = self.reader.members(ThingKey::new(unit, table.file, item.path), Meaning::VALUE, name).found;
+        let is_since = |row: &Row| {
+            let moment = Moment::of(self.reader.path_of(row.symbol.file));
+            row.symbol.file != self.file
+                && (row.symbol.file == table.file || made.compare(&moment) != Some(Ordering::Greater))
+                && (row.symbol.file == table.file || moment.compare(&at) != Some(Ordering::Greater))
+                // It takes back what nobody asks about.
+                && (row.symbol.file == table.file || moment.phase != Phase::Down || at.phase == Phase::Down)
+        };
+        let mut rows: Vec<_> = rows.into_iter().filter(is_since).collect();
+        rows.sort_by(|left, right| {
+            let [one, other] = [left, right].map(|row| self.reader.path_of(row.symbol.file));
+            Moment::of(one).compare(&Moment::of(other)).unwrap_or(Ordering::Equal).then(one.cmp(other))
+        });
+        let mut left = Left::default();
+        rows.into_iter().for_each(|row| left.take(row));
+        if let [only] = &left.each[..] {
+            let found = Resolution::Target(only.symbol);
+            return if left.is_doubted { Said::Perhaps(found) } else { Said::Here(found) };
+        }
+        if left.is_gone {
+            return Said::No;
+        }
+        // What it was called before has the columns that it had then.
+        if let Typing::Value(was) = item.typing {
+            let was = item.written(was);
+            if let Term::Either(old, places) = was.term() {
+                let Term::Name(old) = was.at(old).term() else { return Said::Unread(Reason::UnknownReceiver) };
+                let shape = was.name(old);
+                let old = match shape.bound {
+                    Bound::Here(stable) => Resolution::Target(Symbol { file: table.file, stable }),
+                    _ => match self.sql_object(was.at(places), shape.name, None, made, table.file) {
+                        Said::Here(found) => found,
+                        Said::Perhaps(found) => self.perhaps(found),
+                        _ => return Said::Unread(Reason::UnknownReceiver),
+                    },
+                };
+                return self.sql_member_of(old, name, made, names - 1);
+            }
+        }
+        if marks::whole(item.flags) { Said::No } else { Said::Unread(Reason::IncompleteUnit) }
+    }
+}

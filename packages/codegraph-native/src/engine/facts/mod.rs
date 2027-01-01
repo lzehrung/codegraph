@@ -23,6 +23,7 @@ pub(crate) mod rust;
 mod shape;
 mod spelling;
 mod stored;
+pub(crate) mod sql;
 pub(crate) mod terraform;
 mod tokens;
 

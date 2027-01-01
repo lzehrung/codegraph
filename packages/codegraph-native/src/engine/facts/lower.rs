@@ -104,8 +104,8 @@ fn read(language: Language, path: &str, source: &str, script: Option<&Script>) -
     if source.len() > MAX_BYTES {
         return Err(LowerError::TooLarge);
     }
-    let grammar = grammar_for_id(language.id()).ok_or(LowerError::Parse)?;
-    let raw = |source: &str| parse_source(source, language.id(), &grammar).map_err(|_| LowerError::Parse);
+    let grammar = grammar_for_id(language.grammar()).ok_or(LowerError::Parse)?;
+    let raw = |source: &str| parse_source(source, language.grammar(), &grammar).map_err(|_| LowerError::Parse);
     let parse = |source: &str| {
         let tree = raw(source)?;
         match language.rules().mended.and_then(|mended| mended(source, tree.root_node())) {

@@ -1,0 +1,22 @@
+//! Declaration marks that only SQL reads. Most say what a statement makes.
+/// A thing that needs no mark of its own, such as a column.
+pub(crate) const NONE: super::Mark = super::Mark(0);
+
+own_flags! {
+    TABLE = 0 => table,
+    VIEW = 1 => view,
+    INDEX = 2 => index,
+    SEQUENCE = 3 => sequence,
+    TYPE = 4 => of_type,
+    SCHEMA = 5 => schema,
+    CONSTRAINT = 6 => constraint,
+    TRIGGER = 7 => trigger,
+    /// Every column of it is known: nothing of it comes from a query or another table.
+    WHOLE = 8 => whole,
+    /// Made only if nothing has the name: `IF NOT EXISTS`.
+    SOFT = 9 => soft,
+    /// Nothing has the name any more when the file has run. No text declares this.
+    GONE = 10 => gone,
+    /// A text that nobody reads can have changed what has the name. No text declares this either.
+    DOUBTED = 11 => doubted,
+}

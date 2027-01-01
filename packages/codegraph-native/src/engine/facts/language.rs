@@ -23,6 +23,7 @@ pub(crate) enum Language {
     Terraform,
     /// `.tfvars` and `terragrunt.hcl`, which give the variables of a module their values.
     TerraformValues,
+    Sql,
 }
 
 /// Languages whose files can refer to each other. Shared code only compares families with each other. How one differs
@@ -38,6 +39,7 @@ pub(crate) enum Family {
     Cpp,
     Ruby,
     Terraform,
+    Sql,
 }
 
 /// The grammar that also reads JSON with comments, by its id.
@@ -74,7 +76,7 @@ mod tests {
     }
 }
 
-pub(crate) const LANGUAGES: [Language; 15] = [
+pub(crate) const LANGUAGES: [Language; 16] = [
     Language::Go,
     Language::JavaScript,
     Language::TypeScript,
@@ -90,6 +92,7 @@ pub(crate) const LANGUAGES: [Language; 15] = [
     Language::Ruby,
     Language::Terraform,
     Language::TerraformValues,
+    Language::Sql,
 ];
 
 impl Language {
@@ -114,7 +117,13 @@ impl Language {
             Self::Ruby => "ruby",
             Self::Terraform => "terraform",
             Self::TerraformValues => "terraform-values",
+            Self::Sql => "sql",
         }
+    }
+
+    /// The grammar that reads it here. Another one still reads SQL for everything outside of the engine.
+    pub(super) fn grammar(self) -> &'static str {
+        if self == Self::Sql { "postgres" } else { self.id() }
     }
 
     pub(crate) fn family(self) -> Family {
@@ -128,6 +137,7 @@ impl Language {
             Self::C | Self::Cpp | Self::CHeader => Family::Cpp,
             Self::Ruby => Family::Ruby,
             Self::Terraform | Self::TerraformValues => Family::Terraform,
+            Self::Sql => Family::Sql,
         }
     }
 

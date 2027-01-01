@@ -53,13 +53,21 @@ impl Kind {
     pub(crate) const HOLES: Self = Self(1 << 13);
     /// Unattached documentation links can still be uses, but cannot introduce names.
     pub(crate) const LINKS: Self = Self(1 << 14);
+    /// A list that the grammar nests to the left. The rules read it in a loop, so a long one is not deep.
+    pub(crate) const LIST: Self = Self(1 << 15);
 
     fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0
     }
 
     fn of(kind: &str, is_named: bool, rules: &Rules) -> Self {
-        let listed = rules.kinds.iter().filter(|(_, kinds)| kinds.contains(&kind));
+        // `kw_*` and `*_list` stand for all kinds that begin or end so.
+        let is_it = |each: &&str| match (each.strip_suffix('*'), each.strip_prefix('*')) {
+            (Some(start), _) => kind.starts_with(start),
+            (_, Some(end)) => kind.ends_with(end),
+            _ => *each == kind,
+        };
+        let listed = rules.kinds.iter().filter(|(_, kinds)| kinds.iter().any(|each| is_it(&each)));
         let mut own = listed.fold(Self::default(), |all, (each, _)| Self(all.0 | each.0));
         // The grammars of all languages name these alike.
         let named = [(kind.contains("comment"), Self::COMMENT), (kind.starts_with("import_"), Self::IMPORT)];
@@ -218,6 +226,8 @@ impl<'t> Walk<'_, 't> {
         // Bytes that some token covers, and the end of the broken range around the current one.
         let (mut covered, mut broken) = (root.start_byte(), 0);
         let mut is_guess = false;
+        // How many of the nodes around are a list that only goes on.
+        let mut lists = 0;
         loop {
             let node = cursor.node();
             let kind = self.kinds.get(usize::from(node.kind_id())).copied().unwrap_or_default();
@@ -236,8 +246,9 @@ impl<'t> Walk<'_, 't> {
             // Some grammars make an escape in a text a token of its own.
             if name.is_none() && !kind.has(Kind::TEXT) && cursor.goto_first_child() {
                 let block = if self.is_below(Kind::BLOCK) { Kind::BLOCK } else { Kind::default() };
+                lists += usize::from(self.goes_on(node, kind));
                 self.around.push(Level { node, kind: Kind(kind.0 | block.0), before, run: None, row: None });
-                if self.around.len() > MAX_DEPTH {
+                if self.around.len() - lists > MAX_DEPTH {
                     return Err(LowerError::TooDeep);
                 }
                 continue;
@@ -262,10 +273,16 @@ impl<'t> Walk<'_, 't> {
                     return Ok(());
                 }
                 let level = self.around.pop();
+                lists -= level.as_ref().map_or(0, |level| usize::from(self.goes_on(level.node, level.kind)));
                 let whole = level.filter(|level| level.kind.has(Kind::HOLES));
                 covered = covered.max(whole.map_or(0, |level| level.node.end_byte()));
             }
         }
+    }
+
+    /// Whether a list is a part of the one around it.
+    fn goes_on(&self, node: Node, kind: Kind) -> bool {
+        kind.has(Kind::LIST) && self.around.last().is_some_and(|around| around.node.kind_id() == node.kind_id())
     }
 
     /// Takes note of the next child of the innermost node, and returns the comments directly before it.
