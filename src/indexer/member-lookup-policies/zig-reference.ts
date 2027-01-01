@@ -1,5 +1,4 @@
 import {
-  zigContainerOfReceiver,
   zigDeclarationContainer,
   zigNonLexicalParameterName,
   zigParameterOwner,
@@ -8,8 +7,9 @@ import {
 } from "../../languages/definitions/zig.js";
 import { containsNode, toRange } from "../../util/ast.js";
 import { fileIdentityKey } from "../../util/paths.js";
-import { findClosestScopeBinding } from "../scope-lookup.js";
+import type { ScopeIndex } from "../scope-types.js";
 import type { MemberLookupPolicy } from "./types.js";
+import { zigReceiverOwner } from "./zig-receiver.js";
 
 /** Alternate quoted spellings can hide a use from lexical references. */
 export const zigBindingReferencesUnproven: NonNullable<MemberLookupPolicy["referenceFamilyUnproven"]> = (
@@ -70,6 +70,7 @@ export const zigUnprovenReferenceFile: NonNullable<MemberLookupPolicy["findUnpro
   );
   const owner = zigDeclarationContainer(declaration);
   const nested = owner?.type !== "source_file" ? owner : undefined;
+  let scope: ScopeIndex | undefined;
   const witness = findSameFileName((node) => {
     if (sup.isDeclarationName(node)) {
       const other = owner && zigDeclarationContainer(node);
@@ -79,13 +80,11 @@ export const zigUnprovenReferenceFile: NonNullable<MemberLookupPolicy["findUnpro
     const otherRole = parent?.type === "payload" || parent?.type === "error_type" || zigNonLexicalParameterName(node);
     if (otherRole) {
       const receiver = zigSelectorObject(node);
-      if ((!nested || !receiver) && !hasReference(file, toRange(node))) return false;
-      if (!receiver) return true;
-      const ownerAtUse = zigContainerOfReceiver(receiver, (use) => {
-        const scope = deps.getScopeIndex(index, mod, source, sup, tree);
-        return findClosestScopeBinding(scope, use.text, use, sup)?.node;
-      });
-      return !owner || owner.id !== ownerAtUse?.id;
+      const listed = hasReference(file, toRange(node));
+      if ((!nested || !receiver) && !listed) return false;
+      if (!receiver || !owner || !listed) return true;
+      scope ??= deps.getScopeIndex(index, mod, source, sup, tree);
+      return owner.id !== zigReceiverOwner(receiver, { source, sup, scope })?.id;
     }
     const mayBeUnlisted = alias || (nested && containsNode(nested, node));
     return !!mayBeUnlisted && !hasReference(file, toRange(node));

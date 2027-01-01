@@ -142,6 +142,7 @@ import {
   cppOutOfLineOwnerPath,
   cppOutOfLineMemberDeclarationNode,
 } from "../../indexer/member-lookup-policies/cpp-receiver.js";
+import { zigReceiverFallbackOwner } from "../../indexer/member-lookup-policies/zig-receiver.js";
 import type { ReceiverBinding, ReceiverMemberScope } from "./receiver-types.js";
 
 type EdgePassContext = ReceiverSyntaxContext & {
@@ -1045,10 +1046,23 @@ export const SPECIALIZED_EDGE_PASSES: Readonly<Record<string, SpecializedEdgePas
   zig: {
     additionalCallerScope: (node) => (node.type === "test_declaration" ? "block" : undefined),
     onReceiverCall(context, access, fromId, _hasLexicalBinding, call) {
-      return (
+      if (
         context.optionalMemberTypes.has(access.receiver.type) &&
         recordZigQualifiedTypeReceiverCall(context, call, access, fromId)
-      );
+      )
+        return true;
+      if (
+        !zigReceiverFallbackOwner(access.receiver, {
+          source: context.source,
+          sup: context.sup,
+          scope: context.scopeIndex,
+        })
+      )
+        return false;
+      return async () => {
+        const member = await context.resolveMemberAccessTarget(access.property);
+        if (member) recordDefEdge(context, fromId, member, "calls", access.property);
+      };
     },
   },
 };

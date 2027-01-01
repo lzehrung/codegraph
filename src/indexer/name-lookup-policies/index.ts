@@ -113,7 +113,8 @@ const zigLookupPolicy: NameLookupPolicy = {
     if (zigInitializerFieldKey(node) || zigFieldDeclarationName(node)) {
       return { status: "not_found", reason: NON_LEXICAL_SELECTOR_REASON };
     }
-    const receiver = zigSelectorObject(node);
+    let receiver = zigSelectorObject(node);
+    while (receiver?.type === "field_expression") receiver = receiver.childForFieldName("object");
     if (receiver?.type !== "identifier" || receiver.text === "Self") return undefined;
     const target = findClosestScopeBinding(scopeIndex, name, node, sup)?.node;
     if (!target || zigDeclarationContainer(target)?.type !== "source_file") return undefined;

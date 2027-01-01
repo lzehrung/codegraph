@@ -863,6 +863,7 @@ The C++ language tests also keep base initializer uses when the parser recovers 
 | Function and test chunking               | `tests/languages/zig.test.ts`                                         | Chunking emits function chunks and `test` declaration chunks. Files no longer collapse to a single `misc` chunk.                                                                | Internal regression fixture | 2026-09-12 |
 | Container members stay out of file scope | `tests/scope-node-tables.test.ts`, `tests/languages/zig.test.ts`      | A `pub fn` inside a struct is not a file-scope binding. An unqualified `helper()` call inside that struct does not resolve to the member.                                       | Internal regression test    | 2026-09-20 |
 | Writes and cautious renames              | `tests/languages/zig.test.ts`                                         | Destructuring distinguishes declarations from writes through index updates. Discards and field keys are not lexical names; unlisted alias uses and labels prevent unsafe edits. | Internal regression test    | 2026-12-31 |
+| Written receiver ownership               | `tests/member-selector-resolution.test.ts`                            | Typed receivers, constructions, and captures retain method references, call edges, and safe edits. A same-spelled selector on an unproven receiver remains a warning.           | Internal regression test    | 2027-01-01 |
 
 ## C/C++ resolution hints
 

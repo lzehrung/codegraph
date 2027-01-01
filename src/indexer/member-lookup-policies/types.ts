@@ -340,7 +340,9 @@ export type ReceiverHooks = Readonly<{
    * extension body, may likewise name a member of the implicit receiver.
    */
   lambdaReceiverThis?: true;
-  resolveAccess?: (context: ReceiverAccessContext) => Promise<GoToResult | null | undefined>;
+  resolveAccess?: (
+    context: ReceiverAccessContext,
+  ) => GoToResult | null | undefined | Promise<GoToResult | null | undefined>;
 }>;
 
 type OwnerMemberHidden = (useFile: string, member: SymbolDef, context: ParsedFileContext) => boolean;

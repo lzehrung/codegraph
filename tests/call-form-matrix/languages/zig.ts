@@ -119,7 +119,6 @@ export const zigCells: MatrixCell[] = [
     expected: { file: "widget.zig", line: 5, token: "helper" },
     decoy: { file: "decoy.zig", line: 2, token: "helper" },
     decoyKind: "callable",
-    targetOccurrence: "widget.zig:3:21",
     edge: { label: "calls", fromFile: "widget.zig", fromName: "run" },
   },
   {

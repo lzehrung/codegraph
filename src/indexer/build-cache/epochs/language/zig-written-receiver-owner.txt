@@ -1,0 +1,1 @@
+Zig selector coverage distinguishes proven written receivers from uncertain calls.

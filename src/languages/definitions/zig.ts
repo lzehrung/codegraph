@@ -26,7 +26,7 @@ const ZIG_MEMBER_INITIALIZER_TYPES = new Set([
   "error_set_declaration",
 ]);
 
-function zigInitializer(declaration: SyntaxNodeLike): SyntaxNodeLike | undefined {
+export function zigInitializer(declaration: SyntaxNodeLike): SyntaxNodeLike | undefined {
   for (let index = 0; ; index++) {
     const child = declaration.child(index);
     if (!child) return undefined;
