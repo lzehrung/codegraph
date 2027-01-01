@@ -331,7 +331,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// One of some things, and nobody knows which.
-    fn one_of_these(&self, all: &[Resolution], reason: Reason) -> Resolution {
+    pub(super) fn one_of_these(&self, all: &[Resolution], reason: Reason) -> Resolution {
         if all.iter().all(|each| *each == all[0]) {
             return all[0];
         }

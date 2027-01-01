@@ -23,6 +23,7 @@ pub(crate) enum Language {
     Terraform,
     /// `.tfvars` and `terragrunt.hcl`, which give the variables of a module their values.
     TerraformValues,
+    Sql,
     Zig,
 }
 
@@ -39,13 +40,54 @@ pub(crate) enum Family {
     Cpp,
     Ruby,
     Terraform,
+    Sql,
     Zig,
 }
+
+/// The ends of files without code. Any other file can pass on what the project declares, also one with an end that only
+/// a config of the project knows.
+pub(crate) const DATA: [&str; 40] = [
+    ".avif", ".bmp", ".css", ".csv", ".eot", ".flac", ".gif", ".glsl", ".gql", ".graphql", ".ico", ".jpeg", ".jpg",
+    ".json", ".json5", ".jsonc", ".less", ".md", ".mp3", ".mp4", ".node", ".ogg", ".otf", ".pcss", ".pdf", ".png",
+    ".postcss", ".sass", ".scss", ".sql", ".styl", ".svg", ".toml", ".ttf", ".txt", ".wasm", ".webp", ".woff",
+    ".woff2", ".yaml",
+];
 
 /// The grammar that also reads JSON with comments, by its id.
 pub(crate) const JSON_GRAMMAR: &str = "js";
 
-pub(crate) const LANGUAGES: [Language; 16] = [
+/// Grammar lookup for lowering source and embedded text, not the public parser API.
+fn grammar_for_id(id: &str) -> Option<tree_sitter::Language> {
+    match id {
+        "postgres" => Some(tree_sitter_postgres::LANGUAGE.into()),
+        "plpgsql" => Some(tree_sitter_postgres::LANGUAGE_PLPGSQL.into()),
+        _ => crate::languages::language_for_id(id),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::grammar_for_id;
+
+    #[test]
+    fn postgres_grammars_are_private_and_read_statements_and_functions() {
+        for (id, source, expected) in [
+            ("postgres", "SELECT id FROM books WHERE id = 1;", "SelectStmt"),
+            ("postgres", "CREATE FUNCTION total() RETURNS integer AS $$ BEGIN RETURN 1; END; $$ LANGUAGE plpgsql;", "CreateFunctionStmt"),
+            ("plpgsql", "BEGIN PERFORM 1; END;", "stmt_perform"),
+            ("plpgsql", "DECLARE total integer := 1; BEGIN RETURN total; END;", "stmt_return"),
+        ] {
+            assert!(crate::languages::language_for_id(id).is_none());
+            let grammar = grammar_for_id(id).unwrap();
+            let tree = crate::parser_pool::parse_source(source, id, &grammar).unwrap();
+            let root = tree.root_node();
+            let parsed = root.to_sexp();
+            assert!(!root.has_error() && parsed.contains(&format!("({expected}")), "{id}: {parsed}");
+        }
+    }
+}
+
+pub(crate) const LANGUAGES: [Language; 17] = [
     Language::Go,
     Language::JavaScript,
     Language::TypeScript,
@@ -61,6 +103,7 @@ pub(crate) const LANGUAGES: [Language; 16] = [
     Language::Ruby,
     Language::Terraform,
     Language::TerraformValues,
+    Language::Sql,
     Language::Zig,
 ];
 
@@ -86,8 +129,15 @@ impl Language {
             Self::Ruby => "ruby",
             Self::Terraform => "terraform",
             Self::TerraformValues => "terraform-values",
+            Self::Sql => "sql",
             Self::Zig => "zig",
         }
+    }
+
+    /// The grammar that reads it here. Another one still reads SQL for everything outside of the engine.
+    pub(crate) fn grammar(self) -> Option<(&'static str, tree_sitter::Language)> {
+        let id = if self == Self::Sql { "postgres" } else { self.id() };
+        Some((id, grammar_for_id(id)?))
     }
 
     pub(crate) fn family(self) -> Family {
@@ -101,6 +151,7 @@ impl Language {
             Self::C | Self::Cpp | Self::CHeader => Family::Cpp,
             Self::Ruby => Family::Ruby,
             Self::Terraform | Self::TerraformValues => Family::Terraform,
+            Self::Sql => Family::Sql,
             Self::Zig => Family::Zig,
         }
     }
