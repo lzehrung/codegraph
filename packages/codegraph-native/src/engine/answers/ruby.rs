@@ -12,7 +12,8 @@ use std::collections::HashSet;
 
 use super::references::roles;
 use super::{is_type, Declared, Doubt, DoubtKind, Site};
-use crate::engine::facts::{flags::ruby as marks, Decl, FileFacts, Flags, Meaning, UseId, ROOT_PATH};
+use crate::engine::facts::ruby::ANY_KEY;
+use crate::engine::facts::{flags::ruby as marks, Decl, FileFacts, Flags, Meaning, ScopeId, UseId, ROOT_PATH};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
@@ -21,10 +22,12 @@ use crate::engine::resolve::{ImportTarget, Resolution};
 use crate::engine::tables::{FileId, Symbol};
 
 /// Methods that Ruby, its library or a test library calls by their names.
-const CALLED_BY_OTHERS: &str = "autorun call change class clone coerce const_missing down dup each encode_with eql? exception extended freeze \
-    hash included inherited init_with initialize initialize_copy inspect marshal_dump marshal_load method method_added \
-    method_missing new perform prepended respond_to_missing? run send setup teardown to_a to_ary to_h to_hash to_i to_int to_json \
-    to_proc to_s to_str to_sym up backtrace";
+const CALLED_BY_OTHERS: &str = "append_features autorun call change class clone coerce const_added const_missing deconstruct \
+    deconstruct_keys down dup each encode_with eql? exception extend_object extended freeze \
+    hash included inherited init_with initialize initialize_clone initialize_copy initialize_dup inspect marshal_dump \
+    marshal_load method method_added method_missing method_removed new perform prepend_features prepended respond_to_missing? run send \
+    setup singleton_method_added succ teardown to_a to_ary to_c to_h to_hash to_i to_int to_io to_json to_open to_path \
+    to_proc to_r to_regexp to_s to_str to_sym up write backtrace";
 /// Those are methods of libraries by the start of their names.
 const STARTS: [&str; 3] = ["test_", "before_", "after_"];
 /// Classes and modules that Ruby has itself.
@@ -43,12 +46,18 @@ fn is_object_variable(facts: &FileFacts, decl: &Decl) -> bool {
     decl.flags.has(Flags::MEMBER) && facts.text(decl.name).starts_with('@')
 }
 
-/// A gem that adds to a module of the project can use it as well, and somebody else includes one that nobody here does. And
-/// one object has one `@name`, whichever of its classes and modules write it.
+/// A gem that adds to a module of the project can use it as well, and somebody else includes one that nobody here does. Keys
+/// reach a method without a call that spells them. And one object has one `@name`, whichever of its classes and modules
+/// write it.
 pub(crate) fn unlisted(generation: &Generation, target: Declared) -> Option<Doubt> {
     let (facts, decl) = (generation.facts(target.file)?, target.get(generation)?);
     if is_filled(target.file, facts, generation.reader(), decl) {
         return at(generation, DoubtKind::Outside, target);
+    }
+    if decl.flags.has(Flags::PARAMETER) {
+        let method = &facts.decls[facts.scopes[decl.scope].decl?];
+        let file = handing_keys(generation, facts.text(method.name))?;
+        return Some(Doubt { kind: DoubtKind::HandedOn, file, at: None });
     }
     if !decl.flags.has(Flags::MEMBER) || decl.meaning == Meaning::TYPE {
         return None;
@@ -72,10 +81,11 @@ pub(crate) fn new_name_obstacle(
     let (facts, decl) = (generation.facts(target.file)?, target.get(generation)?);
     let text = facts.text(decl.name);
     let refused = |kind| at(generation, kind, target);
-    // `f(size:)` is a keyword and a variable, and `size += 1` runs two methods.
-    let shared = sites.iter().find(|site| generation.facts(site.file).is_some_and(|facts| roles(facts, site.at).len() > 1));
-    if let Some(site) = shared {
-        return Some(Doubt { kind: DoubtKind::SharedToken, file: site.file, at: Some(site.at) });
+    // `f(size:)` is a keyword and a variable, as is `in {size:}`, and `size += 1` runs two methods.
+    let places = sites.iter().map(|site| (site.file, site.at)).chain(facts.declaring_use(target.decl).map(|own| (target.file, own)));
+    let is_shared = |(file, at): &(FileId, UseId)| generation.facts(*file).is_some_and(|facts| roles(facts, *at).len() > 1);
+    if let Some((file, at)) = places.into_iter().find(is_shared) {
+        return Some(Doubt { kind: DoubtKind::SharedToken, file, at: Some(at) });
     }
     let sigil = |text: &str| text.len() - text.trim_start_matches(['@', '$']).len();
     let is_constant = |text: &str| text.starts_with(char::is_uppercase);
@@ -84,6 +94,11 @@ pub(crate) fn new_name_obstacle(
     }
     if let Some(hidden) = hiding(generation, target, sites, Name::new(new_name)) {
         return Some(hidden);
+    }
+    let class = if is_type(decl.kind) { Some(decl) } else { facts.scopes[decl.scope].decl.map(|around| &facts.decls[around]) };
+    let class = class.filter(|class| is_type(class.kind) && !decl.flags.has(Flags::LOCAL));
+    if class.is_some_and(|class| is_of_library(generation, facts.text(class.name))) {
+        return refused(DoubtKind::Outside);
     }
     match () {
         _ if decl.flags.has(Flags::LOCAL) => variable(generation, target, facts, decl),
@@ -94,20 +109,34 @@ pub(crate) fn new_name_obstacle(
     }
 }
 
+/// Whether the project opens a class that a library declares: `require "net/http"` beside `class HTTP`.
+fn is_of_library(generation: &Generation, class: &str) -> bool {
+    let class = plain(class);
+    let loads = |from: &FileId| {
+        let (facts, leads) = (generation.facts(*from)?, generation.imports(*from)?);
+        let mut named = facts.imports.iter().filter(|(_, import)| import.from.rsplit('/').next().map(plain).as_ref() == Some(&class));
+        named.find(|(id, _)| leads.targets_of(*id).any(|target| target == ImportTarget::Outside))
+    };
+    generation.listed().iter().any(|from| loads(from).is_some())
+}
+
+/// Whether a place stands in a scope or further inside.
+fn is_in(facts: &FileFacts, scope: ScopeId, id: UseId) -> bool {
+    facts.scopes_from(facts.uses[id].scope).any(|(each, _)| each == scope)
+}
+
 /// A variable of the new name around a call, which then means the variable. Or the other way around: what has the new name in
 /// the scope of a variable, which can be a call.
 fn hiding(generation: &Generation, target: Declared, sites: &[Site], name: Name) -> Option<Doubt> {
     let (own, decl) = (generation.facts(target.file)?, target.get(generation)?);
     if decl.flags.has(Flags::LOCAL) {
-        let around = own.scopes[decl.scope].span;
-        let (at, _) = own.uses.iter().find(|(_, each)| own.name(each.name) == name && around.contains(each.span))?;
+        let (at, _) = own.uses.iter().find(|(id, each)| own.name(each.name) == name && is_in(own, decl.scope, *id))?;
         return Some(Doubt { kind: DoubtKind::Captured, file: target.file, at: Some(at) });
     }
     let is_hidden = |site: &&Site| {
         let Some(facts) = generation.facts(site.file) else { return true };
-        let span = facts.uses[site.at].span;
         let mut variables = facts.decls.iter().filter(|(_, other)| other.flags.has(Flags::LOCAL) && facts.name(other.name) == name);
-        variables.any(|(_, other)| facts.scopes[other.scope].span.contains(span))
+        variables.any(|(_, other)| is_in(facts, other.scope, site.at))
     };
     let site = sites.iter().find(is_hidden)?;
     Some(Doubt { kind: DoubtKind::Captured, file: site.file, at: Some(site.at) })
@@ -115,12 +144,11 @@ fn hiding(generation: &Generation, target: Declared, sites: &[Site], name: Name)
 
 fn variable(generation: &Generation, target: Declared, facts: &FileFacts, decl: &Decl) -> Option<Doubt> {
     // Only names with this mark can stand twice in one list.
-    if facts.text(decl.name).starts_with('_') {
+    if facts.text(decl.name).starts_with('_') || marks::captured(decl.flags) {
         return at(generation, DoubtKind::Fixed, target);
     }
-    let around = facts.scopes[decl.scope].span;
     let looking = LOOKING.map(Name::new);
-    let looks = facts.uses.iter().find(|(_, each)| looking.contains(&facts.name(each.name)) && around.contains(each.span));
+    let looks = facts.uses.iter().find(|(id, each)| looking.contains(&facts.name(each.name)) && is_in(facts, decl.scope, *id));
     if let Some((id, _)) = looks {
         return Some(Doubt { kind: DoubtKind::Exposed, file: target.file, at: Some(id) });
     }
@@ -139,6 +167,17 @@ fn variable(generation: &Generation, target: Declared, facts: &FileFacts, decl: 
         return linked(generation, other.symbol);
     }
     at(generation, DoubtKind::Outside, owner).filter(|_| kin.has_outside())
+}
+
+/// A file that gives a method keys without spelling them: `go(**row)`, `go(...)`, `alias run go`.
+fn handing_keys(generation: &Generation, method: &str) -> Option<FileId> {
+    let names = [method, if method == "initialize" { "new" } else { method }].map(Name::new);
+    let gives = |file: &FileId| {
+        let Some(facts) = generation.facts(*file) else { return true };
+        let mut any = facts.use_names.iter().filter(|(key, _)| facts.name(*key) == Name::new(ANY_KEY));
+        any.any(|(_, called)| names.contains(&facts.name(*called)))
+    };
+    generation.mentions().of(names.map(About::Name)).into_iter().find(gives)
 }
 
 fn linked(generation: &Generation, other: Symbol) -> Option<Doubt> {
@@ -190,12 +229,16 @@ fn constant(
     let name = facts.name(decl.name);
     // `class_name: "Plan"` is a class for everybody, `const_get("LIMIT")` a constant only for this call.
     let looks = |facts: &FileFacts| facts.names.iter().any(|(_, name)| name == Name::new("const_get"));
-    let quoted = generation.mentions().of([About::Name(name)]).into_iter().find_map(|file| {
-        let facts = generation.facts(file).filter(|facts| is_type(decl.kind) || looks(facts))?;
+    quoted(generation, name, |facts| is_type(decl.kind) || looks(facts)).or_else(|| linked(generation, Kin::of(target.file, facts, generation.reader(), decl)?.beside(Meaning::TYPE, name).first()?.symbol))
+}
+
+/// A text that is nothing but the name, in one of some files.
+fn quoted(generation: &Generation, name: Name, counts: impl Fn(&FileFacts) -> bool) -> Option<Doubt> {
+    generation.mentions().of([About::Name(name)]).into_iter().find_map(|file| {
+        let facts = generation.facts(file).filter(|facts| counts(facts))?;
         let (_, at) = facts.quotes.iter().find(|(quoted, _)| facts.name(*quoted) == name)?;
         Some(Doubt { kind: DoubtKind::Quoted(*at), file, at: None })
-    });
-    quoted.or_else(|| linked(generation, Kin::of(target.file, facts, generation.reader(), decl)?.beside(Meaning::TYPE, name).first()?.symbol))
+    })
 }
 
 /// Whether what stands before `::` in the name of a definition is not of the project.
@@ -254,8 +297,12 @@ fn method(
         }
         // Every object has a method of the program itself.
         let mut others = everybody.filter_map(|symbol| Declared::of_symbol(generation, symbol));
-        return at(generation, DoubtKind::Linked, others.find(|other| !targets.contains(other))?);
+        let other = others.find(|other| !targets.contains(other)).and_then(|other| at(generation, DoubtKind::Linked, other));
+        return other.or_else(|| quoted(generation, name, |_| true));
     };
+    if let Some(other) = kin.at_top(name) {
+        return linked(generation, other);
+    }
     if let Some(other) = kin.beside(Meaning::VALUE, name).into_iter().chain(kin.own(Meaning::VALUE, name)).find(|item| {
         !Declared::of_symbol(generation, item.symbol).is_some_and(|other| targets.contains(&other))
     }) {

@@ -95,7 +95,9 @@ impl Ruby<'_, '_, '_> {
         let path = self.b.facts.decls[decl].path;
         if let Some(base) = node.child_by_field_name("superclass").and_then(first_part) {
             let term = self.node(base);
-            self.base(path, BaseKind::Extends, Some(base), term);
+            // What such a class does not have itself it asks of the object that it stands for.
+            let stands_for = matches!(self.b.text(base).trim_start_matches("::"), "Delegator" | "SimpleDelegator");
+            self.base(path, BaseKind::Extends, Some(base), if stands_for { Builder::unknown() } else { term });
         }
         let scope = self.body_scope(node, path, Some(decl));
         self.b.facts.scopes[scope].opening = {
@@ -133,7 +135,7 @@ impl Ruby<'_, '_, '_> {
         let outer = self.stand_for(around);
         self.b.enter_value(around.class);
         self.field(node, "body");
-        self.read_texts(node.end_byte());
+        self.end_texts(node.end_byte());
         self.b.leave_container();
         self.around = outer;
         self.b.stand_in(code);
@@ -214,11 +216,15 @@ impl Ruby<'_, '_, '_> {
     pub(super) fn alias(&mut self, node: Node) {
         let is_known = matches!(self.around.itself, Itself::Class | Itself::Instance) && self.around.class != ROOT_PATH;
         for part in parts(node) {
-            if !is_known || part.kind() == "global_variable" {
+            let is_new = node.child_by_field_name("name") == Some(part);
+            if part.kind() == "global_variable" || !is_known && is_new {
                 self.unknown(part);
-            } else if node.child_by_field_name("name") == Some(part) {
+            } else if !is_known {
+                self.called(part, Builder::unknown(), Usage::Call(None));
+            } else if is_new {
                 let (token, name) = self.method_name(part);
-                self.define(token, name, false, is_plain(node));
+                let second = self.define(token, name, false, is_plain(node));
+                self.b.facts.decls[second].flags |= marks::SECOND;
             } else {
                 self.names_method(part, self.around.is_meta);
             }
@@ -297,7 +303,7 @@ impl Ruby<'_, '_, '_> {
             }
             None => self.nothing(),
         };
-        self.read_texts(node.end_byte());
+        self.end_texts(node.end_byte());
         let ends = std::mem::replace(&mut self.ends, outer_ends);
         let value = self.result(last, ends);
         match self.b.facts.decls[decl].signature {

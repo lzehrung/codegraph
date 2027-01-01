@@ -292,7 +292,10 @@ impl Ruby<'_, '_, '_> {
                         self.unknown(key);
                         self.pattern(value);
                     }
-                    None => self.bind(key),
+                    None => {
+                        self.bind(key);
+                        self.unknown_key(key);
+                    }
                 }
             }
             "splat_parameter" | "hash_splat_parameter" => {

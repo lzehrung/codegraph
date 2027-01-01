@@ -167,6 +167,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         captured: HashSet::new(),
         core: HashMap::new(),
         calling: HashSet::new(),
+        taking: HashSet::new(),
     };
     if ruby.b.source.contains("<<") {
         ruby.collect_texts(root);
@@ -247,12 +248,24 @@ struct Around {
     callee: Option<TermId>,
 }
 
+/// The text behind `<<~TEXT`.
+struct Text<'t> {
+    /// Where `<<~TEXT` stands.
+    begins: usize,
+    body: Node<'t>,
+    /// The block or the method that began it and has ended before the text comes.
+    within: Option<(ScopeId, Around)>,
+}
+
+/// The key that stands for any: `go(**row)`.
+pub(crate) const ANY_KEY: &str = "**";
+
 struct Ruby<'b, 's, 't> {
     b: &'b mut Builder<'s>,
     around: Around,
     /// The texts behind `<<~TEXT` that nobody has read yet. They stand on the lines below the expression that they are in,
     /// wherever the tree has room for them.
-    texts: VecDeque<Node<'t>>,
+    texts: VecDeque<Text<'t>>,
     /// The path of what `self` has outside of any class.
     main: TypePath,
     /// Whether the parser lost the root of the file, so that nobody knows which class a method belongs to.
@@ -285,6 +298,8 @@ struct Ruby<'b, 's, 't> {
     core: HashMap<&'static str, TermId>,
     /// The names of calls that can run a method of another name: `new`, `size=`.
     calling: HashSet<NameId>,
+    /// The names of calls that can get keys without spelling them.
+    taking: HashSet<NameId>,
 }
 
 impl<'s> Lowering<'s> for Ruby<'_, 's, '_> {
@@ -298,7 +313,6 @@ impl<'s> Lowering<'s> for Ruby<'_, 's, '_> {
             return value;
         }
         match node.kind() {
-            kind if TRANSPARENT.contains(&kind) => self.children(node),
             "identifier" => return self.identifier(node),
             "super" => self.passes_all = true,
             "constant" => return self.name_term(node, Place::Bare, Usage::Type),
@@ -315,6 +329,11 @@ impl<'s> Lowering<'s> for Ruby<'_, 's, '_> {
                 self.children(node);
             }
             "simple_symbol" | "bare_symbol" => self.symbol(node),
+            // `%w[size].each { |name| row.public_send(name) }`
+            "bare_string" if symbol(node, self.b.source).is_some() => {
+                let word = (self.b.spelled(node).1, self.b.span(node));
+                self.b.facts.quotes.push(word);
+            }
             "alias" => self.alias(node),
             "undef" => {
                 for name in parts(node) {
@@ -322,6 +341,7 @@ impl<'s> Lowering<'s> for Ruby<'_, 's, '_> {
                     self.change_module(self.around.class, Some(self.b.text(name).trim_start_matches(':')));
                 }
             }
+            kind if TRANSPARENT.contains(&kind) => self.children(node),
             _ => return self.variable_form(node),
         }
         Builder::unknown()
@@ -330,11 +350,15 @@ impl<'s> Lowering<'s> for Ruby<'_, 's, '_> {
 
 impl<'s, 't> Ruby<'_, 's, 't> {
     fn collect_texts(&mut self, root: Node<'t>) {
-        let mut cursor = root.walk();
+        let (mut cursor, mut begun) = (root.walk(), VecDeque::new());
         loop {
             let node = cursor.node();
+            if node.kind() == "heredoc_beginning" {
+                begun.push_back(node.start_byte());
+            }
             if node.kind() == "heredoc_body" {
-                self.texts.push_back(node);
+                let begins = begun.pop_front().unwrap_or(node.start_byte());
+                self.texts.push_back(Text { begins, body: node, within: None });
             } else if cursor.goto_first_child() {
                 continue;
             }
@@ -348,10 +372,24 @@ impl<'s, 't> Ruby<'_, 's, 't> {
 
     /// Reads the texts that stand before a place, so that all names come in the order of the source.
     fn read_texts(&mut self, until: usize) {
-        while self.texts.front().is_some_and(|text| text.start_byte() < until) {
-            if let Some(text) = self.texts.pop_front() {
-                self.children(text);
-            }
+        while self.texts.front().is_some_and(|text| text.body.start_byte() < until) {
+            let Some(Text { body, within, .. }) = self.texts.pop_front() else { return };
+            let now = (self.b.scope(), self.around);
+            let (scope, around) = within.unwrap_or(now);
+            self.b.stand_in(scope);
+            self.around = around;
+            self.children(body);
+            self.b.stand_in(now.0);
+            self.around = now.1;
+        }
+    }
+
+    /// Ends a block or a method. A text that it began can stand below its end, and still sees its variables.
+    fn end_texts(&mut self, end: usize) {
+        self.read_texts(end);
+        let within = (self.b.scope(), self.around);
+        for text in self.texts.iter_mut().take_while(|text| text.begins < end) {
+            text.within.get_or_insert(within);
         }
     }
 
@@ -443,7 +481,20 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         if self.b.text(name).trim_start_matches(':') == "new" {
             self.can_run(self.b.facts.uses[call].name, "initialize");
         }
+        // Whoever calls it under another name or by a symbol gives it keys as well.
+        if usage == Usage::Call(None) {
+            self.takes_any(call);
+        }
         call
+    }
+
+    /// Notes that a method can get keys from here that nobody spells in a call of its name.
+    fn takes_any(&mut self, call: UseId) {
+        let name = self.b.facts.uses[call].name;
+        if self.taking.insert(name) {
+            let any = self.b.name(ANY_KEY);
+            self.b.facts.use_names.push((any, name));
+        }
     }
 
     /// Lets the uses of a name count for the method that they can run.
@@ -495,6 +546,13 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             let count = count(arguments.map_or(0, |arguments| parts(arguments).count()));
             self.called(method, of, Usage::Call(count))
         });
+        let hands_keys = |list: Node| parts(list).any(|each| matches!(each.kind(), "forward_argument" | "hash_splat_argument"));
+        if arguments.is_some_and(hands_keys) {
+            match called {
+                Some(called) => self.takes_any(called),
+                None => self.passes_all |= method.is_some_and(|method| method.kind() == "super"),
+            }
+        }
         self.hands_on |= HANDING_ON.contains(&name);
         self.passes_all |= arguments.is_none() && method.is_some_and(|method| method.kind() == "super");
         self.changed_by(name, receiver, arguments, is_in_class);
@@ -567,7 +625,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
                             self.read_texts(key.start_byte());
                             // `size:` alone is the variable or the method as well.
                             if value.is_none() {
-                                self.pair(each);
+                                self.shorthand(key);
                             }
                             self.b.add_use(key, Place::Key(callee), Usage::Read);
                             value.into_iter().for_each(|value| {
@@ -727,7 +785,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         }
         self.parameters(node.child_by_field_name("parameters"));
         let last = self.field(node, "body");
-        self.read_texts(node.end_byte());
+        self.end_texts(node.end_byte());
         self.around = outer;
         self.b.leave();
         last.unwrap_or(Builder::unknown())
@@ -760,7 +818,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         self.parameters(node.child_by_field_name("parameters"));
         let body = node.child_by_field_name("body").and_then(|block| block.child_by_field_name("body"));
         body.map(|body| self.node(body));
-        self.read_texts(node.end_byte());
+        self.end_texts(node.end_byte());
         self.around = outer;
         self.b.leave();
     }
@@ -771,11 +829,9 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         let Some(key) = node.child_by_field_name("key") else { return Builder::unknown() };
         let value = node.child_by_field_name("value");
         if value.is_none() && key.kind() == "hash_key_symbol" {
-            if self.b.declaring_scope(self.b.text(key)).is_some() {
-                return self.identifier(key);
-            }
-            let name = self.called(key, self.around.asked, Usage::Call(Some(0)));
-            return self.asked_of(name);
+            let value = self.shorthand(key);
+            self.unknown_key(key);
+            return value;
         }
         if key.kind() == "hash_key_symbol" {
             self.unknown_key(key);
@@ -783,6 +839,15 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             self.node(key);
         }
         value.map_or(Builder::unknown(), |value| self.node(value))
+    }
+
+    /// What `size:` alone stands for besides the key.
+    fn shorthand(&mut self, key: Node) -> TermId {
+        if self.b.declaring_scope(self.b.text(key)).is_some() {
+            return self.identifier(key);
+        }
+        let name = self.called(key, self.around.asked, Usage::Call(Some(0)));
+        self.asked_of(name)
     }
 
     /// The key of a hash, which `**` can pass on to any call.

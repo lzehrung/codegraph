@@ -121,6 +121,74 @@ fn a_method_keeps_its_name_if_somebody_else_has_or_calls_it() {
 }
 
 #[test]
+fn a_likely_answer_rules_nobody_out() {
+    let kit = "class Box; def |size = 1; end\nclass Lid; def size = 2; end\n";
+    assert!(is_safe(&format!("{kit}Lid.new.size\n"), "fresh"));
+    // Most likely a lid, but nobody knows what the other way gives.
+    for other in [
+        "row = Lid.new\nrow = given\nrow.size",
+        "def go(row = Lid.new) = row.size",
+        "[Lid.new, given].first.size",
+        "row = Lid.new\nbinding.local_variable_set(:row, given)\nrow.size",
+        "Lid.const_set(:PART, given)\nclass Lid; def go = PART.size; end",
+        "class Low < SimpleDelegator; end\nLow.new(given).size",
+        "class Low; def method_missing(name) = given.send(name); end\nLow.new.size",
+    ] {
+        assert!(!is_safe(&format!("{kit}{other}\n"), "fresh"), "{other}");
+    }
+    // Which of two definitions counts is open, but it is one of them.
+    let twice = "class Lid; def size = 3 if ENV['A']; end\nclass Lid; def size = 4 if ENV['B']; end\nLid.new.size\n";
+    assert!(is_safe(&format!("{kit}{twice}"), "fresh"));
+    // Every object has what stands outside of all classes.
+    assert!(!is_safe(&format!("{kit}def size = 3\n"), "fresh"));
+    // A library has the class already, and nobody here sees who calls its methods.
+    let library = "class HTTP; def |start = 1; end\n";
+    assert!(is_safe(library, "fresh"));
+    assert!(!is_safe(&format!("require 'net/http'\n{library}"), "fresh"));
+    for text in ["send('size')", "%w[size].map { public_send(_1) }"] {
+        assert!(!is_safe(&format!("{kit}{text}\n"), "fresh"), "{text}");
+        assert!(!is_safe(&format!("def |size = 1\n{text}\n"), "fresh"), "{text}");
+    }
+}
+
+#[test]
+fn keys_can_reach_a_method_without_a_call_that_spells_them() {
+    let go = "def go(|size:) = size\n";
+    assert!(is_safe(&format!("{go}go(size: 1)\ndef to(size:) = size\nto(**all)\n"), "fresh"));
+    for other in ["go(**all)", "def to(...) = go(...)", "def to(**all) = go(**all)", "alias to go", "send(:go, size: 1)"] {
+        assert!(!is_safe(&format!("{go}{other}\n"), "fresh"), "{other}");
+    }
+    let class = "class Box\n  def initialize(|size:) = @size = size\nend\n";
+    assert!(is_safe(&format!("{class}Box.new(size: 1)\n"), "fresh"));
+    for other in ["def self.make(...) = new(...)", "class << self; alias make new; end"] {
+        assert!(!is_safe(&format!("{class}class Box; {other}; end\n"), "fresh"), "{other}");
+    }
+    assert!(!is_safe(&format!("{class}class Low < Box; def initialize(size:) = super(size:); end\n"), "fresh"));
+    let second = format!("{class}class Box; class << self; alias make new; end; end\nBox.make(size: 1)\n");
+    assert!(is_open(&listed(&second, "")));
+    // The name of the variable says which part of the value it gets.
+    for text in ["in {|size:} then size", "in {by: |size} then size"] {
+        assert_eq!(is_safe(&format!("case given\n{text}\nend\n"), "fresh"), text.contains("by"), "{text}");
+    }
+    assert!(!is_safe("|size = 1\n{ size: }\n", "fresh"));
+    assert!(!is_safe("|year = 1\n/(?<year>a)/ =~ given\n", "fresh"));
+}
+
+#[test]
+fn a_text_below_a_method_belongs_to_it() {
+    let list = |main: &str| {
+        let (source, now) = (main.replacen('|', "", 1), Fixture::new(&[("main.rb", &main.replacen('|', "", 1))]).now());
+        listed_as(&now, &references(&now, declared_in(&now, "main.rb", &source, main), Purpose::Read, 1))
+    };
+    assert_eq!(list("def go(|size) = <<~TEXT\n  #{size}\nTEXT\n"), ["main.rb:2:5 size"]);
+    // What follows on the line is read before the text.
+    let block = "|size = 2\nrows.map do\n  size + _1\nend\nrows.map { <<~TEXT }.join(size)\n  #{size}\nTEXT\n";
+    assert_eq!(list(block), ["main.rb:3:3 size", "main.rb:5:27 size", "main.rb:6:5 size"]);
+    let own = "size = 2\nrows.map { <<~TEXT if |near = _1 }.join(size)\n  #{near}\nTEXT\n";
+    assert_eq!(list(own), ["main.rb:3:5 near"]);
+}
+
+#[test]
 fn a_keyword_is_a_name_for_whoever_calls() {
     assert!(is_safe("class Box\n  def go(|size:) = size\n  def to = go(size: 1)\nend\n", "fresh"));
     assert!(!is_safe("class Box\n  def go(|size:) = size\nend\nclass Low < Box; def go(size:) = 2; end\n", "fresh"));

@@ -3,6 +3,7 @@
 //! Every expression gives a term. A variable is whatever its writes give, and a method whatever stands at one of its ends.
 
 use super::*;
+use crate::engine::facts::flags::ruby as marks;
 
 /// How many ends of a method anybody follows.
 const MAX_WAYS: usize = 16;
@@ -83,6 +84,7 @@ impl Ruby<'_, '_, '_> {
                 self.captured.insert(name);
             } else if let Some(variable) = self.b.known(name).and_then(|name| self.b.meant(self.b.scope(), name).0) {
                 self.give(Some(variable), Builder::unknown());
+                self.b.facts.decls[variable].flags |= marks::CAPTURED;
             }
         }
     }

@@ -11,6 +11,7 @@
 //! likely.
 
 use super::*;
+use crate::engine::facts::flags::ruby as marks;
 use crate::engine::tables::Item;
 use crate::engine::facts::ruby::read_from;
 use crate::engine::facts::{of_values, path_of, List, NameShape, Part, TypePath, ROOT_PATH};
@@ -225,9 +226,11 @@ impl<'g> Resolver<'g> {
 
     /// What a value of several classes has under a name.
     pub(super) fn ruby_of_each(&self, ask: &Ask, types: &[Ty<'g>]) -> Said {
-        let mut found = Vec::new();
+        let (mut found, mut is_open) = (Vec::new(), false);
         for ty in types {
-            if let Said::Here(each) | Said::Perhaps(each) = self.ruby_has(ask, ty) {
+            let said = self.ruby_has(ask, ty);
+            is_open |= !matches!(said, Said::Here(_));
+            if let Said::Here(each) | Said::Perhaps(each) = said {
                 if !found.contains(&each) {
                     found.push(each);
                 }
@@ -236,7 +239,10 @@ impl<'g> Resolver<'g> {
         match found[..] {
             [] => Said::Unread(Reason::UnknownReceiver),
             [only] => Said::Perhaps(only),
-            _ => self.ruby_one_of(&found),
+            _ => match self.ruby_one_of(&found) {
+                Said::Here(each) if is_open => Said::Perhaps(each),
+                said => said,
+            },
         }
     }
 
@@ -262,13 +268,17 @@ impl<'g> Resolver<'g> {
             Some(own.map_or(Resolution::Target(symbol), Resolution::Local))
         };
         let found: Vec<_> = methods.iter().filter_map(named).collect();
-        let is_sure = methods.len() == 1 && rest.is_none();
+        // Another name for a method says nothing of its parameters.
+        let is_sure = methods.len() == 1 && rest.is_none() && !marks::made(methods[0].flags) && !marks::second(methods[0].flags);
         match found[..] {
             // A method takes other keys as a hash.
             [] if is_sure || methods.is_empty() && rest == Some(Resolution::External) => Resolution::External,
             [] => unknown,
             [only] if is_sure => only,
-            _ => self.answer(self.ruby_one_of(&found), unknown),
+            _ => match self.answer(self.ruby_one_of(&found), unknown) {
+                found if rest == Some(unknown) && !self.reader.is_trusting => self.ruby_open(found),
+                found => found,
+            },
         }
     }
 }

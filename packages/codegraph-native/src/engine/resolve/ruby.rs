@@ -63,6 +63,8 @@ pub(super) struct Below {
 #[derive(Clone, Debug, Default)]
 pub(super) struct Order {
     pub modules: Vec<ThingKey>,
+    /// Whether one of them has a `method_missing`, which can hand on any call.
+    hands_on: bool,
     /// From which one on something else can come before, because nobody can read all that stands above.
     unread_from: Option<usize>,
     /// The methods that others define or remove in one of the modules, whenever that is.
@@ -73,6 +75,7 @@ pub(super) struct Order {
 
 impl Order {
     fn add(&mut self, other: &Self) {
+        self.hands_on |= other.hands_on;
         self.changed.extend_from_slice(&other.changed);
         self.has_outside |= other.has_outside;
         let read = other.unread_from.unwrap_or(usize::MAX);
@@ -184,6 +187,25 @@ impl<'g> Resolver<'g> {
         }
     }
 
+    /// What stands behind a dot. If the object can be one of another class, whatever has the name stays possible.
+    pub(crate) fn ruby_guess(&self, ask: &Ask, of: &Ty<'g>) -> Said {
+        let said = self.ruby_has(ask, of);
+        let is_constant = ask.usage.meaning(self.rules) == Meaning::TYPE;
+        match said {
+            Said::Perhaps(found) if !is_constant && !self.reader.is_trusting => Said::Here(self.ruby_open(found)),
+            said => said,
+        }
+    }
+
+    pub(super) fn ruby_open(&self, found: Resolution) -> Resolution {
+        let targets = match self.as_shared(found) {
+            Resolution::OneOf(set) => self.sets.borrow()[set as usize].targets.clone(),
+            found => self.parted(std::iter::once(found)).0.into(),
+        };
+        let rest = Resolution::Unresolved(Reason::UnknownReceiver);
+        if targets.is_empty() { rest } else { Resolution::OneOf(self.set(Set { targets, rest: Some(rest), is_one: false })) }
+    }
+
     fn ruby_or_outside(&self, said: Said) -> Said {
         if said == Said::No { Said::Outside(None) } else { said }
     }
@@ -278,12 +300,19 @@ impl<'g> Resolver<'g> {
                 Said::No if below.is_cut => Said::Unread(Reason::TooFar),
                 own => own,
             },
-            Said::Here(found) | Said::Perhaps(found) => {
+            Said::Here(found) | Said::Perhaps(found) if !others.contains(&found) => {
                 others.insert(0, found);
-                self.ruby_one_of(&others)
+                self.ruby_either(own, &others)
             }
-            _ if others.len() == 1 => Said::Perhaps(others[0]),
-            _ => self.ruby_one_of(&others),
+            _ => self.ruby_either(own, &others),
+        }
+    }
+
+    /// One of those that a class and the ones below it have. Who cannot read all of the class cannot rule out others.
+    fn ruby_either(&self, own: Said, all: &[Resolution]) -> Said {
+        match self.ruby_one_of(all) {
+            Said::Here(found) if !matches!(own, Said::No | Said::Here(_)) => Said::Perhaps(found),
+            said => said,
         }
     }
 
@@ -352,7 +381,11 @@ impl<'g> Resolver<'g> {
                 said => return said,
             }
         }
-        if is_changed || order.unread_from.is_some() { Said::Unread(Reason::Unsupported) } else { Said::No }
+        match () {
+            _ if order.hands_on && !self.ruby_is_variable(ask) => Said::Unread(Reason::UnknownReceiver),
+            _ if is_changed || order.unread_from.is_some() => Said::Unread(Reason::Unsupported),
+            _ => Said::No,
+        }
     }
 
     /// The method or variable that a module declares itself.
@@ -435,6 +468,7 @@ impl<'g> Resolver<'g> {
             of_kind(BaseKind::Embeds).for_each(|of| add(&mut order, of, false));
         }
         of_kind(BaseKind::Extends).for_each(|of| add(&mut order, of, is_class));
+        order.hands_on |= !self.reader.members(key, Meaning::VALUE, Name::new("method_missing")).found.is_empty();
         order
     }
 
@@ -678,6 +712,11 @@ impl<'g> Resolver<'g> {
                 Some(_) => return Ty::Outside(Origin::Unread),
             }
         }
+        // `const_set(:PART, row)` gives it a value that nobody follows.
+        let set = names.last().and_then(|name| self.type_key(at.file(), read_from(*name)));
+        if set.is_some_and(|key| self.bases(key).iter().any(|base| base.written.term() == Term::Unknown)) {
+            return Ty::Outside(Origin::Handed);
+        }
         let of_module = |(_, opening)| match opening {
             Opening::MembersOf(of) => match at.at(of).term() {
                 Term::This { class, .. } => Some(class),
@@ -767,6 +806,11 @@ impl<'g> Kin<'g> {
             self.resolver.ruby_is_mixin(owner)
         };
         all.find(|(_, symbol)| is_in_mixin(*symbol)).map(|(_, symbol)| symbol)
+    }
+
+    /// A method outside of every class, which each object has as well.
+    pub(crate) fn at_top(&self, name: Name) -> Option<Symbol> {
+        self.resolver.reader.names(self.resolver.unit, Meaning::VALUE, name).found.first().map(|found| found.symbol)
     }
 
     /// Whether it is a module that nobody in the project includes, so that somebody else must.

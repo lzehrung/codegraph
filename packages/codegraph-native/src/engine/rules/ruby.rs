@@ -21,7 +21,7 @@ pub(super) static RULES: Rules = Rules {
     sharing: Sharing::Program,
     relation: |_, _, _| Relation::Together,
     import_target: |resolver, import, from| Lead::only(resolver.ruby_import_target(import, from)),
-    has: |resolver, ask, of| resolver.ruby_has(ask, of),
+    has: |resolver, ask, of| resolver.ruby_guess(ask, of),
     beyond: &[|resolver, ask| resolver.ruby_inherited(ask), |resolver, ask| resolver.ruby_top(ask)],
     outside: |resolver, at, id, _, _| resolver.ruby_outside(at, id),
     undeclared: Undeclared { alone: Resolution::External, behind_dot: Resolution::External },

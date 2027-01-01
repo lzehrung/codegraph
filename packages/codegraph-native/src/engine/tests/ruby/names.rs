@@ -103,8 +103,8 @@ unseen
         ("= |second}", "main.rb:1:9 second"),
         ("TEXT\n|unseen", "main.rb:16:14 unseen"),
         // Without a value, a key stands for the variable of the name.
-        ("{|first:", "main.rb:1:1 first"),
-        ("|other:}", "External"),
+        ("{|first:", "main.rb:1:1 first and Unresolved(UnknownReceiver)"),
+        ("|other:}", "External and Unresolved(UnknownReceiver)"),
         ("|first =>", "main.rb:1:1 first"),
         ("|left: 1", "Unresolved(UnknownReceiver)"),
     ]);
