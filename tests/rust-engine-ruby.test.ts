@@ -96,6 +96,35 @@ describe("words that make Ruby methods", () => {
 });
 
 describe("text that the Ruby grammar once lost", () => {
+  // No parse error keeps a list open now. Even calls in the class go to the module it prepends first.
+  it.each([
+    { token: "evaluate_branch_nodes", caller: "calculate_node", line: 10, column: 5, first: 2, shadowed: 7 },
+    { token: "calculate_node", caller: "calculate", line: 5, column: 29, first: 5, shadowed: 9 },
+  ])(
+    "includes the call of $token in the prepended method's list",
+    async ({ token, caller, line, column, first, shadowed }) => {
+      const { gotos, lists, calls } = await answersTo({
+        files: {
+          "discount.rb":
+            "module Discount\n  def evaluate_branch_nodes(node)\n    super\n  end\n  def calculate_node(node)\n    super\n  end\nend\n",
+          "calculator.rb":
+            'require_relative "discount"\nclass Calculator\n  prepend Discount\n  def calculate(children)\n    children.each { |child| calculate_node(child) }\n  end\n  def evaluate_branch_nodes(node) = node\n  private\n  def calculate_node(node)\n    evaluate_branch_nodes(node)\n  end\nend\n',
+        },
+        uses: [{ file: "calculator.rb", line, token }],
+        declarations: [
+          { file: "discount.rb", line: first, token },
+          { file: "calculator.rb", line: shadowed, token },
+        ],
+      });
+      const site = `calculator.rb:${line}:${column}`;
+      expect(gotos).toEqual([`discount.rb:${first}:7 high`]);
+      expect(lists).toEqual([
+        `complete unsafe ${site} discount.rb:${first}:7`,
+        `complete unsafe calculator.rb:${shadowed}:7`,
+      ]);
+      expect(calls).toContain(`calculator.rb:${caller} -> discount.rb:${token} @${site}`);
+    },
+  );
   // Both readers use the grammar, so both have to find what stands below such a call.
   it.each(
     [
