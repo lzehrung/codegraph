@@ -31,6 +31,8 @@ pub(crate) struct Moment<'p> {
     folder: &'p str,
     name: &'p str,
     phase: Phase,
+    /// The file makes what it asks for if nothing has the name yet. So only what has run before it counts.
+    makes_it: bool,
 }
 
 fn has_number(name: &str) -> bool {
@@ -54,7 +56,7 @@ impl<'p> Moment<'p> {
             () if matches!(last, Some("down" | "undo" | "rollback")) || name.starts_with(['U', 'u']) => Phase::Down,
             () => Phase::Up,
         };
-        Self { folder, name, phase }
+        Self { folder, name, phase, makes_it: false }
     }
 
     /// Nothing for two files whose order nobody knows.
@@ -124,7 +126,7 @@ impl<'g> Resolver<'g> {
     pub(crate) fn sql_key(&self, id: UseId, name: Name, of: TermId) -> Resolution {
         let each = &self.facts.uses[id];
         let own = if let Lexical::Local(decl) = each.lexical { Some(self.declared(decl)) } else { None };
-        let at = Moment::of(self.reader.path_of(self.file));
+        let at = Moment { makes_it: own.is_some(), ..Moment::of(self.reader.path_of(self.file)) };
         let unknown = Resolution::Unresolved(Reason::UnknownName);
         let found = match self.facts.terms[of] {
             Term::Cast(same) => match self.facts.terms[same] {
@@ -267,6 +269,7 @@ impl<'g> Resolver<'g> {
             match (moment.compare(&at), moment.phase) {
                 (Some(Ordering::Less), _) if moment.folder == at.folder && at.phase != Phase::Rest => mine.take(row),
                 (Some(Ordering::Equal), _) => mine.take(row),
+                _ if at.makes_it && at.phase != Phase::Rest => {}
                 // It takes back what nobody asks about.
                 (_, Phase::Down) => {}
                 (Some(Ordering::Greater), _) if at.phase != Phase::Rest => later.extend((!is_state).then_some(row)),

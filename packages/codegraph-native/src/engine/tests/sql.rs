@@ -81,6 +81,16 @@ fn only_the_end_of_a_file_name_says_that_it_takes_back() {
 }
 
 #[test]
+fn a_table_made_only_if_it_is_missing_is_that_of_the_file_or_an_earlier_one() {
+    let soft = "create table if not exists a (id int);\ncreate index i on a (id);\n";
+    let (plain, later) = ("create table a (id int);\n", "drop table a;\ncreate table b (id int);\nalter table b rename to a;\n");
+    let found = |files: &[(&str, &str)], expected| check(files, &[("i on |a", expected)]);
+    found(&[("3_a.sql", later), ("other/1_a.sql", plain), ("schema.sql", plain), ("2_a.sql", soft)], "2_a.sql:1:28 a");
+    found(&[("1_a.sql", plain), ("3_a.sql", later), ("2_a.sql", soft)], "1_a.sql:1:14 a");
+    found(&[("1_a.sql", plain), ("more.sql", soft)], "1_a.sql:1:14 a");
+}
+
+#[test]
 fn what_belongs_to_a_likely_table_is_likely() {
     let change = "do $$ begin alter table s.a rename to c; end $$;\ncreate trigger t before insert on s.a execute function f();\n\
                   alter table s.a add constraint k check (id > 0) not valid;\n";
