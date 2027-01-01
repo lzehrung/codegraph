@@ -16,6 +16,7 @@ import {
 import { previewRename } from "../src/agent/rename-preview.js";
 import type { GoToResult } from "../src/indexer/types.js";
 import { analyzeImpact } from "../src/impact/analyzer.js";
+import type { ImpactOptions } from "../src/impact/types.js";
 import { locateChangedSymbols } from "./helpers/changed-symbols.js";
 import * as extraction from "../src/languages/sql/extract-facts.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
@@ -67,6 +68,83 @@ async function coverage(all: Project, file: string, quote: string): Promise<stri
 }
 
 describe.runIf(PREFERS_RUST)("SQL in the Rust engine", () => {
+  /** What a rename of the declaration at a place would do. */
+  async function renamed(all: Project, file: string, quote: string, newName: string) {
+    const found = await goToDefinition(all.index, place(all, file, quote));
+    if (found.status !== "ok") throw new Error(found.reason);
+    const handle = symbolId(found.definition);
+    const { safe, conflicts, edits } = await previewRename({ root: all.root, handle, newName, buildOptions: BUILD });
+    const places = edits.map(({ file: path, range }) => `${path}:${range.start.line}:${range.start.column}`).sort();
+    return { safe, conflicts: [...new Set(conflicts.map(({ reason }) => reason))], places };
+  }
+
+  it("calls no rename safe around the templates of dbt, and the same one without them", async () => {
+    const source = "create table raw (id int, paid int);\n";
+    const plain = "select o.id, o.paid\nfrom raw o\nwhere o.id > 1;\n";
+    const model = plain.replace("raw o", "{{ ref('raw') }} o").replace("> 1", "> {{ var('o') }}");
+    const places = ["m.sql:1:14", "m.sql:1:8", expect.stringMatching(/^m\.sql:2:/), "m.sql:3:7"];
+    for (const [text, safe, state] of [
+      [plain, true, "complete 4"],
+      [model, false, "partial 4"],
+    ] as const) {
+      const all = await project({ "1_raw.sql": source, "m.sql": text });
+      const alias = text === plain ? "raw |o" : "}} |o";
+      expect(await coverage(all, "m.sql", alias)).toBe(state);
+      expect(await renamed(all, "m.sql", alias, "fresh")).toEqual({ safe, conflicts: [], places });
+    }
+  });
+
+  it("says why a new name for an alias does not fit", async () => {
+    const all = await project({
+      "1_a.sql": "create table orders (id int);\ncreate table buyers (id int, name text);\n",
+      "2_b.sql": "select o.id, b.name from orders o join buyers b on b.id = o.id;\n",
+    });
+    const places = ["2_b.sql:1:33", "2_b.sql:1:59", "2_b.sql:1:8"];
+    for (const [name, safe, conflicts] of [
+      ["item", true, []],
+      ["index", false, ["invalid_identifier"]],
+      ["b", false, ["shadowing"]],
+    ] as const) {
+      expect(await renamed(all, "2_b.sql", "orders |o", name), name).toEqual({ safe, conflicts, places });
+    }
+  });
+
+  it("follows a migration that moves past the file that reads its table", async () => {
+    const all = await project({
+      "1_orders.sql": "create table orders (id int);\n",
+      "2_again.sql": "drop table orders;\ncreate table orders (id bigint);\n",
+      "3_report.sql": "select id from orders;\n",
+    });
+    const options = { ...BUILD, cache: "disk" as const };
+    const read = async (index: ProjectIndex) => {
+      const now = { ...all, index };
+      const edges = index.graph.edges.filter(({ from }) => from.endsWith("3_report.sql"));
+      const last = Object.keys(all.files).find((file) => file.endsWith("_again.sql"))!;
+      return {
+        table: await definition(now, "3_report.sql", "from |orders"),
+        column: await definition(now, "3_report.sql", "|id"),
+        lists: [
+          await coverage(now, "1_orders.sql", "table |orders"),
+          await coverage(now, last, "create table |orders"),
+        ],
+        edges: edges.map(({ to }) => (to.type === "file" ? path.basename(to.path) : to.name)),
+      };
+    };
+    const before = { table: "2_again.sql:2 orders", column: "2_again.sql:2 id", edges: ["2_again.sql"] };
+    const first = await read(await buildProjectIndexIncremental(all.root, options));
+    expect(first).toEqual({ ...before, lists: ["complete 2", "complete 2"] });
+    await fsp.rename(at(all.root, "2_again.sql"), at(all.root, "4_again.sql"));
+    all.files = { ...all.files, "4_again.sql": all.files["2_again.sql"]! };
+    delete all.files["2_again.sql"];
+    const after = { table: "1_orders.sql:1 orders", column: "1_orders.sql:1 id", edges: ["1_orders.sql"] };
+    for (const index of [
+      await buildProjectIndexIncremental(all.root, options),
+      await buildProjectIndexIncremental(all.root, { ...options }),
+      await buildProjectIndex(all.root, BUILD),
+    ]) {
+      expect(await read(index)).toEqual({ ...after, lists: ["complete 3", "complete 1"] });
+    }
+  });
   const MIGRATIONS = {
     "db/1_orders.sql": "create table orders (id int, total int);\ncreate view big as select id from orders;\n",
     "db/2_orders.sql": "alter table orders rename column total to amount;\nalter table orders rename to bills;\n",
@@ -259,6 +337,49 @@ describe.runIf(PREFERS_RUST)("SQL in the Rust engine", () => {
   });
 });
 
+describe.runIf(PREFERS_RUST)("The impact of a changed SQL object", () => {
+  const FILES = {
+    "schema.sql": "create table users (id int, email text);\ncreate table orders (id int);\n",
+    "a.sql": "select email from users;\nselect id from users;\n",
+    "b.sql": "select id from users;\n",
+    "decoy.sql": "select id from orders;\n",
+    "apply.ts": 'import ddl from "./schema.sql";\nexport const run = () => ddl;\n',
+    "text.ts": 'export const name = "./schema.sql";\n',
+  };
+
+  async function impactOf(all: Project, line: number, limits: Partial<ImpactOptions>): Promise<string[]> {
+    const hunks = [{ oldStart: line, newStart: line, lines: ["+new"] }];
+    const file = at(all.root, "schema.sql");
+    const symbols = await locateChangedSymbols(all.index, file, hunks);
+    const change = { path: file, kind: "modified" as const, hunks };
+    const impacted = await analyzeImpact(all.index, symbols, [change], { depth: 2, ...limits });
+    return impacted.map((item) => path.basename(item.file)).sort();
+  }
+
+  it.each([{}, { maxRefs: 1 }, { maxTotalReferences: 1 }, { maxReferenceLookups: 0 }, { maxChangedSymbols: 0 }])(
+    "holds every reader with %o",
+    async (limits) => {
+      const found = await impactOf(await project(FILES), 1, limits);
+      // Without a budget for it, nobody asks who depends on the file as a whole.
+      const scripts = Object.keys(limits).length ? [] : ["apply.ts"];
+      expect(found.filter((file) => file !== "schema.sql")).toEqual(["a.sql", ...scripts, "b.sql"]);
+    },
+  );
+
+  it("holds a numbered file that changes the only schema beside it", async () => {
+    const all = await project({
+      "schema.sql": "create table products (id int, price int);\ncreate table other (id int);\n",
+      "001_add.sql": "alter table products rename column price to cost;\n",
+      "q.sql": "select cost from products;\n",
+      "decoy.sql": "select id from other;\n",
+    });
+    expect(await impactOf(all, 1, {})).toEqual(["001_add.sql", "q.sql", "schema.sql"]);
+    expect(await coverage(all, "schema.sql", "table |products")).toMatch(/^partial 3/);
+    const edges = all.index.graph.edges.filter(({ from }) => from.endsWith("001_add.sql"));
+    expect(edges.map(({ to }) => to)).toEqual([{ type: "file", path: normalizePath(at(all.root, "schema.sql")) }]);
+  });
+});
+
 describe.runIf(PREFERS_RUST)("SQL that the grammar of PostgreSQL cannot read", () => {
   /** T-SQL has names in brackets, `IDENTITY(1,1)`, and procedures without quotes around their body. */
   const SERVER = {
@@ -273,10 +394,12 @@ describe.runIf(PREFERS_RUST)("SQL that the grammar of PostgreSQL cannot read", (
   it("finds likely definitions there, also from a file that it can read", async () => {
     const all = await project(SERVER);
     expect(listSymbols(all.index, { file: at(all.root, "tables.sql") }).map(({ name, kind }) => [name, kind])).toEqual([
-      ["[dbo].[Orders]", "table"],
-      ["[dbo].[Lines]", "table"],
+      ["dbo.Orders", "table"],
+      ["dbo.Lines", "table"],
     ]);
-    expect(await definition(all, "close.sql", "[|Orders]")).toBe("tables.sql:1 [dbo].[Orders] likely");
+    for (const quote of ["[|Orders]", "|[Orders]", "[|dbo]", "|[dbo]"]) {
+      expect(await definition(all, "close.sql", quote), quote).toBe("tables.sql:1 dbo.Orders likely");
+    }
     expect(await definition(all, "report.sql", "call |CloseOrder")).toBe("close.sql:1 dbo.CloseOrder likely");
     expect(await definition(all, "report.sql", "as |close_order")).toBe("report.sql:2 close_order");
     expect(await definition(all, "report.sql", "select |total")).toBe("not_found");
@@ -288,7 +411,7 @@ describe.runIf(PREFERS_RUST)("SQL that the grammar of PostgreSQL cannot read", (
     };
     const all = await project(files);
     const tables = listSymbols(all.index).filter(({ kind }) => kind === "table");
-    expect(tables.map(({ name }) => name.replaceAll("`", ""))).toEqual(["Album"]);
+    expect(tables.map(({ name }) => name)).toEqual(["Album"]);
   });
 
   it("never calls a list of such an object complete or its rename safe", async () => {
@@ -299,7 +422,8 @@ describe.runIf(PREFERS_RUST)("SQL that the grammar of PostgreSQL cannot read", (
       if (uses.status !== "ok") throw new Error(uses.reason);
       const files = uses.references.map(({ file, range }) => `${path.basename(file)}:${range.start.line}`);
       expect(files).toEqual(["close.sql:1", "report.sql:1"]);
-      expect(uses.referenceCoverage).toMatchObject({ state: "partial", affectedFiles: [close.file] });
+      const affectedFiles = [close.file, at(all.root, "report.sql")];
+      expect(uses.referenceCoverage).toMatchObject({ state: "partial", affectedFiles });
       expect(uses.referenceCoverage.reasons).toContain("parse_error");
       expect(uses.provenance?.confidence).toBe("low");
     }
@@ -362,18 +486,116 @@ describe.runIf(PREFERS_RUST)("SQL that the grammar of PostgreSQL cannot read", (
     }
   });
 
-  it("keeps what the engine has found in the same statement, and its certain answers", async () => {
+  it("keeps what the engine has found in the same statement, and is certain of none of it", async () => {
     const all = await project({
-      "1_a.sql": "create table users (id int);\ncreate table orders (id int) engine=InnoDB;\n",
-      "2_b.sql": "select id from users;\n",
+      "1_a.sql": "create table users (id int);\ncreate table orders (key_id int) engine=InnoDB;\n",
+      "2_b.sql": "select id from users;\nselect key_id from orders;\n",
     });
     const names = listSymbols(all.index, { file: at(all.root, "1_a.sql") }).map(({ name }) => name);
     expect(names.filter((name) => name === "orders")).toHaveLength(1);
     expect(await definition(all, "2_b.sql", "from |users")).toBe("1_a.sql:1 users");
+    expect(await coverage(all, "1_a.sql", "table |users")).toBe("complete 2");
+    expect(await definition(all, "2_b.sql", "from |orders")).toBe("1_a.sql:2 orders likely");
+    expect(await definition(all, "2_b.sql", "|key_id from")).toBe("1_a.sql:2 key_id likely");
+    for (const quote of ["table |orders", "|key_id"]) expect(await coverage(all, "1_a.sql", quote)).toMatch(/^partial/);
+  });
+
+  it("takes a table hint for no call and no alias", async () => {
+    const all = await project({
+      "schema.sql":
+        "create table users (id int);\ncreate function price(a int) returns int language sql as $$ select 1 $$;\n",
+      "hint.sql": "select id from users (NOLOCK);\n",
+      "alias.sql": "select u.id from users u (NOLOCK, ROWLOCK);\n",
+      "call.sql": "select * from price(42);\n",
+    });
+    expect(await definition(all, "hint.sql", "from |users")).toBe("schema.sql:1 users likely");
+    expect(await definition(all, "alias.sql", "from |users")).toBe("schema.sql:1 users");
+    expect(await definition(all, "alias.sql", "select u.|id")).toBe("schema.sql:1 id");
+    expect(await definition(all, "call.sql", "from |price")).toBe("schema.sql:2 price");
+    expect(await coverage(all, "schema.sql", "table |users")).toBe("partial 3");
+    const edges = all.index.graph.edges.map(({ from, to }) => `${path.basename(from)} ${to.type}`).sort();
+    expect(edges).toEqual(["alias.sql file", "call.sql file", "hint.sql file"]);
+  });
+
+  it("finds the table of REPLACE INTO, and a name on two lines", async () => {
+    const all = await project({
+      "1_a.sql": "create table items (id int, label text);\nCREATE TABLE [dbo].[Orders] ([Id] INT IDENTITY(1,1));\n",
+      "2_b.sql": "replace into items (id, label) values (3, replace('items', 'i', 'a'));\n",
+      "3_c.sql": "select * from [dbo].\n  [Orders];\n",
+    });
+    expect(await definition(all, "2_b.sql", "into |items")).toBe("1_a.sql:1 items likely");
+    expect(await definition(all, "2_b.sql", "'|items")).toBe("not_found");
+    expect(await definition(all, "3_c.sql", "[|Orders")).toBe("1_a.sql:2 dbo.Orders likely");
+    expect(await definition(all, "3_c.sql", "[|dbo")).toBe("1_a.sql:2 dbo.Orders likely");
+    expect(await coverage(all, "1_a.sql", "table |items")).toBe("partial 2");
+  });
+
+  it("drops a dependency with the definition that it came from", async () => {
+    const orders = "CREATE TABLE [dbo].[Orders] ([id] INT IDENTITY(1,1) NOT NULL);\nGO\n";
+    const all = await project({ "db/def.sql": orders, "db/use.sql": "select id from orders;\n" });
+    const options = { ...BUILD, cache: "disk" as const };
+    const edges = ({ graph }: ProjectIndex): string[] => graph.edges.map(({ from }) => path.basename(from));
+    expect(edges(await buildProjectIndexIncremental(all.root, options))).toEqual(["use.sql"]);
+    // The word is still there, as the name of a column.
+    const archive = "CREATE TABLE [dbo].[Archive] ([Orders] INT IDENTITY(1,1) NOT NULL);\nGO\n";
+    await fsp.writeFile(at(all.root, "db/def.sql"), archive);
+    expect(edges(await buildProjectIndexIncremental(all.root, options))).toEqual([]);
+    expect(edges(await buildProjectIndexIncremental(all.root, options))).toEqual([]);
+  });
+
+  it("reads a text that did not change no second time", async () => {
+    const all = await project({ ...SERVER, "main.ts": "export const one = 1;\n" });
+    const options = { ...BUILD, cache: "disk" as const };
+    await buildProjectIndexIncremental(all.root, options);
+    const scans = vi.spyOn(extraction, "splitSqlStatements");
+    await fsp.writeFile(at(all.root, "main.ts"), "export const two = 2;\n");
+    const index = await buildProjectIndexIncremental(all.root, options);
+    expect(await definition({ ...all, index }, "report.sql", "call |CloseOrder")).toContain("close.sql:1");
+    expect(scans).not.toHaveBeenCalled();
+  });
+
+  it("finds what stands behind a statement that ends the parse of the whole file", async () => {
+    const all = await project({
+      "dump.sql": [
+        "CREATE TABLE film (film_id INT UNSIGNED NOT NULL AUTO_INCREMENT, PRIMARY KEY (film_id)) ENGINE=InnoDB;",
+        "DELIMITER ;;",
+        "CREATE TRIGGER ins_film AFTER INSERT ON film FOR EACH ROW BEGIN",
+        "    INSERT INTO film_text (film_id) VALUES (new.film_id);",
+        "  END;;",
+        "DELIMITER ;",
+        "CREATE TABLE payment (payment_id INT UNSIGNED NOT NULL AUTO_INCREMENT, PRIMARY KEY (payment_id)) ENGINE=InnoDB;",
+        "CREATE VIEW paid AS SELECT p.payment_id FROM payment AS p;",
+        "",
+      ].join("\n"),
+      "use.sql": "select * from payment;\n",
+    });
+    expect(listSymbols(all.index).map(({ name }) => name)).toEqual(expect.arrayContaining(["film", "payment", "paid"]));
+    expect(await definition(all, "use.sql", "from |payment")).toBe("dump.sql:7 payment likely");
+    expect(await definition(all, "dump.sql", "FROM |payment AS")).toContain("dump.sql:7 payment");
+  });
+
+  it("follows an alias in brackets, and a temporary table that another file makes as well", async () => {
+    const temporary = [
+      "drop temporary table if exists work;",
+      "create temporary table work (id int);",
+      "insert into work values (1);",
+      "drop temporary table work;",
+      "",
+    ].join("\n");
+    const all = await project({
+      "queue.sql": "CREATE TABLE [dbo].[Queue] ([RequestID] INT IDENTITY(1,1) NOT NULL);\nGO\n",
+      "close.sql": "UPDATE [Work] SET Done = 1 FROM dbo.[Queue] [Work] WHERE [Work].RequestID = @@SPID;\nGO\n",
+      "1/down.sql": temporary,
+      "2/down.sql": temporary,
+    });
+    expect(await definition(all, "close.sql", "[Work].|RequestID")).toBe("queue.sql:1 dbo.Queue likely");
+    for (const file of ["1/down.sql", "2/down.sql"]) {
+      expect(await definition(all, file, "into |work")).toBe(`${file}:2 work likely`);
+    }
   });
 
   it("is never asked about a project in which every file parses", async () => {
-    const facts = vi.spyOn(extraction, "extractSqlFactsFromSource");
+    const facts = vi.spyOn(extraction, "splitSqlStatements");
     const all = await project({ "1_a.sql": "create table a (id int);\n", "2_b.sql": "select lost, id from a;\n" });
     expect(await definition(all, "2_b.sql", "select |lost")).toBe("not_found");
     expect(await definition(all, "2_b.sql", ", |id")).toBe("1_a.sql:1 id");
