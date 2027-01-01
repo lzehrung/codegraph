@@ -18,7 +18,22 @@ The checker asks what a written PHP name means, then compares the answers with C
 
 The suite includes the marked workspace, existing samples and edge corpus, and 200 programs crossing 20 receiver forms with ten places. Existing analysis fixtures that are intentionally unresolved remain in the census without pretending they are runnable programs. When files are hidden from Codegraph, they still exist for the referee: a missing file can leave a reference list partial, but existing uses in that file do not cease to exist.
 
-The raw definition score measures the first written anchor of a local variable slot. Opening a later write to the same slot is a different anchor, not a different binding. Interpret these separately when deciding whether an answer is wrong; the distinction does not excuse omissions from a list marked complete.
+## Published 3.19.1 baseline
+
+Full view first; hidden view second where present. Right counts accepted destinations, including likely answers that match a runtime observation. Wrong includes claiming a project declaration for an outside name, but excludes later writes proven to name the same local variable slot (2,491 cases across the four full projects). Undecided sites and observed-only hits called certain are not counted as right or wrong. Complete and safe are Codegraph's claims; false complete and broken are demonstrated failures within those claims. Safe excludes previews stopped only by the test-count limit.
+
+| Project               | Right         | Wrong | Missing     | Complete    | False complete | Safe    | Broken |
+| --------------------- | ------------- | ----- | ----------- | ----------- | -------------- | ------- | ------ |
+| Guzzle                | 11,276/11,242 | 14/14 | 2,175/2,170 | 2,250/2,245 | 193/192        | 728/725 | 10/8   |
+| Symfony Demo          | 1,368/1,199   | 0/0   | 130/118     | 451/405     | 15/13          | 145/129 | 8/8    |
+| PsySH                 | 31,696/31,590 | 62/62 | 5,091/5,073 | 4,447/4,438 | 547/545        | 342/339 | 15/14  |
+| WP Password bcrypt    | 236/206       | 0/0   | 23/17       | 47/42       | 1/1            | 26/22   | 6/4    |
+| Small fixtures (20)   | 495           | 4     | 84          | 254         | 30             | 145     | 0      |
+| Generated forms (200) | 6,990         | 0     | 340         | 3,100       | 0              | 1,800   | 0      |
+
+Among the four projects, 26/21 broken previews renamed a PSR-4 type without its autoload filename. One `JsonSerializable::jsonSerialize` implementation and one PHPUnit `setUp` override broke in both views. Two `@dataProvider` method renames left the old name in text in each view. Separately, PHPUnit could no longer discover six directly selected test classes in each view because their filenames stayed unchanged.
+
+Of the 200 generated method questions, 60 had a written target and 140 had only an observed target. Codegraph opened 30 of the written targets. Across all questions in those programs, 40 hits depended on a runtime observation but were returned as certain.
 
 ## Replay
 
