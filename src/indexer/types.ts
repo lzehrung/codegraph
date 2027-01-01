@@ -144,7 +144,7 @@ export type ModuleIndex = {
   locals: SymbolDef[];
   /** The written Python __all__: absent, unproven, or the exact names in source order. */
   pythonStarNames?: string[] | "dynamic";
-  /** Own-file module declarations that can change another file's import resolution. */
+  /** @deprecated Always absent, since the Rust engine reads Rust. */
   moduleResolutionSignature?: string;
   /** Own-file AngularJS registrations and references; project-wide targets are derived at graph assembly time. */
   angularJsFacts?: AngularJsFileFacts;

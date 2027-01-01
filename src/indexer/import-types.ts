@@ -7,7 +7,7 @@ export type ImportBinding = LanguageImportBinding & {
   csharpGlobal?: CsharpProjectUsing;
   /** @deprecated Always absent, since the Rust engine reads Python. */
   pythonAmbiguousFiles?: string[];
-  /** UTF-16 offset of the Rust statement that declares this import. */
+  /** @deprecated Always absent, since the Rust engine reads Rust. */
   rustStatementStartIndex?: number;
   /** @deprecated Always absent, since the Rust engine reads Python. */
   pythonStatementStartIndex?: number;

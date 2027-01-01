@@ -3,7 +3,7 @@ import { capturesByName, capturesNamed, rangeFromNativeCapture } from "../../nat
 import type { NativeCapture, NativeMatch } from "../../native/tree-sitter-native.js";
 import { unquote } from "../../util/ast.js";
 import type { CFamilyIncludeForm, RubyLoadForm } from "../../util/specifiers.js";
-import { utf8ByteOffsetToStringIndex } from "../../util/rust-test-modules.js";
+import { utf8ByteOffsetToStringIndex } from "../../native/byte-index.js";
 import type { ImportBinding } from "../types.js";
 import { importCapture } from "../../languages/graph-captures.js";
 import type { ImportResolver, LanguageSpecificImportContext, ResolvedImportTarget } from "./context.js";

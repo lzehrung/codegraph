@@ -1,5 +1,5 @@
 /** Types of the per-language member lookup policies in this directory. */
-import type { CallResultBinding, ReceiverMemberScope } from "../../graphs/symbol-graph-detailed/receiver-types.js";
+import type { ReceiverMemberScope } from "../../graphs/symbol-graph-detailed/receiver-types.js";
 import type { LanguageSupport } from "../../languages.js";
 import type { CallableArity, GraphParameterShapes } from "../../languages/callable-arity.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../../languages/types.js";
@@ -10,7 +10,7 @@ import type { MemberScope, MemberSelectionOptions } from "../member-selection-ty
 import type { JvmTypeNameResolver } from "../name-resolution-types.js";
 import type { ImportNameResolutionOptions } from "../import-name-types.js";
 import type { ParsedFileContext } from "../parse-context.js";
-import type { Binding, ScopeIndex } from "../scope-types.js";
+import type { ScopeIndex } from "../scope-types.js";
 import type { ParameterReferenceScanFilter } from "../reference-scan-types.js";
 import type {
   GoToResult,
@@ -423,8 +423,6 @@ export type OwnerHooks = Readonly<{
    * not indexed may declare any member, so it keeps the references of a same-named member partial.
    */
   composedOwnerType?: string;
-  /** A syntax hierarchy cannot rule out members declared outside the owner's body. */
-  hierarchyOmissionUnproven?: true;
 }>;
 
 /** Existing graph-pass state used by language-specific graph additions. */
@@ -500,8 +498,6 @@ export type GraphHooks = Readonly<{
    * an expression, a deferred lookup settles first, and a star import of an incomplete package may bind any other name.
    */
   positionedAliasProof?: true | "lookup";
-  /** A qualified occurrence must not use a file-wide bare alias if its qualifier cannot be placed. */
-  rejectAliasAt?: (node: SyntaxNodeLike, bindingAt: (qualifier: SyntaxNodeLike) => Binding | null) => boolean;
   /** A call of a type's name constructs it, so a deferred call that settles on a type records `instantiates`. */
   typeCallsInstantiate?: true;
   declaration?: (context: GraphHookContext, node: SyntaxNodeLike, definition: SymbolDef) => void | Promise<void>;
@@ -828,15 +824,7 @@ export type ReceiverSyntaxDeps = {
   isIdentifierType(support: LanguageSupport, type: string): boolean;
 };
 
-/** Syntax that proves a local takes a call's result and the callee writes a nominal result type. */
-export type DeclaredReturnRules = Readonly<{
-  binding(node: SyntaxNodeLike, receiverName: string, support: LanguageSupport): CallResultBinding | null;
-  type(declarationName: SyntaxNodeLike, result: CallResultBinding): SyntaxNodeLike | null;
-  /** A local's direct initializer fixes its type; later writes cannot replace that proof. */
-  atDeclaration?: true;
-}>;
 export type ReceiverSyntaxRules = Readonly<{
-  declaredReturn?: DeclaredReturnRules;
   /** Exact declaration's nominal type; null blocks inference, undefined permits direct construction. */
   writtenType?(
     name: SyntaxNodeLike,
@@ -844,13 +832,6 @@ export type ReceiverSyntaxRules = Readonly<{
     /** The declaration's file. Absent in a syntax-only check. */
     at?: { parsed: ParsedFileContext; index: ProjectIndex; mod: ModuleIndex },
   ): SyntaxNodeLike | null | undefined;
-  /** Resolve a written type whose wrappers or declaration affect its member-bearing identity. */
-  writtenTypeOwner?(
-    index: ProjectIndex,
-    mod: ModuleIndex,
-    parsed: ParsedFileContext,
-    type: SyntaxNodeLike,
-  ): Promise<SymbolDef | null>;
   /** The nominal declaration may still be hidden by a wrapper such as `Nullable<T>`. */
   acceptsWrittenOwner?(
     index: ProjectIndex,

@@ -1023,12 +1023,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     positionedResolution?: NameResolution | null,
   ): boolean => {
     if (isQualifiedTypeSuffix(access?.qualifiedAccess, node)) return false;
-    if (
-      graphRules.rejectAliasAt?.(node, (qualifier) =>
-        findClosestScopeBinding(scopeIndex, qualifier.text, qualifier, sup),
-      )
-    )
-      return false;
     if (namespaceScopes) {
       const key = aliasKey(name);
       // A name no import alias holds has nothing in the tables to contradict; the shared lookup orders it.
@@ -1149,13 +1143,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
         resolvePositionedName,
         resolveCallee: resolveLambdaCallee,
         ...(onBoundExtension ? { onBoundExtension } : {}),
-        ...(memberPolicy.receiverResolution?.syntax?.writtenType &&
-        memberPolicy.receiverResolution.syntax.declaredReturn
-          ? {
-              resolveDeclaredReturn: (result: Parameters<DeclaredReturnResolver>[2]) =>
-                inputs.resolveDeclaredReturn(moduleEntry.file, moduleParsed, result),
-            }
-          : {}),
         ...(memberPolicy.receiverResolution?.syntax?.writtenType
           ? { writtenOwners: (inputs.writtenOwners ??= new Map()) }
           : {}),

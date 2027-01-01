@@ -20,15 +20,6 @@ import { cppQualifiedOwner, cppValueMemberBody } from "./cpp-receiver.js";
 import { goCallableDeclarationPairs } from "./go-owner.js";
 import { jvmCrossFileMemberHidden, jvmQualifiedOwner } from "./jvm-owner.js";
 import { kotlinOwnerSyntax } from "./kotlin-owner.js";
-import {
-  resolveRustAccess,
-  rustUnplacedSpelling,
-  rustUnprovenDeclarationFile,
-  rustUnprovenReference,
-} from "./rust-owner.js";
-import { rustReceiverSyntax } from "./rust-receiver.js";
-import { rustStructFieldOwner } from "../scope-binding-policies/rust-pattern-syntax.js";
-import { rustConditionalCallableFamily, rustFieldReadSelector } from "../scope-binding-policies/rust-binding.js";
 import { graphRulesFor } from "./graph-rules.js";
 import { zigConstMemberBody } from "../../languages/definitions/zig.js";
 import { zigBindingReferencesUnproven, zigUnprovenReferenceFile } from "./zig-reference.js";
@@ -181,31 +172,7 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
   php: { ...phpMemberLookupPolicy, renameCompanions: externalSupertypeRenames.php, graph: graphRulesFor("php") },
   python: { engineFindsRelatives: true },
   ruby: { ...rubyMemberLookupPolicy, renameCompanions: externalSupertypeRenames.ruby, graph: graphRulesFor("ruby") },
-  rust: {
-    engineFindsRelatives: true,
-    receiverResolution: {
-      access: { moduleNamedImports: true },
-      syntax: rustReceiverSyntax,
-      resolveAccess: resolveRustAccess,
-    },
-    receiverDeclaredTypeSurvivesAssignment: true,
-    ownerResolution: { hierarchyOmissionUnproven: true },
-    dottedCallsUseMemberLookup: "receivers",
-    // The graph's member lookup reads a receiver's lexical binding as go-to-definition does.
-    lexicalBinding: (lookup) => (lookup.scopeBindingIsImport() ? null : lookup.binding()),
-    callEdge(index, member, callee, source, deps) {
-      return member.kind === SymbolKind.Function && deps.memberAcceptsCallAt(index, member, callee, source, "rust")
-        ? "calls"
-        : null;
-    },
-    unprovenReference: rustUnprovenReference,
-    referenceFamilyUnproven: (name, _mod, { sup }) => rustConditionalCallableFamily(name, sup.normalizeIdentifier),
-    findUnprovenReferenceFile: rustUnprovenDeclarationFile,
-    unprovenReferenceCandidate: (node, declaration) =>
-      !rustFieldReadSelector(node) || !!rustStructFieldOwner(declaration),
-    unprovenDeclarationCounterpart: rustUnplacedSpelling,
-    graph: graphRulesFor("rust"),
-  },
+  rust: { engineFindsRelatives: true },
   swift: { ...swiftMemberLookupPolicy, graph: graphRulesFor("swift") },
   zig: {
     receiverResolution: { access: { innermostNamespaceImports: true }, resolveAccess: resolveZigReceiverAccess },

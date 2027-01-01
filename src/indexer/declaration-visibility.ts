@@ -22,22 +22,12 @@ export type DeclarationVisibilityRow = {
    * Unmarked items are module-local (Rust).
    */
   publicModifierTexts?: ReadonlySet<string>;
-  /**
-   * Compacted modifier text with this prefix is public unless also hidden.
-   * Covers Rust `pub(in path)` forms that cannot be listed exhaustively.
-   */
-  publicModifierPrefixes?: readonly string[];
   /** Modifier tokens that hide a declaration from module exports at any scope. */
   hiddenModifierTexts: ReadonlySet<string>;
   /** Extra hidden tokens that apply only outside a type body (C# `internal` at namespace scope). */
   namespaceHiddenModifierTexts?: ReadonlySet<string>;
   /** Ancestor types that mean the declaration is nested in a type, not at namespace/file scope. */
   typeContainerTypes?: ReadonlySet<string>;
-  /**
-   * Nested declarations inside these containers inherit the container's visibility instead of
-   * requiring their own public modifier (Rust trait items).
-   */
-  inheritPublicFromParentTypes?: ReadonlySet<string>;
   /** Access defaults for an unmodified member nested in a type. */
   defaultPrivateMembers?: {
     accessModifiers: ReadonlySet<string>;
@@ -48,26 +38,6 @@ export type DeclarationVisibilityRow = {
   foreignTopLevelKinds?: Readonly<Partial<Record<string, Readonly<Partial<Record<SymbolKind, true>>>>>>;
   /** An enclosing owner whose visibility also restricts a member to its file. */
   fileHiddenOwner?: (node: SyntaxNodeLike) => SyntaxNodeLike | null;
-};
-
-const RUST_ROW: DeclarationVisibilityRow = {
-  declarationTypes: new Set([
-    "function_item",
-    "struct_item",
-    "trait_item",
-    "type_item",
-    "enum_item",
-    "const_item",
-    "static_item",
-    "macro_definition",
-    "use_declaration",
-    "mod_item",
-  ]),
-  modifierNodeTypes: new Set(["visibility_modifier"]),
-  publicModifierTexts: new Set(["pub", "pub(crate)", "pub(super)"]),
-  publicModifierPrefixes: ["pub("],
-  hiddenModifierTexts: new Set(["pub(self)"]),
-  inheritPublicFromParentTypes: new Set(["trait_item"]),
 };
 
 const JAVA_ROW: DeclarationVisibilityRow = {
@@ -185,8 +155,10 @@ const ZIG_ROW: DeclarationVisibilityRow = {
   hiddenModifierTexts: new Set(),
 };
 
+/** The same for languages whose exports the Rust engine lists: what is missing there is hidden. */
+const LISTED_BY_THE_RUST_ENGINE: ReadonlySet<string> = new Set(["csharp", "java", "kotlin", "rust", "zig"]);
+
 const VISIBILITY_BY_LANGUAGE: Record<string, DeclarationVisibilityRow> = {
-  rust: RUST_ROW,
   java: JAVA_ROW,
   csharp: CSHARP_ROW,
   kotlin: KOTLIN_ROW,
@@ -198,7 +170,7 @@ const VISIBILITY_BY_LANGUAGE: Record<string, DeclarationVisibilityRow> = {
 
 /** True when `languageId` has a visibility row that filters module exports. */
 export function languageHasDeclarationVisibility(languageId: string): boolean {
-  return VISIBILITY_BY_LANGUAGE[languageId] !== undefined;
+  return LISTED_BY_THE_RUST_ENGINE.has(languageId) || VISIBILITY_BY_LANGUAGE[languageId] !== undefined;
 }
 
 function collectModifierTexts(declaration: SyntaxNodeLike, row: DeclarationVisibilityRow): string[] {
@@ -257,17 +229,11 @@ function matchesPublicModifier(compacted: readonly string[], row: DeclarationVis
   if (!publicTexts) return false;
   if (hasAnyToken(compacted, row.hiddenModifierTexts)) return false;
   if (hasAnyToken(compacted, publicTexts)) return true;
-  const prefixes = row.publicModifierPrefixes;
-  if (!prefixes) return false;
-  return compacted.some((text) => prefixes.some((prefix) => text.startsWith(prefix)));
+  return false;
 }
 
 function isExportedByRow(declaration: SyntaxNodeLike, row: DeclarationVisibilityRow): boolean {
-  const inherited =
-    row.publicModifierTexts && row.inheritPublicFromParentTypes
-      ? enclosingAncestor(declaration, row.inheritPublicFromParentTypes)
-      : null;
-  const target = inherited ?? declaration;
+  const target = declaration;
   const texts = collectModifierTexts(target, row);
   const compacted = compactedModifierTexts(texts);
   const tokens = modifierTokens(texts);

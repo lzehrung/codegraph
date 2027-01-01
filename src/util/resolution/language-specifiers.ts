@@ -7,7 +7,6 @@ import {
   KOTLIN_SPECIFIER_POLICY,
   PHP_SPECIFIER_POLICY,
   PYTHON_SPECIFIER_POLICY,
-  RUST_SPECIFIER_POLICY,
   TERRAFORM_SPECIFIER_POLICY,
   ZIG_SPECIFIER_POLICY,
 } from "./package-specifiers.js";
@@ -23,7 +22,6 @@ const POLICIES: Readonly<Record<string, SpecifierTargetPolicy>> = {
   php: PHP_SPECIFIER_POLICY,
   python: PYTHON_SPECIFIER_POLICY,
   ruby: RUBY_SPECIFIER_POLICY,
-  rust: RUST_SPECIFIER_POLICY,
   scss: { allowPartialResolution: true },
   terraform: TERRAFORM_SPECIFIER_POLICY,
   zig: ZIG_SPECIFIER_POLICY,

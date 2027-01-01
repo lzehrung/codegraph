@@ -74,7 +74,7 @@ import { getCompilationUnitPeers, getPackageDeclarationName } from "./compilatio
 import { isJvmPackageSymbolVisible } from "./declaration-visibility.js";
 import { getOrBuildScopeIndex } from "./navigation-local.js";
 import { findClosestScopeBinding } from "./scope-lookup.js";
-import { candidateFilesImportingTarget, canReferenceThroughOwnImport } from "./reference-candidates.js";
+import { candidateFilesImportingTarget } from "./reference-candidates.js";
 import {
   coverageFacts,
   csharpNamespaceImporters,
@@ -1485,64 +1485,6 @@ function referenceCandidateCacheKey(index: ProjectIndex, def: SymbolDef, exporte
 }
 
 /**
- * True when `namespaceFile` is the definition's module, re-exports it, or reaches it through
- * forwarded namespace exports. A named import of that namespace can spell the symbol as a member.
- */
-function namespaceFileExportsDefinition(
-  index: ProjectIndex,
-  namespaceFile: string,
-  def: SymbolDef,
-  exportedNames: readonly string[],
-  seen: Set<string>,
-): boolean {
-  const key = fileIdentityKey(namespaceFile);
-  if (seen.has(key)) return false;
-  seen.add(key);
-  if (!exportedNames.length) return false;
-  if (key === fileIdentityKey(def.file)) return true;
-  const moduleIndex = index.byFile.get(key);
-  if (!moduleIndex) return false;
-  for (const exportedName of moduleExportProbeNames(index, moduleIndex, exportedNames)) {
-    const visible = resolveExport(index, namespaceFile, exportedName, { allowLocalFallback: false });
-    if (visible?.kind === "resolved" && sameDef(visible.def, def, index.languageExtensions)) return true;
-    if (
-      visible?.kind === "namespace" &&
-      namespaceFileExportsDefinition(index, visible.file, def, exportedNames, seen)
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function namespaceImportReachesDefinition(
-  index: ProjectIndex,
-  targetFile: string,
-  imp: ImportBinding,
-  def: SymbolDef,
-  exportedNames: readonly string[],
-): boolean {
-  if (!exportedNames.length) return false;
-  if (imp.kind === "named") {
-    const namespaceHit = resolveExport(index, targetFile, imp.imported, { allowLocalFallback: false });
-    return (
-      namespaceHit?.kind === "namespace" &&
-      namespaceFileExportsDefinition(index, namespaceHit.file, def, exportedNames, new Set())
-    );
-  }
-  if (imp.kind !== "namespace") return false;
-  const moduleIndex = index.byFile.get(fileIdentityKey(targetFile));
-  if (!moduleIndex) return false;
-  const seen = new Set<string>();
-  for (const exportedName of moduleExportProbeNames(index, moduleIndex, exportedNames)) {
-    const visible = resolveExport(index, targetFile, exportedName, { allowLocalFallback: false });
-    if (visible?.kind !== "namespace") continue;
-    if (namespaceFileExportsDefinition(index, visible.file, def, exportedNames, seen)) return true;
-  }
-  return false;
-}
-
-/**
  * Whether one import of a module can bind `def` or a namespace that reaches it. Candidate selection tests this on the
  * imports of the files it can reach, and the candidate-selection parity test runs it on every import of every module.
  * `rules` are the definition language's reference rules. Where a package exposes its submodules, an unaliased dotted
@@ -1588,12 +1530,6 @@ function importTargetCanReferenceDefinition(
   if (imp.kind === "named") {
     if (imp.jvmStaticWildcardName) return javaStaticNamedImportIncludes(index, imp, def);
     if (resolvesToDefinition(imp.imported)) return true;
-    if (
-      rules.namespaceReexportMembers &&
-      namespaceImportReachesDefinition(index, targetFile, imp, def, exportedNames)
-    ) {
-      return true;
-    }
     // A python `from pkg import name` binds `name` from the package's own namespace; when the
     // package has no such export, Python's own import system falls back to treating `name` as
     // an implicit submodule attribute instead (the same fallback `resolveImported` applies at
@@ -1609,9 +1545,6 @@ function importTargetCanReferenceDefinition(
       const result = resolveImported(index, imp, exportedName, exportOptions);
       return !!result && !("namespace" in result) && sameDef(result, def, index.languageExtensions);
     });
-  }
-  if (rules.namespaceReexportMembers && namespaceImportReachesDefinition(index, targetFile, imp, def, exportedNames)) {
-    return true;
   }
   return exportedNames.some((exportedName) => resolvesToDefinition(exportedName));
 }
@@ -1736,18 +1669,6 @@ type ImporterSearch = {
   reachKeys: ReadonlySet<string>;
 };
 
-function reachesThroughOwnImport(search: ImporterSearch, moduleIndex: ModuleIndex): boolean {
-  const { index, def, exportedNames, rules } = search;
-  const definitionKey = fileIdentityKey(def.file);
-  return moduleIndex.imports.some((imp) => {
-    if (!canReferenceThroughOwnImport(imp)) return false;
-    // A module that imports itself names its own declarations; a Rust import is checked by its written path.
-    const target = typeof imp.resolved === "string" ? fileIdentityKey(imp.resolved) : undefined;
-    if (imp.kind === "namespace" && target !== definitionKey) return false;
-    return importCanReferenceDefinition(index, imp, def, exportedNames, rules);
-  });
-}
-
 /**
  * The files whose imports can reach `def`, including proven imports of the definition's own file.
  *
@@ -1788,9 +1709,7 @@ function importersReachingDefinition(search: ImporterSearch): Map<string, string
     moduleIndex.imports.some(
       (imp) =>
         (namespaceImportDirectories && csharpNamespaceImportTargetsDefinition(index, imp, def)) ||
-        ((imp.kind === "star" ||
-          imp.kind === "namespace" ||
-          (imp.kind === "named" && rules.namespaceReexportMembers)) &&
+        ((imp.kind === "star" || imp.kind === "namespace") &&
           importNamesAnsweringFile(imp) &&
           importCanReferenceDefinition(index, imp, def, exportedNames, rules)),
     );
@@ -1798,9 +1717,7 @@ function importersReachingDefinition(search: ImporterSearch): Map<string, string
   if (!importerIndex) {
     for (const moduleIndex of index.byFile.values()) {
       const key = fileIdentityKey(moduleIndex.file);
-      const matches =
-        key === definitionKey ? reachesThroughOwnImport(search, moduleIndex) : reachesThroughAnyImport(moduleIndex);
-      if (matches) found.set(key, moduleIndex.file);
+      if (key !== definitionKey && reachesThroughAnyImport(moduleIndex)) found.set(key, moduleIndex.file);
     }
     return found;
   }
@@ -1815,10 +1732,7 @@ function importersReachingDefinition(search: ImporterSearch): Map<string, string
       offered.add(key);
       const moduleIndex = index.byFile.get(key);
       if (!moduleIndex) continue;
-      if (key === definitionKey) {
-        if (reachesThroughOwnImport(search, moduleIndex)) found.set(key, importer);
-        continue;
-      }
+      if (key === definitionKey) continue;
       if (importsExportingFile(moduleIndex)) found.set(key, importer);
       else offeredNeedingFullTest.push({ key, importer, moduleIndex });
     }

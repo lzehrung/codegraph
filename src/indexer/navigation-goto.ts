@@ -139,7 +139,6 @@ import {
 } from "./name-resolution-types.js";
 import { swiftUnprovenPatternScope } from "./scope-binding-policies/swift-binding.js";
 import { csharpUsingStaticTypeCandidates } from "./name-lookup-policies/csharp-using-static.js";
-import { rustModuleInScope } from "./name-lookup-policies/rust-imports.js";
 import { csharpTypeOnlyName } from "./scope-nodes.js";
 import { bindsTypeParameter, typeParameterNamesInScope } from "./type-parameters.js";
 import { kotlinCallableAcceptsTrailingLambda, kotlinHasTrailingLambda } from "./kotlin-call-compatibility.js";
@@ -252,19 +251,6 @@ export function supportsDeclaredFieldChains(languageId: string): boolean {
 }
 function noLexicalBinding(): boolean {
   return false;
-}
-
-/** A Rust named `use crate::mod` binding names the indexed module, not a class export. */
-export function resolveRustModuleNamespace(index: ProjectIndex, binding: ImportBinding): string | null {
-  if (binding.kind !== "named" || typeof binding.resolved !== "string") return null;
-  const owner = index.byFile.get(fileIdentityKey(binding.resolved));
-  if (!owner) return null;
-  const modules = owner.imports.filter(
-    (candidate) => candidate.kind === "namespace" && candidate.localNS === binding.imported,
-  );
-  if (modules.length !== 1) return null;
-  const resolved = modules[0]?.resolved;
-  return typeof resolved === "string" ? resolved : null;
 }
 
 function collectSharedOwnerContainers(
@@ -1435,8 +1421,6 @@ async function positionedOwner(
 ): Promise<SymbolDef | null> {
   const { index } = params;
   const { source, tree, sup } = parsed;
-  const writtenTypeOwner = memberLookupPolicyFor(sup.id).receiverResolution?.syntax?.writtenTypeOwner;
-  if (writtenTypeOwner) return writtenTypeOwner(index, mod, parsed, type);
   if (bindsTypeParameter(type.text, type, source, sup)) return null;
   const scope = getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree);
   if (memberLookupPolicyFor(sup.id).receiverResolution?.construction?.namespaceQualifiedTypes) {
@@ -1538,12 +1522,6 @@ async function readWrittenOwner(
   let type = receiver.writtenType(name, nullableAccess, { parsed, index, mod });
   if (type === undefined) {
     const binding = receiver.initializerBinding?.(name.parent) ?? name.parent;
-    const returns = receiver.declaredReturn;
-    if (returns?.atDeclaration && params.resolveDeclaredReturn && mod === params.mod) {
-      const result = returns.binding(binding, name.text, parsed.sup);
-      const owner = result && (await params.resolveDeclaredReturn({ binding: result }));
-      if (owner) return owner;
-    }
     const syntax = { policy, access: MEMBER_ACCESS_ROWS[parsed.sup.id] };
     type = constructionTypeFromBinding(binding, parsed.source, parsed.sup, syntax);
   }
@@ -1757,7 +1735,6 @@ export async function resolveMemberAccessDefinition(
   const namespaceClassNames = !!lookupPolicy?.namespaceClassNames;
   const positionedReceiverNames = !!traversal?.positionedReceiverNames;
   const innermostNamespaceImports = !!traversal?.innermostNamespaceImports;
-  const moduleNamedImports = !!traversal?.moduleNamedImports;
   const unitPeerNames = !!traversal?.unitPeerNames;
   const typeFileMembers = !!traversal?.typeFileMembers;
   const scopedNameTypes = traversal?.scopedNameTypes;
@@ -1827,7 +1804,6 @@ export async function resolveMemberAccessDefinition(
           }
         }
       } else {
-        if (moduleNamedImports) lookupModule = rustModuleInScope(mod, ensureScopeIndex(), expr, sup);
         imp = effectiveExplicitBinding(
           lookupModule.imports,
           sup.id,
@@ -1846,10 +1822,6 @@ export async function resolveMemberAccessDefinition(
         if (namespaceClassNames && imp.kind === "named" && typeof imp.resolved === "string") {
           const result = resolvePhpExportByImportType(index, imp.resolved, imp.imported, "class");
           if (result) return result;
-        }
-        if (moduleNamedImports) {
-          const moduleFile = resolveRustModuleNamespace(index, imp);
-          if (moduleFile) return { kind: "namespace", file: moduleFile };
         }
         const result = resolveImported(index, imp, imp.kind === "named" ? imp.imported : "default");
         if (result) {
@@ -2621,7 +2593,6 @@ function peelTypeWrappers(node: SyntaxNodeLike): SyntaxNodeLike {
       current.type === "type" ||
       current.type === "parenthesized_type" ||
       current.type === "pointer_type" ||
-      current.type === "reference_type" ||
       current.type === "optional_type" ||
       current.type === "nullable_type" ||
       current.type === "generic_type" ||
@@ -2742,12 +2713,6 @@ function collectDeclaredBaseTypes(
     if (readUnresolved && core.type === "subscript") {
       const value = core.childForFieldName("value");
       if (value) collectType(value);
-      return;
-    }
-    if (readUnresolved && core.type === "nested_type_identifier") {
-      const module = core.childForFieldName("module");
-      const name = core.childForFieldName("name");
-      if (module?.type === "identifier" && name) addQualified(module.text, [name.text], core);
       return;
     }
     if (readUnresolved && policy.namespaceClassNames) {
@@ -3251,7 +3216,6 @@ export async function provenClassifiedReceiverOmitsMember(
   resolvePositionedName: PositionedNameResolver,
 ): Promise<boolean> {
   const policy = MEMBER_LOOKUP_POLICIES[parsed.sup.id];
-  if (policy?.ownerResolution?.hierarchyOmissionUnproven) return false;
   if (policy?.receiverResolution?.extensions?.isDeclaration(expected, declarationName)) return false;
   const mod = index.byFile.get(fileIdentityKey(fileId));
   if (!mod) return false;
@@ -3447,7 +3411,6 @@ async function baseRefsFromContainer(
     const interfaceLike =
       ref.container.type === "interface_declaration" ||
       ref.container.type === "protocol_declaration" ||
-      ref.container.type === "trait_item" ||
       /^(?:interface|protocol|trait)\b/.test(sliceText(ref.container, ref.context.source).trimStart());
     if (superclassOnly && (def.kind !== SymbolKind.Class || interfaceLike)) continue;
     // Kotlin classifies interfaces as SymbolKind.Class too, so its superclass is the entry written as a constructor
@@ -6009,9 +5972,7 @@ function directLocalsWithinNode(
     if (current && NESTED_MEMBER_DECLARATION_PARENTS.has(current.type)) continue;
     let isDeclarationParent = true;
     while (current && current !== container) {
-      const isDirectBody =
-        (current.type === "statement_block" || current.type === "block" || current.type === "interface_type") &&
-        current.parent === container;
+      const isDirectBody = current.type === "block" && current.parent === container;
       // A transparent container (Kotlin's `companion object`) donates its body's members to its
       // own enclosing class; the grammar never lets one nest under any other declaration, so its
       // body never counts as evidence of a foreign nested class here.
@@ -6201,8 +6162,7 @@ export function isDirectKeywordMemberDeclaration(
     // Swift local functions can nest inside a member; only the outer function is a member.
     if (current.type === "function_declaration" && ++functionDepth > 1) return false;
     const isMethodBody =
-      (current.type === "block" || current.type === "compound_statement" || current.type === "statement_block") &&
-      current.parent !== container;
+      (current.type === "block" || current.type === "compound_statement") && current.parent !== container;
     if (isMethodBody) return false;
     // A method parameter is a local of that method, unless it also declares a property.
     if (PARAMETER_LIST_TYPES.has(current.type)) {

@@ -48,7 +48,6 @@ export type SpecifierCollectionHooks = Readonly<{
     startIndex: number | undefined,
     output: ModuleSpecifier[],
   ) => boolean;
-  statementNeedsStartIndex?: true;
   resolutionKind?: ModuleSpecifierResolutionKind;
   includeForm?: (statement: string, rawSpecifier: string | undefined) => CFamilyIncludeForm | undefined;
   loadForm?: (method: string | undefined) => RubyLoadForm | undefined;

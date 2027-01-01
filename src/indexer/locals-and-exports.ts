@@ -262,15 +262,11 @@ export function collectLocalsAndExportsFromSource(
     if (!node) return undefined;
     // If we're looking at an identifier, look at its parent (the declaration)
     let target = node;
-    if (target.type === "identifier" || target.type === "type_identifier" || target.type === "property_identifier") {
+    if (target.type === "identifier" || target.type === "type_identifier") {
       if (target.parent) target = target.parent;
     }
     // Handle variable declarators - climb to declaration statement
     if (target.type === "variable_declarator" && target.parent) {
-      target = target.parent;
-    }
-    // Handle export statements wrapping the declaration
-    if (target.parent && target.parent.type === "export_statement") {
       target = target.parent;
     }
 
@@ -389,14 +385,8 @@ export function collectLocalsAndExportsFromSource(
           }
         : {}),
     };
-    // Only split-method recovery indexes a property-signature name as a function.
-    // Persist membership so type-literal references need no query-time syntax recovery.
-    const splitMethod =
-      kind === SymbolKind.Function &&
-      (node?.parent?.type === "property_signature" || node?.parent?.type === "public_field_definition");
     if (
       structuralProperty ||
-      splitMethod ||
       (node && isTypeMemberDeclaration(node, declarationPolicy?.promotedProperties?.variable))
     ) {
       base.isMember = true;
@@ -688,11 +678,6 @@ export function collectLocalsAndExportsFromSource(
     for (const match of matches) {
       const map = capturesByName(match);
       const stmtText = map["stmt"]?.text ?? "";
-      if (map["using_export"]) {
-        const node = nodeForCapture(map["using_export"]);
-        if (node) declarationPolicy?.capturedUsingExport?.(node, source, imports, exports, support);
-        continue;
-      }
 
       if (isOutsideModuleScope(map["name"])) continue;
       const exportNameNode = nodeForCapture(map["name"]);

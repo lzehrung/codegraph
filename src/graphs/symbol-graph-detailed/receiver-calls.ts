@@ -401,7 +401,6 @@ const LANGUAGE_CONSTRUCTION_FORMS: Record<
     compositeLiteral?: true;
     capitalizedCall?: true;
     rubyNew?: true;
-    rustUnitStruct?: true;
   }
 > = {
   cpp: { newExpression: true },
@@ -413,7 +412,6 @@ const LANGUAGE_CONSTRUCTION_FORMS: Record<
   php: { newExpression: true },
   python: { capitalizedCall: true },
   ruby: { rubyNew: true },
-  rust: { capitalizedCall: true, rustUnitStruct: true, compositeLiteral: true },
   swift: { capitalizedCall: true },
   ts: { newExpression: true },
   tsx: { newExpression: true },
@@ -513,15 +511,10 @@ function bindingIdentifier(node: SyntaxNodeLike, sup: LanguageSupport): SyntaxNo
   if (named && (isReceiverNameNode(sup, named.type) || named.type === "field_identifier")) {
     return named;
   }
-  if (
-    node.type === "assignment" ||
-    node.type === "assignment_expression" ||
-    node.type === "assignment_statement" ||
-    node.type === "short_var_declaration"
-  ) {
+  if (node.type === "assignment" || node.type === "assignment_expression") {
     const left = node.childForFieldName("left") ?? node.child(0);
     if (left && isReceiverNameNode(sup, left.type)) return left;
-    if (left?.type === "expression_list" || left?.type === "pattern") {
+    if (left?.type === "pattern") {
       return left.namedChildren.find((child) => isReceiverNameNode(sup, child.type)) ?? null;
     }
     return null;
@@ -553,7 +546,7 @@ function bindingIdentifier(node: SyntaxNodeLike, sup: LanguageSupport): SyntaxNo
   if (identifiers.length === 0) return null;
   // `let name = Type;` / `var name = Type{}` put the binding first and the type second.
   // C++ parameters keep the name last, after the type.
-  if (node.type === "let_declaration" || node.type === "variable_declaration" || node.type === "variable_declarator") {
+  if (node.type === "variable_declaration" || node.type === "variable_declarator") {
     return identifiers[0]!;
   }
   return identifiers[identifiers.length - 1]!;
@@ -692,7 +685,6 @@ export function unwrapNamedType(node: SyntaxNodeLike, sup: LanguageSupport): Syn
       current.type === "type" ||
       current.type === "parenthesized_type" ||
       current.type === "pointer_type" ||
-      current.type === "reference_type" ||
       current.type === "optional_type" ||
       current.type === "nullable_type"
     ) {
@@ -767,11 +759,7 @@ function compositeLiteralTypeName(expr: SyntaxNodeLike, source: string, sup: Lan
   }
   // tree-sitter-go composite_literal, tree-sitter-zig struct_initializer, tree-sitter-rust
   // struct_expression: `Type { field: value }` / `Type{ .field = value }`.
-  if (
-    current.type !== "composite_literal" &&
-    current.type !== "struct_initializer" &&
-    current.type !== "struct_expression"
-  ) {
+  if (current.type !== "struct_initializer") {
     return null;
   }
   const typeNode =
@@ -816,12 +804,6 @@ export function constructionTypeName(
     const fromCall = capitalizedCallTypeName(expr, source, sup, syntax);
     if (fromCall) return fromCall;
   }
-  // Rust unit structs are constructed by the type name itself: `let service = Service;`.
-  if (forms.rustUnitStruct && isReceiverNameNode(sup, expr.type)) {
-    const name = sliceText(expr, source);
-    const first = name[0];
-    if (first && first === first.toUpperCase() && first !== first.toLowerCase()) return expr;
-  }
   return null;
 }
 
@@ -829,7 +811,6 @@ function bindingValueExpression(node: SyntaxNodeLike): SyntaxNodeLike | null {
   const named =
     node.childForFieldName("value") ?? node.childForFieldName("right") ?? node.childForFieldName("default_value");
   if (named) {
-    if (named.type === "expression_list") return named.namedChildren[0] ?? null;
     return named;
   }
   const expressionTypes = new Set([
@@ -868,7 +849,6 @@ export function declaredTypeNameNode(
     if (!named) return typedChild;
     return declaredTypeName === "terminal" ? named : (qualifiedTypeContaining(access?.qualifiedAccess, named) ?? named);
   }
-  if (node.type === "let_declaration") return null;
   const ids = node.namedChildren.filter(
     (child) => isReceiverNameNode(sup, child.type) || child.type === "type_identifier" || child.type === "name",
   );
@@ -939,9 +919,6 @@ function bindingProof(
   if (declared) return { status: "declared", node: declared, declaration };
   const typeNode = constructionTypeFromBinding(node, source, sup, syntax);
   if (typeNode) return { status: "type", node: typeNode, declaration };
-  const rules = syntax.skipDeclaredReturn ? undefined : syntax.policy?.receiverResolution?.syntax?.declaredReturn;
-  const result = rules?.binding(node, receiverName, sup);
-  if (result) return { status: "declared-return", binding: result };
   return { status: "unproven" };
 }
 
@@ -1290,15 +1267,8 @@ export function classifyReceiver(
       // Only an untyped declaration can use the existing call-result proof.
       const scope = typeof scopeIndex === "function" ? scopeIndex() : scopeIndex;
       const binding = scope && findClosestScopeBinding(scope, text, receiver, sup);
-      const evidence =
-        binding?.node &&
-        rules.declaredReturn &&
-        !syntax.skipDeclaredReturn &&
-        rules.writtenType(binding.node, false) === undefined
-          ? receiverTypeEvidence(receiver, source, sup, syntax)
-          : null;
       proof = {
-        typeEvidence: evidence?.origin === "declared-return" ? evidence : null,
+        typeEvidence: null,
         locallyBound: binding?.kind === "local" || binding?.kind === "param",
       };
     } else {

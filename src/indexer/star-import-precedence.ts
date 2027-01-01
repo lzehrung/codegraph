@@ -38,7 +38,6 @@ export const STAR_IMPORT_PRECEDENCE: Readonly<Record<string, StarImportPrecedenc
   python: "last-wins",
   java: "explicit-beats-star",
   kotlin: "explicit-beats-star",
-  rust: "explicit-beats-star",
   ruby: "ambiguous",
   c: "ambiguous",
   cpp: "ambiguous",

@@ -1,8 +1,4 @@
-import {
-  parsePhpImportStatement,
-  parseRustImportStatements,
-  type ParsedRustImportStatement,
-} from "../../languages/import-statement-parsers.js";
+import { parsePhpImportStatement } from "../../languages/import-statement-parsers.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../../languages/types.js";
 import {
   collectCsharpImportDirectives,
@@ -14,15 +10,8 @@ import { collectJvmImportDirectives, type JvmImportDirective } from "../../util/
 import { isJvmLanguage } from "../../util/syntax-tree.js";
 import { toRange } from "../../util/ast.js";
 import { normalizeCsharpIdentifier, normalizeCsharpQualifiedName } from "../../util/identifiers.js";
-import { isRustCfgTestStatement } from "../../util/rust-test-modules.js";
 import { resolveCsharpDottedTypeImportPath, resolveCsharpNamespaceImportPaths } from "../../util/resolution/csharp.js";
 import { lookupJvmImport } from "../../util/resolution/jvm.js";
-import {
-  extractRustModPathAttribute,
-  isRustSuperSpecifier,
-  rustItemKeywordIndex,
-  rustLeadingAttributesIncludeCfgTest,
-} from "../../util/resolution/rust.js";
 import { collectLineStartOffsets } from "../../util/lines.js";
 import { attributeNamedBindingRanges, maskImportBindingTrivia, sourceRangeFromOffsets } from "./binding-ranges.js";
 import type { Range } from "../../types.js";
@@ -85,13 +74,6 @@ export type ImportBindingRow = {
   fallbackBindingsFromSpecifiers?: true;
   /** Present only with `applyStatement`. */
   maskTrivia?: StatementTriviaMask;
-  /**
-   * Include the statement start offset in the override de-dupe key (Rust). Required when the
-   * same statement text can appear in several scopes and each must keep its own range.
-   */
-  statementKeyUsesOffset?: true;
-  /** Reduced-mode text bindings re-run even when native already produced some (Rust). */
-  rescanTextBindings?: true;
   /** Why the language declares no statement override. */
   statementOmittedReason?: string;
   /** Why the language declares no implicit mapper. */
@@ -406,89 +388,6 @@ export async function applyJvmImportDirective(
   });
 }
 
-async function applyRustStatementOverride(
-  context: LanguageSpecificImportContext,
-  normalizedStmt: string,
-  typeOnly: boolean,
-  statementStartIndex?: number,
-): Promise<boolean> {
-  const at = statementStartIndex === undefined ? undefined : rustItemKeywordIndex(context.source, statementStartIndex);
-  if (at !== undefined && rustLeadingAttributesIncludeCfgTest(context.source, at)) return true;
-  const parsedList = parseRustImportStatements(normalizedStmt);
-  if (!parsedList.length) return false;
-  // A test module's file stays out of the index; its `use` declarations bind names in the test module alone.
-  const declaresFile = /^(?:pub\b.*?\s)?mod\s/.test(normalizedStmt);
-  if (declaresFile && isRustCfgTestStatement(context.source, normalizedStmt, at)) return true;
-  const seen = new Set(context.getBindings().map(rustBindingKey));
-  await pushParsedRustImports(context, parsedList, typeOnly, at, seen);
-  return true;
-}
-
-async function resolveRustParsedFrom(
-  context: LanguageSpecificImportContext,
-  from: string,
-  pathAttribute?: string,
-  statementStartIndex?: number,
-): Promise<ResolvedImportTarget> {
-  // Only a `super` path and a `#[path]` directory depend on the module around the statement.
-  const isPositioned = statementStartIndex !== undefined && (!!pathAttribute || isRustSuperSpecifier(from));
-  return context.resolveFrom(from, undefined, {
-    ...(pathAttribute ? { pathAttribute } : {}),
-    ...(isPositioned ? { statementStartIndex } : {}),
-  });
-}
-
-function rustBindingKey(binding: ImportBinding): string {
-  const at = `${JSON.stringify(binding.resolved)}@${binding.rustStatementStartIndex}`;
-  if (binding.kind === "named") return `named:${binding.local}:${binding.imported}:${binding.from}:${at}`;
-  if (binding.kind === "namespace") return `namespace:${binding.localNS}:${binding.from}:${at}`;
-  if (binding.kind === "star") return `star:${binding.from}:${at}`;
-  return JSON.stringify(binding);
-}
-
-function buildRustBinding(
-  parsed: ParsedRustImportStatement,
-  resolved: ResolvedImportTarget,
-  typeOnly: boolean,
-): ImportBinding {
-  if (parsed.kind === "member") {
-    return {
-      kind: "named",
-      local: parsed.local,
-      imported: parsed.imported,
-      from: parsed.from,
-      ...(parsed.explicitAlias ? { explicitAlias: true } : {}),
-      resolved,
-      typeOnly,
-    };
-  }
-  if (parsed.kind === "module") {
-    return { kind: "namespace", localNS: parsed.local, from: parsed.from, resolved, typeOnly };
-  }
-  return { kind: "star", from: parsed.from, resolved, typeOnly };
-}
-
-async function pushParsedRustImports(
-  context: LanguageSpecificImportContext,
-  parsedList: ReturnType<typeof parseRustImportStatements>,
-  typeOnly: boolean,
-  statementStartIndex: number | undefined,
-  seen: Set<string>,
-): Promise<void> {
-  const statementPathAttribute = extractRustModPathAttribute(context.source, undefined, statementStartIndex);
-  for (const parsed of parsedList) {
-    const pathAttribute =
-      parsed.kind === "module" && !parsed.isExternCrate ? (parsed.pathAttribute ?? statementPathAttribute) : undefined;
-    const resolved = await resolveRustParsedFrom(context, parsed.from, pathAttribute, statementStartIndex);
-    const binding = buildRustBinding(parsed, resolved, typeOnly);
-    if (statementStartIndex !== undefined) binding.rustStatementStartIndex = statementStartIndex;
-    const key = rustBindingKey(binding);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    context.pushBinding(binding);
-  }
-}
-
 async function applyPhpStatementOverride(
   context: LanguageSpecificImportContext,
   normalizedStmt: string,
@@ -549,30 +448,6 @@ function appendRubyImplicitBinding(
   { from, resolved, rubyLoadForm }: ImplicitImportBindingArgs,
 ): void {
   context.pushBinding({ kind: "star", from, resolved, ...(rubyLoadForm ? { rubyLoadForm } : {}) });
-}
-
-function appendRustImplicitBinding(
-  context: LanguageSpecificImportContext,
-  { from, resolved, stmtText, stmtStartIndex, source }: ImplicitImportBindingArgs,
-): void {
-  if (stmtText.startsWith("mod ")) {
-    context.pushBinding({ kind: "namespace", localNS: from, from, resolved });
-  } else {
-    const parts = from.split("::");
-    const last = parts[parts.length - 1];
-    if (!last) return;
-    if (last === "*") {
-      context.pushBinding({ kind: "star", from, resolved });
-    } else {
-      pushNamedImplicitBinding(
-        context,
-        { kind: "named", local: last, imported: last, from, resolved },
-        stmtText,
-        stmtStartIndex,
-        source,
-      );
-    }
-  }
 }
 
 function swiftModuleLocalRange(
@@ -741,13 +616,7 @@ export const IMPORT_BINDING_ROWS: Record<string, ImportBindingRow> = {
     statementOmittedReason:
       "Ruby require/load/autoload bindings are implicit star imports from native captures; there is no statement parser override.",
   },
-  rust: {
-    applyStatement: applyRustStatementOverride,
-    appendImplicit: appendRustImplicitBinding,
-    maskTrivia: false,
-    statementKeyUsesOffset: true,
-    rescanTextBindings: true,
-  },
+  rust: { omittedReason: RUST_ENGINE },
   scss: {
     statementOmittedReason: STYLESHEET_OMITTED,
     implicitOmittedReason: STYLESHEET_OMITTED,

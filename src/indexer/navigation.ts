@@ -53,7 +53,6 @@ import {
 import type { CallResultEvidence } from "../graphs/symbol-graph-detailed/receiver-types.js";
 import { findClosestBinding, findDeclarationNameNode, getOrBuildScopeIndex } from "./navigation-local.js";
 import { toModuleRef } from "./navigation-named-core.js";
-import { rustBindsImport } from "./scope-binding-policies/rust-modules.js";
 import { findClosestScopeBinding } from "./scope-lookup.js";
 import { headerParameterOwner, isExplicitMethodCall, scopeNodesFor } from "./scope-nodes.js";
 import { NON_LEXICAL_SELECTOR_REASON, UNPLACED_NAME_REASON } from "./ambiguous-resolution.js";
@@ -387,18 +386,7 @@ async function readWrittenReturnAnnotation(
   ownerParsed: ParsedFileContext,
   declarationName: SyntaxNodeLike,
 ): Promise<WrittenReturnOwner | null> {
-  const fileKey = fileIdentityKey(definition.file);
   const { sup } = ownerParsed;
-  const syntax = memberLookupPolicyFor(sup.id).receiverResolution?.syntax;
-  if (!syntax?.declaredReturn) return null;
-  const rules = syntax.declaredReturn;
-  const written = rules.type(declarationName, binding);
-  if (!written) return null;
-  if (syntax.writtenTypeOwner) {
-    const module = index.byFile.get(fileKey);
-    const owner = module && (await syntax.writtenTypeOwner(index, module, ownerParsed, written));
-    return owner ? { definition: owner, pointer: false } : null;
-  }
   return null;
 }
 
@@ -556,12 +544,6 @@ async function goToDefinitionInternal(
         resolveJvmTypeName,
         resolvePositionedName,
         resolveCallee: resolveLambdaCallee,
-        ...(useDeclaredReturn && receiverRules?.syntax?.declaredReturn
-          ? {
-              resolveDeclaredReturn: (result: CallResultEvidence) =>
-                resolveDeclaredReturnOwner(index, file, context, result),
-            }
-          : {}),
         ...(scopeIndex
           ? {
               scopeIndex,
@@ -751,7 +733,6 @@ function isUnresolvedReceiverMemberProperty(sup: LanguageSupport, node: SyntaxNo
     parent.type === "qualified_name" ||
     parent.type === "alias_qualified_name" ||
     parent.type === "qualified_identifier" ||
-    parent.type === "qualified_type" ||
     parent.type === "scoped_identifier" ||
     parent.type === "scoped_type_identifier" ||
     parent.type === "scope_resolution" ||
@@ -1336,8 +1317,6 @@ async function findReferencesInternal(
     scansNamedArgumentReferences ||
     !!additionalReceiverSites ||
     shouldScanVerifiedReferences(definition, parsedContext, receiverMemberDefinition, referenceRules);
-  const requiresReceiverOccurrenceProof =
-    collectionMode === "rename" && !!referenceRules.requiresRenameReceiverOccurrenceProof?.(referenceDefinitionName);
   const scansNamespaceReferences =
     !!accessRules?.namespaceScopes &&
     !definition.isMember &&
@@ -1519,27 +1498,6 @@ async function findReferencesInternal(
     }
   }
   if (!hasReachedCollectionLimit()) {
-    const includes = referenceRules.additionalSameFileReferences?.(referenceDefinitionName);
-    if (includes) {
-      const filter = verifiedReferenceFilter(definitionFile);
-      const additional = await collectVerifiedNamedNodeReferences(
-        index,
-        definitionFile,
-        referenceDef.localName,
-        referenceDef,
-        referenceDefinitionName,
-        resolveCandidateDefinition,
-        remainingCollectionSlots(),
-        (reference) => !seenRefs.has(referenceSiteKey(definitionFile, reference.range)) && filter(reference),
-        (unavailableFile) => receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
-        equivalentDefinitions,
-        { includes },
-      );
-      for (const { range, provenance, via } of additional) {
-        if (hasReachedCollectionLimit()) break;
-        pushRef({ file: definitionFile, range, ...(via ? { via } : {}), ...(provenance ? { provenance } : {}) });
-      }
-    }
   }
 
   let candidateFiles: string[];
@@ -1786,7 +1744,6 @@ async function findReferencesInternal(
       }
     };
 
-    const fileSupport = supportForFileWithoutHeaderSample(fileId, index.languageExtensions);
     for (const imp of module.imports) {
       if (hasReachedCollectionLimit()) break;
       if (cNamespace && imp.kind === "named" && (imp.cNamespace ?? "ordinary") !== cNamespace) continue;
@@ -2050,18 +2007,6 @@ async function findReferencesInternal(
             // Structural visibility alone cannot attribute the import token.
             matchesDef = true;
           }
-          const candidateLanguage = fileSupport?.id;
-          if (
-            !matchesDef &&
-            imp.kind === "named" &&
-            hit?.kind === "namespace" &&
-            candidateLanguage &&
-            referenceRulesFor(candidateLanguage).namespaceReexportMembers
-          ) {
-            // A named import can bind the forwarded namespace. Start in that file and prove each use through goto.
-            await scanNamespaceMemberPaths(imp, [{ file: hit.file, name: imp.local, depth: 1 }]);
-            continue;
-          }
           if (!matchesDef) {
             // The requested export slot itself does not exist at all (as opposed to existing
             // and structurally naming a different, already-proven definition): the binding may
@@ -2101,15 +2046,12 @@ async function findReferencesInternal(
                   receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
                 equivalentDefinitions,
               );
-              // A Rust path can name the definition in a file whose import binds another name.
-              const isPathUse = imp.rustStatementStartIndex !== undefined && importedLocalName !== exportedName;
-              const slot = preservesAlias && isPathUse ? {} : { import: imp };
               for (const { range, provenance, via } of ranges) {
                 if (hasReachedCollectionLimit()) break;
                 pushRef({
                   file: fileId,
                   range,
-                  via: { ...slot, ...(via ?? {}) },
+                  via: { import: imp, ...(via ?? {}) },
                   ...(provenance ? { provenance } : {}),
                 });
               }
@@ -2301,7 +2243,7 @@ async function findReferencesInternal(
         entry.key === parameterFileKey ? undefined : parameterCallDigest,
         undefined,
         receiverMemberDefinition,
-        requiresReceiverOccurrenceProof,
+        false,
       );
       for (const { range, provenance, via } of ranges) {
         if (hasReachedCollectionLimit()) break;
@@ -2419,9 +2361,7 @@ async function findReferencesInternal(
     !definition.isMember && IMPLICIT_UNIT_LANGUAGES[parsedContext.sup.id]
       ? getCompilationUnitPeers(index, definitionFile, unitPeerOptions).complete
       : await sharedOwnerMemberUnitComplete(index, definition);
-  const renamesFile = collectionMode === "rename" && !!referenceRules.namesFile?.(referenceDefinitionName);
   const strategyUnavailableFiles = [
-    ...(renamesFile ? [definition.file] : []),
     ...receiverProofUnavailableFiles.values(),
     ...(family.unprovenIncludeFiles ?? []),
     ...(rubyReopen?.incomplete ? [definition.file] : []),
@@ -3127,13 +3067,7 @@ function isReceiverMemberDefinition(
   let sawMemberFunction = false;
   if (isGeneratedMember(parsedContext.sup, parsedContext.tree, def)) return true;
   while (current) {
-    if (
-      current.type === "method_definition" ||
-      current.type === "method_signature" ||
-      current.type === "abstract_method_signature" ||
-      current.type === "method_declaration" ||
-      current.type === "method"
-    ) {
+    if (current.type === "method_declaration" || current.type === "method") {
       return true;
     }
     if (memberFunctionType && current.type === memberFunctionType) sawMemberFunction = true;
@@ -3201,11 +3135,7 @@ export async function collectNamespaceMemberRefs(
               ? findClosestScopeBinding(scopeIndex, sliceText(receiver, source), receiver, sup)
               : null;
           const aliasQualified = isCsharpAliasQualifier(receiver, memberAccess);
-          const inFileScope =
-            aliasQualified ||
-            !scopeIndex ||
-            rustBindsImport(closest, importBinding) ||
-            fileBindingIsUnshadowed(scopeIndex, closest);
+          const inFileScope = aliasQualified || !scopeIndex || fileBindingIsUnshadowed(scopeIndex, closest);
           const inAliasScope =
             namespaceBindingScope !== "lexical-alias" ||
             !importBinding ||

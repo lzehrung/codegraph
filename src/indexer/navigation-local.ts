@@ -108,8 +108,6 @@ export function findDeclarationNameNode(
   let current: SyntaxNodeLike | null = currentNode;
   while (current) {
     if (isThis && current !== currentNode && DYNAMIC_THIS_FUNCTION_TYPES.has(current.type)) return null;
-    // An object-literal method binds `this` to that object, not to the enclosing class.
-    if (isThis && current.type === "method_definition" && current.parent?.type !== "class_body") return null;
     if (FALLBACK_DECLARATION_TYPES.has(current.type)) {
       let named = current.childForFieldName("name");
       if (!named && current.type === "assignment") {

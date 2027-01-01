@@ -1,13 +1,11 @@
-import { engineChoice } from "../../engine/choice.js";
 import type { LanguageDefinition } from "../types.js";
 import { registerLanguage } from "../registry.js";
-import { classifyByParentType, isNameFieldOnParent, nodeTypeIn } from "./shared.js";
+import { isNameFieldOnParent } from "./shared.js";
 import {
   normalizeRustIdentifier,
   rustPatternName,
   rustAcceptsOrdinaryLocal,
   rustStructFieldOwner,
-  rustCreatesBlockScope,
   rustPatternOwnerOfBinding,
 } from "../../indexer/scope-binding-policies/rust-pattern-syntax.js";
 
@@ -16,7 +14,6 @@ export const RUST_DEF: LanguageDefinition = {
   rustEngineManifests: "cargo",
   extensions: [".rs"],
   capturesDocstrings: true,
-  usesQueryDrivenLocals: true,
   // `r#name` is the raw form of an identifier.
   identifierValidation: {
     writtenPattern: /^(?:r#)?[_\p{XID_Start}][_\p{XID_Continue}]*$/u,
@@ -79,55 +76,7 @@ export const RUST_DEF: LanguageDefinition = {
     // Outer attributes (`#[derive(Debug)]`) are siblings before the item they apply to.
     leading: ["attribute_item"],
   },
-  graph: {
-    imports: `
-      (mod_item name: (identifier) @from) @stmt
-      (extern_crate_declaration name: (identifier) @from) @stmt
-      (use_declaration argument: (_) @from) @stmt
-    `,
-    exports: `
-      (function_item name: (identifier) @name) @stmt
-      (function_signature_item name: (identifier) @name) @stmt
-      (struct_item name: (type_identifier) @name) @stmt
-      (trait_item name: (type_identifier) @name) @stmt
-      (type_item name: (type_identifier) @name) @stmt
-      (associated_type name: (type_identifier) @name) @stmt
-      (enum_item name: (type_identifier) @name) @stmt
-      (enum_variant name: (identifier) @name) @stmt
-      (const_item name: (identifier) @name) @stmt
-      (static_item name: (identifier) @name) @stmt
-      (macro_definition name: (identifier) @name) @stmt
-      (use_declaration (visibility_modifier)) @using_export
-    `,
-    locals: `
-      (function_item name: (identifier) @name)
-      (function_signature_item name: (identifier) @name)
-      (struct_item name: (type_identifier) @name)
-      (trait_item name: (type_identifier) @name)
-      (type_item name: (type_identifier) @name)
-      (associated_type name: (type_identifier) @name)
-      (enum_item name: (type_identifier) @name)
-      (enum_variant name: (identifier) @name)
-      (const_item name: (identifier) @name)
-      (static_item name: (identifier) @name)
-      (macro_definition name: (identifier) @name)
-      (let_declaration pattern: (identifier) @name)
-      (parameter pattern: (identifier) @name)
-      (field_declaration name: (field_identifier) @name)
-      (let_condition pattern: (_) @binding_pattern)
-      (for_expression pattern: (_) @binding_pattern)
-      (let_declaration pattern: (_) @binding_pattern alternative: (block))
-      (match_pattern) @binding_pattern
-      (closure_parameters) @binding_pattern
-      (shorthand_field_identifier) @binding_pattern
-    `,
-    importBindings: `
-      (mod_item name: (identifier) @from) @stmt
-      (extern_crate_declaration name: (identifier) @from) @stmt
-      (extern_crate_declaration name: (identifier) @from alias: (identifier) @alias) @stmt
-      (use_declaration argument: (_) @from) @stmt
-    `,
-  },
+  graph: { imports: "", exports: "", locals: "", importBindings: "" },
   nodeTypes: {
     identifier: ["identifier", "type_identifier"],
     shorthandPropertyIdentifier: ["shorthand_field_identifier"],
@@ -135,21 +84,6 @@ export const RUST_DEF: LanguageDefinition = {
     memberExpression: "field_expression",
   },
   supportsCrossModuleSymbols: true,
-  exportScopeBlockers: ["block"],
-  scopeDeclarationNames: (node) => node.parent?.type === "macro_definition",
-  isDeclarationSpelling: (node) => !!rustStructFieldOwner(node),
-  classifyDefinition: classifyByParentType({
-    function_item: "function",
-    function_signature_item: "function",
-    macro_definition: "function",
-    enum_item: "type",
-    type_item: "type",
-    associated_type: "type",
-    struct_item: "class",
-    trait_item: "class",
-  }),
-  createsFunctionScope: nodeTypeIn(["function_item", "closure_expression"]),
-  createsBlockScope: rustCreatesBlockScope,
   isDeclarationName: (node) =>
     node.type === "shorthand_field_identifier" ||
     !!rustPatternOwnerOfBinding(node) ||
@@ -169,11 +103,8 @@ export const RUST_DEF: LanguageDefinition = {
     ]) ||
     (rustAcceptsOrdinaryLocal(node) && isNameFieldOnParent(node, ["let_declaration", "parameter"], "pattern")),
   normalizeIdentifier(name) {
-    if (name.startsWith("r#") && engineChoice().isRust) return rustPatternName(name);
-    return normalizeRustIdentifier(name);
+    return name.startsWith("r#") ? rustPatternName(name) : normalizeRustIdentifier(name);
   },
-  get renameMatchesNormalizedIdentifiers() {
-    return engineChoice().isRust;
-  },
+  renameMatchesNormalizedIdentifiers: true,
 };
 registerLanguage(RUST_DEF);

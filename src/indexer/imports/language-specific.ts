@@ -21,8 +21,7 @@ export function createStatementImportOverrideState(): StatementImportOverrideSta
  */
 async function appendTextImportBindings(context: LanguageSpecificImportContext): Promise<void> {
   if (!hasTextImportBindings(context.languageId)) return;
-  const row = IMPORT_BINDING_ROWS[context.languageId];
-  if (!row?.rescanTextBindings && context.getBindings().length) return;
+  if (context.getBindings().length) return;
   const state = createStatementImportOverrideState();
   for (const request of collectTextImportBindingRequests(context.languageId, context.source, {
     file: context.file,
@@ -61,9 +60,6 @@ function statementImportOverrideKey(
   normalizedStmt: string,
   statementStartIndex?: number,
 ): string {
-  if (row.statementKeyUsesOffset && statementStartIndex !== undefined) {
-    return `${normalizedStmt}@${statementStartIndex}`;
-  }
   return normalizedStmt;
 }
 

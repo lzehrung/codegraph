@@ -1,7 +1,6 @@
 import { lookupJvmImport, resolveJvmPackageImportPaths } from "./jvm.js";
 import { resolveGoImportPath } from "./go.js";
 import { resolvePhpImportPath } from "./php.js";
-import { resolveRustImportPath, rustMemberImportEdgeRaw } from "./rust.js";
 import { resolvePythonModuleDetails } from "./python.js";
 import { resolveTerraformModuleSourcePaths } from "./terraform.js";
 import type { ImportSpecifierOptions, SpecifierTargetPolicy } from "./language-policy-types.js";
@@ -43,38 +42,6 @@ export const PHP_SPECIFIER_POLICY: SpecifierTargetPolicy = {
   },
   resolve: (file, spec, metadata, deps, policy) =>
     deps.resolveLanguageImportTargets(file, spec, "php", metadata, policy),
-};
-
-export const RUST_SPECIFIER_POLICY: SpecifierTargetPolicy = {
-  rawForImportMember: ({ from, imported }) => rustMemberImportEdgeRaw(from, imported),
-  async resolveImport(root, file, spec, options, deps) {
-    const statementStartIndex = options.statementStartIndex;
-    const pathAttribute = statementStartIndex !== undefined ? options.pathAttribute : undefined;
-    const resolved = await resolveRustImportPath(root, file, spec, pathAttribute, statementStartIndex);
-    return (await deps.confineLanguageHit(root, resolved, spec)) ?? { external: spec };
-  },
-  async resolve(file, specifier, metadata, deps, policy) {
-    if (metadata.rawSpecifier && metadata.rawSpecifier !== specifier) {
-      const rawResolved = await deps.resolveLanguageImport(
-        file,
-        specifier,
-        "rust",
-        {
-          projectRoot: metadata.projectRoot,
-          ...(metadata.matchPath ? { matchPath: metadata.matchPath } : {}),
-          ...(metadata.workspaceConfig ? { workspaceConfig: metadata.workspaceConfig } : {}),
-          resolveNodeModules: !!metadata.resolveNodeModules,
-          ...(metadata.resolutionHints ? { resolutionHints: metadata.resolutionHints } : {}),
-          ...(metadata.exportCondition ? { exportCondition: metadata.exportCondition } : {}),
-          ...(metadata.statementStartIndex !== undefined ? { statementStartIndex: metadata.statementStartIndex } : {}),
-        },
-        policy,
-        metadata.rawSpecifier,
-      );
-      if (typeof rawResolved === "string") return { files: [rawResolved], externalName: metadata.rawSpecifier };
-    }
-    return deps.resolveLanguageImportTargets(file, specifier, "rust", metadata, policy);
-  },
 };
 
 export const ZIG_SPECIFIER_POLICY: SpecifierTargetPolicy = {

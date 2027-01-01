@@ -53,7 +53,6 @@ const RULES: Readonly<Record<string, ImportNameRules>> = {
   ruby: RUBY_IMPORT_NAME_RULES,
   rust: {
     reexportSource: "exports-only",
-    star: { excludeMembers: true },
     starExpansion: { excludeMembers: true },
   },
   python: {

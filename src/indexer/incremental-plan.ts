@@ -226,14 +226,12 @@ type ExternalSpecifierResolutionRule = {
   // Declaration imports name packages, not files, so a filename stem cannot match.
   // Any added file of the language re-resolves its importers.
   reResolveAnyAddedExtensions?: readonly string[];
-  matchesModuleSegments?: boolean;
 };
 
 const PATH_SEPARATOR = /[/\\]/u;
 const SLASH_SEPARATOR = /\//u;
 const DOT_SEPARATOR = /\./u;
 const PYTHON_SEPARATOR = /[./\\]/u;
-const RUST_SEPARATOR = /::/u;
 
 const DEFAULT_EXTERNAL_SPECIFIER_RULE: ExternalSpecifierResolutionRule = { separator: PATH_SEPARATOR };
 
@@ -241,7 +239,6 @@ function separatorPattern(separator: ExternalSpecifierSeparator): RegExp {
   if (separator === "slash") return SLASH_SEPARATOR;
   if (separator === "dot") return DOT_SEPARATOR;
   if (separator === "python") return PYTHON_SEPARATOR;
-  if (separator === "rust") return RUST_SEPARATOR;
   return PATH_SEPARATOR;
 }
 
@@ -252,7 +249,6 @@ function externalSpecifierResolutionRule(languageId: string): ExternalSpecifierR
     separator: separatorPattern(data.separator),
     ...(data.importNamesDirectory ? { importNamesDirectory: data.importNamesDirectory } : {}),
     ...(data.reResolveAnyAddedExtensions ? { reResolveAnyAddedExtensions: data.reResolveAnyAddedExtensions } : {}),
-    ...(data.matchesModuleSegments ? { matchesModuleSegments: true } : {}),
   };
 }
 
@@ -365,12 +361,7 @@ function spellingMatchesAddedStem(
   const segments = externalSpecifierSegments(spelling, rule);
   const lastSegment = segments.at(-1);
   if (lastSegment === undefined) return directorySpecifierMatches(spelling, rule, addedStems, importer);
-  if (addedStems.has(stripKnownResolutionExtension(lastSegment))) return true;
-  if (!rule.matchesModuleSegments) return false;
-  for (let index = 0; index < segments.length - 1; index += 1) {
-    if (addedStems.has(stripKnownResolutionExtension(segments[index]!))) return true;
-  }
-  return false;
+  return addedStems.has(stripKnownResolutionExtension(lastSegment));
 }
 
 /**

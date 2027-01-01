@@ -9,7 +9,6 @@ import {
 } from "./jvm-references.js";
 import { phpReferenceHooks } from "./php-references.js";
 import { rubyReferenceHooks } from "./ruby-references.js";
-import { rustGraphImportHooks, rustReferenceHooks } from "./rust-references.js";
 import { scssReferenceHooks } from "./scss-references.js";
 import { swiftGraphImportHooks, swiftReferenceHooks } from "./swift-references.js";
 import { isExportedDeclaration } from "../declaration-visibility.js";
@@ -24,7 +23,6 @@ const REFERENCE_RULES: Readonly<Record<string, ReferenceHooks>> = {
   kotlin: kotlinReferenceHooks,
   php: phpReferenceHooks,
   ruby: rubyReferenceHooks,
-  rust: rustReferenceHooks,
   scss: scssReferenceHooks,
   swift: swiftReferenceHooks,
   zig: {
@@ -41,7 +39,6 @@ const GRAPH_IMPORT_RULES: Readonly<Record<string, ImportNameHooks>> = {
   csharp: csharpGraphImportHooks,
   java: javaGraphImportHooks,
   kotlin: kotlinGraphImportHooks,
-  rust: rustGraphImportHooks,
   swift: swiftGraphImportHooks,
 };
 

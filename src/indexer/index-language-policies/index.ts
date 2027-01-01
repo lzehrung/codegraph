@@ -9,7 +9,6 @@ import { kotlinPublicSurface } from "./kotlin-index.js";
 import { phpDeclarations, phpPublicSurface } from "./php-index.js";
 import { phpModule } from "./php-preparation-index.js";
 import { rubyDeclarations } from "./ruby-export-index.js";
-import { rustDeclarations, rustModule, rustPublicSurface } from "./rust-index.js";
 import { sqlModule } from "./sql-index.js";
 import { swiftDeclarations } from "./swift-index.js";
 import { zigVariableDeclarationName } from "../../languages/definitions/zig.js";
@@ -31,7 +30,6 @@ const POLICIES: Readonly<Record<string, IndexLanguagePolicy>> = {
   },
   php: { module: phpModule, declarations: phpDeclarations, publicSurface: phpPublicSurface },
   ruby: { declarations: rubyDeclarations },
-  rust: { module: rustModule, declarations: rustDeclarations, publicSurface: rustPublicSurface },
   sql: { module: sqlModule },
   swift: { declarations: swiftDeclarations },
   zig: { declarations: { acceptCandidateName: zigVariableDeclarationName } },

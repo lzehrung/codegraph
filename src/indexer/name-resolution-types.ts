@@ -182,8 +182,6 @@ export type SameFileParameterLabels = {
 
 /** Additional equivalents, candidates, and coverage for a references query. */
 export type ReferenceHooks = Readonly<{
-  /** Additional same-file name candidates that are not assigned lexical occurrences. */
-  additionalSameFileReferences?: (name: SyntaxNodeLike) => ((node: SyntaxNodeLike) => boolean) | undefined;
   /** Select the complete specialized visitor once, rather than dispatching on every identifier. */
   namedNodeVisitor?: (
     parsed: ParsedFileContext,
@@ -210,8 +208,6 @@ export type ReferenceHooks = Readonly<{
   partialOnUnprovenBinding?: true;
   /** Verify the site with positioned lookup; "required" reports partial coverage if it cannot be placed. */
   verifyLexicalOccurrence?: (node: SyntaxNodeLike) => boolean | "required";
-  /** Require positioned proof for same-name receiver sites before renaming this declaration. */
-  requiresRenameReceiverOccurrenceProof?: (declaration: SyntaxNodeLike) => boolean;
   /** Whether syntax rules the target out, or a positioned lookup can only answer one of its roles. */
   occurrenceRole?: (
     node: SyntaxNodeLike,
@@ -239,8 +235,6 @@ export type ReferenceHooks = Readonly<{
   occurrenceFileLocal?: (node: SyntaxNodeLike, parsed: ParsedFileContext, module: ModuleIndex) => boolean;
   /** A local or parameter receiver is not a module, and selector syntax cannot invoke a free function. */
   occurrenceLocalSelector?: true;
-  /** Whether the declaration also names a file, which a rename would have to move. */
-  namesFile?: (declaration: SyntaxNodeLike) => boolean;
   callableVerification?: "all" | "binding-collisions";
   callableEquivalence?: Readonly<{
     links: "includes" | "qualified-owners";
@@ -261,8 +255,6 @@ export type ReferenceHooks = Readonly<{
   separateTagNamespace?: true;
   /** A namespace import names the directories that hold the namespace's files, rather than one resolved file. */
   namespaceImportDirectories?: true;
-  /** A named import may bind a file-backed namespace re-export and reach its members. */
-  namespaceReexportMembers?: true;
   /** Project-wide (global) imports can name a definition from any file of the compilation, like a unit peer. */
   globalImports?: true;
   /**

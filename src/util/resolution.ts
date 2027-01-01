@@ -46,7 +46,6 @@ export { resolveGoImportPath } from "./resolution/go.js";
 export { resolveJvmPackageImportPaths } from "./resolution/jvm.js";
 export { getPhpComposerImplicitFiles } from "./resolution/php.js";
 export { resolvePythonModule } from "./resolution/python.js";
-export { resolveRustImportPath } from "./resolution/rust.js";
 export { loadNearestTsconfigFor, type MatchPathFn } from "./resolution/tsconfig.js";
 export { mapLimit } from "./concurrency.js";
 export { listResolutionCandidates } from "./resolution-candidates.js";

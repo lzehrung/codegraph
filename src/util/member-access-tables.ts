@@ -179,6 +179,8 @@ const CPP_QUALIFIED_ACCESS_SHAPE: MemberAccessShape = {
   property: { field: "name", fallbackIndex: 2 },
 };
 
+const READ_BY_THE_RUST_ENGINE = "The Rust engine reads what stands before and behind a dot.";
+
 const THIS_SUPER_RECEIVERS: ReceiverKeywords = { own: ["this"], instanceOwn: ["this"], supertype: ["super"] };
 
 /** A JavaScript or TypeScript class expression (`const X = class extends Base { ... }`) is a value, not a declaration. */
@@ -390,18 +392,7 @@ export const MEMBER_ACCESS_ROWS: Record<string, MemberAccessRow> = {
     memberCallNamesFreeFunctionOmittedReason: "A call with a receiver names a method, not a free function.",
   },
   rust: {
-    qualifiedAccess: {
-      containingTypes: new Set(["scoped_type_identifier"]),
-      literalSegmentTypes: new Set(["identifier"]),
-    },
-    extraTraversalTypes: ["scoped_identifier"],
-    memberAccessShapes: [
-      {
-        nodeTypes: ["scoped_identifier"],
-        object: { field: "path", fallbackIndex: 0 },
-        property: { field: "name", fallbackIndex: 2 },
-      },
-    ],
+    memberAccessOmittedReason: READ_BY_THE_RUST_ENGINE,
     receiverKeywords: { own: ["self", "Self"], instanceOwn: ["self"], supertype: [] },
     memberCallNamesFreeFunctionOmittedReason: "Methods are members; a free function is not invoked with member syntax.",
   },

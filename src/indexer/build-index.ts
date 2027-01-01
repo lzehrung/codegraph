@@ -166,7 +166,6 @@ import {
   updateResolverConfigScope,
   type ResolverEnvironment,
 } from "./build-cache/resolver-environment.js";
-import type { CargoManifestRead } from "../util/resolution/cargo-targets.js";
 import {
   createScopeInputs,
   differsOnlyInScopeManifests,
@@ -296,35 +295,10 @@ type IndexedFileBuildArgs = {
 
 type ProjectFileExtraction = { prepared: PreparedFileContextWithWorkerBloomFilter } | { error: unknown };
 
-function earlyModuleFactFiles(
-  files: readonly string[],
-  extensions: BuildOptions["languageExtensions"],
-  hasPreviousModule?: (file: string) => boolean,
-): string[] {
+function earlyModuleFactFiles(files: readonly string[], extensions: BuildOptions["languageExtensions"]): string[] {
   return files.filter((file) => {
     const language = supportForFileWithoutHeaderSample(file, extensions);
-    if (!language) return false;
-    if (readsSyntaxTree(language.id)) return true;
-    // Signature-only languages normally extract during module construction. Only comparison with a prior row waits.
-    return !!indexLanguagePolicyFor(language.id).module?.moduleResolutionSignature && !!hasPreviousModule?.(file);
-  });
-}
-
-function editedModuleDeclarations(
-  changed: readonly string[],
-  extractions: ReadonlyMap<string, ProjectFileExtraction>,
-  previous: (file: string) => ModuleIndex | undefined,
-  extensions: BuildOptions["languageExtensions"],
-): string[] {
-  return changed.filter((file) => {
-    const language = supportForFileWithoutHeaderSample(file, extensions);
-    if (!language || !indexLanguagePolicyFor(language.id).module?.moduleResolutionSignature) return false;
-    // path-identity: spelling -- The pre-resolution extraction keeps the selected input spelling.
-    const extraction = extractions.get(file);
-    const signature =
-      extraction && "prepared" in extraction ? extraction.prepared.moduleResolutionSignature : "unknown";
-    const old = previous(file);
-    return !old || signature === "unknown" || signature !== old.moduleResolutionSignature;
+    return !!language && readsSyntaxTree(language.id);
   });
 }
 
@@ -415,8 +389,6 @@ async function extractProjectFilesBeforeResolution(args: {
         args.trustedSources?.get(file),
         args.opts?.useBloomFilters ?? true,
       );
-      if (policy.moduleResolutionSignature)
-        prepared.moduleResolutionSignature = policy.moduleResolutionSignature(prepared);
       if (policy.projectFacts) {
         const facts = preparedProjectFileFacts(prepared);
         policy.projectFacts.prime(
@@ -1110,10 +1082,6 @@ async function buildIndexedModuleForFile(args: IndexedFileBuildArgs): Promise<In
   if (csharpFacts) mod.csharpNamespaceFacts = csharpFacts;
   if (jvmFacts) mod.jvmFacts = jvmFacts;
   modulePolicy?.collectFacts?.(args.file, source, tree, sup, nativeQueries, mod);
-  const resolutionSignature = Object.hasOwn(prepared, "moduleResolutionSignature")
-    ? prepared.moduleResolutionSignature
-    : modulePolicy?.moduleResolutionSignature?.(prepared);
-  if (resolutionSignature !== undefined) mod.moduleResolutionSignature = resolutionSignature;
   const cacheSignature =
     projectionLimit || (!prepared.nativeFallbackReason && !lacksParserContext) ? moduleCacheSignature(args) : undefined;
   const cacheWrite: PendingModuleCacheWrite | undefined = cacheSignature
@@ -1712,7 +1680,6 @@ async function collectStaleCachedModules(args: {
   cacheMisses: { changed: readonly string[]; added: readonly string[] };
   /** Previous-build modules of changed files, keyed by file, for declaration diffing. */
   previousModules: ReadonlyMap<string, ModuleIndex>;
-  editedDeclarations: readonly string[];
   /** Changed files whose previous row could not be decoded, so their old declarations are unknown. */
   previousUnavailable: readonly string[];
   /** Current signature of every file in the build. */
@@ -1726,7 +1693,6 @@ async function collectStaleCachedModules(args: {
   projectRoot: string;
   workspaceConfig: WorkspaceConfig | undefined;
   graphOptions: GraphBuildOptions;
-  cargoManifests: readonly CargoManifestRead[] | undefined;
   opts: BuildOptions | undefined;
   concurrency: number;
   canRetireDeletedFiles: boolean;
@@ -1891,32 +1857,22 @@ async function collectStaleCachedModules(args: {
       rechecksDeletedSpecifierPath(file, args.opts?.languageExtensions),
     );
     const resolutionInputs = [...added, ...[...changed, ...deleted].filter(canRestoreResolution)];
-    if (resolutionInputs.length || args.unlistedLinks.length || removedPaths.length || args.editedDeclarations.length) {
+    if (resolutionInputs.length || args.unlistedLinks.length || removedPaths.length) {
       const addedResolutionForLanguage = addedResolutionByLanguage(
         args.projectRoot,
         resolutionInputs,
-        args.cargoManifests,
         args.unlistedLinks,
         removedPaths,
-        args.editedDeclarations,
       );
       const mixesAdditionsWithChanges = added.length && added.length !== resolutionInputs.length;
       const additionsResolution = mixesAdditionsWithChanges
-        ? addedResolutionByLanguage(
-            args.projectRoot,
-            added,
-            args.cargoManifests,
-            args.unlistedLinks,
-            removedPaths,
-            args.editedDeclarations,
-          )
+        ? addedResolutionByLanguage(args.projectRoot, added, args.unlistedLinks, removedPaths)
         : addedResolutionForLanguage;
       const candidates = [...collectSpecifierEdgeCandidates(manifestFiles, true)].filter((file) => {
         if (stale.has(file)) return false;
         if (cachedModules.has(file)) return true;
         // Without a module row, only new resolution paths can invalidate a reusable edge.
-        if (!added.length && !args.unlistedLinks.length && !removedPaths.length && !args.editedDeclarations.length)
-          return false;
+        if (!added.length && !args.unlistedLinks.length && !removedPaths.length) return false;
         // path-identity: spelling -- The edge collector reuses the manifest entry under this exact path.
         if (!cachedGraphEntries?.has(file)) return false;
         // path-identity: spelling -- Signatures use the current file list's spellings.
@@ -1938,7 +1894,7 @@ async function collectStaleCachedModules(args: {
       candidates.forEach((candidate, index) => {
         if (changedResolution[index]) stale.add(candidate);
       });
-      if (added.length || removedPaths.length || args.editedDeclarations.length) {
+      if (added.length || removedPaths.length) {
         const cachedImporters: Array<readonly [string, ModuleIndex, readonly Edge[]]> = [];
         for (const [file, { mod }] of cachedModules) {
           if (!stale.has(file)) cachedImporters.push([file, mod, manifestFiles[file]?.edges ?? []]);
@@ -1967,15 +1923,8 @@ async function collectStaleCachedModules(args: {
     const removedPaths = deletedFiles.filter((file) =>
       rechecksDeletedSpecifierPath(file, args.opts?.languageExtensions),
     );
-    if (added.length || removedPaths.length || args.editedDeclarations.length) {
-      const addedResolutionForLanguage = addedResolutionByLanguage(
-        args.projectRoot,
-        added,
-        args.cargoManifests,
-        [],
-        removedPaths,
-        args.editedDeclarations,
-      );
+    if (added.length || removedPaths.length) {
+      const addedResolutionForLanguage = addedResolutionByLanguage(args.projectRoot, added, [], removedPaths);
       for (const [file, { mod }] of cachedModules) {
         if (stale.has(file)) continue;
         const addedCanSatisfy = await addedFileCanSatisfy({
@@ -2365,10 +2314,8 @@ function rechecksDeletedSpecifierPath(file: string, languageExtensions: BuildOpt
 function addedResolutionByLanguage(
   projectRoot: string,
   addedFiles: readonly string[],
-  cargoManifests: readonly CargoManifestRead[] = [],
   unlistedLinks: readonly string[] = [],
   removedPaths: readonly string[] = [],
-  editedDeclarations: readonly string[] = [],
 ): AddedResolutionForLanguage {
   const checksByLanguage = new Map<string, AddedResolution>();
   const linkedTarget = unlistedLinks.length ? linkedPathMatcher(unlistedLinks) : undefined;
@@ -2380,13 +2327,8 @@ function addedResolutionByLanguage(
       const matcherPaths =
         removedPaths.length && policy?.recheckDeletedPaths ? [...addedFiles, ...removedPaths] : addedFiles;
       check = {
-        stems: addedResolutionStems(
-          policy?.recheckDeletedPaths === "matcher-and-stems" && removedPaths.length
-            ? [...candidatePaths, ...removedPaths]
-            : candidatePaths,
-          languageId,
-        ),
-        matcher: policy?.addedSpecifierMatcher?.(projectRoot, matcherPaths, cargoManifests, editedDeclarations),
+        stems: addedResolutionStems(candidatePaths, languageId),
+        matcher: policy?.addedSpecifierMatcher?.(projectRoot, matcherPaths),
         linkedTarget,
       };
       checksByLanguage.set(languageId, check);
@@ -3055,11 +2997,7 @@ async function buildIndexFromFileListInProbeCache(
     for (const [file, probe] of cacheProbes) {
       if (!("error" in probe) && probe.mod) primeReusedFileFacts(file, probe.mod, opts);
     }
-    const earlyFiles = earlyModuleFactFiles(initialCacheMisses, opts?.languageExtensions, (file) => {
-      // path-identity: spelling -- The probe was stored under the selected input spelling.
-      const probe = cacheProbes.get(file);
-      return !!probe && !("error" in probe) && !!probe.staleMod && !probe.scopeManifestsChanged;
-    });
+    const earlyFiles = earlyModuleFactFiles(initialCacheMisses, opts?.languageExtensions);
     let projectFileExtractions = new Map<string, ProjectFileExtraction>();
     const lateProjectFactMisses: string[] = [];
     let projectExtractionMs = 0;
@@ -3172,13 +3110,6 @@ async function buildIndexFromFileListInProbeCache(
         cachedModules,
         cacheMisses: cacheMissesByState,
         previousModules,
-        editedDeclarations: editedModuleDeclarations(
-          cacheMissesByState.changed,
-          projectFileExtractions,
-          // path-identity: spelling -- The stale row is keyed by the selected input spelling.
-          (file) => previousModules.get(file),
-          opts?.languageExtensions,
-        ),
         previousUnavailable,
         signatures: new Map(
           normalizedFiles.flatMap((file) => {
@@ -3190,7 +3121,6 @@ async function buildIndexFromFileListInProbeCache(
             return signature ? [[file, signature] as const] : [];
           }),
         ),
-        cargoManifests: resolverEnvironment?.cargoManifests,
         manifestFiles: manifest ? manifestFiles : null,
         cachedGraphEntries,
         edgeTargetExistence: knownEdgeTargetExistence,
@@ -5402,17 +5332,7 @@ async function buildProjectIndexIncrementalInProbeCache(
           deletedDeclarationNameChanges(previous?.mod, support),
         );
       }
-      const earlyFiles = earlyModuleFactFiles(initialChangedFiles, opts?.languageExtensions, (file) => {
-        if (!Object.hasOwn(trackedEntries, file)) return false;
-        const key = fileIdentityKey(file);
-        if (retiredModules.has(key)) return true;
-        // path-identity: spelling -- The manifest owner vouches for this exact cache slot.
-        const rowOwner = publishedFiles?.[file]?.rowOwner ?? null;
-        const previous = snapshotModules?.modules.get(key) ?? peekCachedModule(projectRoot, file, opts, rowOwner)?.mod;
-        if (!previous) return false;
-        retiredModules.set(key, previous);
-        return true;
-      });
+      const earlyFiles = earlyModuleFactFiles(initialChangedFiles, opts?.languageExtensions);
       if (earlyFiles.length) {
         workerSetup = await setupWorkerPool(
           opts,
@@ -5467,29 +5387,16 @@ async function buildProjectIndexIncrementalInProbeCache(
       const removedPaths = [...deletedTrackedFiles].filter((file) =>
         rechecksDeletedSpecifierPath(file, opts.languageExtensions),
       );
-      const editedDeclarations = editedModuleDeclarations(
-        initialChangedFiles.filter((file) => Object.hasOwn(trackedEntries, file)),
-        projectFileExtractions,
-        (file) => retiredModules.get(fileIdentityKey(file)),
-        opts.languageExtensions,
-      );
       const addedResolutionForLanguage =
-        addedFiles.length || changedUnlistedLinks.length || removedPaths.length || editedDeclarations.length
-          ? addedResolutionByLanguage(
-              projectRoot,
-              addedFiles,
-              resolverEnvironment.cargoManifests,
-              changedUnlistedLinks,
-              removedPaths,
-              editedDeclarations,
-            )
+        addedFiles.length || changedUnlistedLinks.length || removedPaths.length
+          ? addedResolutionByLanguage(projectRoot, addedFiles, changedUnlistedLinks, removedPaths)
           : undefined;
       if (addedResolutionForLanguage) {
         for (const importer of await recheckSpecifierEdges(addedFiles, addedResolutionForLanguage)) {
           reparseCachedFile(importer);
         }
       }
-      if (addedResolutionForLanguage && (addedFiles.length || removedPaths.length || editedDeclarations.length)) {
+      if (addedResolutionForLanguage && (addedFiles.length || removedPaths.length)) {
         const loadedImporters: Array<readonly [string, ModuleIndex, readonly Edge[]]> = [];
         for (const [file, entry] of Object.entries(trackedEntries)) {
           if (!allFiles.has(file) || changedFiles.has(file)) continue;

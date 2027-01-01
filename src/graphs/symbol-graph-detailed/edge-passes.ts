@@ -69,8 +69,6 @@ import {
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../../languages/types.js";
 import { appendToArrayMap } from "../../util/collections.js";
 import { isCommentNode, sliceText, toRange } from "../../util/ast.js";
-import { rustStructFieldOwner } from "../../indexer/scope-binding-policies/rust-pattern-syntax.js";
-import { rustImplTarget, rustModuleBase } from "../../indexer/member-lookup-policies/rust-receiver.js";
 import {
   collectMemberAccessChain,
   getMemberAccessParts,
@@ -79,8 +77,6 @@ import {
   isReceiverNameNode,
   isQualifiedTypeSuffix,
   kotlinQualifiedExpression,
-  rustTokenTreeHoldsExpressions,
-  rustTokenTreeNameFollowsSeparator,
 } from "../../util/member-access.js";
 import {
   rubyBareCallReaches,
@@ -346,52 +342,6 @@ function tryResolveNode(
   return false;
 }
 
-/**
- * Rust macro arguments stay unparsed token trees, so `println!("{}", greet())` never forms a
- * call node even though goto resolves the identifier. An `identifier` directly followed by a
- * `(` group is a call in the argument list, resolved like a bare call. The macro's own name
- * sits outside the token tree and is never a call; a `!` gap marks a nested macro invocation,
- * and a `.` or `::` gap marks a member or path receiver that raw tokens cannot prove, matching
- * navigation's refusals inside token trees.
- */
-function recordRustMacroArgumentCalls(context: EdgePassContext, tokenTree: SyntaxNodeLike, fromId: string): void {
-  if (!rustTokenTreeHoldsExpressions(tokenTree)) return;
-  const children = tokenTree.namedChildren;
-  for (let index = 0; index + 1 < children.length; index += 1) {
-    const name = children[index]!;
-    const args = children[index + 1]!;
-    if (name.type !== "identifier" || args.type !== "token_tree") continue;
-    if (!args.text.startsWith("(")) continue;
-    if (context.source.slice(name.endIndex, args.startIndex).trim()) continue;
-    if (rustTokenTreeNameFollowsSeparator(name)) continue;
-    tryResolveNode(context, name, fromId, "calls");
-  }
-}
-
-/** A crate-qualified call can use this file's root function only when the crate owner and binding are proven. */
-function rustCrateRootCall(
-  context: EdgePassContext,
-  access: ReceiverCallAccess,
-  fromId: string,
-): false | (() => Promise<void>) {
-  if (access.accessNode.type !== "scoped_identifier" || access.receiver.type !== "crate") return false;
-  if (!context.index.projectRoot) return false;
-  const name = sliceText(access.property, context.source);
-  const binding = findClosestScopeBinding(context.scopeIndex, name, access.property, context.sup);
-  const declaration = binding?.node?.parent;
-  if (binding?.kind !== "function" || declaration?.parent?.id !== context.tree.rootNode.id) return false;
-  const target = context.resolveIdentifier(name, access.property);
-  if (!target || target.kind !== SymbolKind.Function || target.range.start.index !== binding.def?.start.index) {
-    return false;
-  }
-  return async () => {
-    const crateRoot = await rustModuleBase(context.index, context.moduleEntry.file, "crate");
-    if (crateRoot && fileIdentityKey(crateRoot) === fileIdentityKey(context.moduleEntry.file)) {
-      recordDefEdge(context, fromId, target, "calls", access.property);
-    }
-  };
-}
-
 function getCallTarget(node: SyntaxNodeLike): SyntaxNodeLike | null {
   const explicitTarget =
     node.childForFieldName("function") ??
@@ -643,16 +593,7 @@ async function memberOwner(
   if (ownerSyntax === "impl-self-type") {
     // A Rust impl method sits beside its self type, not inside it;
     // the `impl` block's self type is the owner, and only direct impl members count.
-    const container = nearestMemberContainer(fn.node);
-    if (
-      !container ||
-      container.type !== "impl_item" ||
-      !isDirectKeywordMemberDeclaration(fn.node, container, context.sup.id)
-    ) {
-      return null;
-    }
-    const def = (await rustImplTarget(context.index, context.moduleEntry, context, container))?.def;
-    return def ? { def, container, cppOutOfLine: false } : null;
+    return null;
   }
   if (ownerSyntax !== "assigned-struct") return null;
   const container = nearestMemberContainer(fn.node);
@@ -1004,20 +945,6 @@ type SpecializedEdgePassRow = CallerContextSyntaxRules & {
 
 /** Specialized syntax stays with its language; the common walker only dispatches these hooks. */
 export const SPECIALIZED_EDGE_PASSES: Readonly<Record<string, SpecializedEdgePassRow>> = {
-  rust: {
-    unownedCallVisitorTypes: new Set(["token_tree"]),
-    afterModule: emitRustImplEdges,
-    onReceiverCall: rustCrateRootCall,
-    skipsReceiverCall(context, access) {
-      return !context.unit.mayNameCallable(invokedMemberName(context.sup, access.property, context.source));
-    },
-    nodeVisitor(context) {
-      return (node, fromId) => {
-        if (node.type === "token_tree") recordRustMacroArgumentCalls(context, node, fromId);
-        return undefined;
-      };
-    },
-  },
   ruby: {
     additionalCallerScope(node) {
       if (node.type !== "block" && node.type !== "do_block") return undefined;
@@ -2323,34 +2250,6 @@ export async function emitClassInheritanceEdges(
       }
     }
   }
-}
-
-export function emitRustImplEdges(context: EdgePassContext, rootNode: SyntaxNodeLike): void {
-  for (const local of context.moduleEntry.locals) {
-    if (!local.isMember || local.kind !== SymbolKind.Variable) continue;
-    const start = local.range.start.index;
-    const name = start === undefined ? null : context.tree.rootNode.descendantForIndex(start, start);
-    const fieldOwner = name && rustStructFieldOwner(name);
-    const owner = fieldOwner && memberContainerDef(context.moduleEntry, fieldOwner);
-    if (owner) recordDefEdge(context, ensureNode(context, local), owner, "member_of");
-  }
-  const walkImpls = (node: SyntaxNodeLike): void => {
-    if (node.type === "impl_item") {
-      const typeIdentifiers = node.namedChildren?.filter((child) => child.type === "type_identifier") ?? [];
-      if (typeIdentifiers.length >= 2) {
-        const traitName = sliceText(typeIdentifiers[0], context.source);
-        const typeName = sliceText(typeIdentifiers[1], context.source);
-        const typeDef = context.resolveIdentifier(typeName, typeIdentifiers[1]!);
-        const traitDef = context.resolveIdentifier(traitName, typeIdentifiers[0]!);
-        if (typeDef && traitDef) {
-          const fromId = ensureNode(context, typeDef);
-          recordDefEdge(context, fromId, traitDef, "implements", node);
-        }
-      }
-    }
-    for (const child of node.namedChildren ?? []) walkImpls(child);
-  };
-  walkImpls(rootNode);
 }
 
 export function emitMemberImplementationEdges(

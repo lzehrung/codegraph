@@ -1,7 +1,5 @@
 import { GO_IDENTIFIER_SOURCE, normalizeKotlinIdentifier, normalizeKotlinQualifiedName } from "../util/identifiers.js";
-import type { CargoManifestRead } from "../util/resolution/cargo-targets.js";
 import { pythonChangedModuleMatcher } from "../util/resolution/python.js";
-import { rustChangedSpecifierMatcher } from "../util/resolution/rust.js";
 import { scssPartialSpecifierStems } from "../util/resolution/scss-partials.js";
 
 /**
@@ -24,7 +22,7 @@ import { scssPartialSpecifierStems } from "../util/resolution/scss-partials.js";
  * How an added file can satisfy an external import specifier.
  * Separator names stay data; the incremental plan compiles them into patterns.
  */
-export type ExternalSpecifierSeparator = "path" | "slash" | "dot" | "python" | "rust";
+export type ExternalSpecifierSeparator = "path" | "slash" | "dot" | "python";
 
 export type AddedSpecifierMatcher = (
   importer: string,
@@ -39,16 +37,12 @@ export type ExternalSpecifierResolutionData = {
    * Any added file with one of these extensions re-resolves this language's importers.
    */
   reResolveAnyAddedExtensions?: readonly string[];
-  /** An added file stem may match any module segment, not only the last. */
-  matchesModuleSegments?: boolean;
   /** A removed path can change resolution without being a previous target, for example by removing a conflict. */
-  recheckDeletedPaths?: "matcher" | "matcher-and-stems";
+  recheckDeletedPaths?: "matcher";
   /** Additional specifier candidates that do not name any added file's stem. */
   addedSpecifierMatcher?: (
     projectRoot: string,
     addedFiles: readonly string[],
-    manifests: readonly CargoManifestRead[],
-    editedDeclarations: readonly string[],
   ) => Promise<AddedSpecifierMatcher> | undefined;
 };
 
@@ -85,8 +79,6 @@ export type ImportResolutionRow = {
   packageSyntax?: PackageSyntax;
   /** Per-importer path mapping inputs. */
   resolutionConfig?: "tsconfig";
-  /** Ancestor manifests read while resolving this language's imports. */
-  resolverManifests?: readonly string[];
   /**
    * Specifier stems an added file satisfies beyond its own file name, by the resolver's naming rules for this
    * importer language: a Sass partial `_c.scss` satisfies `c`, and `lib/_index.scss` satisfies `lib`. The hook runs
@@ -117,6 +109,7 @@ export type ImportResolutionRow = {
   externalSpecifierResolutionOmittedReason?: string;
 };
 
+const READ_BY_THE_RUST_ENGINE = "The Rust engine finds again what an import leads to when a file comes or goes.";
 const ECMASCRIPT_DECLARATION_OMITTED = "An import names a module specifier, not a declaration in another file.";
 const ECMASCRIPT_UNIT_OMITTED = "A cross-file name arrives through an import; files are not bare-name peers.";
 const ECMASCRIPT_SPECIFIER_OMITTED =
@@ -257,13 +250,7 @@ export const IMPORT_RESOLUTION_ROWS: Record<string, ImportResolutionRow> = {
     resolvesImportsFromDeclarationsOmittedReason:
       "A use path names a module file, not a declaration discovered by scanning other files.",
     implicitCompilationUnitOmittedReason: "A cross-file name arrives through a use or mod item.",
-    resolverManifests: ["Cargo.toml"],
-    externalSpecifierResolution: {
-      separator: "rust",
-      matchesModuleSegments: true,
-      recheckDeletedPaths: "matcher-and-stems",
-      addedSpecifierMatcher: rustChangedSpecifierMatcher,
-    },
+    externalSpecifierResolutionOmittedReason: READ_BY_THE_RUST_ENGINE,
   },
   scss: { omittedReason: STYLESHEET_OMITTED, addedFileStems: scssPartialSpecifierStems },
   sql: {

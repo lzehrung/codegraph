@@ -20,7 +20,6 @@ import {
   isGraphOnlyLanguage,
 } from "../document-links.js";
 import { unquote } from "../util/ast.js";
-import { utf8ByteOffsetToStringIndex } from "../util/rust-test-modules.js";
 import { extractDynamicImportSpecifiers, type ModuleSpecifier } from "../util/specifiers.js";
 import { appendUniqueSpecifiers, makeSeenSet } from "./specifiers/collection-utils.js";
 import { specifierExtractionPolicyFor } from "./specifiers/language-specifiers.js";
@@ -55,10 +54,6 @@ function normalizeModuleSpecifiers(specifiers: ModuleSpecifier[]): ModuleSpecifi
           ...(entry.rubyLoadForm ? { rubyLoadForm: entry.rubyLoadForm } : {}),
         },
   );
-}
-
-function nativeCaptureStartIndex(source: string, capture: CompactCapture | NativeCapture): number {
-  return utf8ByteOffsetToStringIndex(source, "startIndex" in capture ? capture.startIndex : capture.start.index);
 }
 
 function resolveNativeImportMatches(
@@ -148,7 +143,6 @@ export function collectModuleSpecifiersFromSource(
   const nativeImportsToProcess = htmlLikeLanguage ? [] : nativeImportsArray;
   const collection = specifierExtractionPolicyFor(support.id).collect;
   const handleStatement = collection?.statement;
-  const statementNeedsStartIndex = collection?.statementNeedsStartIndex;
   const resolutionKind = collection?.resolutionKind;
   const captureIncludeForm = collection?.includeForm;
   const methodLoadForm = collection?.loadForm;
@@ -164,10 +158,7 @@ export function collectModuleSpecifiersFromSource(
         const stmtText = capMap["stmt"]?.text ?? "";
         const typeOnly = support.isTypeOnly(stmtText);
         if (handleStatement) {
-          const statement = capMap["stmt"];
-          const startIndex =
-            statementNeedsStartIndex && statement ? nativeCaptureStartIndex(source, statement) : undefined;
-          if (handleStatement(stmtText, source, opts?.file, startIndex, out)) continue;
+          if (handleStatement(stmtText, source, opts?.file, undefined, out)) continue;
         }
         const methodText = match.captures.find((capture) => capture.name === "method")?.text;
         const rubyLoadForm = methodLoadForm?.(methodText);
