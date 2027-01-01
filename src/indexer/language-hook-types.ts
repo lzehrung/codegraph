@@ -98,8 +98,6 @@ export type DeclarationHooks = Readonly<{
     support: LanguageSupport,
     matchesBlocker: (node: SyntaxNodeLike, blocker: string) => boolean,
   ) => void;
-  /** Extra declaration facts and specialized property-promotion syntax. */
-  nominalArity?: (declaration: SyntaxNodeLike) => number;
   tagRole?: (name: SyntaxNodeLike) => SymbolDef["cTag"];
   extensionOwner?: (name: SyntaxNodeLike) => SyntaxNodeLike | null;
   inheritedMethods?: InheritedMethodSyntax;

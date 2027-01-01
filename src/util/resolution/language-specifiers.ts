@@ -1,6 +1,6 @@
 import type { SpecifierTargetPolicy } from "./language-policy-types.js";
 import { C_SPECIFIER_POLICY, CPP_SPECIFIER_POLICY } from "./c-family-specifiers.js";
-import { CSHARP_SPECIFIER_POLICY, RUBY_SPECIFIER_POLICY } from "./namespace-specifiers.js";
+import { RUBY_SPECIFIER_POLICY } from "./namespace-specifiers.js";
 import {
   GO_SPECIFIER_POLICY,
   JAVA_SPECIFIER_POLICY,
@@ -15,7 +15,6 @@ const NO_POLICY: SpecifierTargetPolicy = {};
 const POLICIES: Readonly<Record<string, SpecifierTargetPolicy>> = {
   c: C_SPECIFIER_POLICY,
   cpp: CPP_SPECIFIER_POLICY,
-  csharp: CSHARP_SPECIFIER_POLICY,
   go: GO_SPECIFIER_POLICY,
   java: JAVA_SPECIFIER_POLICY,
   kotlin: KOTLIN_SPECIFIER_POLICY,

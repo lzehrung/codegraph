@@ -1,16 +1,8 @@
 import { parsePhpImportStatement } from "../../languages/import-statement-parsers.js";
-import type { SyntaxNodeLike, SyntaxTreeLike } from "../../languages/types.js";
-import {
-  collectCsharpImportDirectives,
-  csharpExternAlias,
-  csharpUsingDirective,
-  type CsharpUsingDirective,
-} from "../../util/csharp-tree.js";
+import type { SyntaxTreeLike } from "../../languages/types.js";
 import { collectJvmImportDirectives, type JvmImportDirective } from "../../util/jvm-tree.js";
 import { isJvmLanguage } from "../../util/syntax-tree.js";
 import { toRange } from "../../util/ast.js";
-import { normalizeCsharpIdentifier, normalizeCsharpQualifiedName } from "../../util/identifiers.js";
-import { resolveCsharpDottedTypeImportPath, resolveCsharpNamespaceImportPaths } from "../../util/resolution/csharp.js";
 import { lookupJvmImport } from "../../util/resolution/jvm.js";
 import { collectLineStartOffsets } from "../../util/lines.js";
 import { attributeNamedBindingRanges, maskImportBindingTrivia, sourceRangeFromOffsets } from "./binding-ranges.js";
@@ -18,7 +10,6 @@ import type { Range } from "../../types.js";
 import type { CFamilyIncludeForm, RubyLoadForm } from "../../util/specifiers.js";
 import type { ImportBinding } from "../types.js";
 import type { LanguageSpecificImportContext, ResolvedImportTarget } from "./context.js";
-import type { CsharpProjectUsing } from "../../util/csharp-project-usings.js";
 import { appendPhpComposerImplicitImports } from "./php-imports.js";
 
 /**
@@ -79,253 +70,6 @@ export type ImportBindingRow = {
   /** Why the language declares no implicit mapper. */
   implicitOmittedReason?: string;
 };
-
-function csharpNodeRange(node: SyntaxNodeLike, source: string, lineStarts: number[]): Range {
-  let startIndex = node.startIndex;
-  if (startIndex && source[startIndex - 1] === "@") startIndex -= 1;
-  return sourceRangeFromOffsets(lineStarts, startIndex, node.endIndex);
-}
-function csharpAliasTargetLeaf(node: SyntaxNodeLike): SyntaxNodeLike | null {
-  if (node.type === "identifier" || node.type === "predefined_type") return node;
-  // A generic name is its identifier followed by type arguments; only the identifier names the target.
-  if (node.type === "generic_name") return node.namedChildren.find((child) => child.type === "identifier") ?? null;
-  if (node.type === "qualified_name" || node.type === "alias_qualified_name") {
-    const name = node.childForFieldName("name");
-    if (name) return csharpAliasTargetLeaf(name);
-  }
-  for (let index = node.namedChildren.length - 1; index >= 0; index -= 1) {
-    const leaf = csharpAliasTargetLeaf(node.namedChildren[index]!);
-    if (leaf) return leaf;
-  }
-  return null;
-}
-
-function csharpGlobalUsing(parsed: CsharpUsingDirective): CsharpProjectUsing {
-  return {
-    from: parsed.value,
-    isStatic: parsed.isStatic,
-    ...(parsed.alias ? { alias: normalizeCsharpIdentifier(parsed.alias.text) } : {}),
-  };
-}
-
-function pushCsharpOverride(
-  context: LanguageSpecificImportContext,
-  parsed: CsharpUsingDirective,
-  directiveStartIndex: number,
-  typeOnly: boolean,
-  fromValue: string,
-  resolved: ResolvedImportTarget,
-  localRange?: Range,
-  importedRange?: Range,
-): void {
-  if (parsed.alias) {
-    const localStart = localRange?.start.index;
-    const importedStart = importedRange?.start.index;
-    const local =
-      localStart === undefined ? parsed.alias.text : context.source.slice(localStart, parsed.alias.endIndex);
-    const imported =
-      importedStart === undefined ? parsed.leaf.text : context.source.slice(importedStart, parsed.leaf.endIndex);
-    context.pushBinding({
-      kind: "named",
-      local,
-      imported,
-      from: fromValue,
-      explicitAlias: true,
-      ...(localRange ? { localRange } : {}),
-      ...(importedRange ? { importedRange } : {}),
-      resolved,
-      typeOnly,
-      ...(parsed.isGlobal ? { csharpGlobal: csharpGlobalUsing(parsed) } : {}),
-    });
-    return;
-  }
-
-  context.pushBinding({
-    kind: "star",
-    from: fromValue,
-    resolved,
-    typeOnly,
-    csharpDirectiveStartIndex: directiveStartIndex,
-    ...(parsed.isGlobal ? { csharpGlobal: csharpGlobalUsing(parsed) } : {}),
-  });
-}
-
-/**
- * Binds one C# `using` or `extern alias` directive. The node comes from `collectCsharpImportDirectives`, so the
- * directive is never found again by its text or offset. C# has no type-only imports.
- */
-export async function applyCsharpImportDirective(
-  context: LanguageSpecificImportContext,
-  directive: SyntaxNodeLike,
-): Promise<void> {
-  const typeOnly = false;
-
-  const externAlias = csharpExternAlias(directive);
-  if (externAlias) {
-    // An extern alias names a compiler-provided assembly alias, so it remains unresolved and
-    // does not produce a dependency edge: the graph query does not treat it as an import.
-    context.pushBinding({ kind: "namespace", localNS: externAlias, from: externAlias });
-    return;
-  }
-
-  const parsed = csharpUsingDirective(directive);
-  if (!parsed) {
-    const alias = directive.childForFieldName("name");
-    if (alias?.type === "identifier") {
-      const target = directive.namedChildren.find((child) => child !== alias && child.type !== "comment");
-      if (target) {
-        const leaf = csharpAliasTargetLeaf(target) ?? target;
-        const unresolved: CsharpUsingDirective = {
-          value: target.text,
-          leaf,
-          rawValue: target.text,
-          alias,
-          isStatic: false,
-          isGlobal: false,
-        };
-        const lineStarts = collectLineStartOffsets(context.source);
-        // The binding stays unresolved, so it cannot restore a target token it claims: only the alias
-        // name is a binding token, and every name in the target remains an ordinary reference.
-        pushCsharpOverride(
-          context,
-          unresolved,
-          directive.startIndex,
-          typeOnly,
-          unresolved.value,
-          { external: unresolved.value },
-          csharpNodeRange(alias, context.source, lineStarts),
-        );
-      }
-      return;
-    }
-    return;
-  }
-  const lineStarts = parsed.alias ? collectLineStartOffsets(context.source) : undefined;
-  const localRange = parsed.alias && lineStarts ? csharpNodeRange(parsed.alias, context.source, lineStarts) : undefined;
-  const importedRange =
-    parsed.alias && lineStarts ? csharpNodeRange(parsed.leaf, context.source, lineStarts) : undefined;
-
-  // Static imports bind to a declaring type only when exactly one file owns that type.
-  if (parsed.isStatic) {
-    const typeMatch = await resolveCsharpDottedTypeImportPath(
-      context.projectRoot,
-      parsed.value,
-      context.file,
-      context.languageExtensions,
-      context.report,
-      context.parsedFiles,
-    );
-    // `partial`: a C# file of the project could not be read, so it may declare the type too and the binding stays
-    // external. The module records that, so a later build resolves it again once every file reads.
-    if (typeMatch.status === "partial") context.onDegraded?.("lookup");
-    const qualifiedType = normalizeCsharpQualifiedName(parsed.value).replace(/^global::/u, "");
-    if (typeMatch.status === "found" && !typeMatch.parts) {
-      context.pushBinding({
-        kind: "star",
-        from: parsed.value,
-        resolved: typeMatch.file.replace(/\\/g, "/"),
-        typeOnly,
-        staticMembersOf: qualifiedType,
-        csharpDirectiveStartIndex: directive.startIndex,
-        ...(parsed.isGlobal ? { csharpGlobal: csharpGlobalUsing(parsed) } : {}),
-      });
-      return;
-    }
-    context.pushBinding({
-      kind: "star",
-      from: parsed.rawValue,
-      resolved: { external: parsed.rawValue },
-      typeOnly,
-      csharpDirectiveStartIndex: directive.startIndex,
-      ...(parsed.isGlobal ? { csharpGlobal: csharpGlobalUsing(parsed) } : {}),
-    });
-    return;
-  }
-
-  // A target declared as a namespace remains a namespace alias, even when written with alias
-  // syntax. Ambiguous namespaces stay unresolved rather than claiming one declaring file.
-  const namespaceTargets = await resolveCsharpNamespaceImportPaths(
-    context.projectRoot,
-    parsed.value,
-    context.file,
-    context.languageExtensions,
-    context.report,
-    context.parsedFiles,
-  );
-  if (parsed.alias && namespaceTargets.length) {
-    context.pushBinding({
-      kind: "namespace",
-      localNS: normalizeCsharpIdentifier(parsed.alias.text),
-      from: parsed.value,
-      ...(namespaceTargets.length === 1 ? { resolved: namespaceTargets[0]!.replace(/\\/g, "/") } : {}),
-      typeOnly,
-      ...(localRange ? { localRange } : {}),
-      ...(parsed.isGlobal ? { csharpGlobal: csharpGlobalUsing(parsed) } : {}),
-    });
-    return;
-  }
-
-  let fromValue = parsed.value;
-  // A plain using names a namespace, which ordinary C# declares across many files. Bind it to a
-  // representative declaring file; namespace-qualified export lookup reaches all files through
-  // the compilation-unit relation. Path-like resolution applies only when no file declares it.
-  let resolved: ResolvedImportTarget;
-  if (parsed.alias) {
-    resolved = await context.resolveFrom(fromValue);
-  } else if (namespaceTargets.length) {
-    resolved = namespaceTargets[0]!.replace(/\\/g, "/");
-  } else {
-    resolved = await context.resolveFrom(fromValue);
-  }
-  if (parsed.alias) {
-    const fromParts = parsed.value.split(".");
-    if (fromParts.length > 1) {
-      const fallbackFrom = fromParts.slice(0, -1).join(".");
-      if (fallbackFrom) {
-        // A type alias names a type in a namespace. Resolve the type across every namespace file; any
-        // result but one proven declaration stays external instead of selecting a path-like first match
-        // or the namespace's file.
-        const fallbackNamespaceTargets = await resolveCsharpNamespaceImportPaths(
-          context.projectRoot,
-          fallbackFrom,
-          context.file,
-          context.languageExtensions,
-          context.report,
-          context.parsedFiles,
-        );
-        const namespaceDeclared =
-          fallbackNamespaceTargets.length > 1 ||
-          (fallbackNamespaceTargets.length === 1 && typeof resolved !== "string");
-        if (namespaceDeclared) {
-          const typeMatch = await resolveCsharpDottedTypeImportPath(
-            context.projectRoot,
-            parsed.value,
-            context.file,
-            context.languageExtensions,
-            context.report,
-            context.parsedFiles,
-          );
-          // `partial` leaves the alias external and marks the module, as for a static using.
-          if (typeMatch.status === "partial") context.onDegraded?.("lookup");
-          if (typeMatch.status === "found") {
-            fromValue = fallbackFrom;
-            resolved = typeMatch.file;
-          } else {
-            fromValue = parsed.value;
-            resolved = { external: parsed.value };
-          }
-        } else if (typeof resolved !== "string") {
-          const fallbackResolved = await context.resolveFrom(fallbackFrom);
-          if (typeof fallbackResolved === "string") {
-            fromValue = fallbackFrom;
-            resolved = fallbackResolved;
-          }
-        }
-      }
-    }
-  }
-  pushCsharpOverride(context, parsed, directive.startIndex, typeOnly, fromValue, resolved, localRange, importedRange);
-}
 
 /**
  * Binds one Java or Kotlin `import`. The directive comes from `collectJvmImportDirectives`, so its ranges are its
@@ -533,10 +277,6 @@ function appendIncludeStarImplicitBinding(
   });
 }
 
-async function appendCsharpTreeBindings(context: LanguageSpecificImportContext, tree: SyntaxTreeLike): Promise<void> {
-  for (const directive of collectCsharpImportDirectives(tree)) await applyCsharpImportDirective(context, directive);
-}
-
 async function appendJvmTreeBindings(context: LanguageSpecificImportContext, tree: SyntaxTreeLike): Promise<void> {
   if (!isJvmLanguage(context.languageId)) return;
   const bound = new Set<string>();
@@ -568,12 +308,7 @@ export const IMPORT_BINDING_ROWS: Record<string, ImportBindingRow> = {
     implicitOmittedReason: STYLESHEET_OMITTED,
     fallbackBindingsFromSpecifiers: true,
   },
-  csharp: {
-    treeBindings: appendCsharpTreeBindings,
-    statementOmittedReason:
-      "C# using directives are bound from syntax-tree nodes by applyCsharpImportDirective, not from statement text.",
-    implicitOmittedReason: "C# using directives are bound from syntax-tree nodes; no native capture is mapped.",
-  },
+  csharp: { omittedReason: RUST_ENGINE },
   go: { omittedReason: RUST_ENGINE },
   "dotnet-markup": { omittedReason: "Razor and XAML document format; nothing parses the C# in it." },
   "terraform-values": { omittedReason: "Terraform variable values; nothing parses them." },

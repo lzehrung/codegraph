@@ -96,7 +96,6 @@ export function qualifiedTypeContaining(
 ): SyntaxNodeLike | null {
   if (!shapes?.containingTypes) return null;
   let parent = node.parent;
-  if (parent && shapes.unwrapNameTypes?.has(parent.type)) parent = parent.parent;
   if (!parent || !shapes.containingTypes.has(parent.type)) return null;
   if (!shapes.minimumSegments) return parent;
   let identifiers = 0;
@@ -246,9 +245,6 @@ export function collectMemberAccessChain(args: {
       return;
     }
     let nameNode = propNode;
-    if (qualified?.unwrapNameTypes?.has(nameNode.type)) {
-      nameNode = nameNode.childForFieldName("name") ?? nameNode.namedChildren[0] ?? nameNode;
-    }
     if (nameNode.type !== "identifier" && !qualified?.constantSegmentTypes?.has(nameNode.type)) return;
     // C#/Java qualified names, Rust's `mod::item` path, and Ruby's `receiver.method` call node
     // all spell every segment as a plain `identifier`, with no dedicated property-identifier

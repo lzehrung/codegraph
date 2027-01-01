@@ -4,12 +4,9 @@ import type { SyntaxNodeLike } from "../../languages/types.js";
 import type { FileId } from "../../types.js";
 import { sliceText } from "../../util/ast.js";
 import { fileIdentityKey } from "../../util/paths.js";
-import type { BareNameUse, JvmTypeNameResolver, PositionedNameResolver } from "../name-resolution-types.js";
-import { memberAcceptsCallAt, resolveMemberAccessDefinition } from "../navigation-goto.js";
-import { definitionForBinding } from "../navigation-local.js";
-import { findClosestScopeBinding } from "../scope-lookup.js";
+import type { BareNameUse } from "../name-resolution-types.js";
 import { ensureParsedContextForIndex } from "../parsed-cache.js";
-import { SymbolKind, type GoToResult, type ProjectIndex, type SymbolDef } from "../types.js";
+import { type GoToResult, type ProjectIndex, type SymbolDef } from "../types.js";
 
 /** The indexed parameter with this name on a uniquely selected callable declaration. */
 function indexedParameter(
@@ -39,50 +36,9 @@ export async function resolveCsharpNamedArgument(
   use: BareNameUse,
   call: SyntaxNodeLike,
   resolve: (use: BareNameUse) => Promise<GoToResult | null>,
-  resolveJvmTypeName: JvmTypeNameResolver,
-  resolvePositionedName: PositionedNameResolver,
 ): Promise<SymbolDef | undefined> {
-  const { index, mod, file, parsed, scopeIndex } = use;
-  const { source, tree, sup } = parsed;
-  if (call.type === "invocation_expression") {
-    const functionNode = call.childForFieldName("function");
-    if (!functionNode) return undefined;
-    const callee =
-      functionNode.type === "member_access_expression" ? functionNode.childForFieldName("name") : functionNode;
-    if (!callee || callee.type !== "identifier") return undefined;
-    const calleeUse = { ...use, node: callee, name: sliceText(callee, source) };
-    const member =
-      functionNode === callee
-        ? null
-        : await resolveMemberAccessDefinition({
-            index,
-            mod,
-            node: callee,
-            source,
-            tree,
-            sup,
-            scopeIndex,
-            resolveJvmTypeName,
-            resolvePositionedName,
-            resolveLexicalBinding: (receiver) => {
-              const binding = findClosestScopeBinding(scopeIndex, sliceText(receiver, source), receiver, sup);
-              if (!binding || binding.import) return null;
-              return definitionForBinding(binding, file, receiver, sup, source, tree);
-            },
-          });
-    const target = functionNode === callee ? await resolve(calleeUse) : member;
-    if (target?.status !== "ok" || target.definition.kind !== SymbolKind.Function) return undefined;
-    if (!memberAcceptsCallAt(index, target.definition, callee, source, sup.id)) return undefined;
-    const context = await ensureParsedContextForIndex(index, target.definition.file);
-    const start = target.definition.range.start.index;
-    const end = target.definition.range.end.index;
-    if (start === undefined || end === undefined) return undefined;
-    const name = context.tree.rootNode.descendantForIndex(start, end);
-    const declaration = name.parent;
-    return declaration
-      ? indexedParameter(index, target.definition.file, declaration, use.name, sup.normalizeIdentifier)
-      : undefined;
-  }
+  const { index, parsed } = use;
+  const { source, sup } = parsed;
   const type = call.childForFieldName("type");
   if (!type) return undefined;
   const typeUse = { ...use, node: type, name: sliceText(type, source) };

@@ -144,13 +144,9 @@ export const IMPORT_RESOLUTION_ROWS: Record<string, ImportResolutionRow> = {
   },
   css: { omittedReason: STYLESHEET_OMITTED },
   csharp: {
-    resolvesImportsFromDeclarations: true,
-    packageSyntax: { importNodeType: "using_directive" },
+    resolvesImportsFromDeclarationsOmittedReason: READ_BY_THE_RUST_ENGINE,
     implicitCompilationUnit: "namespace",
-    externalSpecifierResolution: {
-      separator: "path",
-      reResolveAnyAddedExtensions: [".cs", ".csx"],
-    },
+    externalSpecifierResolutionOmittedReason: READ_BY_THE_RUST_ENGINE,
   },
   go: {
     resolvesImportsFromDeclarationsOmittedReason:

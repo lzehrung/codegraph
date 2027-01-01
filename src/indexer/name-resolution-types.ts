@@ -197,7 +197,6 @@ export type ReferenceHooks = Readonly<{
   globalNameStrategy?: "php_qualified_name";
   /** Imported candidate names may use another language's quoted identifier syntax. */
   candidateName?: (name: string) => string;
-  unitPeerOptions?: Readonly<{ csharpQualifiedName: true }>;
   namespaceBindingScope?: "lexical-alias";
   /** A written import expression may reach a member even where the file creates no import binding for it. */
   graphImporterOccurrence?: (node: SyntaxNodeLike) => boolean;
@@ -253,10 +252,6 @@ export type ReferenceHooks = Readonly<{
    * namespace, and an export lookup in a namespace also walks the files the starting file includes.
    */
   separateTagNamespace?: true;
-  /** A namespace import names the directories that hold the namespace's files, rather than one resolved file. */
-  namespaceImportDirectories?: true;
-  /** Project-wide (global) imports can name a definition from any file of the compilation, like a unit peer. */
-  globalImports?: true;
   /**
    * A same-named export that structurally reaches the definition makes an import a candidate even when export
    * resolution names another overload; goto still proves each use.

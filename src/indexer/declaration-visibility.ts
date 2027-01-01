@@ -28,12 +28,6 @@ export type DeclarationVisibilityRow = {
   namespaceHiddenModifierTexts?: ReadonlySet<string>;
   /** Ancestor types that mean the declaration is nested in a type, not at namespace/file scope. */
   typeContainerTypes?: ReadonlySet<string>;
-  /** Access defaults for an unmodified member nested in a type. */
-  defaultPrivateMembers?: {
-    accessModifiers: ReadonlySet<string>;
-    containers: ReadonlySet<string>;
-    privateContainers: ReadonlySet<string>;
-  };
   /** Kinds importable from another language's package at top level, when restricted. */
   foreignTopLevelKinds?: Readonly<Partial<Record<string, Readonly<Partial<Record<SymbolKind, true>>>>>>;
   /** An enclosing owner whose visibility also restricts a member to its file. */
@@ -63,37 +57,6 @@ const CSHARP_MEMBER_CONTAINERS = new Set([
   "interface_declaration",
 ]);
 const CSHARP_PRIVATE_BY_DEFAULT_CONTAINERS = new Set(["class_declaration", "struct_declaration", "record_declaration"]);
-
-const CSHARP_ROW: DeclarationVisibilityRow = {
-  declarationTypes: new Set([
-    "class_declaration",
-    "struct_declaration",
-    "record_declaration",
-    "interface_declaration",
-    "enum_declaration",
-    "method_declaration",
-    "delegate_declaration",
-    "property_declaration",
-    "field_declaration",
-    "event_field_declaration",
-  ]),
-  modifierNodeTypes: new Set(["modifier"]),
-  // `file` (C# 11) restricts a top-level type to its declaring file, so it is never a peer export.
-  hiddenModifierTexts: new Set(["private", "file"]),
-  namespaceHiddenModifierTexts: new Set(["internal"]),
-  typeContainerTypes: new Set([
-    "class_declaration",
-    "struct_declaration",
-    "record_declaration",
-    "interface_declaration",
-    "enum_declaration",
-  ]),
-  defaultPrivateMembers: {
-    accessModifiers: CSHARP_ACCESS_MODIFIERS,
-    containers: CSHARP_MEMBER_CONTAINERS,
-    privateContainers: CSHARP_PRIVATE_BY_DEFAULT_CONTAINERS,
-  },
-};
 
 const KOTLIN_ROW: DeclarationVisibilityRow = {
   declarationTypes: new Set([
@@ -160,7 +123,6 @@ const LISTED_BY_THE_RUST_ENGINE: ReadonlySet<string> = new Set(["csharp", "java"
 
 const VISIBILITY_BY_LANGUAGE: Record<string, DeclarationVisibilityRow> = {
   java: JAVA_ROW,
-  csharp: CSHARP_ROW,
   kotlin: KOTLIN_ROW,
   swift: SWIFT_ROW,
   zig: ZIG_ROW,
@@ -299,13 +261,7 @@ export function isPrivateDeclaration(languageId: string, node: SyntaxNodeLike): 
   const tokens = modifierTokens(collectModifierTexts(declaration, row));
   // C# `private protected` stays accessible to derived classes in the same assembly.
   if (tokens.includes("private")) return !tokens.includes("protected");
-  // Unmodified members can inherit a language's private-by-default container rule.
-  const defaults = row.defaultPrivateMembers;
-  if (!defaults) return false;
-  return (
-    !tokens.some((token) => defaults.accessModifiers.has(token)) &&
-    defaults.privateContainers.has(enclosingAncestor(declaration, defaults.containers)?.type ?? "")
-  );
+  return false;
 }
 
 /**

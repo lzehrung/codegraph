@@ -13,7 +13,6 @@ export type ProjectFileFacts = {
 /** Collection and diagnostics for one language's per-file project declarations. */
 export type ProjectFactsPolicy = Readonly<{
   slot: "csharp" | "jvm";
-  degradationFact?: keyof ProjectFileFacts;
   collect: (
     source: string,
     tree: SyntaxTreeLike | null,
@@ -28,6 +27,4 @@ export type ProjectFactsPolicy = Readonly<{
     primeNamespaces: (file: string, facts: CsharpNamespaceFacts | null, extensions?: LanguageExtensionMap) => void,
     primePackage: (file: string, facts: JvmFileFacts | null) => void,
   ) => void;
-  /** Select namespace facts for a module that has a full syntax tree. */
-  namespaceFacts?: (tree: SyntaxTreeLike, facts: ProjectFileFacts | undefined) => CsharpNamespaceFacts;
 }>;

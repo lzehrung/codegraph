@@ -5,68 +5,25 @@
  * a same-named module-level name or import.
  */
 import {
-  AMBIGUOUS_STAR_IMPORT_REASON,
-  CSHARP_NAMESPACE_NAME_REASON,
   NON_LEXICAL_SELECTOR_REASON,
   UNPLACED_NAME_REASON,
-  UNPROVEN_CSHARP_MEMBER_DESIGNATOR_REASON,
   UNPROVEN_JAVA_ANNOTATION_ELEMENT_REASON,
   UNRESOLVED_QUALIFIED_TYPE_REASON,
 } from "../ambiguous-resolution.js";
-import {
-  declaresMembers,
-  nearestMemberContainer,
-  nodeInStaticMemberContext,
-} from "../../graphs/symbol-graph-detailed/receiver-calls.js";
-import type { SyntaxNodeLike } from "../../languages/types.js";
+import { declaresMembers, nearestMemberContainer } from "../../graphs/symbol-graph-detailed/receiver-calls.js";
 import { sliceText } from "../../util/ast.js";
-import { getMemberAccessParts } from "../../util/member-access.js";
-import { MEMBER_ACCESS_ROWS } from "../../util/member-access-tables.js";
-import { csharpUnparsedName, isCsharpDiscardName } from "../../util/csharp-bindings.js";
-import {
-  csharpDesignatorReceiver,
-  csharpDesignatorType,
-  csharpNamedArgumentCall,
-  isCsharpMemberDesignator,
-} from "../../util/csharp-designators.js";
 import {
   isJavaAnnotationElementName,
   isJavaSwitchLabelName,
   javaAnnotationTypeForElement,
 } from "../../util/java-designators.js";
-import { csharpTypeArgumentArity } from "../../util/csharp-tree.js";
-import { csharpNamespaceMemberKind } from "../compilation-units.js";
 import { MEMBER_LOOKUP_POLICIES } from "../member-lookup-policies/index.js";
-import {
-  csharpAliasAt,
-  csharpAliasQualifiedLookupName,
-  csharpAliasUnprovenReason,
-  csharpBindingWithinOwner,
-  csharpChainQualifier,
-  csharpOuterMemberResolution,
-  csharpTypeRootName,
-  resolveCsharpNameRoot,
-  csharpNamespaceFallbackReason,
-  implicitSelfCallee,
-  isCsharpAliasQualifier,
-  isDirectKeywordMemberDeclaration,
-  peekCsharpOuterMember,
-} from "../navigation-goto.js";
-import {
-  CSHARP_GENERIC_OWNER_REASON,
-  csharpLookupName,
-  csharpQualifiedThroughGenericOwner,
-  definitionForBinding,
-  findDeclarationNameNode,
-} from "../navigation-local.js";
-import { csharpQualifiedNameNode, findClosestScopeBinding } from "../scope-lookup.js";
+import { implicitSelfCallee, isDirectKeywordMemberDeclaration } from "../navigation-goto.js";
+import { definitionForBinding, findDeclarationNameNode } from "../navigation-local.js";
 import { kotlinEnclosingReceiverScopes } from "../../languages/kotlin-graph.js";
-import { csharpUsingStaticFiles, withCsharpUsingStatic } from "./csharp-using-static.js";
-import { csharpHeaderParameterUse } from "./csharp-header-parameters.js";
 import { javaPatternVariableFallback, javaRecordComponentUse } from "./java-record-components.js";
 import { javaSwitchCase } from "./java-switch-cases.js";
 import { okGoToResult } from "../navigation-provenance.js";
-import { resolveCsharpQualifiedName, resolveImported } from "../navigation-resolve.js";
 import {
   definitionWithoutDeferredSteps,
   type BareNameUse,
@@ -85,7 +42,6 @@ import {
   isSwiftShorthandCase,
   isSwiftTypeName,
 } from "../../util/swift-tree.js";
-import { fileBindingIsUnshadowed } from "../scope.js";
 import type { Binding } from "../scope-types.js";
 import {
   isSwiftCaptureRead,
@@ -93,7 +49,7 @@ import {
   swiftImplicitErrorScope,
   swiftUnprovenPatternScope,
 } from "../scope-binding-policies/swift-binding.js";
-import { csharpTypeOnlyName, scopeNodesFor } from "../scope-nodes.js";
+import { scopeNodesFor } from "../scope-nodes.js";
 import { swiftFreeCallableLookup } from "./swift-callable.js";
 import { bindsTypeParameter } from "../type-parameters.js";
 
@@ -262,222 +218,6 @@ export const swiftLookupPolicy: NameLookupPolicy = {
       memberOnly ? { status: "not_found", reason: "No matching Swift member definition" } : resolved,
     );
   },
-};
-
-/**
- * A qualified C# type name (`P.Mix`) the directory-scoped lookup missed, resolved through the
- * file's `using P;` across every directory that declares `P`.
- */
-function csharpQualifiedThroughUsing({ use, lookupName }: NameLookupState): GoToResult | null {
-  const qualifiedName = csharpAliasQualifiedLookupName(use.node, use.parsed.source, lookupName, use.mod.imports);
-  if (!qualifiedName.includes(".")) return null;
-  const hit = resolveCsharpQualifiedName(
-    use.index,
-    use.mod,
-    qualifiedName,
-    use.node.startIndex,
-    csharpTypeArgumentArity(use.node),
-  );
-  return hit?.kind === "resolved"
-    ? okGoToResult(use.index, hit.def, { resolution: "import", confidence: "high" })
-    : null;
-}
-
-/**
- * Enclosing members precede an alias: only nested types participate in type positions, and `X::` bypasses both.
- */
-function namesAliasRequiringMemberLookup({ use, closestBinding }: NameLookupState): boolean {
-  if (!closestBinding?.import || isCsharpAliasQualifier(use.node, MEMBER_ACCESS_ROWS[use.parsed.sup.id])) return false;
-  return !!csharpAliasAt(use.index, use.mod, use.name, use.node);
-}
-
-/**
- * A type or dotted-name root that the other parts or the project base classes of an enclosing type can bind before any
- * namespace member or import does. A binding declared inside the innermost type already beats them.
- */
-function namesOuterOwnerRoot({ use, closestBinding }: NameLookupState): boolean {
-  if (csharpBindingWithinOwner(closestBinding, use.node)) return false;
-  const parent = use.node.parent;
-  if (parent?.type === "conditional_access_expression" && parent.childForFieldName("condition")?.id === use.node.id) {
-    return !!getMemberAccessParts(use.parsed.sup, parent).property;
-  }
-  return csharpTypeRootName(use.node);
-}
-
-/**
- * Enclosing members precede aliases and imports, including nested types of another partial part or a base class.
- */
-function enclosingMemberPrecedence(state: NameLookupState, rest: () => NameResolution | null): NameResolution | null {
-  const { use } = state;
-  const deferToMemberLookup = (): NameResolution => ({
-    status: "deferred",
-    request: { kind: "csharp-alias-member", lookupName: use.name },
-    fallback: rest(),
-  });
-  if (namesAliasRequiringMemberLookup(state)) return deferToMemberLookup();
-  if (!namesOuterOwnerRoot(state)) return rest();
-  const peeked = peekCsharpOuterMember(use.index, use.file, use.node, use.name);
-  if (!peeked) return deferToMemberLookup();
-  return csharpOuterMemberResolution(use.index, peeked) ?? rest();
-}
-
-/**
- * A simple or generic type name written as an attribute (`[Marker]`, `[Marker()]`, `[Gen<int>]`): C# looks it up as
- * `Marker` and as `MarkerAttribute`. A verbatim name (`[@Marker]`) skips the suffix; a qualified name is not modeled.
- */
-function namesAttributeType(use: BareNameUse): boolean {
-  if (use.attributeSuffixTried || use.node.text.startsWith("@")) return false;
-  let name = use.node;
-  if (name.parent?.type === "generic_name" && name.parent.namedChildren[0]?.id === name.id) name = name.parent;
-  const attribute = name.parent;
-  return attribute?.type === "attribute" && attribute.childForFieldName("name")?.id === name.id;
-}
-
-/** The declared type of a simple value used as the receiver of a pattern or `with` expression. */
-function csharpDesignatorReceiverType(use: BareNameUse): SyntaxNodeLike | null {
-  const receiver = csharpDesignatorReceiver(use.node);
-  if (!receiver) return null;
-  const binding = findClosestScopeBinding(use.scopeIndex, receiver.text, receiver, use.parsed.sup);
-  if (!binding?.node || (binding.kind !== "local" && binding.kind !== "param")) return null;
-  const declarator = binding.node.parent?.type === "variable_declarator" ? binding.node.parent : null;
-  const declaration = declarator?.parent ?? binding.node.parent;
-  const type = declaration?.childForFieldName("type");
-  if (type && type.type !== "implicit_type") return type;
-  const creation = declarator?.namedChildren.find((child) => child.type === "object_creation_expression");
-  return creation?.childForFieldName("type") ?? null;
-}
-
-export const csharpLookupPolicy: NameLookupPolicy = {
-  lookupName: (use) => csharpLookupName(use.node, use.parsed.source, use.name),
-  beforeLexical(use) {
-    if (use.name === "_" && isCsharpDiscardName(use.node)) {
-      return { status: "not_found", reason: "C# discard is not a binding" };
-    }
-    if (
-      use.mod.parseErrorRanges?.length &&
-      !(use.parsed.sup.isDeclarationName(use.node) && use.node.parent?.type !== "ERROR") &&
-      !csharpTypeOnlyName(use.node) &&
-      csharpUnparsedName(use.node, use.mod.parseErrorRanges)
-    ) {
-      const binding = findClosestScopeBinding(use.scopeIndex, use.name, use.node, use.parsed.sup);
-      if (csharpUnparsedName(use.node, use.mod.parseErrorRanges, binding?.node)) {
-        return { status: "not_found", reason: "C# name occurs in unparsed syntax" };
-      }
-    }
-    if (!isCsharpMemberDesignator(use.node)) return undefined;
-    const fallback = { status: "not_found", reason: UNPROVEN_CSHARP_MEMBER_DESIGNATOR_REASON } as const;
-    const call = csharpNamedArgumentCall(use.node);
-    if (call) return { status: "deferred", request: { kind: "csharp-named-argument", call }, fallback };
-    const owner = csharpDesignatorType(use.node) ?? csharpDesignatorReceiverType(use);
-    if (!owner) return fallback;
-    return {
-      status: "deferred",
-      request: {
-        kind: "contextual-member",
-        owner,
-        expectedKind: SymbolKind.Variable,
-        jvmTypeOnly: false,
-      },
-      fallback,
-    };
-  },
-  fromClosestBinding: (state) => ownOverloadDeclaration(state) ?? csharpHeaderParameterUse(state),
-  crossModuleName: ({ use, lookupName }) =>
-    csharpAliasQualifiedLookupName(use.node, use.parsed.source, lookupName, use.mod.imports),
-  // A qualified name whose type or alias root could not be resolved must not become a namespace path.
-  beforeCrossModule({ use }) {
-    const chainNode = csharpQualifiedNameNode(use.node);
-    if (!chainNode) {
-      // Only an attribute lookup names something other than the node's own spelling (`Marker` read as `MarkerAttribute`).
-      const attributeName = use.attributeSuffixTried ? use.name : undefined;
-      const root = resolveCsharpNameRoot(use.index, use.mod, use.node, use.parsed.source, use.files, attributeName);
-      if (root.kind === "namespace") {
-        return { status: "not_found", reason: CSHARP_NAMESPACE_NAME_REASON };
-      }
-      if (root.kind === "resolved")
-        return okGoToResult(use.index, root.definition, { resolution: "import", confidence: "high" });
-      if (root.kind === "ambiguous") return { status: "not_found", reason: AMBIGUOUS_STAR_IMPORT_REASON };
-      if (root.kind === "unavailable") return { status: "not_found", reason: UNRESOLVED_QUALIFIED_TYPE_REASON };
-      return undefined;
-    }
-    if (csharpQualifiedThroughGenericOwner(chainNode)) {
-      return { status: "not_found", reason: CSHARP_GENERIC_OWNER_REASON };
-    }
-    const lead = csharpChainQualifier(chainNode, use.parsed.source);
-    if (!lead) return undefined;
-    const { index, mod, parsed } = use;
-    const aliasReason = csharpAliasUnprovenReason(index, mod, lead.qualifier, parsed.source);
-    if (aliasReason) return { status: "not_found", reason: aliasReason };
-    // A member an enclosing type receives from another part or a base class binds the root first, and its own nested
-    // lookup is not modeled: no namespace or import may answer in its place.
-    const qualifierName = sliceText(lead.qualifier, parsed.source);
-    const boundByOwner =
-      csharpTypeRootName(lead.qualifier) &&
-      !csharpAliasAt(index, mod, qualifierName, lead.qualifier) &&
-      peekCsharpOuterMember(index, use.file, lead.qualifier, qualifierName)?.status === "member";
-    if (boundByOwner) return { status: "not_found", reason: UNRESOLVED_QUALIFIED_TYPE_REASON };
-    const reason = csharpNamespaceFallbackReason(index, mod, lead.qualifier, parsed.source, use.files);
-    if (reason) return { status: "not_found", reason };
-    const root = resolveCsharpNameRoot(index, mod, lead.qualifier, parsed.source, use.files);
-    if (root.kind !== "namespace") return undefined;
-    const suffix = lead.names.toReversed().join(".");
-    const qualified = `${root.name}.${suffix}`;
-    const hit = resolveCsharpQualifiedName(
-      index,
-      mod,
-      `global::${qualified}`,
-      use.node.startIndex,
-      csharpTypeArgumentArity(use.node),
-    );
-    if (hit?.kind === "resolved") return okGoToResult(index, hit.def, { resolution: "import", confidence: "high" });
-    const namespace = csharpNamespaceMemberKind(index, mod, "", qualified) === "namespace";
-    return { status: "not_found", reason: namespace ? CSHARP_NAMESPACE_NAME_REASON : UNRESOLVED_QUALIFIED_TYPE_REASON };
-  },
-  shadowsModuleAlias: (use) => !!csharpAliasUnprovenReason(use.index, use.mod, use.node, use.parsed.source),
-  moduleAliasIsUnshadowed({ use, closestBinding }) {
-    if (!csharpAliasAt(use.index, use.mod, use.name, use.node)) return true;
-    return fileBindingIsUnshadowed(use.scopeIndex, closestBinding);
-  },
-  wrapRest(state, rest) {
-    const resolved = enclosingMemberPrecedence(state, rest);
-    if (!namesAttributeType(state.use)) return resolved;
-    return { status: "deferred", request: { kind: "csharp-attribute-suffix" }, fallback: resolved };
-  },
-  onUnboundLocal({ use, lookupName, closestBinding }) {
-    if (!closestBinding?.import || !csharpTypeOnlyName(use.node, true)) return undefined;
-    const alias = csharpAliasAt(use.index, use.mod, lookupName, use.node);
-    if (alias?.kind !== "named") return undefined;
-    const reason = csharpAliasUnprovenReason(use.index, use.mod, use.node, use.parsed.source);
-    if (reason) return { status: "not_found", reason };
-    const target = resolveImported(use.index, alias, alias.imported);
-    if (!target || "namespace" in target) {
-      return { status: "not_found", reason: "C# alias does not name an indexed type" };
-    }
-    return okGoToResult(use.index, target, {
-      via: { importedFrom: target.file, exportedName: alias.imported },
-      resolution: "import",
-      confidence: "high",
-    });
-  },
-  // A static member function reaches only static members of its type.
-  onLocal(state, local) {
-    if (!bindsTypeMethod(state) || !isImplicitSelfCall(state)) return undefined;
-    const staticContext = nodeInStaticMemberContext(state.use.node, state.use.parsed.source);
-    return implicitSelf(
-      state,
-      staticContext
-        ? { status: "not_found", reason: "No matching C# static member definition" }
-        : lexical(state, local),
-    );
-  },
-  // Partial members declared in another file reach this path only as invocation callees.
-  // Without a member, `using static` members join the namespace-level answer.
-  afterCrossModule: (state, resolved) =>
-    implicitSelf(
-      state,
-      withCsharpUsingStatic(state.use, state.lookupName, resolved ?? csharpQualifiedThroughUsing(state)),
-    ),
-  preloadFiles: (_index, mod) => csharpUsingStaticFiles(mod),
 };
 
 /**

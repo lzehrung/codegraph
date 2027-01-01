@@ -21,23 +21,13 @@ export function csharpQualifiedNameNode(node: SyntaxNodeLike): SyntaxNodeLike | 
   let qualified = node;
   while (qualified.parent) {
     const parent = qualified.parent;
-    if (parent.type === "generic_name") {
-      const name = parent.childForFieldName("name") ?? parent.namedChildren[0];
-      if (name && name.startIndex === qualified.startIndex && name.endIndex === qualified.endIndex) {
-        qualified = parent;
-        continue;
-      }
-    }
-    if (
-      (parent.type === "qualified_name" || parent.type === "alias_qualified_name") &&
-      parent.endIndex === qualified.endIndex
-    ) {
+    if (parent.type === "qualified_name" && parent.endIndex === qualified.endIndex) {
       qualified = parent;
       continue;
     }
     break;
   }
-  return qualified.type === "qualified_name" || qualified.type === "alias_qualified_name" ? qualified : null;
+  return qualified.type === "qualified_name" ? qualified : null;
 }
 
 export function findClosestScopeBinding(
@@ -48,18 +38,6 @@ export function findClosestScopeBinding(
   jvmTypeOnly = false,
 ): Binding | null {
   const row = scopeNodesFor(support.id);
-  const bindingRules = row.bindingRules;
-  const qualifiedNameBinding = bindingRules?.qualifiedNameBinding;
-  if (qualifiedNameBinding && bindingName.includes(".")) {
-    return qualifiedNameBinding(
-      scopeIndex,
-      bindingName,
-      currentNode,
-      support,
-      findClosestScopeBinding,
-      csharpQualifiedNameNode,
-    );
-  }
   const canonicalName = scopeIdentifierKey(row, bindingName, currentNode, support.normalizeIdentifier);
   const normalizedName =
     row.bindingRules?.usesTagNamespace && cTagRole(currentNode) ? cScopeName(canonicalName, "tag") : canonicalName;
@@ -73,8 +51,6 @@ export function findClosestScopeBinding(
 
   const methodCall = isExplicitMethodCall(row, currentNode);
   const typeOnly = jvmTypeOnly || typeOnlyName(row, currentNode);
-  const typeArity = bindingRules?.typeArgumentArity?.(currentNode) ?? 0;
-  const rejectsTypeArity = bindingRules?.rejectsTypeArity;
   // A gate between the use and a scope hides that scope's local variables.
   let crossedGate = false;
   while (currentScope) {
@@ -98,8 +74,7 @@ export function findClosestScopeBinding(
         crossedGate,
         support.normalizeIdentifier,
       );
-      const wrongTypeArity = rejectsTypeArity?.(binding, currentNode, typeArity);
-      if (!wrongNamespace && !wrongTypeArity) {
+      if (!wrongNamespace) {
         if (bindingCoversUse(row, currentScope, binding, currentNode.startIndex, currentNode, support)) {
           break;
         }

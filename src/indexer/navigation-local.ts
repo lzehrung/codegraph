@@ -20,8 +20,6 @@ import { csharpQualifiedNameNode, findClosestScopeBinding } from "./scope-lookup
 import { cachedParsedContextForIndexSync, cachedScopeIndexForIndex, retainScopeIndexForIndex } from "./parsed-cache.js";
 import { SymbolKind, type ModuleIndex, type ProjectIndex, type SymbolDef } from "./types.js";
 
-export const CSHARP_GENERIC_OWNER_REASON = "C# name is qualified through a generic type, not a namespace";
-
 /**
  * Whether a C# qualified name is qualified through a generic type (`N.Outer<int>.Inner`). Its last name
  * belongs to that constructed type, but the lookup name drops type arguments and would read it as a
@@ -30,8 +28,7 @@ export const CSHARP_GENERIC_OWNER_REASON = "C# name is qualified through a gener
 export function csharpQualifiedThroughGenericOwner(chain: SyntaxNodeLike): boolean {
   let qualifier = chain.childForFieldName("qualifier");
   while (qualifier) {
-    if (qualifier.type === "generic_name") return true;
-    if (qualifier.type !== "qualified_name" && qualifier.type !== "alias_qualified_name") return false;
+    if (qualifier.type !== "qualified_name") return false;
     if (qualifier.childForFieldName("name")?.type === "generic_name") return true;
     qualifier = qualifier.childForFieldName("qualifier");
   }
@@ -46,13 +43,8 @@ export function csharpLookupName(node: SyntaxNodeLike, source: string, fallback:
   if (!text.includes("<")) return text.replace(/\s+/gu, "");
   const argumentsNodes: SyntaxNodeLike[] = [];
   const collect = (current: SyntaxNodeLike): void => {
-    if (current.type === "generic_name") {
-      const argumentsNode = (current.namedChildren ?? []).find((child) => child.type === "type_argument_list");
-      if (argumentsNode) argumentsNodes.push(argumentsNode);
-      return;
-    }
     for (const child of current.namedChildren ?? []) {
-      if (child.type === "generic_name" || child.type === "qualified_name" || child.type === "alias_qualified_name") {
+      if (child.type === "qualified_name") {
         collect(child);
       }
     }

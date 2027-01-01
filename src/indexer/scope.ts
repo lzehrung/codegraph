@@ -639,17 +639,6 @@ export function buildScopeIndexFromSource(
     const defaultNode = patternDefaultValue(pattern);
     // Parameter type and default-value fields are reads, not additional bound names.
     if (row.destructuringTypeFieldTypes?.has(pattern.type)) {
-      const nameNode = pattern.childForFieldName("name");
-      if (nameNode && bindingRules?.nameOnlyPatternTypes?.has(pattern.type)) {
-        addPatternDecls(nameNode, kind, addBindingToScope);
-        // C# defaults have no value field: every named child other than the name is a read.
-        const functionScope = kind === "param" ? stack.pop() : undefined;
-        for (const child of pattern.namedChildren) {
-          if (child.id !== nameNode.id) walk(child);
-        }
-        if (functionScope) stack.push(functionScope);
-        return;
-      }
       const typeNode = pattern.childForFieldName("type");
       const typeIsBinding = !!typeNode && typeNode.type === row.destructuringTypeFieldBindingTypes?.[pattern.type];
       for (const child of pattern.namedChildren) {

@@ -34,9 +34,7 @@ import {
   isSwiftQualifiedExtensionSuffix,
   isSwiftTypeName,
 } from "../util/swift-tree.js";
-import { isCsharpMemberDesignator } from "../util/csharp-designators.js";
 import { isJavaAnnotationElementName, isJavaSwitchLabelName } from "../util/java-designators.js";
-import { csharpTypeArgumentArity } from "../util/csharp-tree.js";
 import {
   rubyCallMayReadLocal,
   rubyCallReadsLocal,
@@ -44,15 +42,8 @@ import {
   rubyNamesLocalVariable,
   rubyMethodNameLiteral,
 } from "../util/ruby-tree.js";
-import {
-  csharpBindingVisibleAt,
-  csharpDeclarationOutsideScope,
-  isCsharpDiscardName,
-  csharpUnparsedReference,
-  isCsharpPointerExpression,
-} from "../util/csharp-bindings.js";
+import { isCsharpPointerExpression } from "../util/csharp-bindings.js";
 import { javaPatternBindingVisibleAt, javaPatternVariableName } from "../util/java-patterns.js";
-import { csharpAttributeParameterCoversUse } from "./name-lookup-policies/csharp-attribute-parameters.js";
 import { blocksCsharpJavaSelectorBinding } from "./name-lookup-policies/csharp-java-selectors.js";
 import { SymbolKind, type ImportBinding, type ParseErrorRange } from "./types.js";
 import type {
@@ -71,7 +62,6 @@ import {
   cppTypeUseSkipsBinding,
   isCppTemplateArgumentName,
 } from "./scope-binding-policies/cpp-binding.js";
-import { csharpQualifiedScopeBinding, wrongCsharpTypeArity } from "./scope-binding-policies/csharp-binding.js";
 import {
   isSwiftCaptureBindingName,
   isSwiftCaptureRead,
@@ -126,8 +116,6 @@ export type ScopeNodeRow = {
   headerParameters?: {
     declarationTypes: ReadonlySet<string>;
     listTypes: ReadonlySet<string>;
-    /** Header parameters whose generated properties are also receiver-reference candidates. */
-    propertyDeclarationTypes?: Readonly<Record<string, true>>;
     /**
      * A parameter named like its own type (C# `Widget Widget`, Color Color; Java `Money Money`) stays unbound: a receiver
      * spelled that way may name the type for its static and nested members, which only the type lookup answers, and a
@@ -318,13 +306,13 @@ const CPP_MEMBER_SCOPE: ReadonlySet<Scope["kind"]> = new Set(["member"]);
 export function csharpTypeOnlyName(node: SyntaxNodeLike, typeAliasPattern = false): boolean {
   for (let current = node, parent = node.parent; parent; current = parent, parent = current.parent) {
     const parentType = parent.type;
-    if (parentType === "pointer_type" && isCsharpPointerExpression(parent.parent ?? parent)) return false;
+    if (parentType === "pointer_type" && isCsharpPointerExpression()) return false;
     if (parent.childForFieldName("type")?.id === current.id) return true;
     if (parent.childForFieldName("returns")?.id === current.id) return true;
     const typeOperand = parentType === "as_expression" || parentType === "is_expression";
     if (typeOperand && parent.childForFieldName("right")?.id === current.id) return true;
     if (typeAliasPattern && parentType === "constant_pattern") {
-      return parent.parent?.type === "is_pattern_expression";
+      return false;
     }
     if (parentType === "type_argument_list" || parentType === "attribute") return true;
     const nameWrapper =
@@ -570,85 +558,6 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
       "class_declaration",
       "field_declaration",
     ]),
-  },
-  csharp: {
-    bindingRules: {
-      nameOnlyPatternTypes: new Set(["parameter"]),
-      qualifiedNameBinding: csharpQualifiedScopeBinding,
-      typeArgumentArity: csharpTypeArgumentArity,
-      rejectsTypeArity: wrongCsharpTypeArity,
-    },
-    acceptLocalCapture: (name) => !isCsharpPointerExpression(name) && !isCsharpDiscardName(name),
-    typeOnlyName: csharpTypeOnlyName,
-    referenceNeedsVerification: (node, errors) => !!errors && csharpUnparsedReference(node, errors),
-    referenceVerificationRequiresParseError: true,
-    declarationOutsideScope: csharpDeclarationOutsideScope,
-    parameterParents: new Set(["parameter"]),
-    bindingCoversBeforeDeclaration: csharpAttributeParameterCoversUse,
-    functionNameTypes: new Set(["method_declaration", "local_function_statement"]),
-    unnamedFunctionScopeTypes: new Set([
-      "constructor_declaration",
-      "destructor_declaration",
-      "operator_declaration",
-      "conversion_operator_declaration",
-      "lambda_expression",
-    ]),
-    classNameTypes: new Set(["class_declaration", "struct_declaration", "record_declaration"]),
-    typeNameTypes: new Set(["interface_declaration", "enum_declaration", "delegate_declaration"]),
-    typeScopeTypes: new Set([
-      "class_declaration",
-      "struct_declaration",
-      "record_declaration",
-      "interface_declaration",
-      "delegate_declaration",
-    ]),
-    // Record positional parameters and C# 12 primary-constructor parameters are bound in the declaration's own scope.
-    headerParameters: {
-      declarationTypes: new Set(["record_declaration", "class_declaration", "struct_declaration"]),
-      listTypes: new Set(["parameter_list"]),
-      leavesTypeNamedUnbound: true,
-      propertyDeclarationTypes: { record_declaration: true },
-    },
-    typeParameterTypes: new Set(["type_parameter"]),
-    enumMemberTypes: new Set(["enum_member_declaration"]),
-    declarationPatternTypes: new Set(["declaration_pattern"]),
-    conditionalBindingParents: new Set([
-      "declaration_expression",
-      "declaration_pattern",
-      "recursive_pattern",
-      "foreach_statement",
-      "tuple_pattern",
-      "from_clause",
-      "join_clause",
-      "join_into_clause",
-      "let_clause",
-      "query_expression",
-    ]),
-    patternBindingVisibleAt: csharpBindingVisibleAt,
-    variableDeclarationTypes: new Set(["variable_declaration", "field_declaration"]),
-    destructuringTypeFieldTypes: new Set(["parameter"]),
-    variableDeclaratorTypes: new Set(["variable_declarator"]),
-    memberFunctionTypes: new Set(["method_declaration"]),
-    memberContainerTypes: new Set(["class_declaration"]),
-    childSkipNameTypes: new Set(["identifier"]),
-    memberSelectorParentTypes: new Set(["member_binding_expression"]),
-    memberSelectorFields: { member_access_expression: "name" },
-    memberSelectorRejectsBinding: blocksCsharpJavaSelectorBinding,
-    nonLexicalUse: isCsharpMemberDesignator,
-    wholeScopeDeclarationTypes: new Set([
-      "method_declaration",
-      "local_function_statement",
-      "constructor_declaration",
-      "class_declaration",
-      "struct_declaration",
-      "record_declaration",
-      "interface_declaration",
-      "enum_declaration",
-      "delegate_declaration",
-      "field_declaration",
-      "property_declaration",
-    ]),
-    laterLocalBlocksOuterKinds: new Set(["function", "block"]),
   },
   c: {
     ...C_SCOPE_NODES,
@@ -1054,7 +963,7 @@ export function scopeAllowsUse(row: ScopeNodeRow, scope: Scope, use: SyntaxNodeL
       const spreadDeclarator =
         use.parent?.type === "variable_declarator" && use.parent.parent?.type === "spread_parameter";
       const spreadName = spreadDeclarator && use.parent?.childForFieldName("name")?.id === use.id;
-      const declaresParameter = use.type === "implicit_parameter" || parameterName || inferred || spreadName;
+      const declaresParameter = parameterName || inferred || spreadName;
       if (!declaresParameter) return false;
     }
   }

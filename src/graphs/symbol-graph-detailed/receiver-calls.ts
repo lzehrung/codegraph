@@ -87,7 +87,6 @@ export type ReceiverCallCandidate = {
 /** Languages whose grammar distinguishes static members from instance members. */
 const STATIC_MEMBER_LANGUAGES: Record<string, true> = {
   cpp: true,
-  csharp: true,
   java: true,
   js: true,
   php: true,
@@ -99,7 +98,6 @@ const STATIC_MEMBER_LANGUAGES: Record<string, true> = {
 
 const MEMBER_OVERLOAD_LANGUAGE_IDS: Record<string, true> = {
   cpp: true,
-  csharp: true,
   java: true,
   kotlin: true,
   swift: true,
@@ -404,7 +402,6 @@ const LANGUAGE_CONSTRUCTION_FORMS: Record<
   }
 > = {
   cpp: { newExpression: true },
-  csharp: { newExpression: true },
   go: { compositeLiteral: true },
   java: { newExpression: true },
   js: { newExpression: true },
@@ -691,7 +688,7 @@ export function unwrapNamedType(node: SyntaxNodeLike, sup: LanguageSupport): Syn
       current = current.childForFieldName("type") ?? current.namedChildren[0] ?? null;
       continue;
     }
-    if (current.type === "generic_type" || current.type === "generic_name") {
+    if (current.type === "generic_type") {
       current = current.childForFieldName("type") ?? current.namedChildren[0] ?? null;
       continue;
     }
@@ -830,12 +827,11 @@ export function declaredTypeNameNode(
   sup: LanguageSupport,
   access: ReceiverSyntaxContext["access"],
 ): SyntaxNodeLike | null {
-  const declaredTypeName = access?.qualifiedAccess?.declaredTypeName;
   const typeField = node.childForFieldName("type");
   if (typeField) {
     const named = unwrapNamedType(typeField, sup);
     if (!named) return typeField;
-    return declaredTypeName === "terminal" ? named : (qualifiedTypeContaining(access?.qualifiedAccess, named) ?? named);
+    return qualifiedTypeContaining(access?.qualifiedAccess, named) ?? named;
   }
   const typedChild = node.namedChildren.find(
     (child) =>
@@ -847,7 +843,7 @@ export function declaredTypeNameNode(
   if (typedChild) {
     const named = unwrapNamedType(typedChild, sup);
     if (!named) return typedChild;
-    return declaredTypeName === "terminal" ? named : (qualifiedTypeContaining(access?.qualifiedAccess, named) ?? named);
+    return qualifiedTypeContaining(access?.qualifiedAccess, named) ?? named;
   }
   const ids = node.namedChildren.filter(
     (child) => isReceiverNameNode(sup, child.type) || child.type === "type_identifier" || child.type === "name",
@@ -1221,19 +1217,6 @@ export function keywordReceiverMemberScope(
   return ownReceiverMemberScope(sup.id, receiverName) ?? "any";
 }
 
-/**
- * The leftmost identifier of a C# chain of plain identifiers joined by `.` (`P` in `P.Inner.Mix`),
- * or `null` when `node` has a call, index, keyword, or type arguments. When that identifier binds
- * nothing, the chain is a namespace-qualified type name.
- */
-export function csharpDottedNameRoot(node: SyntaxNodeLike): SyntaxNodeLike | null {
-  if (node.type === "identifier") return node;
-  if (node.type !== "member_access_expression") return null;
-  const object = node.childForFieldName("expression");
-  if (!object || node.childForFieldName("name")?.type !== "identifier") return null;
-  return csharpDottedNameRoot(object);
-}
-
 /** Classify a receiver from syntax and consumer-proven import bindings. */
 export function classifyReceiver(
   sup: LanguageSupport,
@@ -1358,7 +1341,6 @@ const UNBOUND_INSTANCE_CALL_LANGUAGE_IDS: Record<string, true> = {
  * Distinct from `capitalizedCall`, which also treats `Box()` as construction.
  */
 const STATIC_TYPE_NAME_RECEIVER_LANGUAGE_IDS: Record<string, true> = {
-  csharp: true,
   java: true,
   js: true,
   kotlin: true,
@@ -1376,8 +1358,7 @@ function capitalizedTypeReceiverName(sup: LanguageSupport, receiver: SyntaxNodeL
     return false;
   }
   if (!isReceiverNameNode(sup, receiver.type)) return false;
-  const normalized = MEMBER_ACCESS_ROWS[sup.id]?.qualifiedAccess?.staticReceiverSpelling === "normalized";
-  const first = (normalized ? sup.normalizeIdentifier(text) : text)[0];
+  const first = text[0];
   return !!first && first === first.toUpperCase() && first !== first.toLowerCase();
 }
 

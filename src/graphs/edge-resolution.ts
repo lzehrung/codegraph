@@ -95,6 +95,6 @@ export async function resolveModuleSpecifierEdges(
   if (targets.files.length) {
     return targets.files.map((targetPath) => withSpecifierMetadata(entry, edgeToResolvedFile(targetPath)));
   }
-  if (!targets.retainExternalEdge && entry.dropIfUnresolved) return null;
+  if (entry.dropIfUnresolved) return null;
   return [withSpecifierMetadata(entry, edgeToExternal(targets.externalName))];
 }

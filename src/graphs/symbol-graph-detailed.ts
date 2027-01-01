@@ -32,17 +32,11 @@ import { isExportedDeclaration, languageHasDeclarationVisibility } from "../inde
 import { getPackageDeclarationName } from "../indexer/compilation-units.js";
 
 import {
-  csharpAliasTableAnswers,
-  resolveCsharpNameRoot,
-  csharpAliasUsesHiddenByMembers,
-  csharpTypeRootName,
   innermostNamespaceImport,
   isDirectKeywordMemberDeclaration,
-  peekCsharpOuterMember,
   resolveMemberAccessDefinition,
   resolveWrittenReceiverOwner,
   sameParameterTypes,
-  warmCsharpOwnerChains,
 } from "../indexer/navigation-goto.js";
 import { inferPhpQualifiedReferenceImportType } from "../indexer/navigation-php.js";
 import { ensurePhpNamespaceSymbolIndex } from "../indexer/php-namespace-symbols.js";
@@ -836,9 +830,8 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   // The rules the module's walks read, selected once for its language.
   const receiverRules = memberPolicy.receiverResolution;
   const accessRules = receiverRules?.access;
-  const namespaceScopes = !!accessRules?.namespaceScopes;
   // A namespace alias binds only through the innermost namespace import in scope at its use.
-  const scopedNamespaceImports = namespaceScopes || !!accessRules?.innermostNamespaceImports;
+  const scopedNamespaceImports = !!accessRules?.innermostNamespaceImports;
   const lambdaReceiverThis = !!receiverRules?.lambdaReceiverThis;
   const roleQualifiedImports = !!memberPolicy.roleQualifiedImports;
   const positionedAliasProof = !!graphRules.positionedAliasProof;
@@ -852,14 +845,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     moduleEntry,
     inputs.resolveExportFrom,
   );
-  // Where names follow enclosing-namespace lookup, a member of an enclosing type (own, partial, or inherited) binds
-  // before an alias of its name. The member lookup is asynchronous and the walks below read alias facts
-  // synchronously, so it runs once per module here. The same holds for the types a type root can reach through
-  // other partial parts and base classes.
-  const hiddenAliasUses = namespaceScopes
-    ? await csharpAliasUsesHiddenByMembers(index, moduleEntry, parsed, scopeIndex)
-    : undefined;
-  if (namespaceScopes) await warmCsharpOwnerChains(index, moduleEntry, parsed);
   const aliasExportOptions = graphRules.aliasExportOptions;
   if (aliasExportOptions) {
     for (const [alias, def] of [...aliasToTargetDef]) {
@@ -919,7 +904,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
       const imported = scopedNamespaceImports
         ? innermostNamespaceImport(moduleEntry.imports, alias, useNode, sup.normalizeIdentifier)
         : undefined;
-      if (hiddenAliasUses?.has(useNode.startIndex)) return undefined;
       if (!moduleAliasIsUnshadowed(bareNameUse(alias, useNode))) return undefined;
       if (scopedNamespaceImports) return typeof imported?.resolved === "string" ? imported.resolved : undefined;
       return aliasToTargetModule.get(aliasKey(alias));
@@ -975,8 +959,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     node: SyntaxNodeLike,
     resolution?: NameResolution | null,
   ): SymbolDef | null => {
-    const enclosing = hiddenAliasUses?.get(node.startIndex);
-    if (enclosing) return indexedOrNull(enclosing.status === "member" ? enclosing.member : null);
     const answer = resolution === undefined ? resolveName(name, node) : resolution;
     return indexedOrNull(definitionWithoutDeferredSteps(answer));
   };
@@ -1008,12 +990,9 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     moduleEntry.imports.some((imp) => imp.kind === "star" && imp.jvmPackageFiles && imp.jvmPackageIncomplete);
   // A type or member an enclosing type receives from another partial part or a base class binds a root name before
   // any import, so the file-wide import tables must not answer for it.
-  const boundByOuterOwner = (name: string, node: SyntaxNodeLike): boolean =>
-    namespaceScopes && csharpTypeRootName(node) && peekCsharpOuterMember(index, file, node, name)?.status === "member";
+  const boundByOuterOwner = (): boolean => false;
   const unshadowedModuleAlias = (name: string, node: SyntaxNodeLike): boolean =>
-    !hiddenAliasUses?.has(node.startIndex) &&
-    !boundByOuterOwner(name, node) &&
-    moduleAliasIsUnshadowed(bareNameUse(name, node));
+    !boundByOuterOwner() && moduleAliasIsUnshadowed(bareNameUse(name, node));
   // Kotlin values shadow aliases only in expressions. Deferred member lookup must settle
   // before its import fallback can prove a use; a type-position alias keeps its type namespace,
   // so only a type binding (a type parameter or a same-named type) can hide it there.
@@ -1023,18 +1002,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     positionedResolution?: NameResolution | null,
   ): boolean => {
     if (isQualifiedTypeSuffix(access?.qualifiedAccess, node)) return false;
-    if (namespaceScopes) {
-      const key = aliasKey(name);
-      // A name no import alias holds has nothing in the tables to contradict; the shared lookup orders it.
-      if (!aliasToTargetDef.has(key) && !aliasToTargetModule.has(key)) return true;
-      const root = resolveCsharpNameRoot(index, moduleEntry, node, src, resolutionFiles);
-      if (root.kind === "namespace" || root.kind === "ambiguous" || root.kind === "unavailable") return false;
-      if (root.kind === "resolved") {
-        const imported = aliasToTargetDef.get(aliasKey(name));
-        if (imported && defNodeId(imported) !== defNodeId(root.definition)) return false;
-      }
-      return csharpAliasTableAnswers(index, moduleEntry, name, node) && unshadowedModuleAlias(name, node);
-    }
     if (!positionedAliasProof) return true;
     const target = aliasToTargetDef.get(aliasKey(name));
     if (!target) return !hasIncompleteJvmPackage;
@@ -1157,9 +1124,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
           // The receiver lookup selects the alias in scope itself.
           const imported = aliasTableAnswers(name, expression) ? aliasToTargetDef.get(aliasKey(name)) : undefined;
           if (imported) return imported;
-          if (namespaceScopes && findClosestScopeBinding(scopeIndex, name, expression, sup)?.import) {
-            return null;
-          }
           return resolveIdentifier(name, expression);
         },
         loadParsedFile,

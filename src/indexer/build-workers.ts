@@ -9,7 +9,7 @@ import {
 import { stringifyUnknown } from "../util/strings.js";
 import { readConfinedUtf8File } from "../util/confined-file.js";
 import { hasExplicitWorkerThreadCount } from "../util/worker-threads.js";
-import { recordNativeExecutionOutcome, recordParserBackendDegradation } from "../native/native-backend-report.js";
+import { recordNativeExecutionOutcome } from "../native/native-backend-report.js";
 import {
   getNativeWorkerBindingHandoff,
   isNativeRequiredUnavailableError,
@@ -21,7 +21,6 @@ import { ProjectedSyntaxTree } from "../native/projected-tree.js";
 import { collectProjectFileFacts } from "../util/project-file-facts.js";
 import type { ProjectFileFacts } from "../util/project-file-facts-types.js";
 import { parseSyntaxTree, readsSyntaxTree } from "../util/syntax-tree.js";
-import { indexLanguagePolicyFor } from "./index-language-policies/index.js";
 import { attemptParsePreparedFileContext, prepareFileForIndexing, type PreparedFileContext } from "./parse-context.js";
 import type { PreparedFileContextWithWorkerBloomFilter } from "./build-file-types.js";
 import type { BuildOptions, BuildReport, ModuleIndex, WorkerPoolReport } from "./types.js";
@@ -363,11 +362,9 @@ export async function readProjectFileFactsWithWorker(
   file: string,
   languageId: string,
   setup: WorkerPoolSetupResult,
-  report: BuildReport | undefined,
 ): Promise<ProjectFileFacts | undefined> {
   const support = supportById(languageId);
   if (!support || !setup.pool) throw new Error("Project facts require an active native worker pool.");
-  const degradationFact = indexLanguagePolicyFor(languageId).module?.projectFacts?.degradationFact;
   let result: NativeExtractResult | undefined;
   if (setup.report) setup.report.tasksSubmitted++;
   try {
@@ -388,23 +385,7 @@ export async function readProjectFileFactsWithWorker(
   if (!result || result.fallbackReason === "unavailable" || result.fallbackReason === "unsupportedLanguage") {
     const prepared = await prepareFileForIndexing(file, undefined, undefined, support);
     const facts = preparedProjectFileFacts(prepared);
-    if (degradationFact && !facts?.[degradationFact]) {
-      recordParserBackendDegradation(report, {
-        file,
-        languageId,
-        ...(prepared.nativeFallbackReason ? { nativeFallbackReason: prepared.nativeFallbackReason } : {}),
-        ...(prepared.nativeError ? { nativeError: prepared.nativeError } : {}),
-      });
-    }
     return facts;
-  }
-  if (degradationFact && !result.projectFacts?.[degradationFact]) {
-    recordParserBackendDegradation(report, {
-      file,
-      languageId,
-      ...(result.fallbackReason ? { nativeFallbackReason: result.fallbackReason } : {}),
-      ...(result.error ? { nativeError: result.error } : {}),
-    });
   }
   return result.projectFacts;
 }

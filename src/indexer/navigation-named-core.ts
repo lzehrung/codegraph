@@ -117,7 +117,6 @@ function firstLocalExportNamed(
  */
 export function namedImportStage(rules: NamedImportRules): NamedImportStage {
   const scopeRow = rules.scopeRow;
-  const typeArgumentArity = scopeRow?.bindingRules?.typeArgumentArity;
   const typeOnlyUseRow = rules.typeOnlyUses ? scopeRow : undefined;
   return (index, mod, file, support, name, cNamespace, referenceIndex, callSite) => {
     mod = withCsharpGlobalUsings(index, mod);
@@ -136,18 +135,13 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
     const argumentCount = callArgumentCount ?? undefined;
     const typeUse =
       !!typeOnlyUseRow && !!callSite && (callSite.typeOnly || typeOnlyName(typeOnlyUseRow, callSite.node));
-    const genericArity = callSite && typeArgumentArity ? typeArgumentArity(callSite.node) : undefined;
     const arityOptions = {
       ...(isCallableUse ? { isCallableUse } : {}),
       ...(argumentCount !== undefined ? { argumentCount } : {}),
-      ...(genericArity !== undefined ? { csharpGenericArity: genericArity } : {}),
       ...(typeUse ? { typeOnly: true } : {}),
     };
     const normalizedName = support.normalizeIdentifier(name);
-    const importsForName = rules.importsForName;
-    const lookupImports = importsForName
-      ? importsForName(mod, normalizedName, arityOptions.csharpGenericArity)
-      : mod.imports;
+    const lookupImports = mod.imports;
     const requiresExplicitReceiver = !support.membersAreImplicitlyInScope;
     const directExport =
       requiresExplicitReceiver && !rules.splitExportNamespaces
@@ -175,7 +169,6 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
         hit = resolveExport(index, file, name, {
           allowLocalFallback: support.membersAreImplicitlyInScope,
           ...(cNamespace ? { cNamespace } : {}),
-          ...(rules.positionedExportLookup && referenceIndex !== undefined ? { referenceIndex } : {}),
           ...arityOptions,
         });
       }
@@ -288,7 +281,6 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
           cNamespace,
           argumentCount,
           isCallableUse,
-          arityOptions.csharpGenericArity,
           arityOptions.typeOnly,
         );
         if (def) {
@@ -375,9 +367,7 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
       }
     }
     if (!starCandidates.length) return null;
-    const starsMayHoldName = rules.starsMayHoldName;
-    const blocked = !!starsMayHoldName && starsMayHoldName(index, mod, name);
-    const decision = decideStarImportCandidates(index, support.id, starCandidates, file, blocked, isCallableUse);
+    const decision = decideStarImportCandidates(index, support.id, starCandidates, file, false, isCallableUse);
     if (decision.status === "ambiguous") {
       return { status: "not_found", reason: AMBIGUOUS_STAR_IMPORT_REASON };
     }

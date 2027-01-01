@@ -4,7 +4,6 @@ import { MEMBER_LOOKUP_POLICIES, memberLookupPolicyFor } from "./member-lookup-p
 import type { AccessTraversalRules } from "./member-lookup-policies/types.js";
 import { referenceRulesFor } from "./name-lookup-policies/reference-rules.js";
 import type { CppIncludeOffsetMemo, ReferenceHooks, SameFileParameterLabelLookup } from "./name-resolution-types.js";
-import path from "node:path";
 import { supportForFileWithoutHeaderSample, type LanguageExtensionMap, type LanguageSupport } from "../languages.js";
 import { isUnsupportedParserInputError } from "../languages/file-prep.js";
 import { engineDefinition, engineReferences, type NewNameOptions } from "../engine/navigation.js";
@@ -38,7 +37,6 @@ import {
   receiverSyntaxDeps,
 } from "../graphs/symbol-graph-detailed/receiver-calls.js";
 import {
-  findCsharpPartialTypeEquivalents,
   innermostNamespaceImport,
   nameNodeForDef,
   isCsharpAliasQualifier,
@@ -96,7 +94,6 @@ import {
   visitNamedNodeSpellings,
 } from "./navigation-references.js";
 import {
-  csharpNamespaceImportDirectories,
   csharpShadowedImports,
   javaStaticNamedImportIncludes,
   resolveExport,
@@ -109,7 +106,6 @@ import {
   namespaceReexportOwners,
   referenceModuleTable,
   reverseReachableModules,
-  csharpGlobalUsingImporters,
 } from "./reference-query-index.js";
 import {
   definitionIdentityKey,
@@ -126,7 +122,7 @@ import { unlinkedInheritedMethodFile } from "./inherited-method-coverage.js";
 import { fileBindingIsUnshadowed, type ScopeIndex } from "./scope.js";
 import { type FileId, type Range } from "../types.js";
 import { resolveImportSpecifier } from "../util/resolution.js";
-import { fileIdentityKey, normalizePath } from "../util/paths.js";
+import { fileIdentityKey } from "../util/paths.js";
 import { sliceText, toRange } from "../util/ast.js";
 import { foldPhpIdentifierCase } from "../util/identifiers.js";
 import {
@@ -731,7 +727,6 @@ function isUnresolvedReceiverMemberProperty(sup: LanguageSupport, node: SyntaxNo
   // paths below; only value-receiver members must not fall back to a bare name.
   if (
     parent.type === "qualified_name" ||
-    parent.type === "alias_qualified_name" ||
     parent.type === "qualified_identifier" ||
     parent.type === "scoped_identifier" ||
     parent.type === "scoped_type_identifier" ||
@@ -1120,7 +1115,6 @@ async function findReferencesInternal(
     throw error;
   }
   const referenceRules = referenceRulesFor(parsedContext.sup.id);
-  const unitPeerOptions = referenceRules.unitPeerOptions;
   const callableVerification = referenceRules.callableVerification;
   const exportedNameSeparator = referenceRules.exportedNameSeparator;
   const unprobeableNameScan = referenceRules.unprobeableNameScan;
@@ -1191,14 +1185,6 @@ async function findReferencesInternal(
   const receiverMemberDefinition =
     (!!receiverReferenceSyntax && !additionalReceiverSites) ||
     isReceiverMemberDefinition(definition, parsedContext, !!family.receiverOwner);
-  const csharpPartialEquivalents =
-    memberPolicy.ownerResolution?.shared?.declarationsAreEquivalent &&
-    !definition.isMember &&
-    (definition.kind === SymbolKind.Class ||
-      definition.kind === SymbolKind.Interface ||
-      definition.kind === SymbolKind.TypeAlias)
-      ? await findCsharpPartialTypeEquivalents(index, definition)
-      : [];
   const rubyReopen = projectConstant ? findRubyReopenedConstantParts(index, definition) : undefined;
   const counterpart = await memberPolicy.declarationCounterpart?.(
     index,
@@ -1215,7 +1201,6 @@ async function findReferencesInternal(
   }
   const equivalentDefinitions = [
     ...family.equivalents,
-    ...csharpPartialEquivalents,
     ...(rubyReopen?.parts ?? []),
     ...(counterpart?.definition ? [counterpart.definition] : []),
     ...generatedPeerDefinitions(mod, definition, parsedContext.sup),
@@ -1317,12 +1302,6 @@ async function findReferencesInternal(
     scansNamedArgumentReferences ||
     !!additionalReceiverSites ||
     shouldScanVerifiedReferences(definition, parsedContext, receiverMemberDefinition, referenceRules);
-  const scansNamespaceReferences =
-    !!accessRules?.namespaceScopes &&
-    !definition.isMember &&
-    (definition.kind === SymbolKind.Class ||
-      definition.kind === SymbolKind.Interface ||
-      definition.kind === SymbolKind.TypeAlias);
   const extensionShape = referenceRules.extensionDeclaration;
   const extensionNeedsReceiverProof =
     !!extensionShape &&
@@ -1356,11 +1335,7 @@ async function findReferencesInternal(
   const bindingNeedsVerifiedScan = requiresHeaderParameterVerifiedScan || (unprovenBinding && !partialScopeBinding);
   const receiverProofNeedsVerifiedScan = extensionNeedsReceiverProof || callableBindingCollision;
   const requiresSameFileVerifiedScan =
-    alwaysVerifyFreeCallable ||
-    policyVerifiedCallable ||
-    scansNamespaceReferences ||
-    bindingNeedsVerifiedScan ||
-    receiverProofNeedsVerifiedScan;
+    alwaysVerifyFreeCallable || policyVerifiedCallable || bindingNeedsVerifiedScan || receiverProofNeedsVerifiedScan;
   const verifiesScopedNamespace = !!scopedMemberType && cppIsNamespaceDeclarationName(referenceDefinitionName);
   const verifiesDefinitionFile =
     requiresSameFileVerifiedScan || scansScopedTypeReferences || verifiesScopedNamespace || cppSpecialMembersUnlinked;
@@ -1526,13 +1501,8 @@ async function findReferencesInternal(
   // them as bare-name reference sources in addition to the import-derived branches.
   const unitPeerKeys = new Set<string>();
   for (const candidate of [referenceDef, ...equivalentDefinitions]) {
-    for (const unitPeer of getCompilationUnitPeers(index, candidate.file, unitPeerOptions).files) {
+    for (const unitPeer of getCompilationUnitPeers(index, candidate.file, undefined).files) {
       unitPeerKeys.add(fileIdentityKey(unitPeer));
-    }
-    if (referenceRules.globalImports) {
-      for (const importer of csharpGlobalUsingImporters(index, candidate)) {
-        unitPeerKeys.add(fileIdentityKey(importer.file));
-      }
     }
   }
   // A bloom filter holds each candidate file's identifiers in that file's own spelling, and a
@@ -1635,7 +1605,6 @@ async function findReferencesInternal(
     }
     if (additionalCandidates.size) candidateFiles.sort((left, right) => compareStrings(left, right));
   }
-  const namespaceImportDirectories = !!referenceRules.namespaceImportDirectories;
   const jvmDefinition = isJvmLanguage(parsedContext.sup.id);
   for (const fileId of candidateFiles) {
     if (hasReachedCollectionLimit()) break;
@@ -1748,42 +1717,6 @@ async function findReferencesInternal(
       if (hasReachedCollectionLimit()) break;
       if (cNamespace && imp.kind === "named" && (imp.cNamespace ?? "ordinary") !== cNamespace) continue;
       const targetFile = importScanTarget(index, imp);
-      if (!targetFile && namespaceImportDirectories && imp.kind === "namespace") {
-        const namespaceTargets = csharpNamespaceImportDirectories(index).get(imp) ?? [];
-        const targetDirectories = new Set(
-          namespaceTargets.map((target) => fileIdentityKey(path.posix.dirname(normalizePath(target)))),
-        );
-        const definitionIsTargeted = [definition, ...equivalentDefinitions].some((candidate) =>
-          targetDirectories.has(fileIdentityKey(path.posix.dirname(normalizePath(candidate.file)))),
-        );
-        if (definitionIsTargeted) {
-          for (const exportedName of exportedNames) {
-            if (hasReachedCollectionLimit()) break;
-            const ranges = await collectVerifiedNamedNodeReferences(
-              index,
-              fileId,
-              exportedName,
-              definition,
-              referenceDefinitionName,
-              resolveCandidateDefinition,
-              remainingCollectionSlots(),
-              verifiedReferenceFilter(fileId),
-              (unavailableFile) => receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
-              equivalentDefinitions,
-            );
-            for (const { range, provenance, via } of ranges) {
-              if (hasReachedCollectionLimit()) break;
-              pushRef({
-                file: fileId,
-                range,
-                via: { import: imp, ...(via ?? {}) },
-                ...(provenance ? { provenance } : {}),
-              });
-            }
-          }
-        }
-        continue;
-      }
       const bindingSites = importBindingReferenceSites(imp);
       let verifiedBindingMatches: boolean | undefined;
       const bindingMatchesDefinition = async (): Promise<boolean> => {
@@ -1892,18 +1825,8 @@ async function findReferencesInternal(
             module.imports,
             scope,
           );
-          // Goto proves each use where the import in force at the use decides it, or an enclosing member can hide
-          // the alias that names the namespace.
-          const memberUsesNeedProof = !!candidateAccess?.namespaceScopes && !!imp.localRange;
           for (const range of ranges) {
             if (hasReachedCollectionLimit()) break;
-            if (memberUsesNeedProof) {
-              const proof = await resolveUnrestrictedSite({ file: fileId, ...range.start }, parsed);
-              if (proof.status !== "ok") {
-                continue;
-              }
-              if (!matchesReferenceDefinition(proof.definition)) continue;
-            }
             pushRef({
               file: fileId,
               range,
@@ -2359,7 +2282,7 @@ async function findReferencesInternal(
   // by the source-unit relation; an unproven boundary leaves their reference set partial.
   const implicitUnitComplete =
     !definition.isMember && IMPLICIT_UNIT_LANGUAGES[parsedContext.sup.id]
-      ? getCompilationUnitPeers(index, definitionFile, unitPeerOptions).complete
+      ? getCompilationUnitPeers(index, definitionFile, undefined).complete
       : await sharedOwnerMemberUnitComplete(index, definition);
   const strategyUnavailableFiles = [
     ...receiverProofUnavailableFiles.values(),
@@ -3052,13 +2975,6 @@ function isReceiverMemberDefinition(
   hasCppOutOfLineOwner: boolean,
 ): boolean {
   if (def.isMember || hasCppOutOfLineOwner) return true;
-  const scopeRow = scopeNodesFor(parsedContext.sup.id);
-  const headerPropertyTypes = scopeRow.headerParameters?.propertyDeclarationTypes;
-  if (def.kind === SymbolKind.Variable && headerPropertyTypes) {
-    const name = syntaxNodeForDefinition(parsedContext, def);
-    const headerOwner = name ? headerParameterOwner(parsedContext.sup.id, name) : null;
-    if (headerOwner && headerPropertyTypes[headerOwner.type]) return true;
-  }
   if (def.kind !== SymbolKind.Function) return false;
   let current: SyntaxNodeLike | null = syntaxNodeForDefinition(parsedContext, def);
   const memberDefinition = referenceRulesFor(parsedContext.sup.id).memberDefinition;

@@ -420,12 +420,10 @@ async function extractProjectFilesBeforeResolution(args: {
 function installProjectFileFactsReaders(workerSetup: WorkerPoolSetupResult, report: BuildReport | undefined): void {
   if (!workerSetup.pool) return;
   setJvmFileFactsReader(
-    async (file, languageId) =>
-      (await readProjectFileFactsWithWorker(file, languageId, workerSetup, report))?.jvmFacts ?? null,
+    async (file, languageId) => (await readProjectFileFactsWithWorker(file, languageId, workerSetup))?.jvmFacts ?? null,
   );
   setCsharpNamespaceFactsReader(
-    async (file) =>
-      (await readProjectFileFactsWithWorker(file, "csharp", workerSetup, report))?.csharpNamespaceFacts ?? null,
+    async (file) => (await readProjectFileFactsWithWorker(file, "csharp", workerSetup))?.csharpNamespaceFacts ?? null,
   );
 }
 
@@ -683,9 +681,6 @@ function primeReusedFileFacts(file: string, mod: ModuleIndex, opts: BuildOptions
     : undefined;
   if (mod.csharpNamespaceFacts) {
     primeCsharpNamespaceFacts(file, mod.csharpNamespaceFacts, opts?.languageExtensions);
-  } else if (slot === "csharp" && mod.syntaxTreeUnavailableReason) {
-    // The reused module already recorded that this file cannot be projected. A namespace scan must not read it again.
-    primeCsharpNamespaceFacts(file, null, opts?.languageExtensions);
   }
   if (mod.jvmFacts) {
     primeJvmFileFacts(file, mod.jvmFacts);
@@ -994,9 +989,7 @@ async function buildIndexedModuleForFile(args: IndexedFileBuildArgs): Promise<In
   const preparedJvmFacts = jvmLanguageId ? prepared.projectFacts?.jvmFacts : undefined;
   const jvmFacts =
     jvmLanguageId && tree ? (preparedJvmFacts ?? collectJvmFileFacts(tree, jvmLanguageId)) : preparedJvmFacts;
-  const csharpFacts = tree ? modulePolicy?.projectFacts?.namespaceFacts?.(tree, prepared.projectFacts) : undefined;
   if (jvmFacts) primeJvmFileFacts(args.file, jvmFacts);
-  if (csharpFacts) primeCsharpNamespaceFacts(args.file, csharpFacts, args.opts?.languageExtensions);
 
   const lacksParserContext = !graphOnlyLanguage && !nativeQueries;
 
@@ -1079,7 +1072,6 @@ async function buildIndexedModuleForFile(args: IndexedFileBuildArgs): Promise<In
     const declaredContainers = collectDeclaredContainers(source);
     if (declaredContainers.length) mod.declaredContainers = declaredContainers;
   }
-  if (csharpFacts) mod.csharpNamespaceFacts = csharpFacts;
   if (jvmFacts) mod.jvmFacts = jvmFacts;
   modulePolicy?.collectFacts?.(args.file, source, tree, sup, nativeQueries, mod);
   const cacheSignature =

@@ -91,15 +91,9 @@ export type AnonymousOwnerForm = {
 /** Node and field shapes for qualified names and member-access segments. */
 export type QualifiedAccessShapes = Readonly<{
   containingTypes?: ReadonlySet<string>;
-  parentFields?: Readonly<Record<string, string>>;
   baseFields?: Readonly<Record<string, Readonly<{ owner: string; name: string }>>>;
   segmentTypes?: ReadonlySet<string>;
-  unwrapNameTypes?: ReadonlySet<string>;
   quotedSegments?: boolean;
-  /** Keep the terminal declared type name instead of restoring its containing qualifier. */
-  declaredTypeName?: "terminal";
-  /** Type receiver capitalization reads identifier equality rather than the source prefix. */
-  staticReceiverSpelling?: "normalized";
   /** A qualified type contains at least this many direct name segments. */
   minimumSegments?: number;
   /** Segment kinds allowed in constant-string lookup, in addition to plain identifiers. */
@@ -205,39 +199,8 @@ export const MEMBER_ACCESS_ROWS: Record<string, MemberAccessRow> = {
   },
   css: { omittedReason: "Style language; no member-access concept." },
   csharp: {
-    qualifiedAccess: {
-      containingTypes: new Set(["qualified_name"]),
-      parentFields: { alias_qualified_name: "alias" },
-      unwrapNameTypes: new Set(["generic_name"]),
-      literalSegmentTypes: new Set(["identifier"]),
-      quotedSegments: true,
-      declaredTypeName: "terminal",
-      staticReceiverSpelling: "normalized",
-    },
-    extraTraversalTypes: ["qualified_name", "alias_qualified_name"],
-    extraMemberAccessTypes: ["alias_qualified_name", "conditional_access_expression"],
-    memberAccessShapes: [
-      {
-        nodeTypes: ["conditional_access_expression"],
-        object: { field: "condition", fallbackIndex: 0 },
-        property: (node) => {
-          const call = node.parent;
-          if (call?.type !== "invocation_expression" || call.childForFieldName("function")?.id !== node.id) return null;
-          const binding = node.namedChildren.find((child) => child.type === "member_binding_expression");
-          return binding?.namedChildren[0] ?? null;
-        },
-      },
-      {
-        nodeTypes: ["alias_qualified_name"],
-        object: { field: "alias", fallbackIndex: 0 },
-        property: { field: "name", fallbackIndex: 2 },
-      },
-      { object: { index: 0 }, property: { index: 2 } },
-    ],
+    memberAccessOmittedReason: READ_BY_THE_RUST_ENGINE,
     receiverKeywords: { own: ["this"], instanceOwn: ["this"], supertype: ["base"] },
-    receiverAncestry: {
-      clauses: [{ nodeType: "base_list", relation: "superclass-first", supertype: "first-child" }],
-    },
     memberCallNamesFreeFunctionOmittedReason:
       "Extension methods are members; a free function is not called with member syntax.",
   },

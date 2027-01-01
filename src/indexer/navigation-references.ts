@@ -4,7 +4,7 @@ import { JS_SUPPORT, supportForFileWithoutHeaderSample, type LanguageSupport } f
 import { detectSFCFramework } from "../languages/sfc.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { FileId, Range } from "../types.js";
-import { fileIdentityKey, normalizePath } from "../util/paths.js";
+import { fileIdentityKey } from "../util/paths.js";
 import { sliceText, toRange } from "../util/ast.js";
 import { bloomFilterMayContainName, isBloomIdentifierToken } from "../util/bloom-filter.js";
 import { normalizeKotlinIdentifier } from "../util/identifiers.js";
@@ -51,7 +51,6 @@ import { cppOutOfLineOwnerPath } from "./member-lookup-policies/cpp-receiver.js"
 import {
   ensureParsedContextForIndex,
   assertIndexedOversizedSourceCurrent,
-  readQuerySourceForIndexSync,
   rethrowStaleQuerySource,
   identifierSpellingsForIndex,
   retainIdentifierSpellingsForIndex,
@@ -77,19 +76,16 @@ import { findClosestScopeBinding } from "./scope-lookup.js";
 import { candidateFilesImportingTarget } from "./reference-candidates.js";
 import {
   coverageFacts,
-  csharpNamespaceImporters,
   inModuleOrder,
   jvmModuleEntries,
   parserReportFactsFor,
   referenceModuleTable,
   reverseReachableModules,
   type FlaggedModule,
-  csharpGlobalUsingImporters,
 } from "./reference-query-index.js";
 import type { Binding, ScopeIndex } from "./scope.js";
 import { bindingKindToSymbolKind } from "./declarations.js";
 import {
-  csharpNamespaceImportDirectories,
   hasNamespaceReexport,
   javaKotlinFunctionOverloadIncludes,
   javaStaticNamedImportIncludes,
@@ -596,13 +592,8 @@ async function collectNamedNodeReferences(
     if (filter && candidateCallDigest) {
       const bloom = index.bloomFilters?.get(fileKey);
       if (bloom && !bloom.mightContainDigest(candidateCallDigest)) {
-        const marker = filter.unprobeableNameMarker;
-        if (!marker || !bloom.mightContain(marker)) return null;
+        return null;
       }
-    }
-    if (filter?.mayContain) {
-      const source = readQuerySourceForIndexSync(index, fileId);
-      if (source !== null && !filter.mayContain(source, symbolName, candidateCallName)) return null;
     }
     const parsed = await ensureParsedContextForIndex(index, fileId);
     const referenceRules = referenceRulesFor(parsed.sup.id);
@@ -1645,17 +1636,6 @@ function filesExportingDefinition(
   return [...files.values()];
 }
 
-export function csharpNamespaceImportTargetsDefinition(
-  index: ProjectIndex,
-  imp: ImportBinding,
-  def: SymbolDef,
-): boolean {
-  if (imp.kind !== "namespace") return false;
-  const definitionDirectory = fileIdentityKey(path.posix.dirname(normalizePath(def.file)));
-  const targets = csharpNamespaceImportDirectories(index).get(imp) ?? [];
-  return targets.some((target) => fileIdentityKey(path.posix.dirname(normalizePath(target))) === definitionDirectory);
-}
-
 type ImporterSearch = {
   index: ProjectIndex;
   def: SymbolDef;
@@ -1681,8 +1661,6 @@ type ImporterSearch = {
  */
 function importersReachingDefinition(search: ImporterSearch): Map<string, string> {
   const { index, def, exportedNames, rules, exportingFileIds, exportingFiles, reachKeys } = search;
-  // A namespace import that names directories can reach the definition through its directory.
-  const namespaceImportDirectories = !!rules.namespaceImportDirectories;
   const definitionKey = fileIdentityKey(def.file);
   const found = new Map<string, string>();
   const importerIndex = index.referenceCandidates;
@@ -1694,24 +1672,20 @@ function importersReachingDefinition(search: ImporterSearch): Map<string, string
   const reachesThroughAnyImport = (moduleIndex: ModuleIndex): boolean =>
     importsExportingFile(moduleIndex) ||
     moduleIndex.imports.some(
-      (imp) =>
-        (namespaceImportDirectories && csharpNamespaceImportTargetsDefinition(index, imp, def)) ||
-        (typeof imp.resolved === "string" && importCanReferenceDefinition(index, imp, def, exportedNames, rules)),
+      (imp) => typeof imp.resolved === "string" && importCanReferenceDefinition(index, imp, def, exportedNames, rules),
     );
   // Where an import can reach the definition without naming an exporting file, it names a file that answers for the
   // definition (`reachKeys`), a JVM package wildcard that lists its files, or a namespace directory.
   const indirectKeys: ReadonlySet<string> = reachKeys;
   const importNamesAnsweringFile = (imp: ImportBinding): boolean =>
-    namespaceImportDirectories ||
     (imp.kind === "star" && !!imp.jvmPackageFiles) ||
     (typeof imp.resolved === "string" && indirectKeys.has(fileIdentityKey(imp.resolved)));
   const reachesThroughIndirectImport = (moduleIndex: ModuleIndex): boolean =>
     moduleIndex.imports.some(
       (imp) =>
-        (namespaceImportDirectories && csharpNamespaceImportTargetsDefinition(index, imp, def)) ||
-        ((imp.kind === "star" || imp.kind === "namespace") &&
-          importNamesAnsweringFile(imp) &&
-          importCanReferenceDefinition(index, imp, def, exportedNames, rules)),
+        (imp.kind === "star" || imp.kind === "namespace") &&
+        importNamesAnsweringFile(imp) &&
+        importCanReferenceDefinition(index, imp, def, exportedNames, rules),
     );
 
   if (!importerIndex) {
@@ -1747,11 +1721,6 @@ function importersReachingDefinition(search: ImporterSearch): Map<string, string
   for (const targetKey of indirectKeys) {
     if (exportingFiles.has(targetKey)) continue;
     for (const importer of candidateFilesImportingTarget(importerIndex, targetKey) ?? []) collectIndirect(importer);
-  }
-  if (namespaceImportDirectories) {
-    const definitionDirectory = fileIdentityKey(path.posix.dirname(normalizePath(def.file)));
-    for (const importer of csharpNamespaceImporters(index).get(definitionDirectory) ?? [])
-      collectIndirect(importer.file);
   }
   for (const moduleIndex of inModuleOrder(index, [...indirect.values()])) {
     if (reachesThroughIndirectImport(moduleIndex)) found.set(fileIdentityKey(moduleIndex.file), moduleIndex.file);
@@ -1813,7 +1782,6 @@ export function getCachedReferenceCandidateFiles(
   const cached = cache.get(key);
   if (cached) return cached;
   const rules = referenceRulesFor(languageId);
-  const unitPeerOptions = rules.unitPeerOptions;
 
   const definitionKey = fileIdentityKey(def.file);
   const candidates = new Map<string, string>();
@@ -1823,15 +1791,9 @@ export function getCachedReferenceCandidateFiles(
   // also includes same-directory files that can reach the type only through a qualified name,
   // so dotted and `global::` uses are candidates even when the consumer declares unrelated
   // namespaces. Bare-name resolution still uses the related-namespace peer set.
-  for (const unitPeer of getCompilationUnitPeers(index, def.file, unitPeerOptions).files) {
+  for (const unitPeer of getCompilationUnitPeers(index, def.file, undefined).files) {
     if (fileIdentityKey(unitPeer) !== definitionKey) {
       candidates.set(fileIdentityKey(unitPeer), unitPeer);
-    }
-  }
-  if (rules.globalImports) {
-    for (const importer of csharpGlobalUsingImporters(index, def)) {
-      if (fileIdentityKey(importer.file) !== definitionKey)
-        candidates.set(fileIdentityKey(importer.file), importer.file);
     }
   }
   const reach = reverseReachableModules(index, [def.file], { danglingNames: exportedNames });

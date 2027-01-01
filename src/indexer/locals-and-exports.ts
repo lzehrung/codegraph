@@ -392,13 +392,6 @@ export function collectLocalsAndExportsFromSource(
       base.isMember = true;
     }
     if (structuralProperty) base.structuralProperty = true;
-    if (declarationPolicy?.nominalArity && node) {
-      const nominalType = kind === SymbolKind.Class || kind === SymbolKind.Interface || kind === SymbolKind.TypeAlias;
-      if (nominalType) {
-        const arity = node.parent ? declarationPolicy.nominalArity(node.parent) : 0;
-        if (arity) base.csharpGenericArity = arity;
-      }
-    }
     const hasOwnerFacts =
       ownerFacts && node && (ownerFacts.declarationKinds.has(kind) || (ownerFacts.includeMembers && base.isMember));
     if (hasOwnerFacts) {

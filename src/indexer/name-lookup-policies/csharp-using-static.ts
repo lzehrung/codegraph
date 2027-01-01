@@ -4,25 +4,18 @@
  * Extension methods are excluded because they are reached only through a receiver. Member
  * groups from several directives merge, and overloads are chosen by argument count only.
  */
-import {
-  callArgumentCount,
-  declarationNodeIsStatic,
-  nearestMemberContainer,
-} from "../../graphs/symbol-graph-detailed/receiver-calls.js";
+import { declarationNodeIsStatic, nearestMemberContainer } from "../../graphs/symbol-graph-detailed/receiver-calls.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
-import { getCallableArity } from "../../languages/callable-arity.js";
 import { normalizeCsharpIdentifier } from "../../util/identifiers.js";
 import { fileIdentityKey } from "../../util/paths.js";
-import { csharpGenericArity, csharpTypeArgumentArity } from "../../util/csharp-tree.js";
+import { csharpGenericArity } from "../../util/csharp-tree.js";
 import { csharpNamespaceAt } from "../compilation-units.js";
-import { AMBIGUOUS_STAR_IMPORT_REASON } from "../ambiguous-resolution.js";
 import { isCsharpAccessibleOutsideType } from "../declaration-visibility.js";
-import { okGoToResult } from "../navigation-provenance.js";
-import type { BareNameUse, NameResolution } from "../name-resolution-types.js";
+import type { BareNameUse } from "../name-resolution-types.js";
 import type { ParsedFileProvider } from "../parsed-cache.js";
 import type { ParsedFileContext } from "../parse-context.js";
 import type { FileId } from "../../types.js";
-import type { GoToResult, ImportBinding, ModuleIndex, SymbolDef } from "../types.js";
+import type { ImportBinding, ModuleIndex, SymbolDef } from "../types.js";
 
 /** A `using static` target: the declaring file and the owner's namespace and simple name. */
 type UsingStaticImport = { file: FileId; namespace: string; typeName: string; binding: ImportBinding };
@@ -40,11 +33,6 @@ function usingStaticImports(mod: ModuleIndex): UsingStaticImport[] {
     });
   }
   return imports;
-}
-
-/** Files the lookup reads: the declaring file of every `using static` type. */
-export function csharpUsingStaticFiles(mod: ModuleIndex): FileId[] {
-  return usingStaticImports(mod).map((imp) => imp.file);
 }
 
 const NESTED_TYPE_DECLARATIONS = new Set([
@@ -144,41 +132,5 @@ export function csharpUsingStaticTypeCandidates(
   return usingStaticCandidates(use, name, binding, genericArity, true)?.map((candidate) => candidate.def) ?? null;
 }
 
-/** One candidate, or the unique one whose parameters accept the call's argument count. */
-function selectCandidate(use: BareNameUse, candidates: readonly Candidate[]): SymbolDef | null {
-  if (candidates.length === 1) return candidates[0]!.def;
-  const call = use.node.parent;
-  const argumentCount =
-    call?.type === "invocation_expression" && call.childForFieldName("function")?.id === use.node.id
-      ? callArgumentCount(call, use.parsed.source)
-      : null;
-  if (argumentCount === null) return null;
-  const accepting = candidates.filter(({ declaration, source }) => {
-    const arity = getCallableArity({ languageId: "csharp", source, declaration });
-    return !!arity && argumentCount >= arity.minArgs && (arity.maxArgs === null || argumentCount <= arity.maxArgs);
-  });
-  return accepting.length === 1 ? accepting[0]!.def : null;
-}
-
 const sameDefinition = (left: SymbolDef, right: SymbolDef): boolean =>
   fileIdentityKey(left.file) === fileIdentityKey(right.file) && left.range.start.index === right.range.start.index;
-
-/**
- * Combines the cross-module answer with `using static` members. A name that both a namespace
- * lookup and a `using static` member provide is ambiguous: this lookup does not rank them.
- */
-export function withCsharpUsingStatic(
-  use: BareNameUse,
-  lookupName: string,
-  resolved: GoToResult | null,
-): NameResolution | null {
-  const candidates = usingStaticCandidates(use, lookupName, undefined, csharpTypeArgumentArity(use.node));
-  if (!candidates?.length) return resolved;
-  const selected = selectCandidate(use, candidates);
-  if (resolved?.status === "ok") {
-    if (selected && sameDefinition(selected, resolved.definition)) return resolved;
-    return { status: "not_found", reason: AMBIGUOUS_STAR_IMPORT_REASON };
-  }
-  if (!selected) return { status: "not_found", reason: AMBIGUOUS_STAR_IMPORT_REASON };
-  return okGoToResult(use.index, selected, { resolution: "import", confidence: "high" });
-}

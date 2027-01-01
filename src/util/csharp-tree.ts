@@ -1,5 +1,4 @@
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
-import { normalizeCsharpIdentifier, normalizeCsharpQualifiedName } from "./identifiers.js";
 
 const CSHARP_NAME_NODE_TYPES: Record<string, true> = {
   identifier: true,
@@ -13,14 +12,6 @@ const CSHARP_IMPORT_DIRECTIVE_TYPES: Record<string, true> = {
   extern_alias_directive: true,
 };
 
-const CSHARP_TYPE_DECLARATION_TYPES: Record<string, true> = {
-  class_declaration: true,
-  struct_declaration: true,
-  interface_declaration: true,
-  enum_declaration: true,
-  record_declaration: true,
-  delegate_declaration: true,
-};
 const CSHARP_PREPROCESSOR_WRAPPER_TYPES: Record<string, true> = {
   preproc_if: true,
   preproc_elif: true,
@@ -204,12 +195,6 @@ export function csharpUsingDirective(node: SyntaxNodeLike): CsharpUsingDirective
     isGlobal,
   };
 }
-export function csharpExternAlias(node: SyntaxNodeLike): string | null {
-  if (node.type !== "extern_alias_directive") return null;
-  const alias = node.childForFieldName("name");
-  return alias?.type === "identifier" ? alias.text : null;
-}
-
 /**
  * The region enclosing `position` in a file's regions: the containing region that starts last, which is the innermost
  * of properly nested regions. `undefined` outside every region and without a position.
@@ -233,89 +218,6 @@ export function csharpNamespaceAtIndex(
   position: number | undefined,
 ): string {
   return csharpNamespaceRegionAtIndex(regions, position)?.name ?? "";
-}
-
-/**
- * The namespace facts of one file, read from its own syntax tree. This is the single collector: the index
- * stores the result with the file's module, and every later lookup reads it from there.
- */
-export function collectCsharpNamespaceFacts(tree: SyntaxTreeLike): CsharpNamespaceFacts {
-  const regions: CsharpNamespaceRegion[] = [];
-  const types = new Set<string>();
-  const sourceEnd = tree.rootNode.endIndex;
-  let hasGlobalType = false;
-
-  const qualifiedNamespace = (enclosing: string | null, node: SyntaxNodeLike): string | null => {
-    const path = csharpNamePath(node.childForFieldName("name"));
-    if (!path) return null;
-    const normalized = normalizeCsharpQualifiedName(path.value);
-    if (!normalized) return null;
-    return enclosing ? normalizeCsharpQualifiedName(`${enclosing}.${normalized}`) : normalized;
-  };
-
-  const addType = (node: SyntaxNodeLike, namespaceName: string | null): void => {
-    if (!namespaceName) hasGlobalType = true;
-    const children = node.namedChildren;
-    const nameNode = node.childForFieldName("name");
-    const name = nameNode ? normalizeCsharpIdentifier(nameNode.text) : "";
-    if (!name) return;
-    const declared = csharpTypeNameWithArity(
-      namespaceName ? `${namespaceName}.${name}` : name,
-      csharpGenericArity(node),
-    );
-    const isFileLocal = children.some((child) => child.type === "modifier" && child.text === "file");
-    types.add(isFileLocal ? CSHARP_FILE_LOCAL_PREFIX + declared : declared);
-  };
-
-  const visitNamespaceMembers = (members: readonly SyntaxNodeLike[], namespaceName: string): void => {
-    for (const member of members) {
-      if (CSHARP_PREPROCESSOR_WRAPPER_TYPES[member.type]) {
-        visitNamespaceMembers(member.namedChildren, namespaceName);
-        continue;
-      }
-      if (member.type === "namespace_declaration") {
-        visitBlockNamespace(member, namespaceName);
-      } else if (CSHARP_TYPE_DECLARATION_TYPES[member.type]) {
-        addType(member, namespaceName);
-      }
-    }
-  };
-
-  const visitBlockNamespace = (node: SyntaxNodeLike, enclosing: string | null): void => {
-    const name = qualifiedNamespace(enclosing, node);
-    const body = node.childForFieldName("body");
-    if (!name || !body) return;
-    regions.push({ name, start: node.startIndex, end: Math.max(node.startIndex, body.endIndex - 1) });
-    visitNamespaceMembers(body.namedChildren, name);
-  };
-
-  let rootNamespace: string | null = null;
-  let sawNamespaceDeclaration = false;
-  const visitCompilationUnitMembers = (members: readonly SyntaxNodeLike[]): void => {
-    for (const member of members) {
-      if (CSHARP_PREPROCESSOR_WRAPPER_TYPES[member.type]) {
-        visitCompilationUnitMembers(member.namedChildren);
-        continue;
-      }
-      if (member.type === "file_scoped_namespace_declaration") {
-        if (sawNamespaceDeclaration) continue;
-        rootNamespace = qualifiedNamespace(null, member);
-        if (!rootNamespace) continue;
-        regions.push({ name: rootNamespace, start: member.startIndex, end: sourceEnd });
-        sawNamespaceDeclaration = true;
-      } else if (member.type === "namespace_declaration") {
-        sawNamespaceDeclaration = true;
-        visitBlockNamespace(member, rootNamespace);
-      } else if (CSHARP_TYPE_DECLARATION_TYPES[member.type]) {
-        addType(member, rootNamespace);
-      }
-    }
-  };
-  visitCompilationUnitMembers(tree.rootNode.namedChildren);
-
-  // A type outside every namespace makes the whole file a global-namespace peer of the namespaces it also opens.
-  if (regions.length && hasGlobalType) regions.unshift({ name: "", start: 0, end: sourceEnd });
-  return { regions, types: [...types] };
 }
 
 function isCsharpNamespaceRegion(value: unknown): value is CsharpNamespaceRegion {

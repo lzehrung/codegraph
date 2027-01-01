@@ -13,10 +13,7 @@ function applyResolvedFileRule(
   policy: SpecifierTargetPolicy,
   metadata: SpecifierTargetMetadata,
 ): ResolvedSpecifier {
-  const acceptsFile = policy.acceptsFile;
-  if (!acceptsFile || typeof resolved !== "string") return resolved;
-  if (acceptsFile(resolved, metadata)) return resolved;
-  return { external: rejectedExternalName };
+  return resolved;
 }
 
 function partialsAllowed(policy: SpecifierTargetPolicy, metadata: SpecifierTargetMetadata): boolean {

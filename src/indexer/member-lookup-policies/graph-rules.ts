@@ -1,6 +1,5 @@
 import { cGraphHooks } from "./c-graph.js";
 import { cppGraphHooks } from "./cpp-graph.js";
-import { csharpGraphHooks } from "./csharp-graph.js";
 import { javaGraphHooks } from "./java-graph.js";
 import { phpGraphHooks } from "./php-graph.js";
 import { swiftGraphHooks } from "./swift-graph.js";
@@ -13,7 +12,6 @@ const NO_GRAPH_RULES: GraphHooks = {};
 const GRAPH_RULES: Readonly<Record<string, GraphHooks>> = {
   c: cGraphHooks,
   cpp: cppGraphHooks,
-  csharp: csharpGraphHooks,
   java: javaGraphHooks,
   php: phpGraphHooks,
   swift: swiftGraphHooks,

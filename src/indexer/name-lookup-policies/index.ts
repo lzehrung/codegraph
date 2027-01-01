@@ -16,19 +16,17 @@ import { resolveImported } from "../navigation-resolve.js";
 import { findClosestScopeBinding } from "../scope-lookup.js";
 import type { NameLookupPolicy } from "../name-resolution-types.js";
 import { cLookupPolicy, cppLookupPolicy } from "./c-family.js";
-import { csharpLookupPolicy, javaLookupPolicy, kotlinLookupPolicy, swiftLookupPolicy } from "./implicit-self.js";
+import { javaLookupPolicy, kotlinLookupPolicy, swiftLookupPolicy } from "./implicit-self.js";
 import { phpLookupPolicy } from "./php.js";
 import { rubyLookupPolicy } from "./ruby.js";
 import { importNamePolicyFor } from "./imports.js";
 import { cReferenceHooks, cppReferenceHooks } from "./c-family-references.js";
-import { csharpGraphImportHooks, csharpReferenceHooks } from "./csharp-references.js";
 import { javaReferenceHooks, kotlinGraphImportHooks, kotlinReferenceHooks } from "./jvm-references.js";
 import { phpReferenceHooks } from "./php-references.js";
 import { rubyReferenceHooks } from "./ruby-references.js";
 import { scssReferenceHooks } from "./scss-references.js";
 import { swiftGraphImportHooks, swiftReferenceHooks } from "./swift-references.js";
 import { cNamedImportStage } from "../name-import-stages/c-family.js";
-import { csharpNamedImportStage } from "../name-import-stages/csharp.js";
 import { namedImportStageFor } from "../name-import-stages/index.js";
 import { kotlinNamedImportStage } from "../name-import-stages/kotlin.js";
 
@@ -90,12 +88,6 @@ const POLICIES: Readonly<Record<string, NameLookupPolicy>> = {
     references: cReferenceHooks,
   },
   cpp: { ...cppLookupPolicy, references: cppReferenceHooks },
-  csharp: {
-    ...csharpLookupPolicy,
-    imports: { ...importNamePolicyFor("csharp"), ...csharpGraphImportHooks },
-    namedImports: csharpNamedImportStage,
-    references: csharpReferenceHooks,
-  },
   css: { imports: importNamePolicyFor("css") },
   less: { imports: importNamePolicyFor("less") },
   scss: { imports: importNamePolicyFor("scss"), references: scssReferenceHooks },

@@ -669,7 +669,6 @@ function hasValidImportBindingRanges(value: unknown): boolean {
   if (!value || typeof value !== "object") return false;
   const binding = value as {
     explicitAlias?: unknown;
-    importedRange?: unknown;
     localRange?: unknown;
     jvmTypeOwnerStartIndex?: unknown;
     jvmTypeWildcardName?: unknown;
@@ -684,7 +683,7 @@ function hasValidImportBindingRanges(value: unknown): boolean {
   };
   return (
     (binding.explicitAlias === undefined || typeof binding.explicitAlias === "boolean") &&
-    isOptionalRange(binding.importedRange) &&
+    isOptionalRange(undefined) &&
     isOptionalRange(binding.localRange) &&
     (binding.jvmTypeOwnerStartIndex === undefined || typeof binding.jvmTypeOwnerStartIndex === "number") &&
     (binding.csharpDirectiveStartIndex === undefined || typeof binding.csharpDirectiveStartIndex === "number") &&

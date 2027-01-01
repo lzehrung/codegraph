@@ -8,7 +8,6 @@ import { engineFileOf } from "../../engine/view.js";
 import { cFieldArgumentUnproven, cFieldReferenceSyntax } from "./c-references.js";
 import { resolveCFieldAccess } from "./c-receiver.js";
 import { cppUnprovenDeclarationCounterpart } from "../navigation-cpp.js";
-import { csharpMemberLookupPolicy } from "./csharp.js";
 import { externalSupertypeRenames, outsideContract } from "./external-supertype-rename.js";
 import { phpMemberLookupPolicy } from "./php.js";
 import { rubyMemberLookupPolicy } from "./ruby.js";
@@ -84,7 +83,7 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
     receiverReferenceSyntax: cFieldReferenceSyntax,
     unprovenReference: cFieldArgumentUnproven,
   },
-  csharp: { ...csharpMemberLookupPolicy, graph: graphRulesFor("csharp") },
+  csharp: { engineFindsRelatives: true },
   cpp: {
     dottedCallsUseMemberLookup: true,
     receiverDeclaredTypeSurvivesAssignment: true,

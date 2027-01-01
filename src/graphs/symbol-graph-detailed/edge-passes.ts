@@ -20,8 +20,6 @@ import {
 import { resolveCppPositionedType } from "../../indexer/name-lookup-policies/c-family.js";
 import {
   cppQualifiedInstanceOwner,
-  csharpAliasAt,
-  resolveCsharpQualifiedReceiverType,
   isDirectKeywordMemberDeclaration,
   memberAcceptsCallAt,
   memberLookupDeps,
@@ -40,10 +38,10 @@ import {
   resolveRubyConstantReference,
 } from "../../indexer/name-lookup-policies/ruby-constants.js";
 import type { DeclaredReturnResolver } from "../../indexer/navigation.js";
-import { csharpQualifiedNameNode, findClosestScopeBinding } from "../../indexer/scope-lookup.js";
+import { findClosestScopeBinding } from "../../indexer/scope-lookup.js";
 import { bindsTypeParameter } from "../../indexer/type-parameters.js";
 import type { ScopeIndex } from "../../indexer/scope-types.js";
-import { csharpTypeOnlyName, isDeclaredNameNode, scopeNodesFor } from "../../indexer/scope-nodes.js";
+import { isDeclaredNameNode, scopeNodesFor } from "../../indexer/scope-nodes.js";
 import {
   findPhpImportAlias,
   inferPhpQualifiedReferenceImportType,
@@ -57,7 +55,6 @@ import type { GraphHooks, MemberLookupPolicy, OwnerHooks } from "../../indexer/m
 import { kotlinThisNeedsScopeProof } from "../../indexer/kotlin-lambda-receiver.js";
 import { kotlinHasTrailingLambda } from "../../indexer/kotlin-call-compatibility.js";
 import { isSwiftExtensionContainer } from "../../indexer/member-lookup-policies/swift-owner.js";
-import { selectCsharpPartialRepresentative } from "../../indexer/member-lookup-policies/csharp-owner.js";
 import { kotlinMayNameClassBare } from "../../indexer/member-lookup-policies/kotlin-owner.js";
 import { supportForFileWithoutHeaderSample, type LanguageSupport } from "../../languages.js";
 import { isModuleNameCandidate } from "../../indexer/name-lookup-policies/imports.js";
@@ -381,7 +378,7 @@ function getNewTarget(node: SyntaxNodeLike): SyntaxNodeLike | null {
 
 /** Whether a function declaration can participate in class member lookup and ownership. */
 function isClassMemberFunction(fn: DetailedFunctionNode): boolean {
-  return fn.node.type !== "local_function_statement";
+  return true;
 }
 
 export async function emitMemberOwnershipEdges(
@@ -531,10 +528,6 @@ async function emitSharedOwnerMembershipEdges(
     context.unit.setSharedOwnerAnchor(defNodeId(owner.def), defNodeId(anchor ? anchor.def : owner.def));
     return;
   }
-  if (shared.declarationsAreEquivalent && peerDefs.length) {
-    const representative = selectCsharpPartialRepresentative([owner.def, ...peerDefs.map((peer) => peer.def)]);
-    context.unit.setSharedOwnerAnchor(defNodeId(owner.def), defNodeId(representative));
-  }
 }
 
 function memberScopeForDefinition(
@@ -628,18 +621,6 @@ async function cppOutOfLineMemberDeclaration(
 
 /** Type-like defs only, so a PHP `use function` alias cannot steal `Example::m()`. */
 function resolveNamedType(context: EdgePassContext, name: string, node: SyntaxNodeLike): SymbolDef | null {
-  const construction = context.policy?.receiverResolution?.construction;
-  const namespaceQualifiedTypes = !!construction?.namespaceQualifiedTypes;
-  if (namespaceQualifiedTypes && csharpQualifiedNameNode(node)) {
-    return resolveCsharpQualifiedReceiverType(
-      context.index,
-      context.moduleEntry,
-      node,
-      context.source,
-      context.scopeIndex,
-      context.parsedFiles,
-    );
-  }
   // A Zig struct initializer can name a qualified cross-file type (`ns.Type{}`); the receiver's typeName is then
   // dotted text, not one identifier, so resolve the chain directly instead of treating it as a plain name.
   if (context.qualifiedTypeChains && context.optionalMemberTypes.has(node.type)) {
@@ -651,7 +632,7 @@ function resolveNamedType(context: EdgePassContext, name: string, node: SyntaxNo
   const target = context.resolveIdentifier(name, node);
   if (target && declaresMembers(target)) return target;
   // Namespace-aware type roots, including C# generic arity, are settled by the shared positioned lookup.
-  if (namespaceQualifiedTypes || context.policy?.receiverResolution?.access?.constantPaths) return null;
+  if (context.policy?.receiverResolution?.access?.constantPaths) return null;
   // Some grammars do not yield a lexical binding at a written type; try a unique nominal declaration.
   const normalized = context.sup.normalizeIdentifier(name);
   const typed = context.moduleEntry.locals.filter(
@@ -1007,7 +988,6 @@ export async function emitFunctionBodyEdges(
   // The rules the walk reads, selected once for the module's language.
   const receiverRules = context.policy?.receiverResolution;
   const accessRules = receiverRules?.access;
-  const namespaceScopes = !!accessRules?.namespaceScopes;
   const trailingLambdaCalls = !!receiverRules?.trailingLambdaCalls;
   const invokableProperties = !!receiverRules?.callablePropertyArity;
   const lambdaReceiverThis = !!receiverRules?.lambdaReceiverThis;
@@ -1023,8 +1003,7 @@ export async function emitFunctionBodyEdges(
   // A qualified type that the JVM type-name lookup decides is a receiver only member access lookup proves, and that
   // lookup or the namespace-aware lookup decides the qualified types a construction names.
   const qualifiedConstructionReceivers = !!accessRules?.qualifiedTypeNames;
-  const qualifiedConstructionLookup =
-    qualifiedConstructionReceivers || !!receiverRules?.construction?.namespaceQualifiedTypes;
+  const qualifiedConstructionLookup = qualifiedConstructionReceivers;
   const qualifiedExpressionType = context.access?.qualifiedAccess?.expressionType;
   const jvmQualifiedTypes = isJvmLanguage(context.sup.id);
   const positionedAliasProof = context.positionedAliasProof;
@@ -1191,14 +1170,6 @@ export async function emitFunctionBodyEdges(
         const declared = binding?.kind === "param" ? binding.def?.start.index : undefined;
         if (declared !== undefined && (declared < node.startIndex || cppParameterDeclarationName(node))) return;
       }
-      if (tableDef && namespaceScopes && csharpTypeOnlyName(node, true)) {
-        const target = context.resolveIdentifier(name, node);
-        if (target && declaresMembers(target)) {
-          seenAliases.add(nameKey);
-          recordDefEdge(context, fromId, target, "uses");
-        }
-        return;
-      }
       let positionedResolution: NameResolution | null | undefined;
       const expressionAlias = positionedAliasProof && node.parent?.type !== "user_type";
       if (tableDef && expressionAlias) {
@@ -1259,13 +1230,6 @@ export async function emitFunctionBodyEdges(
     };
 
     const classifyImport = (name: string, node: SyntaxNodeLike): "module-import" | "static-type" | null => {
-      if (namespaceScopes) {
-        const alias = csharpAliasAt(context.index, context.moduleEntry, name, node);
-        if (alias?.kind === "named" && context.moduleAliasIsUnshadowed(name, node)) {
-          const target = context.resolveIdentifier(name, node);
-          if (target && declaresMembers(target)) return "static-type";
-        }
-      }
       if (context.aliasToTargetModule.has(context.aliasKey(name)) && context.moduleAliasIsUnshadowed(name, node)) {
         return "module-import";
       }
@@ -1470,15 +1434,6 @@ export async function emitFunctionBodyEdges(
             isMemberAccessNode(context.sup, access.receiver)) ||
           context.policy?.receiverResolution?.syntax?.nullableReceiver?.(access.receiver)
         ) {
-          dottedReceiverCalls.push({ fromId, access });
-          return;
-        }
-        const scopedAlias =
-          namespaceScopes &&
-          isIdentifierType(context.sup, access.receiver.type) &&
-          !context.aliasTableAnswers(sliceText(access.receiver, context.source), access.receiver);
-        if (scopedAlias) {
-          // Let the shared member resolver select the alias in scope, not a file-wide receiver type.
           dottedReceiverCalls.push({ fromId, access });
           return;
         }

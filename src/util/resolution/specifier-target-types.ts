@@ -40,9 +40,4 @@ export type SpecifierTargets = {
   externalName: string;
   /** True only when the JVM wildcard matched a package rather than a type. */
   jvmPackageMatched?: true;
-  /**
-   * C# ambiguous and partial type matches keep an external edge.
-   * Other unresolved specifiers still honor `dropIfUnresolved`.
-   */
-  retainExternalEdge?: boolean;
 };

@@ -44,7 +44,6 @@ export const STAR_IMPORT_PRECEDENCE: Readonly<Record<string, StarImportPrecedenc
   php: "ambiguous",
   go: "ambiguous",
   swift: "ambiguous",
-  csharp: "ambiguous",
 };
 
 export function starImportPrecedence(languageId: string): StarImportPrecedence {
@@ -212,7 +211,6 @@ export function resolveStarImportedDefinition(
   cNamespace?: "tag" | "ordinary",
   argumentCount?: number,
   isCallableUse = argumentCount !== undefined,
-  csharpGenericArity?: number,
   typeOnly = false,
 ): SymbolDef | null {
   if (imp.kind !== "star" || imp.staticMembersOf) return null;
@@ -221,7 +219,6 @@ export function resolveStarImportedDefinition(
     ...(cNamespace ? { cNamespace } : {}),
     ...(argumentCount !== undefined ? { argumentCount } : {}),
     ...(isCallableUse ? { isCallableUse } : {}),
-    ...(csharpGenericArity !== undefined ? { csharpGenericArity } : {}),
     ...(typeOnly ? { typeOnly } : {}),
     // Ruby star expansion already publishes exported constants. Local fallback would
     // resurrect a nested class as a bare name the exports query omitted.

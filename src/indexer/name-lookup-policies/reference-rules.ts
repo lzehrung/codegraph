@@ -1,6 +1,5 @@
 import { zigFieldDeclarationName, zigImportExpression, zigSelectorObject } from "../../languages/definitions/zig.js";
 import { cReferenceHooks, cppReferenceHooks } from "./c-family-references.js";
-import { csharpGraphImportHooks, csharpReferenceHooks } from "./csharp-references.js";
 import {
   javaGraphImportHooks,
   javaReferenceHooks,
@@ -18,7 +17,6 @@ const NO_REFERENCE_RULES: ReferenceHooks = {};
 const REFERENCE_RULES: Readonly<Record<string, ReferenceHooks>> = {
   c: cReferenceHooks,
   cpp: cppReferenceHooks,
-  csharp: csharpReferenceHooks,
   java: javaReferenceHooks,
   kotlin: kotlinReferenceHooks,
   php: phpReferenceHooks,
@@ -36,7 +34,6 @@ const REFERENCE_RULES: Readonly<Record<string, ReferenceHooks>> = {
 
 const NO_GRAPH_IMPORT_RULES: ImportNameHooks = {};
 const GRAPH_IMPORT_RULES: Readonly<Record<string, ImportNameHooks>> = {
-  csharp: csharpGraphImportHooks,
   java: javaGraphImportHooks,
   kotlin: kotlinGraphImportHooks,
   swift: swiftGraphImportHooks,

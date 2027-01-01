@@ -288,7 +288,7 @@ async function namesAttributeBase(index: ProjectIndex, def: SymbolDef): Promise<
   if (start === undefined) return false;
   const parsed = await ensureParsedContextForIndex(index, def.file).catch(() => null);
   const declaration = parsed?.tree.rootNode.descendantForIndex(start, start).parent;
-  const baseList = declaration?.namedChildren.find((child) => child.type === "base_list");
+  const baseList = declaration?.namedChildren.find(() => false);
   return !!baseList?.namedChildren.some((base) => {
     const typeName = base.text.split("<")[0]!.split(".").at(-1)!.trim();
     return typeName.endsWith("Attribute");
@@ -441,12 +441,8 @@ export async function settleNameResolution(
       const settled = await settleCsharpHeaderParameterMember(use, request);
       if (settled) return settled;
     } else if (request.kind === "csharp-named-argument") {
-      const parameter = await resolveCsharpNamedArgument(
-        use,
-        request.call,
-        (callee) => settleNameResolution(callee, resolveBareName(callee), options),
-        resolveJvmTypeName,
-        resolvePositionedName,
+      const parameter = await resolveCsharpNamedArgument(use, request.call, (callee) =>
+        settleNameResolution(callee, resolveBareName(callee), options),
       );
       if (parameter) return okGoToResult(index, parameter, { resolution: "exact", confidence: "high" });
     } else if (request.kind === "java-switch-case") {

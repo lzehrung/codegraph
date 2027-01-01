@@ -16,9 +16,6 @@ export type SharedOwnerIdentity = {
 export type SharedOwnerRules = Readonly<{
   containerTypes: ReadonlySet<string>;
   identity(container: SyntaxNodeLike, source: string, file: string): SharedOwnerIdentity | null;
-  peerNameKey?: (name: string) => string;
-  declarationsAreEquivalent?: boolean;
-  unitOptions?: { csharpQualifiedName: true };
   isExtension?: (container: SyntaxNodeLike, source: string) => boolean;
   /** Whether an extension carries constraints, so it donates its members only to receivers with those constraints. */
   isConstrainedExtension?: (container: SyntaxNodeLike, source: string) => boolean;

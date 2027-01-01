@@ -92,7 +92,6 @@ import {
   nearestMemberContainer,
   isNonBaseHeritageArgument,
   isUnprovenHeritageExpression,
-  csharpDottedNameRoot,
   nodeInStaticMemberContext,
   supportsStaticMemberScope,
   TRANSPARENT_MEMBER_CONTAINER_TYPES,
@@ -125,7 +124,6 @@ import {
   ignoreQueryParseFailure,
   rethrowStaleQuerySource,
   withParsedFiles,
-  type LoadingParsedFileProvider,
   type ParsedFileProvider,
 } from "./parsed-cache.js";
 import { csharpLookupName, csharpQualifiedThroughGenericOwner, getOrBuildScopeIndex } from "./navigation-local.js";
@@ -143,18 +141,14 @@ import { csharpTypeOnlyName } from "./scope-nodes.js";
 import { bindsTypeParameter, typeParameterNamesInScope } from "./type-parameters.js";
 import { kotlinCallableAcceptsTrailingLambda, kotlinHasTrailingLambda } from "./kotlin-call-compatibility.js";
 import {
-  AMBIGUOUS_CSHARP_ALIAS_MEMBER_REASON,
-  AMBIGUOUS_STAR_IMPORT_REASON,
-  CSHARP_NAMESPACE_NAME_REASON,
   isAmbiguousResolutionReason,
   AMBIGUOUS_RECEIVER_MEMBER_REASON,
   UNINDEXED_PHP_TRAIT_REASON,
   INAPPLICABLE_RECEIVER_MEMBER_REASON,
-  UNPROVEN_CSHARP_ALIAS_MEMBER_REASON,
   RECEIVER_CYCLE_REASON,
   UNRESOLVED_QUALIFIED_TYPE_REASON,
 } from "./ambiguous-resolution.js";
-import { fileBindingIsUnshadowed, type Binding, type ScopeIndex } from "./scope.js";
+import { fileBindingIsUnshadowed, type ScopeIndex } from "./scope.js";
 import { scopeNodesFor } from "./scope-nodes.js";
 import {
   cppCompleteClass,
@@ -297,18 +291,6 @@ export type SharedOwnerContainer = {
   module: ModuleIndex;
 };
 
-const moduleDeclaredNames = new WeakMap<readonly SymbolDef[], { size: number; names: ReadonlySet<string> }>();
-
-/** Whether a module declares `normalizedName` anywhere, from a name set built once per locals list. */
-function moduleDeclaresName(mod: ModuleIndex, normalizedName: string, normalize: (name: string) => string): boolean {
-  let cached = moduleDeclaredNames.get(mod.locals);
-  if (cached?.size !== mod.locals.length) {
-    cached = { size: mod.locals.length, names: new Set(mod.locals.map((def) => normalize(def.localName))) };
-    moduleDeclaredNames.set(mod.locals, cached);
-  }
-  return cached.names.has(normalizedName);
-}
-
 type KeywordOwnerMemos = {
   modules: ProjectIndex["byFile"];
   size: number;
@@ -370,14 +352,10 @@ async function collectSharedOwnerParts(
   const out: SharedOwnerContainer[] = [];
   const seen = new Set<string>();
   const ownerKey = fileIdentityKey(ownerFile);
-  // Every part of a C# type declares a type of its simple name, so a peer without one is never read.
-  const normalizeName = sharedOwners.peerNameKey;
-  const ownerName = normalizeName ? normalizeName(ownerContainer.childForFieldName("name")?.text ?? "") : "";
   const units: ModuleIndex[] = [];
   for (const file of files) {
     const peer = index.byFile.get(fileIdentityKey(file));
     if (!peer) continue;
-    if (ownerName && normalizeName && !moduleDeclaresName(peer, ownerName, normalizeName)) continue;
     units.push(peer);
   }
   for (const peer of units) {
@@ -442,50 +420,7 @@ export async function sharedOwnerMemberUnitComplete(index: ProjectIndex, def: Sy
   if (identity.fileLocalTo) return true;
   // A C# member is reachable through a qualified owner (`P.Box`) from any namespace, so use the
   // same qualified peer relation as reference candidate discovery.
-  return getCompilationUnitPeers(index, def.file, sharedOwners.unitOptions).complete;
-}
-
-/**
- * Other C# `partial` type parts that share owner identity with `def`.
- * Reference collection treats them as one type so uses that resolve to the
- * coalesced representative still match a query started on any part.
- */
-export async function findCsharpPartialTypeEquivalents(index: ProjectIndex, def: SymbolDef): Promise<SymbolDef[]> {
-  if (!declaresMembers(def)) return [];
-  const module = index.byFile.get(fileIdentityKey(def.file));
-  if (!module) return [];
-  let context: ParsedFileContext;
-  try {
-    context = await ensureParsedContextForIndex(index, def.file);
-  } catch (error) {
-    rethrowStaleQuerySource(error);
-    return [];
-  }
-  if (!memberLookupPolicyFor(context.sup.id).ownerResolution?.shared?.declarationsAreEquivalent) return [];
-  const start = def.range.start;
-  const nameNode = context.tree.rootNode.descendantForPosition(
-    toTreeSitterPosition(start),
-    toTreeSitterPosition(start),
-  );
-  const container = nearestMemberContainer(nameNode);
-  if (!container) return [];
-  const peers = await resolveSharedOwnerContainers({
-    index,
-    ownerFile: def.file,
-    ownerContainer: container,
-    ownerSource: context.source,
-    languageId: "csharp",
-  });
-  const out: SymbolDef[] = [];
-  for (const peer of peers) {
-    const peerName = peer.container.childForFieldName("name");
-    if (!peerName) continue;
-    const peerDef = peer.module.locals.find(
-      (local) => declaresMembers(local) && local.range.start.index === peerName.startIndex,
-    );
-    if (peerDef) out.push(peerDef);
-  }
-  return out;
+  return getCompilationUnitPeers(index, def.file, undefined).complete;
 }
 
 /** Reusable shared-owner member lookup for keyword navigation and receiver graphs. */
@@ -569,7 +504,7 @@ export function nameNodeForDef(context: ParsedFileContext, def: SymbolDef): Synt
 
 function enclosingImportScope(declarationName: SyntaxNodeLike): SyntaxNodeLike | null {
   let current: SyntaxNodeLike | null = declarationName;
-  while (current && current.type !== "variable_declaration" && current.type !== "using_directive") {
+  while (current && current.type !== "variable_declaration") {
     current = current.parent;
   }
   return current?.parent ?? null;
@@ -593,14 +528,7 @@ const CSHARP_SHADOWED_TARGET_REASON = "C# alias target is shadowed by a member o
 const CSHARP_INCOMPLETE_ALIAS_REASON = "C# namespace alias may name a type in a project file that could not be read";
 
 export function isCsharpAliasQualifier(node: SyntaxNodeLike, access: ReceiverSyntaxContext["access"]): boolean {
-  const fields = access?.qualifiedAccess?.parentFields;
-  if (!fields) return false;
-  const parent = node.parent;
-  if (!parent) return false;
-  const field = fields[parent.type];
-  if (!field) return false;
-  const qualifier = parent.childForFieldName(field) ?? parent.child(0);
-  return qualifier?.id === node.id;
+  return false;
 }
 
 /** The leading name `X` of a C# dotted or alias-qualified name (`X.Y.Z`, `X::Y`) and the names it qualifies. */
@@ -626,7 +554,6 @@ function csharpAliasShadowedAt(
   qualifier: SyntaxNodeLike,
   source: string,
 ): boolean {
-  if (qualifier.parent?.type === "alias_qualified_name") return false;
   const name = sliceText(qualifier, source);
   const alias = innermostNamespaceImport(mod.imports, name, qualifier, CSHARP_SUPPORT.normalizeIdentifier);
   const aliasStart = alias?.kind === "namespace" ? alias.localRange?.start.index : undefined;
@@ -736,7 +663,6 @@ export function resolveCsharpNameRoot(
   nameOverride?: string,
 ): CsharpNameRoot {
   mod = withCsharpGlobalUsings(index, mod);
-  if (qualifier.parent?.type === "alias_qualified_name") return { kind: "none" };
   const name = nameOverride ?? sliceText(qualifier, source);
   if (csharpAliasAt(index, mod, name, qualifier)) return { kind: "none" };
   const normalized = CSHARP_SUPPORT.normalizeIdentifier(name);
@@ -792,20 +718,6 @@ export function resolveCsharpNameRoot(
     const separator = namespace.lastIndexOf(".");
     namespace = separator < 0 ? "" : namespace.slice(0, separator);
   }
-}
-
-/** An unresolved type root, including an ambiguous using, must not become a namespace. */
-export function csharpNamespaceFallbackReason(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  qualifier: SyntaxNodeLike,
-  source: string,
-  files?: ParsedFileProvider,
-): string | null {
-  const root = resolveCsharpNameRoot(index, mod, qualifier, source, files);
-  if (root.kind === "ambiguous") return AMBIGUOUS_STAR_IMPORT_REASON;
-  if (root.kind === "resolved" || root.kind === "unavailable") return UNRESOLVED_QUALIFIED_TYPE_REASON;
-  return null;
 }
 
 /**
@@ -899,31 +811,10 @@ export function csharpAliasAt(
     namespaceAlias ? [namespaceAlias, ...(typeAliases ?? [])] : (typeAliases ?? []),
     useNode.startIndex,
   );
-  if (!nearest?.csharpGlobal || useNode.parent?.type === "alias_qualified_name") return nearest;
+  if (!nearest?.csharpGlobal) return nearest;
   const namespace = csharpNamespaceAt(index, mod.file, useNode.startIndex);
   if (namespace && csharpNamespaceChainDeclares(index, mod, namespace, normalized)) return undefined;
   return nearest;
-}
-
-/**
- * Whether a table of the file's imports keyed by name, built once for the whole file, answers for `name` at `useNode`.
- * C# aliases bind only inside the block of their directive, so the table is right only for a name that no alias
- * declares, or whose single alias is the one in scope at the use. A name that two aliases share, or whose alias sits in
- * another block, has no answer a whole-file table can give.
- */
-export function csharpAliasTableAnswers(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  name: string,
-  useNode: SyntaxNodeLike,
-): boolean {
-  mod = withCsharpGlobalUsings(index, mod);
-  const table = csharpAliasTable(mod);
-  const types = table.types.get(CSHARP_SUPPORT.normalizeIdentifier(name));
-  const namespaces = table.namespaces.get(CSHARP_SUPPORT.normalizeIdentifier(name));
-  const declared = (types?.length ?? 0) + (namespaces?.length ?? 0);
-  if (!declared) return true;
-  return declared === 1 && csharpAliasAt(index, mod, name, useNode) === (types?.[0] ?? namespaces?.[0]);
 }
 
 /**
@@ -968,8 +859,7 @@ export function resolveCsharpQualifiedReceiverType(
   if (!lead) return null;
   if (csharpAliasUnprovenReason(index, mod, lead.qualifier, source)) return null;
   const rootName = CSHARP_SUPPORT.normalizeIdentifier(sliceText(lead.qualifier, source));
-  const aliasQualified = lead.qualifier.parent?.type === "alias_qualified_name";
-  if (!aliasQualified && !csharpNameUnshadowed(scopeIndex, lead.qualifier, rootName)) {
+  if (!csharpNameUnshadowed(scopeIndex, lead.qualifier, rootName)) {
     const root = findClosestScopeBinding(scopeIndex, rootName, lead.qualifier, CSHARP_SUPPORT);
     const declaration = root?.node?.parent;
     if (!declaration) return null;
@@ -989,7 +879,7 @@ export function resolveCsharpQualifiedReceiverType(
   const alias = csharpAliasAt(index, mod, rootName, lead.qualifier);
   if (alias && alias.kind !== "namespace") return null;
   const name = csharpAliasQualifiedLookupName(typeNode, source, sliceText(qualified, source), mod.imports);
-  if (!alias && !aliasQualified) {
+  if (!alias) {
     // The other parts and project base classes of an enclosing type bind the root before any namespace does. Their
     // nested lookup is not modeled here, so a receiver type led by such a member stays unresolved.
     if (peekCsharpOuterMember(index, mod.file, lead.qualifier, rootName)?.status === "member") return null;
@@ -1423,11 +1313,6 @@ async function positionedOwner(
   const { source, tree, sup } = parsed;
   if (bindsTypeParameter(type.text, type, source, sup)) return null;
   const scope = getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree);
-  if (memberLookupPolicyFor(sup.id).receiverResolution?.construction?.namespaceQualifiedTypes) {
-    if (csharpQualifiedNameNode(type)) return csharpQualifiedReceiverTypeLoaded(index, mod, type, source, scope);
-    // The name lookup only peeks at the owner chains of the declaring file, so request them for this reader.
-    await csharpOuterMember(index, mod, type, sliceText(type, source));
-  }
   const rules = memberLookupPolicyFor(sup.id).ownerResolution;
   let owner: SymbolDef | null;
   if (rules?.nestedTypePaths && isMemberAccessNode(sup, type)) {
@@ -1527,11 +1412,7 @@ async function readWrittenOwner(
   }
   if (!type) return null;
   const nominal = positionedOwner(params, mod, parsed, type);
-  if (!receiver.acceptsWrittenOwner) return nominal;
-  const owner = await nominal;
-  if (!owner) return null;
-  const accepts = receiver.acceptsWrittenOwner(index, owner, type, nullableAccess);
-  return (typeof accepts === "boolean" ? accepts : await accepts) ? owner : null;
+  return nominal;
 }
 
 /** Undefined leaves direct owners to ordinary lookup. An untyped binding blocks that fallback. */
@@ -1581,11 +1462,7 @@ export function writtenReceiverSharesTypeName(
   receiver: SyntaxNodeLike,
   owner: SymbolDef,
 ): boolean {
-  return (
-    !!MEMBER_LOOKUP_POLICIES[sup.id]?.receiverResolution?.sameNameTypeQualifier &&
-    isReceiverNameNode(sup, receiver.type) &&
-    sup.normalizeIdentifier(receiver.text) === sup.normalizeIdentifier(owner.localName)
-  );
+  return false;
 }
 
 function writtenReceiverMemberScope(
@@ -1670,24 +1547,6 @@ export async function resolveMemberAccessDefinition(
   if (!memberNode) return null;
   // Designators have their own contextual lookup; a dotted pattern path is not a lexical receiver chain.
   if (scopeNodesFor(sup.id).nonLexicalUse?.(node)) return null;
-  const namespaceScopes = !!traversal?.namespaceScopes;
-  const csharpLead = namespaceScopes ? csharpChainQualifier(memberNode, source) : null;
-  if (csharpLead) {
-    const reason = csharpAliasUnprovenReason(index, mod, csharpLead.qualifier, source);
-    if (reason) {
-      // A parameter, local, or member named like the alias is a value that C# binds before any alias,
-      // except after `::`, which reaches aliases only.
-      const scopeIndex = ensureScopeIndex();
-      const closest = findClosestScopeBinding(
-        scopeIndex,
-        sliceText(csharpLead.qualifier, source),
-        csharpLead.qualifier,
-        sup,
-      );
-      const aliasQualified = csharpLead.qualifier.parent?.type === "alias_qualified_name";
-      if (aliasQualified || !closest || closest.import) return { status: "not_found", reason };
-    }
-  }
   const { object: obj, property: prop } = getMemberAccessParts(sup, memberNode);
   const optionalMemberTypes = memberAccessTraversalTypes(sup);
 
@@ -1699,36 +1558,6 @@ export async function resolveMemberAccessDefinition(
 
   // C# enclosing members precede aliases (only nested types in type positions). Unknown project declarations
   // prevent proof; external bases do not participate. Navigation, references, and the graph share this lookup.
-  const aliasMemberLookups = new Map<number, Promise<CsharpAliasMemberLookup>>();
-  const aliasMemberLookup = (expr: SyntaxNodeLike, exprName: string): Promise<CsharpAliasMemberLookup> => {
-    let lookup = aliasMemberLookups.get(expr.startIndex);
-    if (!lookup) {
-      lookup = csharpAliasMemberLookup(index, mod, expr, exprName);
-      aliasMemberLookups.set(expr.startIndex, lookup);
-    }
-    return lookup;
-  };
-  let csharpRootFiles: LoadingParsedFileProvider | undefined;
-  const hasCsharpStaticImports =
-    namespaceScopes && mod.imports.some((imp) => imp.kind === "star" && imp.staticMembersOf);
-  const csharpNameRoot = async (expr: SyntaxNodeLike): Promise<CsharpNameRoot> => {
-    if (!hasCsharpStaticImports) return resolveCsharpNameRoot(index, mod, expr, source);
-    csharpRootFiles ??= createLoadingParsedFileProvider(index, { file: mod.file, parsed: { source, tree, sup } });
-    return withParsedFiles(csharpRootFiles, () => resolveCsharpNameRoot(index, mod, expr, source, csharpRootFiles));
-  };
-  /** `::` and closer lexical bindings bypass enclosing-member alias lookup. */
-  const aliasBindsExpressionName = (expr: SyntaxNodeLike, exprName: string): boolean => {
-    if (isCsharpAliasQualifier(expr, access)) return false;
-    if (resolveLexicalBinding?.(expr) || !csharpNameUnshadowed(ensureScopeIndex(), expr, exprName)) return false;
-    return !!csharpAliasAt(index, mod, exprName, expr);
-  };
-  if (csharpLead) {
-    const leadName = sliceText(csharpLead.qualifier, source);
-    if (aliasBindsExpressionName(csharpLead.qualifier, leadName)) {
-      const lookup = await aliasMemberLookup(csharpLead.qualifier, leadName);
-      if (lookup.status === "unproven") return { status: "not_found", reason: UNPROVEN_CSHARP_ALIAS_MEMBER_REASON };
-    }
-  }
 
   // The rules each step of the receiver chain reads, selected once for the use language.
   const typeNameType = traversal?.typeNameType;
@@ -1774,7 +1603,6 @@ export async function resolveMemberAccessDefinition(
       if (!aliasQualifier) {
         const lexicalBinding = resolveLexicalBinding?.(expr);
         if (lexicalBinding) return { kind: "resolved", def: lexicalBinding };
-        if (namespaceScopes && !csharpNameUnshadowed(ensureScopeIndex(), expr, exprName)) return null;
       }
       let imp: ImportBinding | undefined;
       let lookupModule = mod;
@@ -1786,22 +1614,6 @@ export async function resolveMemberAccessDefinition(
           imp = mod.imports.find(
             (candidate) => (candidate.kind === "named" || candidate.kind === "default") && candidate.local === exprName,
           );
-        }
-      } else if (namespaceScopes) {
-        if (aliasQualifier) {
-          if (exprName !== "global")
-            imp = innermostNamespaceImport(mod.imports, exprName, expr, sup.normalizeIdentifier);
-          if (!imp) return null;
-        } else {
-          imp = csharpAliasAt(index, mod, exprName, expr);
-          if (imp) {
-            const lookup = await aliasMemberLookup(expr, exprName);
-            // An inherited nested type binds the name as a type receiver; any other member is a value of unknown type.
-            if (lookup.status === "member" && lookup.member && declaresMembers(lookup.member)) {
-              return { kind: "resolved", def: lookup.member };
-            }
-            if (lookup.status !== "none") return null;
-          }
         }
       } else {
         imp = effectiveExplicitBinding(
@@ -1833,40 +1645,25 @@ export async function resolveMemberAccessDefinition(
         }
       }
 
-      if (namespaceScopes) {
-        if (imp) return null;
-        if (csharpTypeRootName(expr)) {
-          // A nested type or member an enclosing type receives from another part or a base class binds before any namespace.
-          const enclosing = await aliasMemberLookup(expr, exprName);
-          if (enclosing.status === "member") {
-            return enclosing.member && declaresMembers(enclosing.member)
-              ? { kind: "resolved", def: enclosing.member }
-              : null;
-          }
-        }
-        const root = await csharpNameRoot(expr);
-        return root.kind === "resolved" ? { kind: "resolved", def: root.definition } : null;
-      } else {
-        // JVM locals must come from the positioned scope lookup above, not an unrelated method's parameter.
-        const positionedJvmLookup = !!resolveLexicalBinding && jvmLanguage;
-        const local = positionedJvmLookup
-          ? undefined
-          : mod.locals.find((candidate) => {
-              if (candidate.localName === exprName) return true;
-              return (
-                !!lookupPolicy?.typeNameKey &&
-                declaresMembers(candidate) &&
-                lookupPolicy.typeNameKey(candidate.localName) === lookupPolicy.typeNameKey(exprName)
-              );
-            });
-        if (local) return { kind: "resolved", def: local };
-        if (unitPeerNames) {
-          const peer = resolveExport(index, mod.file, exprName);
-          if (peer) return peer;
-        } else if (namespaceClassNames) {
-          const phpClass = resolveIndexedPhpClassReference(index, source, tree, expr, exprName, mod.imports);
-          if (phpClass) return { kind: "resolved", def: phpClass };
-        }
+      // JVM locals must come from the positioned scope lookup above, not an unrelated method's parameter.
+      const positionedJvmLookup = !!resolveLexicalBinding && jvmLanguage;
+      const local = positionedJvmLookup
+        ? undefined
+        : mod.locals.find((candidate) => {
+            if (candidate.localName === exprName) return true;
+            return (
+              !!lookupPolicy?.typeNameKey &&
+              declaresMembers(candidate) &&
+              lookupPolicy.typeNameKey(candidate.localName) === lookupPolicy.typeNameKey(exprName)
+            );
+          });
+      if (local) return { kind: "resolved", def: local };
+      if (unitPeerNames) {
+        const peer = resolveExport(index, mod.file, exprName);
+        if (peer) return peer;
+      } else if (namespaceClassNames) {
+        const phpClass = resolveIndexedPhpClassReference(index, source, tree, expr, exprName, mod.imports);
+        if (phpClass) return { kind: "resolved", def: phpClass };
       }
 
       const starDecision = resolveStarImportedName(index, lookupModule, sup.id, exprName);
@@ -1897,31 +1694,6 @@ export async function resolveMemberAccessDefinition(
           if (qualified) return qualified;
         }
         const memberName = invokedMemberName(sup, subProp, source);
-        // An unresolved type root, including an ambiguous using, cannot become a namespace.
-        const dottedRoot = !base && namespaceScopes ? csharpDottedNameRoot(expr) : null;
-        const qualifiedRoot =
-          !base && !dottedRoot && namespaceScopes ? csharpChainQualifier(expr, source)?.qualifier : null;
-        const globalQualified =
-          qualifiedRoot?.parent?.type === "alias_qualified_name" && sliceText(qualifiedRoot, source) === "global";
-        let namespaceName = globalQualified ? sliceText(expr, source).replace(/\s+/gu, "") : null;
-        if (dottedRoot) {
-          const rootName = sliceText(dottedRoot, source);
-          const lexicalRoot =
-            !!resolveLexicalBinding?.(dottedRoot) || !csharpNameUnshadowed(ensureScopeIndex(), dottedRoot, rootName);
-          if (!lexicalRoot && !csharpAliasAt(index, mod, rootName, dottedRoot)) {
-            // A member an enclosing type receives from another part or a base class binds the root: it is no namespace.
-            const enclosing = csharpTypeRootName(dottedRoot) ? await aliasMemberLookup(dottedRoot, rootName) : null;
-            if (enclosing?.status === "member") return null;
-            const root = await csharpNameRoot(dottedRoot);
-            if (root.kind === "namespace") {
-              const suffix = source.slice(dottedRoot.endIndex, expr.endIndex).replace(/\s+/gu, "");
-              namespaceName = `global::${root.name}${suffix}`;
-            } else if (root.kind === "none") {
-              namespaceName = sliceText(expr, source).replace(/\s+/gu, "");
-            }
-          }
-        }
-        if (namespaceName) return resolveCsharpQualifiedName(index, mod, namespaceName, expr.startIndex);
         if (base?.kind === "namespace") {
           return resolveExport(index, base.file, memberName, { allowLocalFallback: false });
         }
@@ -2038,20 +1810,6 @@ export async function resolveMemberAccessDefinition(
   if (written === null) return null;
   const classLevelReceiver = namesClassItself(sup, receiverProof, node);
   const chain = written ? null : await resolveExpression(memberNode);
-  if (!chain && csharpLead) {
-    const qualifier = csharpLead.qualifier;
-    const name = sliceText(qualifier, source);
-    const lexical = resolveLexicalBinding?.(qualifier) || !csharpNameUnshadowed(ensureScopeIndex(), qualifier, name);
-    if (!lexical) {
-      const root = await csharpNameRoot(qualifier);
-      if (root.kind === "namespace") {
-        const qualified = `${root.name}.${csharpLead.names.toReversed().join(".")}`;
-        if (csharpNamespaceMemberKind(index, mod, "", qualified) === "namespace") {
-          return { status: "not_found", reason: CSHARP_NAMESPACE_NAME_REASON };
-        }
-      }
-    }
-  }
   if (chain && prop && node.id === prop.id) {
     if (chain.kind === "resolved") {
       if (chain.def.kind === SymbolKind.Variable) {
@@ -2595,8 +2353,7 @@ function peelTypeWrappers(node: SyntaxNodeLike): SyntaxNodeLike {
       current.type === "pointer_type" ||
       current.type === "optional_type" ||
       current.type === "nullable_type" ||
-      current.type === "generic_type" ||
-      current.type === "generic_name"
+      current.type === "generic_type"
     ) {
       current = current.childForFieldName("type") ?? current.namedChildren[0] ?? null;
       continue;
@@ -3249,7 +3006,7 @@ export async function provenClassifiedReceiverOmitsMember(
       if (!owner) return false;
       const scope = writtenReceiverMemberScope(params, objectNode, owner, accessNode);
       const rules = policy?.receiverResolution;
-      const positioned = rules?.valueMemberScope || rules?.extensions || rules?.sameNameTypeQualifier;
+      const positioned = rules?.valueMemberScope || rules?.extensions || undefined;
       return hierarchyOmitsMember(
         index,
         owner,
@@ -3335,14 +3092,6 @@ async function baseRefsFromContainer(
   const { source, sup, tree } = parsed;
   const memberPolicy = MEMBER_LOOKUP_POLICIES[sup.id];
   const ownerRules = memberPolicy?.ownerResolution;
-  if (ownerRules?.basesFromParts) {
-    const { parts } = await csharpTypeParts(index, ref);
-    // An interface exposes its base interfaces only to an own receiver, never to `base`.
-    if (container.type === "interface_declaration")
-      return superclassOnly ? [] : await csharpInterfaceBaseRefs(index, parts);
-    const base = await csharpBaseClassRef(index, parts);
-    return base && base !== "unproven" ? [base] : [];
-  }
   const typeNameKey = memberPolicy?.typeNameKey;
   const report = !!unresolved;
   const bases = collectDeclaredBaseTypes(container, source, sup, index, superclassOnly, memberPolicy, report);
@@ -3860,7 +3609,7 @@ async function typeParameterNamesAround(index: ProjectIndex, def: SymbolDef): Pr
   for (; current; current = current.parent) {
     const parameters =
       current.childForFieldName("type_parameters") ??
-      current.namedChildren.find((child) => child.type === "type_parameters" || child.type === "type_parameter_list");
+      current.namedChildren.find((child) => child.type === "type_parameters");
     if (!parameters) continue;
     for (const parameter of parameters.namedChildren) {
       const name =
@@ -3897,23 +3646,6 @@ const BUILTIN_PARAMETER_TYPES: Readonly<Record<string, ReadonlySet<string>>> = {
   ]),
   kotlin: new Set(["Int", "Long", "Short", "Byte", "Char", "Boolean", "Float", "Double", "String", "Any", "Unit"]),
   swift: new Set(["Int", "UInt", "String", "Bool", "Double", "Float", "Character", "Void"]),
-  csharp: new Set([
-    "int",
-    "long",
-    "short",
-    "byte",
-    "char",
-    "bool",
-    "float",
-    "double",
-    "decimal",
-    "string",
-    "object",
-    "uint",
-    "ulong",
-    "ushort",
-    "sbyte",
-  ]),
 };
 
 /**
@@ -3962,7 +3694,7 @@ export async function sameParameterTypes(index: ProjectIndex, left: SymbolDef, r
     if (typeNames.some((typeName) => leftGenerics.has(typeName) || rightGenerics.has(typeName))) return false;
     // One Java or Kotlin file declares one package; a C# file can open several namespaces, so the
     // same spelling there still needs resolution.
-    if (sameFile && policy.ownerResolution?.parameterTypeScope !== "namespace-region") continue;
+    if (sameFile) continue;
     const base =
       text
         .replace(/<.*$/su, "")
@@ -4318,7 +4050,7 @@ function csharpPartMembersNamed(
       if (typeOnly && !declaresMembers(member)) continue;
       const nameNode = nameNodeForDef(context, member);
       if (declaresMembers(member)) {
-        const generic = nameNode?.parent?.namedChildren.some((child) => child.type === "type_parameter_list");
+        const generic = nameNode?.parent?.namedChildren.some(() => false);
         if (generic) continue;
       }
       if (inherited && nameNode && isPrivateDeclaration(context.sup.id, nameNode)) continue;
@@ -4338,8 +4070,7 @@ async function csharpDeclaredBaseRef(
   const { module, context, file } = part;
   try {
     const scopeIndex = getOrBuildScopeIndex(index, file, context.source, context.sup, module, context.tree);
-    const typeNode =
-      baseNode.type === "primary_constructor_base_type" ? (baseNode.namedChildren[0] ?? baseNode) : baseNode;
+    const typeNode = baseNode;
     const core = peelTypeWrappers(typeNode);
     let def: SymbolDef | null = null;
     if (csharpQualifiedNameNode(typeNode)) {
@@ -4386,7 +4117,7 @@ async function csharpBaseClassRef(
     const { container, context } = part;
     // A struct or enum has no base class: its base list names interfaces or an underlying type.
     if (csharpIsStruct(container) || container.type === "enum_declaration") continue;
-    const baseList = container.namedChildren.find((child) => child.type === "base_list");
+    const baseList = container.namedChildren.find(() => false);
     if (!baseList?.namedChildren.length) continue;
     // An interface inherits the members of its base interfaces; that walk is not modeled.
     if (container.type === "interface_declaration") return "unproven";
@@ -4407,29 +4138,6 @@ async function csharpBaseClassRef(
     baseClass = base;
   }
   return baseClass;
-}
-
-/**
- * The project-declared interfaces a C# interface extends, across its `partial` parts. One unreadable, ambiguous, or
- * unprovable entry leaves the walk empty instead of guessing among the others; `csharpBaseClassRef` keeps an interface
- * container unproven for alias binding, so an inherited interface member never hides an alias.
- */
-async function csharpInterfaceBaseRefs(
-  index: ProjectIndex,
-  parts: readonly KeywordClassRef[],
-): Promise<KeywordClassRef[]> {
-  const refs: KeywordClassRef[] = [];
-  for (const part of parts) {
-    const baseList = part.container.namedChildren.find((child) => child.type === "base_list");
-    if (!baseList) continue;
-    if (containerHeritageIsUnproven(part.container, part.context.source, part.context.sup)) return [];
-    for (const baseNode of baseList.namedChildren) {
-      const base = await csharpDeclaredBaseRef(index, part, baseNode);
-      if (base === "unproven") return [];
-      if (base?.container.type === "interface_declaration") refs.push(base);
-    }
-  }
-  return refs;
 }
 
 /**
@@ -4573,7 +4281,7 @@ function csharpIsPartial(container: SyntaxNodeLike): boolean {
 /** Whether anything outside an owner's own declaration can give it members: another `partial` part or a base class. */
 export function csharpOwnerMayHaveOuterMembers(container: SyntaxNodeLike): boolean {
   if (csharpIsPartial(container)) return true;
-  const hasBaseList = container.namedChildren.some((child) => child.type === "base_list" && child.namedChildren.length);
+  const hasBaseList = container.namedChildren.some(() => false);
   // A struct lists no base class, an interface's bases are not modeled, and an enum has none.
   const hasNoBaseClass =
     csharpIsStruct(container) || container.type === "interface_declaration" || container.type === "enum_declaration";
@@ -4628,7 +4336,7 @@ function csharpPartMemberTable(part: KeywordClassRef): CsharpOwnerPartMembers {
     const nameNode = nameNodeForDef(context, def);
     if (!nameNode || declaredInNestedValueType(nameNode, container)) continue;
     const type = declaresMembers(def);
-    if (type && nameNode.parent?.namedChildren.some((child) => child.type === "type_parameter_list")) continue;
+    if (type && nameNode.parent?.namedChildren.some(() => false)) continue;
     add(def, {
       type,
       inheritable: !isPrivateDeclaration(context.sup.id, nameNode),
@@ -4828,61 +4536,12 @@ export async function csharpAliasMemberLookup(
   return { status: "none" };
 }
 
-/**
- * {@link resolveCsharpQualifiedReceiverType} for an async caller: the `using static` target files its root lookup reads
- * are loaded first, and so are the owner chains that decide whether an enclosing type's member binds the root.
- */
-async function csharpQualifiedReceiverTypeLoaded(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  typeNode: SyntaxNodeLike,
-  source: string,
-  scopeIndex: ScopeIndex,
-): Promise<SymbolDef | null> {
-  const context = await ensureParsedContextForIndex(index, mod.file);
-  const qualified = csharpQualifiedNameNode(typeNode);
-  const lead = qualified && csharpChainQualifier(qualified, source);
-  if (lead) await csharpOuterMember(index, mod, lead.qualifier, sliceText(lead.qualifier, source));
-  const files = createLoadingParsedFileProvider(index, { file: mod.file, parsed: context });
-  return withParsedFiles(files, () =>
-    resolveCsharpQualifiedReceiverType(index, mod, typeNode, source, scopeIndex, files),
-  );
-}
-
 /** A simple alias-named use: not a declaration, `::` alias qualifier, or qualified suffix. */
 function isCsharpAliasSimpleName(sup: LanguageSupport, node: SyntaxNodeLike): boolean {
   const row = MEMBER_ACCESS_ROWS[sup.id];
   if (sup.isDeclarationName(node) || isCsharpAliasQualifier(node, row)) return false;
   const access = node.parent && isMemberAccessNode(sup, node.parent) ? node.parent : null;
   return !access || getMemberAccessParts(sup, access, row).property?.id !== node.id;
-}
-
-/** A simple name C# binds as a type or as the root of a dotted name; not a qualified suffix or an alias qualifier. */
-export function csharpTypeRootName(node: SyntaxNodeLike): boolean {
-  if (node.parent?.type === "alias_qualified_name") return false;
-  const qualified = csharpQualifiedNameNode(node);
-  if (qualified && qualified.startIndex < node.startIndex) return false;
-  if (csharpTypeOnlyName(node, true)) return true;
-  const dotted = node.parent && csharpDottedNameRoot(node.parent);
-  return dotted?.id === node.id;
-}
-
-/**
- * Whether the lexical binding a use found is declared inside the innermost type around it. Another part or a base class
- * cannot declare the same member, and a local or parameter is closer still, so nothing outside the file binds the name
- * first. A type declared outside that type, in this file or another, can still be hidden by what the type receives.
- */
-export function csharpBindingWithinOwner(binding: Binding | null, node: SyntaxNodeLike): boolean {
-  const declared = binding?.def?.start.index;
-  const owner = nearestMemberContainer(node);
-  return declared !== undefined && !!owner && owner.startIndex <= declared && declared < owner.endIndex;
-}
-
-/** The outcome of a member of an enclosing type's other parts or bases binding a name, as a go-to-definition answer. */
-export function csharpOuterMemberResolution(index: ProjectIndex, lookup: CsharpAliasMemberLookup): GoToResult | null {
-  if (lookup.status !== "member") return null;
-  if (!lookup.member) return { status: "not_found", reason: AMBIGUOUS_CSHARP_ALIAS_MEMBER_REASON };
-  return okGoToResult(index, lookup.member, { resolution: "member-access", confidence: "medium" });
 }
 
 /**
@@ -5608,19 +5267,6 @@ async function resolveMemberDefinitionForBase(
   // A type name names no generated instance method, so only the other members of that name are candidates.
   const classLevel = classLevelMemberFilter(targetContext);
   const candidates = classLevel ? direct.filter(classLevel) : direct;
-  if (memberPolicy.ownerResolution?.shared?.declarationsAreEquivalent) {
-    const partialParts = await findSharedOwnerMemberDefinitions({
-      index,
-      ownerFile: baseDef.file,
-      ownerContainer: container,
-      ownerSource: targetContext.source,
-      languageId,
-      member,
-    });
-    for (const hit of partialParts) {
-      if (!candidates.includes(hit)) candidates.push(hit);
-    }
-  }
   if (candidates.length) {
     let reachable = memberPolicy.typeNameMembers?.(candidates, targetContext, sameFileUse) ?? candidates;
     if (!memberPolicy.selection?.firstDeclarationWins && reachable.length > 1) {

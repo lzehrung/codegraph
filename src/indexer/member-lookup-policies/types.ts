@@ -251,8 +251,6 @@ export type ReceiverAccessContext = {
  * local, expression, and named lookup.
  */
 export type ReceiverConstructionRules = Readonly<{
-  /** A qualified type resolves through namespace-aware qualified lookup, any other through the receiver expression. */
-  namespaceQualifiedTypes?: true;
   /** A scope path (`a::B`) names the owner the qualified owner lookup proves, before any other lookup. */
   scopePathTypes?: true;
   /** The type resolves through the namespace symbol table before any other lookup. */
@@ -270,11 +268,6 @@ export type AccessTraversalRules = Readonly<{
   qualifiedTypeNames?: true;
   /** A receiver of this node type is a type name (`Outer.Inner` as a user type), resolved by the JVM type-name lookup. */
   typeNameType?: string;
-  /**
-   * Names follow enclosing-namespace lookup: a nearer lexical name or enclosing member hides an alias, aliases and
-   * `using` directives apply per namespace block, `X::` reads aliases only, and an unbound dotted root is a namespace.
-   */
-  namespaceScopes?: true;
   /** Resolve a bare receiver in expression scope, including through the implicit receiver. */
   positionedReceiverNames?: true;
   /** The innermost namespace import of a name binds it first, then a named or default import. */
@@ -328,8 +321,6 @@ export type ReceiverHooks = Readonly<{
   extensions?: ReceiverExtensionRules;
   /** Scope reachable through a named instance of a proven type. */
   valueMemberScope?: (owner: SymbolDef, use: MemberUse | undefined) => ReceiverMemberScope;
-  /** A value name can also be a type name when both readings name the same type. */
-  sameNameTypeQualifier?: true;
   construction?: ReceiverConstructionRules;
   access?: AccessTraversalRules;
   /** A call's trailing lambda must fit a callable's last parameter, so a member that cannot take one rejects the call. */
@@ -366,7 +357,6 @@ export type OwnerHooks = Readonly<{
   }>;
   /** The body a non-type definition itself declares, never the surrounding statement. */
   valueMemberBody?: (name: SyntaxNodeLike) => SyntaxNodeLike | undefined;
-  parameterTypeScope?: "namespace-region";
   memberHidden?: OwnerMemberHidden;
   sharedMemberHidden?: OwnerMemberHidden;
   nonInheritedStaticOwners?: OwnerDeclarationKinds;
@@ -415,8 +405,6 @@ export type OwnerHooks = Readonly<{
   }>;
   /** A qualified owner (`Outer.Inner`) is the type declared in the body of the type its first segment names. */
   nestedTypePaths?: true;
-  /** A type's bases come from all of its parts; an interface offers its base interfaces only to an own receiver. */
-  basesFromParts?: true;
   /**
    * Declaration type of an owner composed into a class body (a trait): selection reads composed owners, to any depth,
    * before the parent, and a supertype walk reads them only past its first, class-only level. A composed owner that is
@@ -832,13 +820,6 @@ export type ReceiverSyntaxRules = Readonly<{
     /** The declaration's file. Absent in a syntax-only check. */
     at?: { parsed: ParsedFileContext; index: ProjectIndex; mod: ModuleIndex },
   ): SyntaxNodeLike | null | undefined;
-  /** The nominal declaration may still be hidden by a wrapper such as `Nullable<T>`. */
-  acceptsWrittenOwner?(
-    index: ProjectIndex,
-    owner: SymbolDef,
-    type: SyntaxNodeLike,
-    nullableAccess: boolean,
-  ): boolean | Promise<boolean>;
   /** A bare type spelling that can also name the unindexed owner of an extension. */
   externalExtensionName?(name: SyntaxNodeLike, typeOnly: boolean): boolean;
   /** Check intervening type hierarchies before using an outer field. Return true for a type with no outer instance. */

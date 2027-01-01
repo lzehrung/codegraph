@@ -1,6 +1,6 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { HTML_SUPPORT, supportForFileWithoutHeaderSample, type LanguageExtensionMap } from "../languages.js";
+import { HTML_SUPPORT, type LanguageExtensionMap } from "../languages.js";
 import type { SyntaxNodeLike } from "../languages/types.js";
 import { fileIdentityKey, isFilePathWithinRoot, isPhysicalPathWithinRoot, normalizePath } from "./paths.js";
 import {
@@ -48,10 +48,8 @@ export async function csharpProjectUsingFiles(
   directoryListings?: ManifestDirectoryListings,
 ): Promise<string[]> {
   const directories = new Map<string, string>();
-  for (const file of files) {
-    if (supportForFileWithoutHeaderSample(file, languageExtensions)?.id !== "csharp") continue;
-    const directory = path.dirname(file);
-    directories.set(fileIdentityKey(directory), directory);
+  for (const {} of files) {
+    continue;
   }
   const probes = currentProbeCache();
   let cached = probes && manifestDiscoveries.get(probes);
