@@ -52,10 +52,6 @@ final class Model {
         return ['unknown' => 'unproved-name'];
     }
 
-    private function compatible(string $owner, array $lineage): bool {
-        return in_array($owner, $lineage, true);
-    }
-
     private function writtenMember(string $owner, string $kind, string $name, ?string $context): ?array {
         if ($context && $owner !== $context) {
             $lexical = $this->census->member($context, $kind, $name);
@@ -91,27 +87,43 @@ final class Model {
         return ['unknown' => 'unanchored-reflection'];
     }
 
+    private function inferredMember(string $site, string $kind, string $name, ?string $context): array {
+        [$class, $declaring] = $this->stan[$site] ?? [null, null];
+        if (!$declaring) return [null, null];
+        $classes = $this->census->classes[$class] ?? [];
+        if (count($classes) === 1) {
+            $member = $this->writtenMember($class, $kind, $name, $context);
+            if ($member && $member[2] === $declaring) return [$class, ['id' => $member[0]]];
+        } elseif ($classes || !$this->external('type', $class)) {
+            return [null, null];
+        }
+        if (!isset($this->census->classes[$declaring]) && $this->external('type', $declaring)) {
+            return [$class, ['outside' => true]];
+        }
+        return [null, null];
+    }
+
     private function member(string $site, ?string $owner, string $kind, string $name, ?string $context): array {
         $written = $owner ? $this->writtenMember($owner, $kind, $name, $context) : null;
+        [$inferredClass, $inferred] = $written ? [null, null] : $this->inferredMember($site, $kind, $name, $context);
         $seen = [];
-        $acceptedTypes = $owner ? [$owner] : [];
         $exactReceiver = false;
         foreach ($this->runtime[$site] ?? [] as [$declaring, $word, $file, $line, $types]) {
             $lineage = array_map([Census::class, 'classKey'], $types);
-            if ($owner && !str_starts_with($owner, 'anonymous:') && !$this->compatible($owner, $lineage)) {
+            if ($owner && !str_starts_with($owner, 'anonymous:') && !in_array($owner, $lineage, true)) {
                 return ['unknown' => 'written-runtime-disagreement'];
             }
+            if ($inferredClass && !in_array($inferredClass, $lineage, true)) return ['unknown' => 'phpstan-disagreement'];
+            if ($declaring === null) continue;
             $exactReceiver = $exactReceiver || $owner === $lineage[0];
-            $acceptedTypes = [...$acceptedTypes, ...$lineage];
             $got = $this->reflected($declaring, $word, $kind, $file, $line);
             $seen[$got['id'] ?? ($got['unknown'] ?? 'outside:' . $declaring . ':' . $word)] = $got;
         }
-        $estimate = $this->stan[$site] ?? [];
-        if ($estimate && $acceptedTypes && !array_intersect($estimate, $acceptedTypes)) return ['unknown' => 'phpstan-disagreement'];
-        if ($written) {
+        if ($written || $inferred) {
+            $answer = $written ? ['id' => $written[0]] : [...$inferred, 'inferred' => true];
             $alternates = [];
-            foreach ($seen as $row) if (isset($row['id']) && $row['id'] !== $written[0]) $alternates[] = $row['id'];
-            return ['id' => $written[0], 'alternates' => $alternates];
+            foreach ($seen as $row) if (isset($row['id']) && $row['id'] !== ($answer['id'] ?? null)) $alternates[] = $row['id'];
+            return [...$answer, 'alternates' => $alternates];
         }
         if (count($seen) !== 1) return ['unknown' => $seen ? 'several-runtime-targets' : 'unreached-or-dynamic-member'];
         $single = reset($seen);
@@ -212,6 +224,7 @@ final class Model {
                 $site['unknown'] = true;
                 $site['reason'] = $row['unknown'];
             }
+            if (!empty($row['inferred'])) $site['reason'] = 'phpstan-native';
             if (!empty($row['tentative'])) {
                 $site['tentative'] = true;
                 if (!$site['targets']) {

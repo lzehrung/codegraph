@@ -22,7 +22,14 @@ it("counts the missing interface use and separates observed-only certainty", asy
   expect(correct.wrong).toEqual([]);
   expect(correct.refCounts.falseComplete).toBe(0);
   expect(incomplete.falseComplete.map(({ name }) => name)).toEqual(["read"]);
-  expect(incomplete.counts.certainByLuck).toBe(1);
+  expect(incomplete.counts.certainByLuck).toBe(3);
+});
+
+it("marks another class's method wrong and a refusal missing for an inferred receiver", async () => {
+  const wrong = await proveLists(data, false, "wrong");
+  const missing = await proveLists(data, false, "missing");
+  expect(wrong.wrong.map(({ name }) => name)).toEqual(["read"]);
+  expect(missing.counts.missing).toBe(1);
 });
 
 it("rejects stored compiler answers after a change to the source", async () => {

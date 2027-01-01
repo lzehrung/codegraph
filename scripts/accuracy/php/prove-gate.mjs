@@ -9,6 +9,7 @@ import { projectInput, projects, runJudge } from "./projects.mjs";
 
 export function mutants(data) {
   const decoy = data.sites.find(({ name, declares, at }) => name === "read" && declares && at[1] === 13).at;
+  const [element, unexecuted] = data.sites.filter((site) => site.name === "read" && site.reason === "phpstan-native");
   function change(match, mutate) {
     const index = data.sites.findIndex(match);
     assert.ok(index >= 0);
@@ -18,6 +19,12 @@ export function mutants(data) {
   }
   return {
     "wrong written target": change((site) => site.name === "read" && site.alternates.length, { targets: [decoy] }),
+    "wrong inferred target": change((site) => site === unexecuted, {
+      targets: [decoy],
+    }),
+    "wrong inferred alternative accepted": change((site) => site === element, {
+      alternates: [decoy],
+    }),
     "runtime observation laundered as certainty": change((site) => site.name === "read" && site.tentative, {
       tentative: false,
     }),
@@ -26,15 +33,22 @@ export function mutants(data) {
   };
 }
 
-export async function proveLists(data, omit) {
+/** @param {"wrong" | "missing"} [inferredAnswer] */
+export async function proveLists(data, omit, inferredAnswer) {
   const uses = usesByDeclaration(data.sites);
   const byAt = new Map(data.sites.map((site) => [positionKey(site.at), site]));
   const requirement = data.sites.find((site) => site.name === "read" && site.declares && site.at[1] === 5);
   const original = data.sites.find((site) => site.name === "value" && site.declares);
   const alias = data.sites.find((site) => site.name === "calculate" && site.declares);
+  const inferred = data.sites.find((site) => site.name === "read" && site.reason === "phpstan-native");
+  const decoy = data.sites.find((site) => site.name === "read" && site.declares && site.at[1] === 13);
   return scoreView(data, {
     async definition(at) {
       if (positionKey(at) === positionKey(alias.at)) return original.at;
+      if (positionKey(at) === positionKey(inferred.at)) {
+        if (inferredAnswer === "wrong") return decoy.at;
+        if (inferredAnswer === "missing") return null;
+      }
       return byAt.get(positionKey(at)).targets[0] ?? null;
     },
     async references(at) {
@@ -149,7 +163,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   assert.equal(correct.refCounts.falseComplete, 0);
   const bad = await proveLists(data, true);
   assert.equal(bad.refCounts.falseComplete, 1);
-  assert.equal(bad.counts.certainByLuck, 1);
+  assert.equal(bad.counts.certainByLuck, 3);
+  assert.equal((await proveLists(data, false, "wrong")).counts.wrong, 1);
+  assert.equal((await proveLists(data, false, "missing")).counts.missing, 1);
   await proveRenames();
   console.log("caught: incomplete list, missing edit, PSR-4 filename, and compilation-preserving capture");
 }

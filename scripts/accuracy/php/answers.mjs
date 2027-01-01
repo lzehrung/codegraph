@@ -14,7 +14,9 @@ export function verify(input, data) {
       if (mark < 0) continue;
       for (const [, kind, id, name = id] of text
         .slice(mark)
-        .matchAll(/@(def|use|outside|unknown|alternate|observed) ([\w$]+)(?:=([\w$]+))?/g)) {
+        .matchAll(
+          /@(def|use|outside|unknown|alternate|observed|inferred|inferredOutside|notTarget) ([\w$]+)(?:=([\w$]+))?/g,
+        )) {
         const at = `${i}:${row + 1}`;
         const sites = (names.get(at) ?? []).filter(
           (site) => site.name === name && (kind === "def" ? site.declares : !site.declares),
@@ -28,6 +30,14 @@ export function verify(input, data) {
     if (sites.length !== 1 || kind === "def") return true;
     const [site] = sites;
     if (kind === "unknown") return !site.unknown;
+    if (kind === "notTarget") {
+      const forbidden = declarations.get(id);
+      return !forbidden || [...site.targets, ...site.alternates].some((at) => positionKey(at) === forbidden);
+    }
+    if (kind === "inferredOutside" || kind === "inferred") {
+      if (site.reason !== "phpstan-native" || site.tentative || site.unknown) return true;
+      if (kind === "inferredOutside") return site.targets.length;
+    }
     if (kind === "outside") return site.unknown || site.targets.length;
     if (kind === "observed" && !site.tentative) return true;
     if (kind === "use" && site.tentative) return true;

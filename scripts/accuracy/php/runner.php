@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-function command(array $argv, string $root, array $extra = []): array {
+function command(array $argv, string $root, array $extra = [], int $seconds = 25): array {
     $out = tempnam('/tmp', 'php-out-');
     $err = tempnam('/tmp', 'php-err-');
     try {
         $env = ['PATH' => '/usr/local/bin:/usr/bin:/bin', 'HOME' => $root . '/.home', 'LC_ALL' => 'C', 'TZ' => 'UTC', 'TERM' => 'dumb', 'APP_ENV' => 'test', 'APP_DEBUG' => '0', 'NO_COLOR' => '1', ...$extra];
-        $p = proc_open(['timeout', '-k', '1s', '25s', ...$argv], [0 => ['file', '/dev/null', 'r'], 1 => ['file', $out, 'w'], 2 => ['file', $err, 'w']], $pipes, $root, $env);
+        $p = proc_open(['timeout', '-k', '1s', $seconds . 's', ...$argv], [0 => ['file', '/dev/null', 'r'], 1 => ['file', $out, 'w'], 2 => ['file', $err, 'w']], $pipes, $root, $env);
         if (!$p) throw new RuntimeException('Cannot start PHP tool');
         $status = proc_close($p);
         if (filesize($out) > 8 * 1024 * 1024 || filesize($err) > 8 * 1024 * 1024) throw new RuntimeException('PHP tool output exceeded its limit');
@@ -105,27 +105,28 @@ function instrumented(Census $census, string $root, array $project, ?array $befo
     }
 }
 
-function stan(Census $census, string $root, array $trace): array {
+function stan(Census $census, string $root): array {
+    if (!$census->files) return [];
     $config = $root . '/.oracle.neon';
     $result = $root . '/.stan.jsonl';
-    file_put_contents($config, "parameters:\n    customRulesetUsed: true\n    tmpDir: .phpstan\nrules:\n    - CodegraphReceiverRule\n");
-    $observed = [];
-    foreach ($trace as $row) {
-        if (count($row) === 4) continue;
-        $file = (int)explode(':', $row[0], 2)[0];
-        $observed[$file] = true;
-    }
-    $files = array_map(fn($i) => './' . $census->files[$i], array_keys($observed));
-    if (!$files) return [];
-    [$status] = command([PHP_BINARY, '-d', 'memory_limit=512M', '/opt/tools/vendor/bin/phpstan', 'analyse', '--configuration=' . $config,
-        '--autoload-file=' . __DIR__ . '/stan.php', '--no-progress', '--no-interaction', '--debug', '--error-format=json', ...$files],
-        $root, ['CODEGRAPH_PHP_STAN' => $result]);
-    // A syntax/type diagnostic does not invalidate the independently delivered receiver records.
+    file_put_contents($config, "parameters:\n    customRulesetUsed: true\n    treatPhpDocTypesAsCertain: false\n    tmpDir: .phpstan\nrules:\n    - CodegraphReceiverRule\n");
+    $files = array_map(fn($file) => './' . $file, $census->files);
+    [$status, $out] = command([PHP_BINARY, '-d', 'memory_limit=768M', '/opt/tools/vendor/bin/phpstan', 'analyse', '--configuration=' . $config,
+        '--autoload-file=' . __DIR__ . '/stan.php', '--no-progress', '--no-interaction', '--error-format=json', ...$files],
+        $root, ['CODEGRAPH_PHP_STAN' => $result], 90);
+    // An incomplete analyser run cannot establish an absence of competing types.
     if ($status > 1) return [];
+    $report = json_decode($out, true);
+    if (!is_array($report['files'] ?? null) || !empty($report['errors'])) return [];
+    $files = array_flip($census->files);
     $found = [];
     foreach (rows($result) as [$file, $offset, $types]) {
-        $i = array_search(substr($file, strlen($root) + 1), $census->files, true);
-        if ($i !== false) $found[$i . ':' . $offset] = array_map([Census::class, 'classKey'], $types);
+        $file = substr($file, strlen($root) + 1);
+        if (!isset($files[$file]) || isset($census->errors[$file]) || isset($report['files']['./' . $file])) continue;
+        $key = $files[$file] . ':' . $offset;
+        $types = $types === null ? null : array_map(fn($name) => $name === null ? null : Census::classKey($name), $types);
+        if (array_key_exists($key, $found) && $found[$key] !== $types) $types = null;
+        $found[$key] = $types;
     }
-    return $found;
+    return array_filter($found);
 }

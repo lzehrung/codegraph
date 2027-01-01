@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 function __codegraph_receive(mixed $receiver, string $site, string $kind, string $name, ?string $scope): mixed {
     if (!is_object($receiver)) return $receiver;
+    $class = new ReflectionClass($receiver);
+    $lineage = [$class->getName(), ...array_values(class_parents($receiver)), ...array_values(class_implements($receiver))];
+    $binding = [$site, null, null, false, false, $lineage];
     try {
-        $class = new ReflectionClass($receiver);
         $lexical = $scope && is_a($receiver, $scope) ? new ReflectionClass($scope) : null;
         $method = $kind === 'm';
         $ref = null;
@@ -21,10 +23,11 @@ function __codegraph_receive(mixed $receiver, string $site, string $kind, string
         if (!$method && !$ref->isDefault()) return $receiver;
         $file = $method ? $ref->getFileName() : $owner->getFileName();
         $line = $method ? $ref->getStartLine() : $owner->getStartLine();
-        $lineage = [$class->getName(), ...array_values(class_parents($receiver)), ...array_values(class_implements($receiver))];
-        __codegraph_trace([$site, $owner->getName(), $ref->getName(), $file, $line, $lineage]);
+        $binding = [$site, $owner->getName(), $ref->getName(), $file, $line, $lineage];
     } catch (ReflectionException) {
-        // A dynamic dispatch can succeed without a declaration of this written name.
+        // Even if magic dispatch supplies the member, keep the actual receiver type.
+    } finally {
+        __codegraph_trace($binding);
     }
     return $receiver;
 }

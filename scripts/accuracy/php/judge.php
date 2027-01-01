@@ -14,7 +14,7 @@ function collect(array $project, string $root, bool $useStan = true, bool $execu
     $observations = instrumented($census, $root, $project, $execution);
     if (is_file($root . '/.trace.jsonl')) unlink($root . '/.trace.jsonl');
     $profile = $project['profile'] ?? 'tools';
-    $static = $observations && $useStan && !str_starts_with($project['id'], 'program-') ? stan($census, $root, $observations) : [];
+    $static = $useStan ? stan($census, $root) : [];
     return [(new Model($census, $observations, $static, $root, $profile))->answers($execution, $project['expected'] ?? null), $execution];
 }
 
