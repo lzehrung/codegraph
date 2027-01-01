@@ -1,6 +1,8 @@
 //! Answers, read from the results of a generation. Nothing here looks up a name: whatever a rule decides, it decided
 //! in `resolve`, so go-to-definition, references and the graph cannot disagree.
 
+pub(crate) mod cpp;
+pub(crate) mod cpp_names;
 pub(crate) mod csharp;
 mod definition;
 mod dependencies;
@@ -17,16 +19,18 @@ mod new_names;
 pub(crate) mod python;
 mod references;
 mod renames;
+pub(crate) mod ruby;
 pub(crate) mod terraform;
 mod things;
 
 use super::facts::{
-    is_overload, name_in, Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, Lexical, Place, Term, Usage, UseId,
+    is_overload, name_in, Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, Lexical, Place, ScopeKind, Term, Usage, UseId,
 };
 use super::generation::Generation;
 use super::resolve::{FileResults, Resolution, Target};
 use super::rules::Sharing;
 use super::tables::{FileId, Symbol};
+use super::text::Span;
 pub(crate) use definition::{is_undecided, declared_at, definition, Answer};
 pub(crate) use dependencies::{dependencies, Dependency};
 pub(crate) use graph::{graph, EdgeLabel, Extent, Graph, Origin};
@@ -49,6 +53,26 @@ impl Declared {
     fn unaliased(self, generation: &Generation) -> Self {
         let next = |at: &Self| named_by(generation, *at);
         std::iter::successors(Some(self), next).take(MAX_NAMES).last().unwrap_or(self)
+    }
+
+    /// The first write of a variable, of which this can be a later one.
+    fn first(self, generation: &Generation) -> Self {
+        let decl = self.get(generation).and_then(|decl| decl.narrows).unwrap_or(self.decl);
+        Self { decl, ..self }
+    }
+
+    /// Of several writes of a variable, the nearest one before a use in the same function.
+    fn nearest(self, file: FileId, facts: &FileFacts, id: UseId) -> Self {
+        let each = &facts.uses[id];
+        if self.file != file || facts.decls[self.decl].kind != DeclKind::Variable {
+            return self;
+        }
+        let mut around = facts.scopes_from(each.scope).filter(|(_, scope)| scope.kind == ScopeKind::Function);
+        let function = around.next().map(|(_, scope)| scope.span);
+        let is_near = |at: Span| at.start <= each.span.start && function.is_none_or(|function| function.contains(at));
+        let writes = facts.decls.iter().filter(|(_, decl)| decl.narrows == Some(self.decl) && !facts.is_copy(decl));
+        let last = writes.filter(|(_, decl)| is_near(decl.span)).max_by_key(|(_, decl)| decl.span.start);
+        last.map_or(self, |(decl, _)| Self { decl, ..self })
     }
 
     /// The declarations that the result of a use in `file` stands for.

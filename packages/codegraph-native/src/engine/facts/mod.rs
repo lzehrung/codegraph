@@ -433,7 +433,8 @@ pub(crate) struct Decl {
     pub visible_from: u32,
     pub typing: Typing,
     pub signature: Option<SignatureId>,
-    /// The declaration a reader means by this one, when a branch only narrows its type (a Go type-switch clause).
+    /// The declaration a reader means by this one, when a branch only narrows its type (a Go type-switch clause), or when a
+    /// later write gives the variable another value.
     pub narrows: Option<DeclId>,
     /// The declaration with a body that this overload belongs to.
     pub implementation: Option<DeclId>,
@@ -1243,6 +1244,11 @@ impl FileFacts {
             Place::Declaration(decl) if before.span == self.uses[id].span => Some(decl),
             _ => None,
         }
+    }
+
+    /// Whether a declaration only narrows the type of another one, and is no later write with a place of its own.
+    pub(crate) fn is_copy(&self, decl: &Decl) -> bool {
+        decl.narrows.is_some_and(|first| self.decls[first].span == decl.span)
     }
 
     /// The use that is the name token of a declaration.

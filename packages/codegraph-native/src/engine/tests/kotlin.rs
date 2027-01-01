@@ -2547,3 +2547,12 @@ fun run(path: Path, it: Repo) { path.name(); it.save(); it.kit() }";
         assert_eq!(found(&project.edit(path, Some(text))), whole);
     }
 }
+
+/// A part of the path in an import is no argument of a call, also if nobody can follow every call of the function.
+#[test]
+fn a_path_says_nothing_of_a_parameter() {
+    let text = "interface Files {\n  fun open(file: Int): Int\n}\n";
+    let other = "import java.nio.file.OpenOption\nfun size(at: OpenOption) = at\n/** Like [Files.open]. */\nval go = Files::open\n";
+    let now = Fixture::new(&[("Files.kt", text), ("Other.kt", other)]).now();
+    assert_eq!(uses_of(&now, "Files.kt", text, "open(|file", Purpose::Read), Vec::<String>::new());
+}

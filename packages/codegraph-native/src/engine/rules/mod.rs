@@ -27,7 +27,7 @@ use std::sync::LazyLock;
 
 use tree_sitter::Node;
 
-use super::answers::{Declared, Doubt, DoubtKind, Related, Site};
+use super::answers::{Declared, Doubt, DoubtKind, Related, Site, EdgeLabel};
 use super::facts::{
     is_inner, Binder, BuildTag, Builder, Decl, DeclId, DeclKind, ExportId, Family, FileFacts, Flags, ImportId, Kind, List, Meaning, Mended,
     Part, Properties, Roles, TermId, Usage, UseId,
@@ -88,6 +88,8 @@ pub(crate) enum MemberEdges {
     Accesses,
     /// Member accesses and type references across namespace units of a file.
     InlineUnits,
+    /// Whatever a function names that is not its own, also in its own file.
+    Every,
 }
 
 /// The address of a file that code can import by name.
@@ -218,6 +220,8 @@ pub(crate) struct Rules {
     pub type_names: Option<Meaning>,
     /// Do type arguments take the place of the type parameters in a declaration?
     pub applies_types: bool,
+    /// Whether an import puts the text of a file in its place.
+    pub takes_text: bool,
     /// Can a call run what a variable of its name holds? Otherwise functions have names of their own.
     pub runs_variables: bool,
     /// Which files share the names at the top of a file?
@@ -288,14 +292,22 @@ pub(crate) struct Rules {
     /// What does a call of a function of the language itself give? Nothing if the callee is another one.
     pub built_in_call: for<'g> fn(&Resolver<'g>, Written<'g>, TermId, List) -> Option<Ty<'g>>,
     pub member_edges: MemberEdges,
+    /// What does the graph call it that a type takes in the members of another one?
+    pub embeds: EdgeLabel,
+    /// The name of a declaration for the public surface, if it holds the names around it: `Kit::Box`.
+    pub exported_as: Option<fn(&FileFacts, DeclId) -> Option<String>>,
     /// Can an import or an export give a declaration another name?
     pub renames_imports: bool,
     /// What can a name lead to because of where it stands? A place that is not listed can lead to anything. A bare name
     /// that can be a member is open in every function whose rule does not say what the function opens.
     pub reach: &'static [(At, &'static [Reach])],
+    /// Which other declarations are one thing with this one, if the files of both do not say it by themselves?
+    pub parts: Option<fn(&Generation, Declared) -> Related>,
     /// Which members of other types take a new name together with these, because the declarations of the types say so? And
     /// what stands against a new name for all of them?
     pub related: Option<fn(&Generation, &[Declared], Option<Name>, usize) -> Related>,
+    /// What says that a declaration has uses that no list can show? Nothing if every one spells its name.
+    pub unlisted: Option<fn(&Generation, Declared) -> Option<Doubt>>,
     /// Why does nothing prove that the uses are all that depends on the name of a declaration? Nothing if something does.
     pub unproven: fn(&Generation, &FileFacts, &Decl) -> Option<DoubtKind>,
     /// Is the proposed spelling one that a use cannot have, or that hides the declaration from a use?
@@ -353,6 +365,7 @@ impl Rules {
         normal: None,
         type_names: None,
         applies_types: false,
+        takes_text: false,
         sharing: Sharing::File,
         build_marker: None,
         conditions: |_, _| Vec::new(),
@@ -383,9 +396,13 @@ impl Rules {
         outside: |_, _, _, _, _| Ty::Unknown,
         built_in_call: |_, _, _, _| None,
         member_edges: MemberEdges::None,
+        embeds: EdgeLabel::Implements,
+        exported_as: None,
         renames_imports: false,
         reach: &[],
+        parts: None,
         related: None,
+        unlisted: None,
         unproven: |_, _, _| Some(DoubtKind::OpenUse(Reason::Unsupported)),
         new_name_obstacle: |_, _, _, _, _| None,
         parted: None,
@@ -405,6 +422,11 @@ impl Rules {
         } else {
             name
         }
+    }
+
+    /// Whether the family says itself that a name at such a place can mean this.
+    pub(crate) fn lists(&self, at: At, what: Reach) -> bool {
+        self.reach.iter().any(|(each, all)| *each == at && all.contains(&what))
     }
 
     pub(crate) fn reaches(&self, at: At, what: Reach) -> bool {

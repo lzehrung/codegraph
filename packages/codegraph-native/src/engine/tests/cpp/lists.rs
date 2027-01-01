@@ -1,0 +1,146 @@
+//! Which lists of uses are complete, each beside something that must not get into it.
+
+use super::super::support::{uses_of, Fixture};
+use super::names::text;
+use crate::engine::answers::Purpose;
+
+/// What the list of the declaration at the mark says: the uses, and then whatever keeps it from being complete.
+fn listed(files: &[(&str, &str)], path: &str, quote: &str) -> String {
+    let now = Fixture::new(files).now();
+    uses_of(&now, path, text(files, path), quote, Purpose::Read).join(", ")
+}
+
+const KIT: (&str, &str) = ("kit.h", "int size(int by);\nclass Box { public: int fill(int by); int size; };\n");
+
+#[test]
+fn a_function_can_name_what_other_files_have() {
+    let files = [("a.c", "int size = 0;\nint wide(void) { return 1; }\n"), ("main.c", "int use(void) { extern int size; int wide(void); return size + wide(); }\n")];
+    let now = Fixture::new(&files).now();
+    for quote in ["|size", "|wide"] {
+        let found = uses_of(&now, "a.c", files[0].1, quote, Purpose::Read).join(", ");
+        assert!(found.contains("main.c"), "{quote}: {found}");
+    }
+}
+
+#[test]
+fn a_declaration_and_its_body_have_one_list() {
+    let body = "#include \"kit.h\"\nint size(int by) { return by; }\nint Box::fill(int by) { return size + by; }\n";
+    let main = "#include \"kit.h\"\nint use(Box& box) { return size(1) + box.fill(2); }\n";
+    let other = "static int size(int by) { return by; }\nint own() { return size(3); }\n";
+    let files = [KIT, ("kit.cpp", body), ("main.cpp", main), ("other.cpp", other)];
+    assert_eq!(listed(&files, "kit.h", "int |size(int"), "main.cpp:2:28 size");
+    assert_eq!(listed(&files, "kit.cpp", "int |size(int"), "main.cpp:2:28 size");
+    assert_eq!(listed(&files, "other.cpp", "int |size(int"), "other.cpp:2:20 size");
+    assert_eq!(listed(&files, "kit.h", "|fill"), "main.cpp:2:42 fill");
+    assert_eq!(listed(&files, "kit.cpp", "|fill"), "main.cpp:2:42 fill");
+    assert_eq!(listed(&files, "kit.h", "int |size; }"), "kit.cpp:3:32 size");
+}
+
+#[test]
+fn a_body_behind_an_opened_namespace_belongs_to_its_class() {
+    let kit = "namespace kit { class Box { public: int fill(); int size; }; }\n";
+    let body = "#include \"kit.h\"\nusing namespace std;\nusing namespace kit;\nint Box::fill() { return size; }\n";
+    let main = "#include \"kit.h\"\nclass Box { public: int fill(); };\nint use(kit::Box a, Box b) { return a.fill() + b.fill(); }\n";
+    let files = [("kit.h", kit), ("kit.cpp", body), ("main.cpp", main)];
+    assert_eq!(listed(&files, "kit.h", "|fill"), "main.cpp:3:39 fill");
+    assert_eq!(listed(&files, "kit.cpp", "|fill"), "main.cpp:3:39 fill");
+    assert_eq!(listed(&files, "main.cpp", "|fill(); }"), "main.cpp:3:50 fill");
+}
+
+#[test]
+fn what_nobody_can_place_keeps_a_list_open() {
+    let doubt = |more: (&str, &str), path: &str, quote: &str| {
+        let main = "#include \"kit.h\"\nint use() { return size(1); }\n";
+        listed(&[KIT, ("main.cpp", main), more], path, quote)
+    };
+    let own = |rest: &str| format!("main.cpp:2:20 size{rest}");
+    assert_eq!(doubt(("other.cpp", "int width() { return 1; }\n"), "kit.h", "int |size(int"), own(""));
+    // The body of a macro can mean any of the name.
+    let found = doubt(("call.h", "#define CALL(by) size(by)\n"), "kit.h", "int |size(int");
+    assert_eq!(found, own(", OpenUse(Unsupported) call.h:1:18 size"));
+    // A header can rely on what stands before it.
+    let found = doubt(("late.h", "inline int late() { return size(2); }\n"), "kit.h", "int |size(int");
+    assert_eq!(found, own(", OpenUse(Unsupported) late.h:1:28 size"));
+    // Two programs have a body for what only a third file mentions.
+    let files = [("one.c", "int run(void) { return 1; }\n"), ("two.c", "int run(void) { return 2; }\n"), ("main.c", "int run(void);\nint main(void) { return run(); }\n")];
+    assert_eq!(listed(&files, "one.c", "|run"), "Linked main.c:1:5 run");
+    assert_eq!(listed(&files[1..], "two.c", "|run"), "main.c:2:25 run");
+}
+
+#[test]
+fn what_runs_without_its_name_has_an_open_list() {
+    let main = "struct Row { Row(int by); ~Row(); int by; };\nint use() { Row row(1); return Row(2).by; }\n";
+    let found = listed(&[("main.cpp", main)], "main.cpp", "|Row(int");
+    assert!(found.contains("OpenUse"), "{found}");
+    assert_eq!(listed(&[("main.cpp", main)], "main.cpp", "struct |Row"), "main.cpp:1:28 Row, main.cpp:2:13 Row, main.cpp:2:32 Row");
+}
+
+#[test]
+fn a_text_in_the_middle_of_a_function_knows_its_variables() {
+    let main = "int use(int by) {\n  int size = 1;\n#include \"rows.h\"\n  return size;\n}\nint other(int by) { int size = by; return size; }\n";
+    let files = [("main.c", main), ("rows.h", "int first;\n")];
+    assert_eq!(listed(&files, "main.c", "int |size = 1"), "main.c:4:10 size, OpenUse(Unsupported) main.c:2:7 size");
+    assert_eq!(listed(&files, "main.c", "int |size = by"), "main.c:6:43 size");
+}
+
+#[test]
+fn a_macro_that_makes_another_name_of_what_it_gets_says_nothing() {
+    let kit = "#define FIELD(row, name) ((row)->name)
+#define CALL(row, name) FIELD(row, name)
+#define SAME(row, name) ((row)->by + (name))
+struct row { int size; int by; };
+";
+    let main = "#include \"kit.h\"
+static int size;
+int use(struct row *row) { return FIELD(row, size) + CALL(row, size) + SAME(row, size); }
+";
+    let files = [("kit.h", kit), ("main.c", main)];
+    let open = "OpenUse(Unsupported) main.c:3:46 size, OpenUse(Unsupported) main.c:3:64 size";
+    assert_eq!(listed(&files, "main.c", "int |size;"), format!("main.c:3:82 size, {open}"));
+    assert_eq!(listed(&files, "kit.h", "int |size;"), open);
+    assert_eq!(listed(&files, "main.c", "*|row)"), "main.c:3:41 row, main.c:3:59 row, main.c:3:77 row");
+}
+
+#[test]
+fn a_name_from_outside_is_no_proof_where_the_text_is_odd() {
+    let kit = "int size(void);\nstruct Box { int fill(); };\n";
+    let doubt = |path: &str, text: &str, quote: &str| listed(&[("kit.h", kit), (path, text)], "kit.h", quote);
+    assert_eq!(doubt("other.cpp", "int other() { return size(); }\n", "int |size"), "OpenUse(Unsupported) other.cpp:1:22 size");
+    // A header in a namespace is a part of it.
+    let inside = "namespace kit {\n#include \"kit.h\"\n}\nint use() { return kit::size(); }\n";
+    assert!(doubt("wrapped.cpp", inside, "int |size").contains("OpenUse"));
+    // A macro makes the class.
+    let made = "#define LIST(name) class name##_list : public Box { };\nLIST(Row)\nint use(Row_list &rows) { return rows.fill(); }\n";
+    assert_eq!(doubt("made.cpp", made, "|fill"), "OpenUse(UnknownName) made.cpp:3:39 fill");
+    let plain = "int use(Row_list &rows) { return rows.fill(); }\n";
+    assert_eq!(doubt("plain.cpp", plain, "|fill"), "");
+    // A declaration in a function is the one that other files have.
+    let inner = "int use(void) { int size(void); return size(); }\n";
+    assert_eq!(doubt("inner.c", inner, "int |size"), "Linked inner.c:1:21 size, OpenUse(Unsupported) inner.c:1:21 size");
+}
+
+#[test]
+fn a_body_that_lost_its_class_keeps_the_lists_open() {
+    let files = [("kit.h", "namespace { struct Box { static int size; }; }\nint Box::size = 0;\nstruct Row { static int size; int by; };\n")];
+    assert!(listed(&files, "kit.h", "static int |size; }; }").contains("Linked"));
+    assert_eq!(listed(&files, "kit.h", "|by"), "");
+    let lost = [("kit.h", "namespace kit { int fill(int by); int wide(int by); }\n"), ("kit.cpp", "#include \"kit.h\"\nnamespace kit { int a() { ) } }\nint fill(int by) { return by; }\n}\n")];
+    assert!(listed(&lost, "kit.h", "|fill").contains("Linked"));
+    assert_eq!(listed(&lost, "kit.h", "|wide"), "");
+}
+
+#[test]
+fn a_friend_and_its_body_are_one_function() {
+    let files = [("kit.h", "namespace kit { class Box { friend int fill(int by); int all; }; inline int fill(int by) { return by; } int use() { return fill(1); } }\n")];
+    for quote in ["friend int |fill", "inline int |fill"] {
+        assert_eq!(listed(&files, "kit.h", quote), "kit.h:1:124 fill", "{quote}");
+    }
+}
+
+#[test]
+fn a_value_among_the_types_of_a_template_is_a_use() {
+    let main = "namespace kit { template <class T> constexpr int count() { return 1; } struct Box { static const int size = 2; }; }\ntemplate <int N> struct Shelf {};\nShelf<kit::count<int>()> one;\nShelf<kit::Box::size> two;\n";
+    let files = [("main.cpp", main)];
+    assert_eq!(listed(&files, "main.cpp", "int |count"), "main.cpp:3:12 count");
+    assert_eq!(listed(&files, "main.cpp", "int |size"), "main.cpp:4:17 size");
+}

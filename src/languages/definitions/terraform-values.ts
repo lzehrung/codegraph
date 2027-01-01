@@ -5,6 +5,7 @@ import { htmlStubLanguage } from "./html-stub.js";
 export const TERRAFORM_VALUES_DEF = {
   ...htmlStubLanguage("terraform-values", [".tfvars", ".tfvars.json", "terragrunt.hcl"]),
   unreadScriptFamily: "terraform",
+  unreadScriptSharesNames: true as const,
   // A value can be a password.
   isTextHidden: true as const,
   // A Bloom filter holds `db-password` as two tokens.

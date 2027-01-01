@@ -2,7 +2,6 @@
   "schemaVersion": 1,
   "waiting": {
     "ruby": {
-      "files_behind": "`require_relative \"kit\"` finds `kit.rb`.",
       "held": "`Kit.public_send(name)`, and a module as a value.",
       "settles": "`instance_variable_set` can give any `@near` a value.",
       "reaches": "`class Own < Base`, and both give `@near` a value."
@@ -14,11 +13,17 @@
       "conditions": "A source set decides which files a build has."
     },
     "cpp": {
+      "unlisted": "A header that a program outside the project can include.",
       "symbols": "`#ifdef DEBUG` leaves out what a build does not have.",
       "ordered": "`#ifdef` and `#else` each declare the function that one build has.",
       "in_build": "Code under `#ifdef DEBUG` calls the function that the same build has.",
       "is_decided": "Only a flag says whether `#ifdef TRACE` holds.",
-      "globs": "`using enum Color;` imports the enumerators of Color, not every name in the header."
+      "globs": "`using enum Color;` imports the enumerators of Color, not every name in the header.",
+      "exported_as": "`Kit::Box` is the name by which others know a class in a namespace."
+    },
+    "nobody yet": {
+      "takes_text": "`#include` puts the text of a file in its place, and no other language does that so far.",
+      "parts": "Many programs of a project can each have a function `size`, and only the includes say which files belong together."
     }
   },
   "sites": []

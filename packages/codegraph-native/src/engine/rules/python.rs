@@ -44,6 +44,7 @@ pub(super) static RULES: Rules = Rules {
     }),
     type_names: None,
     applies_types: true,
+    takes_text: false,
     runs_variables: true,
     sharing: Sharing::File,
     build_marker: None,
@@ -83,6 +84,8 @@ pub(super) static RULES: Rules = Rules {
     outside: |resolver, at, id, receiver, args| resolver.python_outside(at, id, receiver, args),
     built_in_call: |resolver, at, callee, args| resolver.python_built_in_call(at, callee, args),
     member_edges: MemberEdges::Accesses,
+    embeds: answers::EdgeLabel::Implements,
+    exported_as: None,
     renames_imports: true,
     reach: &[
         // Where nobody knows what `import *` brings along.
@@ -92,7 +95,9 @@ pub(super) static RULES: Rules = Rules {
         (At::Key, &[]),
         (At::Label, &[Reach::Parameter, Reach::Member]),
     ],
+    parts: None,
     related: Some(answers::python::related),
+    unlisted: None,
     unproven: answers::python::unproven,
     new_name_obstacle: answers::python::new_name_obstacle,
     parted: Some(answers::python::alike),

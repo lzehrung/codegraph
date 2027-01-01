@@ -219,6 +219,7 @@ pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, thr
                         && next.from.strip_prefix(&*import.from).is_some_and(|tail| tail.starts_with('.'))
                 });
             let (kind, imported) = match import.kind {
+                _ if facts.rules().takes_text => (3, None),
                 _ if name.is_some() => (0, None),
                 ImportKind::Namespace if is_prefix => (5, None),
                 // The index has no word of its own for a module that is loaded as a whole.
@@ -297,6 +298,7 @@ pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, thr
         let address = (facts.rules().module_name)(&generation.file(file).path, None);
         let is_relative = matches!(address, Some(ModuleName::Relative(_)));
         let marks = marks | u32::from(is_relative) << 6;
+        let marks = marks | u32::from(facts.rules().takes_text) << 7;
         let before = public_names.len();
         let marks = if let PublicApi::Listed(names) = &facts.public_api {
             public_names.extend(names.iter().map(|name| strings.add(facts.text(*name))));
@@ -342,7 +344,7 @@ pub(super) fn declarations(
         let mut above_overloads = HashMap::new();
         let mut listed = 0;
         for (id, decl) in facts.decls.iter() {
-            if decl.narrows.is_some() || decl.kind == DeclKind::Label || only.is_some_and(|only| only != id) {
+            if facts.is_copy(decl) || decl.kind == DeclKind::Label || only.is_some_and(|only| only != id) {
                 continue;
             }
             listed += 1;
@@ -486,7 +488,11 @@ fn exported<'g>(
             !hidden && !kept && decl.narrows.is_none()
         };
         for (id, decl) in facts.decls.iter().filter(|(_, decl)| shared(decl)) {
-            rows.extend([0, shown(facts, decl, strings) + 1, id.index() as u32 + 1, 0, 0, 0, 0, 0]);
+            let name = match facts.rules().exported_as.and_then(|whole| whole(facts, id)) {
+                Some(whole) => strings.add_owned(whole),
+                None => shown(facts, decl, strings),
+            };
+            rows.extend([0, name + 1, id.index() as u32 + 1, 0, 0, 0, 0, 0]);
         }
         return;
     }
@@ -796,7 +802,8 @@ pub fn engine_edge_labels() -> Vec<String> {
         Extends => "extends",
         Implements => "implements",
         Decorates => "decorates",
+        Mixin => "mixin",
     };
-    let all = [Calls, Uses, Instantiates, MemberOf, Extends, Implements, Decorates];
+    let all = [Calls, Uses, Instantiates, MemberOf, Extends, Implements, Decorates, Mixin];
     all.map(|each| label(each).to_string()).to_vec()
 }

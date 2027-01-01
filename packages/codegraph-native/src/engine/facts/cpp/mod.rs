@@ -32,11 +32,12 @@ pub(crate) const MACROS: TypePath = 16;
 pub(crate) const TAGS: TypePath = 32;
 
 /// What stands in front of the name of a module in an import, and of the one that a file has bodies for.
-pub(crate) const MODULE: &str = "module ";
-pub(crate) const OWN_MODULE: &str = "own module ";
 
 /// What holds the names of the namespaces that macros open.
 pub(crate) const HIDDEN: TypePath = 48;
+
+/// A word that no text has, in each file with a macro that makes classes and their names.
+pub(crate) const MADE: &str = "##class";
 
 /// The marks of a parameter, which no outline shows.
 fn of_parameter() -> Flags {
@@ -158,7 +159,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let (this, owner, opened, entered, friend_of, defined) = Default::default();
     let state = State { is_plain: is_c, ..State::default() };
     let condition = None;
-    let mut cpp = Cpp { b: builder, is_c, macros, built_in: HashMap::new(), values: HashMap::new(), this, owner, state, opened, entered, friend_of, condition, defined, given: HashSet::new(), asked: String::new(), bound: None, module: None, is_broken: false, done: 0, is_condition: false };
+    let mut cpp = Cpp { b: builder, is_c, macros, built_in: HashMap::new(), values: HashMap::new(), this, owner, state, opened, entered, friend_of, condition, defined, given: HashSet::new(), spaces: Vec::new(), asked: String::new(), bound: None, module: None, is_broken: false, done: 0, is_condition: false };
     if root.is_error() {
         cpp.broken(root);
     } else {
@@ -167,14 +168,42 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let facts = &mut cpp.b.facts;
     let own = facts.imports.as_slice().iter().filter(|import| !import.from.starts_with('<'));
     let own = own.filter_map(|import| import.imported_span).map(|span| span.start).min().unwrap_or(u32::MAX);
+    // What stands behind an `#include` in a function knows its variables.
+    let inside: Vec<_> = facts.imports.as_slice().iter().filter_map(|import| import.imported_span).collect();
+    let is_around = |scope: &Scope| scope.kind != ScopeKind::Module && inside.iter().any(|import| scope.span.contains(*import));
+    let around: HashSet<_> = facts.scopes.iter().filter(|(_, scope)| is_around(scope)).map(|(id, _)| id).collect();
+    // A block that stands in no function is the body of something that nobody could read.
+    let mut odd = HashSet::new();
+    for (id, scope) in facts.scopes.iter() {
+        let is_odd = scope.kind == ScopeKind::Block && scope.parent.is_none_or(|around| odd.contains(&around) || matches!(facts.scopes[around].kind, ScopeKind::Module | ScopeKind::Namespace));
+        if is_odd {
+            odd.insert(id);
+        }
+    }
+    let names = facts.names.clone();
     for decl in facts.decls.as_mut_slice() {
-        // Nobody has worked out yet which places a list can miss. So no list is complete, and no new name is safe.
-        decl.flags |= Flags::OPEN_USES;
+        // `Row row;` runs a constructor without its name, and `a + b` an operator.
+        let is_inner = odd.contains(&decl.scope) || matches!(decl.kind, DeclKind::Function | DeclKind::Variable) && decl.flags.has(Flags::LOCAL) && marks::bodiless(decl.flags);
+        // Nobody knows where a namespace ends that a macro opens.
+        let is_silent = is_inner || decl.kind == DeclKind::Namespace && marks::unusual(decl.flags) || marks::constructor(decl.flags) || names.text(decl.name).starts_with("operator");
+        if is_silent || around.contains(&decl.scope) && decl.flags.has(Flags::LOCAL) {
+            decl.flags |= Flags::OPEN_USES;
+        }
+        if marks::internal(decl.flags) && !decl.flags.has(Flags::MEMBER) {
+            decl.flags |= Flags::INTERNAL;
+        }
         if decl.kind == DeclKind::Namespace && decl.span.start < own {
             decl.flags |= marks::FIRST;
         }
     }
-    let hidden = passed_over(root, builder);
+    drop(names);
+    let mut hidden = passed_over(root, builder);
+    // `extern int size;` in a function names what other files have.
+    let facts = &builder.facts;
+    let inner = facts.decls.iter().filter(|(_, decl)| {
+        matches!(decl.kind, DeclKind::Function | DeclKind::Variable) && decl.flags.has(Flags::LOCAL) && marks::bodiless(decl.flags)
+    });
+    hidden.extend(inner.map(|(_, decl)| Beside { is_bare: true, ..Beside::new(facts.text(decl.name), decl.span) }));
     builder.beside(&hidden);
 }
 
@@ -225,6 +254,8 @@ struct Cpp<'b, 's> {
     condition: Option<Condition>,
     /// The names that the macros of the current class are given.
     given: HashSet<NameId>,
+    /// What `using namespace` has opened in the file so far, apart from the standard library.
+    spaces: Vec<TypePath>,
     /// What the head of the current template asks of its types.
     asked: String,
     /// The names that a structured binding has declared and that wait for its value, by their numbers.
@@ -479,9 +510,11 @@ impl Cpp<'_, '_> {
             self.is_condition = true;
             self.node(path);
             self.is_condition = false;
+            let from = format!("#{}", self.b.text(path));
+            self.b.import(Import::new(from.into(), ImportKind::Effect, Builder::module_scope()));
             return;
         }
-        self.import_from(self.b.text(path).trim_matches('"').to_string(), path);
+        self.import_from(self.b.text(path).to_string(), ImportKind::Effect, path);
     }
 
     /// `export module kit.core;` in the file that declares it. `module kit.core;` stands in one that has bodies for it, and
@@ -495,7 +528,7 @@ impl Cpp<'_, '_> {
             self.b.facts.package = Some(self.b.name(&whole));
             self.leads(name, None);
         } else {
-            self.import_from(format!("{OWN_MODULE}{whole}"), name);
+            self.import_from(whole, ImportKind::Around, name);
         }
     }
 
@@ -503,18 +536,20 @@ impl Cpp<'_, '_> {
     fn module_import(&mut self, node: Node) {
         let field = |name| node.child_by_field_name(name);
         if let Some(name) = field("name") {
-            self.import_from(format!("{MODULE}{}", self.b.text(name)), name);
+            self.import_from(self.b.text(name).to_string(), ImportKind::Effect, name);
         } else if let Some(part) = field("partition") {
             let own = self.module.clone().unwrap_or_default();
-            self.import_from(format!("{MODULE}{own}{}", self.b.text(part)), part);
+            self.import_from(format!("{own}{}", self.b.text(part)), ImportKind::Effect, part);
         } else if let Some(header) = field("header") {
-            self.import_from(self.b.text(header).trim_matches('"').to_string(), header);
+            self.import_from(self.b.text(header).to_string(), ImportKind::Effect, header);
         }
     }
 
-    fn import_from(&mut self, from: String, name: Node) {
+    /// Takes in a text, `"kit.h"` or `<kit.h>`, one that only a macro names, `#KIT`, or else a module. The file is a part of
+    /// its own module, which stands around it.
+    fn import_from(&mut self, from: String, kind: ImportKind, name: Node) {
         let span = Some(self.b.spelled(name).0);
-        let import = Import { imported_span: span, ..Import::new(from.into(), ImportKind::Effect, Builder::module_scope()) };
+        let import = Import { imported_span: span, ..Import::new(from.into(), kind, self.b.scope()) };
         let id = self.b.import(import);
         self.leads(name, Some(id));
     }
@@ -545,34 +580,98 @@ impl Cpp<'_, '_> {
         // No scope binds a macro, so this place is free to say how far it certainly counts.
         self.b.facts.decls[decl].visible_from = self.state.until.unwrap_or(u32::MAX);
         self.defined.entry(Name::new(self.b.text(name))).or_default().push(decl);
+        let taken: Vec<_> = parameters.into_iter().flat_map(parts).map(|part| self.b.text(part).to_string()).collect();
+        let body = node.child_by_field_name("value").map_or(String::new(), |value| self.b.text(value).to_string());
+        if !taken.is_empty() && body.contains("##") && words_of(&body).any(|word| ["class", "struct", "typedef", "using"].contains(&&body[word])) {
+            let (own, span) = (self.b.name(MADE), self.b.span(name));
+            self.b.push_use(own, span, Place::Hint(None), Usage::Perhaps);
+        }
+        // `do_##name`: the fixed part of the names that it makes.
+        for word in words_of(&body).filter(|word| !taken.iter().any(|own| own == &body[word.clone()])) {
+            let (front, behind) = (body[..word.start].trim_end(), body[word.end..].trim_start());
+            if front.ends_with("##") || behind.starts_with("##") {
+                let (own, span) = (self.b.name(&format!("##{}", &body[word])), self.b.span(name));
+                self.b.push_use(own, span, Place::Hint(None), Usage::Perhaps);
+            }
+        }
         let inside = self.b.enter(ScopeKind::Function, self.b.span(node));
         self.b.facts.scopes[inside].opening = None;
         for parameter in parameters.into_iter().flat_map(parts).filter(|part| part.kind() == "identifier") {
             self.b.declare(parameter, DeclKind::Variable, of_parameter());
         }
-        let taken: Vec<_> = parameters.into_iter().flat_map(parts).map(|part| self.b.text(part)).collect();
-        let body = node.child_by_field_name("value").map_or("", |value| self.b.text(value));
-        let is_joined = |word: std::ops::Range<usize>| {
-            let (front, behind) = (body[..word.start].trim_end(), body[word.end..].trim_start());
-            taken.contains(&&body[word]) && (["::", "##", ".", "->"].iter().any(|sign| front.ends_with(sign)) || behind.starts_with("##"))
-        };
-        if words(body).any(is_joined) {
-            self.b.facts.decls[decl].flags |= marks::JOINS;
-        }
+        let before = self.b.facts.uses.len();
         for part in parts(node).filter(|part| Some(*part) != parameters) {
             // The name itself can stand in a part that is broken.
             let each: Vec<_> = if part.is_error() { parts(part).collect() } else { vec![part] };
             each.into_iter().filter(|part| *part != name).for_each(|part| self.words(part, Place::Hint(None)));
+        }
+        if let Some(own) = self.handed_on(&taken, &body, before) {
+            let params = self.b.list(&own);
+            let signature = Signature { params, max_args: None, ..Signature::default() };
+            self.b.facts.decls[decl].signature = Some(self.b.facts.signatures.push(signature));
         }
         self.b.leave();
         self.b.leave();
         self.b.stand_in(around);
     }
 
+    /// What a macro does with each thing that it is given: it puts something in front or makes a longer word of it, which is
+    /// a literal here, or it makes a string of it, or hands it on to other macros at some places. Nothing for a macro that
+    /// does none of these.
+    fn handed_on(&mut self, taken: &[String], body: &str, from: usize) -> Option<Vec<TermId>> {
+        let is_taken = |word: &str, own: &str| word == own || own == "..." && word == "__VA_ARGS__";
+        let is_used = |own: &String, is_it: &dyn Fn(&str, &str) -> bool| words_of(body).any(|word| {
+            is_taken(&body[word.clone()], own) && is_it(body[..word.start].trim_end(), body[word.end..].trim_start())
+        });
+        let is_part = |front: &str, behind: &str| ["::", "##", ".", "->"].iter().any(|sign| front.ends_with(sign)) || behind.starts_with("##");
+        let is_text = |front: &str, _: &str| front.ends_with('#') && !front.ends_with("##");
+        // Where each of them stands among the arguments of each call in the body.
+        let mut calls: Vec<(usize, usize)> = Vec::new();
+        let mut inner = Vec::new();
+        let (mut all, mut at) = (words_of(body).enumerate().peekable(), 0);
+        for (place, each) in body.char_indices() {
+            while let Some((nth, word)) = all.next_if(|(_, word)| word.start == place) {
+                at = nth;
+                let own = taken.iter().position(|own| is_taken(&body[word.clone()], own));
+                inner.extend(own.into_iter().flat_map(|own| calls.iter().map(move |(call, nth)| (own, *call, *nth))));
+            }
+            match each {
+                '(' => calls.push((at, 0)),
+                ')' => drop(calls.pop()),
+                ',' => calls.last_mut().into_iter().for_each(|(_, nth)| *nth += 1),
+                _ => {}
+            }
+        }
+        let joined: Vec<_> = taken.iter().map(|own| is_used(own, &is_part)).collect();
+        let spelled: Vec<_> = taken.iter().map(|own| is_used(own, &is_text)).collect();
+        if inner.is_empty() && !joined.contains(&true) && !spelled.contains(&true) {
+            return None;
+        }
+        let own = (0..taken.len()).map(|own| {
+            if joined[own] {
+                return self.b.term(Term::Literal(Literal::Other));
+            }
+            let called = inner.iter().filter(|(taken, ..)| *taken == own).filter_map(|(_, call, nth)| {
+                let of = self.b.facts.uses.iter().nth(from + call).map(|(id, _)| id)?;
+                let is_it = words_of(body).nth(*call).is_some_and(|word| body[word] == *self.b.facts.text(self.b.facts.uses[of].name));
+                if !is_it {
+                    return None;
+                }
+                let of = self.b.term(Term::Name(of));
+                Some(self.b.term(Term::Element { of, part: Part::Nth(*nth as u32) }))
+            });
+            let mut called: Vec<_> = called.collect();
+            called.extend(spelled[own].then(|| self.b.term(Term::Literal(Literal::String))));
+            let called = self.b.list(&called);
+            self.b.term(Term::OneOf(called))
+        });
+        Some(own.collect())
+    }
+
     /// Takes each word of a text that the grammar does not read.
     fn words(&mut self, node: Node, place: Place) {
         let (text, start) = (self.b.text(node), node.start_byte());
-        for word in words(text) {
+        for word in words_of(text) {
             let is_call = text[word.end..].trim_start().starts_with('(');
             let usage = if is_call { Usage::Call(None) } else { Usage::Read };
             let (name, span) = (self.b.name(&text[word.clone()]), start + word.start..start + word.end);
@@ -598,6 +697,10 @@ impl Cpp<'_, '_> {
         }
         for own in self.b.facts.uses.as_mut_slice().iter_mut().rev().take(2) {
             own.span = span;
+        }
+        // The token declares one thing.
+        if let Some(own) = self.b.facts.uses.as_mut_slice().last_mut() {
+            (own.place, own.usage) = (Place::Hint(None), Usage::Read);
         }
         let (path, top) = (of_values(self.b.facts.decls[decl].path), self.b.term(Term::Space(ROOT_PATH)));
         self.b.base(path, BaseKind::Embeds, top, Some(span));
@@ -798,7 +901,8 @@ impl Cpp<'_, '_> {
     /// `using namespace kit;` and `using kit::size;`. In a block they only count there.
     fn using(&mut self, node: Node) {
         let Some(path) = first_part(node) else { return };
-        let is_space = has_word(node, "namespace");
+        // `using enum Kind;` opens one like a namespace.
+        let is_space = has_word(node, "namespace") || has_word(node, "enum");
         let usage = match is_space {
             true => Usage::Qualifier,
             // Another template can stand in for the class: `using Shelf<Row>::size;`.
@@ -812,6 +916,10 @@ impl Cpp<'_, '_> {
         } else {
             of_values(self.b.container())
         };
+        if is_space && around == ROOT_PATH && self.b.text(path) != "std" {
+            let names = self.b.text(path).split("::").map(|name| Name::new(name.trim()));
+            self.spaces.push(names.filter(|name| *name != Name::new("")).fold(ROOT_PATH, path_of));
+        }
         let kind = if is_space { BaseKind::Embeds } else { BaseKind::Forwards };
         self.b.base(around, kind, term, Some(self.b.span(path)));
     }
@@ -826,6 +934,11 @@ impl Cpp<'_, '_> {
         self.opened.insert(scope, path);
         path
     }
+}
+
+/// The words of a text for the preprocessor, without the `#` that stands in front of one.
+fn words_of(text: &str) -> impl Iterator<Item = Range<usize>> + use<'_> {
+    words(text).map(|word| word.start + usize::from(text[word.start..].starts_with('#'))..word.end)
 }
 
 /// The parts of `kit::inner`, which nest to the right.

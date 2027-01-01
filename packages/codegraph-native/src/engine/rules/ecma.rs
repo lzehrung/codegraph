@@ -40,6 +40,7 @@ pub(super) static RULES: Rules = Rules {
     type_names: Some(Meaning::VALUE),
     // Inference, defaults and conditional types decide as well, so nothing is known outside of the declaration.
     applies_types: false,
+    takes_text: false,
     runs_variables: true,
     sharing: Sharing::Scripts,
     build_marker: None,
@@ -83,6 +84,8 @@ pub(super) static RULES: Rules = Rules {
     built_in_call: |resolver, at, callee, args| resolver.ecma_call(at.at(callee), args),
     // A property may hold any of several functions.
     member_edges: MemberEdges::None,
+    embeds: crate::engine::answers::EdgeLabel::Implements,
+    exported_as: None,
     renames_imports: true,
     reach: &[
         (At::Bare, &[Reach::Shown, Reach::Hidden, Reach::Global]),
@@ -94,7 +97,9 @@ pub(super) static RULES: Rules = Rules {
         // No call has labels, but the markup of a component sets and reads its properties by their names.
         (At::Label, &[Reach::Member]),
     ],
+    parts: None,
     related: Some(answers::members::related),
+    unlisted: None,
     unproven: answers::ecma::unproven,
     new_name_obstacle: |generation, _, targets, sites, name| other_form(generation, targets, sites, name),
     parted: Some(answers::members::alike),

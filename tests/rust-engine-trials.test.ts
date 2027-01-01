@@ -112,10 +112,10 @@ describe("a language on trial in the Rust engine", () => {
     const width = trial.byFile
       .get(fileIdentityKey(at("row.c")))!
       .locals.find(({ localName }) => localName === "width")!;
-    const open = await findReferences(trial, { def: width });
-    if (open.status !== "ok") throw new Error(open.reason);
-    expect(open.referenceCoverage.state).toBe("partial");
-    expect(open.references.map(({ file, range }) => `${path.basename(file)}:${range.start.line}`)).toEqual([
+    const used = await findReferences(trial, { def: width });
+    if (used.status !== "ok") throw new Error(used.reason);
+    expect(used.referenceCoverage.state).toBe("complete");
+    expect(used.references.map(({ file, range }) => `${path.basename(file)}:${range.start.line}`)).toEqual([
       "row.c:2",
       "row.c:3",
       "row.h:1",
