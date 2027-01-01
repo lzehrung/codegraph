@@ -1,0 +1,1 @@
+Keep inferred Sass namespaces and uncertain imports and reflective calls distinct from editable names.

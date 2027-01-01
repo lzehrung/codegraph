@@ -1,0 +1,1 @@
+Distinguish stylesheet scopes, forwarding filters and stylesheet import targets.

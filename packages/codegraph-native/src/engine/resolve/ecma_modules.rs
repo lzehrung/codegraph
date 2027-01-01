@@ -85,6 +85,8 @@ enum Host {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EcmaTarget {
     File(FileId),
+    /// An indexed stylesheet module exports its local classes as named values and a default object.
+    Styles(FileId),
     /// Code that this engine does not read, such as a component.
     Foreign(FileId),
     /// A file without code, such as JSON, a style or an image.
@@ -96,7 +98,7 @@ pub(crate) enum EcmaTarget {
 impl EcmaTarget {
     pub(super) fn file(self) -> ImportTarget {
         match self {
-            Self::File(file) | Self::Foreign(file) | Self::Data(file) => ImportTarget::File(file),
+            Self::File(file) | Self::Styles(file) | Self::Foreign(file) | Self::Data(file) => ImportTarget::File(file),
             Self::Outside => ImportTarget::Outside,
             Self::Missing => ImportTarget::Missing,
         }
@@ -105,7 +107,7 @@ impl EcmaTarget {
     /// The module as a whole.
     pub(super) fn module(self) -> Resolution {
         match self {
-            Self::File(file) => Resolution::Module(Module::File(file)),
+            Self::File(file) | Self::Styles(file) => Resolution::Module(Module::File(file)),
             Self::Foreign(_) => Resolution::Unresolved(Reason::Unsupported),
             Self::Data(_) | Self::Outside => Resolution::External,
             Self::Missing => Resolution::Unresolved(Reason::MissingModule),
@@ -361,6 +363,7 @@ impl<'g> Resolver<'g> {
         }
         let target = match language.map(Language::family) {
             Some(Family::Ecma) => EcmaTarget::File(file),
+            Some(Family::Scss) if crate::engine::facts::scss::module_sheet(path) => EcmaTarget::Styles(file),
             // Also if the engine reads it for another language, as SQL.
             _ if DATA.iter().any(|end| path.ends_with(end)) => EcmaTarget::Data(file),
             _ => EcmaTarget::Foreign(file),

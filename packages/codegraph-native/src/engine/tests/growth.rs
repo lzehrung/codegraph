@@ -689,6 +689,26 @@ fn twice_the_project_takes_about_twice_the_work() {
 }
 
 #[test]
+fn doubling_stylesheets_doubles_module_work() {
+    let reads = |n| {
+        let files: Files = each(n, |at| file(&format!("m{at}/_lib.scss"), "@mixin paint { color: red; }"))
+            .chain(each(n, |at| file(&format!("m{at}/api.scss"), "@forward 'lib' as ui-*;")))
+            .chain(each(n, |at| file(&format!("m{at}/main.scss"), "@use 'api'; @mixin render { @include api.ui-paint; }")))
+            .collect();
+        let list: Vec<_> = files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
+        let (edges, counts) = counted(|| {
+            let now = Fixture::new(&list).now();
+            graph(&now, now.listed(), Extent::All, 1)
+        });
+        assert_eq!(edges.edges.iter().filter(|edge| edge.label == EdgeLabel::Calls).count(), n);
+        counts[&Work::TableReads]
+    };
+    let one = reads(32);
+    let two = reads(64);
+    assert!(two <= 2 * one, "{one} -> {two}");
+}
+
+#[test]
 fn swift_extensions_do_not_scan_other_types_or_parts() {
     let reads = |n| {
         let files: Files = each(n, |at| file(&format!("T{at}.swift"), format!("struct T{at} {{ let key: Int }}")))
