@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import { engineChoice } from "../engine/choice.js";
+import { RUBY_FILE_NAMES, RUBY_TEMPLATE_EXTENSIONS } from "../languages/definitions/ruby-template.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { findSymbolicLinks, globPaths, type DirentReaddir } from "./glob.js";
@@ -90,6 +92,12 @@ export const DEFAULT_PROJECT_PATTERNS = [
   "**/terragrunt.hcl",
   "**/*.tf.json",
   ...DEFAULT_PROJECT_MANIFESTS.map((name) => `**/${name}`),
+  ...(engineChoice().trials.has("ruby")
+    ? [
+        ...RUBY_TEMPLATE_EXTENSIONS.map((extension) => `**/*${extension}`),
+        ...RUBY_FILE_NAMES.map((name) => `**/${name}`),
+      ]
+    : []),
 ];
 
 const REALPATH_FILTER_CONCURRENCY = 64;

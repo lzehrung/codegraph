@@ -153,6 +153,7 @@ export const languageDefinitionFingerprintCoverage: Readonly<Record<keyof Langua
   bloomProbeName: true,
   unreadScriptFamily: true, // Query-only reference coverage.
   unreadScriptReaches: true,
+  unreadScriptSharesNames: true,
   isTextHidden: true, // Covered by the chunker version of the query index.
   rustEngineManifests: true, // Which engine indexes a file is a part of the engine selection.
   hasOlderRules: true, // Chooses between the engines, which keep their indexes apart.

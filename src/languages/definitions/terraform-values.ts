@@ -8,6 +8,7 @@ export const TERRAFORM_VALUES_DEF = {
   rustEngineManifests: "none" as const,
   hasOlderRules: true as const,
   unreadScriptFamily: "terraform",
+  unreadScriptSharesNames: true as const,
   // A value can be a password.
   isTextHidden: true as const,
   // A Bloom filter holds `db-password` as two tokens.

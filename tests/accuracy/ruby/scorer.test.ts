@@ -57,6 +57,15 @@ describe("Ruby answers", () => {
     expect(site("receivers.rb", "text.upcase", "upcase")).toMatchObject({ targets: [], reason: "outside" });
   });
 
+  it("link a key without a value only to the parameter of a method that is known", () => {
+    expect(site("keywords.rb", "def double", "count").alternates).toEqual([at("tally_count")]);
+    expect(site("keywords.rb", "def add", "count")).toMatchObject({ targets: [at("add_count")], alternates: [] });
+    const optional = data.declarations.find(
+      (each) => positionKey(each.at) === positionKey(at("tally_count")),
+    )?.optional;
+    expect(optional).toContainEqual(site("keywords.rb", "def add", "count").at);
+  });
+
   it("keep a variable undecided if a block that nobody can place can write it", () => {
     // The only write is in such a block, so the project may have the variable, or nobody has.
     expect(site("undecided.rb", "def length", "@length")).toMatchObject({ unknown: true, targets: [] });

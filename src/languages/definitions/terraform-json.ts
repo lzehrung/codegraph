@@ -17,6 +17,7 @@ export const TERRAFORM_JSON_DEF = {
     if (source.includes("\\u")) add(UNICODE_ESCAPE_BLOOM_TOKEN);
   },
   // A module call names variables and outputs of another module. Everything else belongs to its own folder.
+  unreadScriptSharesNames: true as const,
   unreadScriptReaches: (file: string, definition: { file: string; kind: string }): boolean =>
     ["output", "variable"].includes(definition.kind) ||
     fileIdentityKey(path.dirname(file)) === fileIdentityKey(path.dirname(definition.file)),

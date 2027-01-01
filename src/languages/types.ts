@@ -299,6 +299,9 @@ export interface LanguageDefinition {
   /** Whether a file of this language can name a declaration of that family at all. Without it, each of them can. */
   unreadScriptReaches?: (file: string, definition: { file: string; kind: string }) => boolean;
 
+  /** Whether such script names what other files declare without an import: markup of .NET, and templates of Ruby. */
+  unreadScriptSharesNames?: true;
+
   /** Set for files whose text can hold secrets. Search finds them by path and neither stores nor shows their text. */
   isTextHidden?: true;
 

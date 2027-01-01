@@ -71,7 +71,9 @@ pub(super) static RULES: Rules = Rules {
         _ => Ty::Outside(Origin::Carrier),
     },
     built_in_call: |resolver, at, callee, args| resolver.go_built_in_call(at, callee, args),
+    embeds: answers::EdgeLabel::Implements,
     member_edges: MemberEdges::Calls,
+    exported_as: None,
     renames_imports: false,
     reach: &[
         (At::Bare, &[Reach::Shown, Reach::Hidden, Reach::Global]),
@@ -79,6 +81,7 @@ pub(super) static RULES: Rules = Rules {
         // A lower-case name of another package is out of reach behind a dot. Nobody uses that yet, so it stays a doubt.
     ],
     related: None,
+    unlisted: None,
     unproven: answers::go::unproven,
     new_name_obstacle: |generation, target, _, sites, name| answers::go::hidden(generation, target, sites, name),
     parted: Some(answers::go_structs::parted),

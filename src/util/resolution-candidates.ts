@@ -8,7 +8,7 @@ export const NON_IMPORTABLE_SOURCE_EXTENSIONS = new Set([".pyw", ".rbw", ".rake"
 
 export function getImportableLanguageExtensions(languageId: string): string[] {
   const matchExts = supportById(languageId)?.matchExts ?? [];
-  return matchExts.filter((ext) => !NON_IMPORTABLE_SOURCE_EXTENSIONS.has(ext));
+  return matchExts.filter((ext) => ext.startsWith(".") && !NON_IMPORTABLE_SOURCE_EXTENSIONS.has(ext));
 }
 
 export function getImportableLanguageGlobs(languageId: string): string[] {

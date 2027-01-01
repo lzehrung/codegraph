@@ -74,13 +74,14 @@ export async function prepareViewScore(data, probe, check, options = {}) {
   const exported = freshName("CodegraphTruthName", spellings);
   const unexported = freshName("codegraphTruthName", spellings);
   const pick = (name) => (/^\p{Lu}/u.test(name) ? exported : unexported);
+  /** @type {{original: number, binding: number, self: number, alias?: number}} */
   const conventions = { original: 0, binding: 0, self: 0 };
   const missingByRole = {};
   const missing = [];
   const unknownClaims = [];
 
   const accepted = (site, key) =>
-    key === positionKey(site.at) || includes(site.targets, key) || includes(site.alternates, key);
+    key === positionKey(site.at) || includes(site.targets, key) || (!site.gotoOnly && includes(site.alternates, key));
 
   const model = {
     judge: {
@@ -102,6 +103,11 @@ export async function prepareViewScore(data, probe, check, options = {}) {
       const key = positionKey(actual);
       if (includes(site.targets, key)) {
         if (site.imported) conventions.original++;
+        return "right";
+      }
+      const moduleTarget = site.gotoModule && site.alternates.some(([file]) => file === actual[0]);
+      if (site.gotoOnly && (moduleTarget || includes(site.alternates, key))) {
+        conventions.alias = (conventions.alias ?? 0) + 1;
         return "right";
       }
       if (includes(site.alternates, key)) {
