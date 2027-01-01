@@ -21,6 +21,14 @@ impl<'g> Resolver<'g> {
         Lead::only(self.zig_file(self.file, from))
     }
 
+    // A file publishes its own top-level `pub` declarations, not every name in its scope.
+    pub(crate) fn zig_export(&self, id: ExportId) -> Resolution {
+        match self.facts.exports[id].target {
+            ExportTarget::Own(decl) => self.declared(decl),
+            _ => Resolution::Unresolved(Reason::Unsupported),
+        }
+    }
+
     pub(crate) fn zig_loaded(&self, at: Written<'g>, import: ImportId) -> Ty<'g> {
         match self.zig_file(at.file(), at.import(import).0) {
             ImportTarget::File(file) => Ty::Module(Module::File(file)).type_name(),

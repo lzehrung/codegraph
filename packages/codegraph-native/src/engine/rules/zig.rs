@@ -20,6 +20,7 @@ pub(super) static RULES: Rules = Rules {
         name
     }),
     import_target: |resolver, _, from| resolver.zig_import(from),
+    exported: Some(|resolver, id| resolver.zig_export(id)),
     loaded: |resolver, at, import| resolver.zig_loaded(at, import),
     has: |resolver, ask, of| resolver.zig_has(ask, of),
     applies_types: true,
