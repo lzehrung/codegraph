@@ -63,10 +63,10 @@ describe("words that make Ruby methods", () => {
   });
 
   it.each([
-    ["symbols", ":account, :tier, :plan", 35],
-    ["a string and symbols", '"account", :tier, :plan', 36],
-    ["strings", '"account", "tier", "plan"', 37],
-  ])("reads the names of a delegated method from %s", async (_name, words, column) => {
+    ["symbols", ":account, :tier, :plan", 35, "safe"],
+    ["a string and symbols", '"account", :tier, :plan', 36, "safe"],
+    ["strings", '"account", "tier", "plan"', 37, "unsafe"],
+  ])("reads the names of a delegated method from %s", async (_name, words, column, rename) => {
     const answers = await answersTo({
       files: {
         "types.rb": "class Account\n  def tier = 1\nend\nclass Base\n  def tier = 2\nend\n",
@@ -83,7 +83,8 @@ describe("words that make Ruby methods", () => {
       ],
     });
     expect(answers.gotos).toEqual(["types.rb:5:7 high", `user.rb:5:${column} high`]);
-    expect(answers.lists[0]).toBe("complete safe main.rb:2:20 types.rb:5:7");
+    // A string that equals the name keeps every method of that name from a new one.
+    expect(answers.lists[0]).toBe(`complete ${rename} main.rb:2:20 types.rb:5:7`);
     expect(answers.lists[1]).toMatch(new RegExp(`^complete \\w+ main\\.rb:3:23 user\\.rb:5:${column}$`, "u"));
     expect(answers.calls).toEqual(
       expect.arrayContaining([
