@@ -84,6 +84,7 @@ def collect(project, texts, pool):
     lexed.check_returncode()
     raw = {(file, offset): name for _, file, offset, name in rows(lexed)}
     observations, named_sites, overloads = defaultdict(set), defaultdict(set), defaultdict(set)
+    unfit = defaultdict(set)
     external_definitions = defaultdict(set)
     relations, written_relations = set(), set()
     skipped, errors, explicit = defaultdict(list), {}, {}
@@ -131,6 +132,9 @@ def collect(project, texts, pool):
                         named_sites[symbol].add(at)
                         if tag == 'B' and ANCHOR in symbol:
                             external_definitions[symbol.partition(ANCHOR)[0]].add(at)
+                elif tag == 'N':
+                    file, offset, symbol = event
+                    unfit[(file, offset)].add(symbol)
                 elif not faults and tag == 'R':
                     relations.add(tuple(event))
                 elif not faults and tag == 'A':
@@ -176,20 +180,23 @@ def collect(project, texts, pool):
                 wanted.update(positions[target] for target in declarations.get(symbol_key(symbol), ()))
         return sorted(wanted), outside
 
-    def written(occurrences):
+    def written(at, occurrences):
         # Clang reports the constructor of `Row row(1);` at `row`, which is the name of something else.
         others = {kind for tag, _, kind in occurrences if tag in DECL or kind not in ('constructor', 'type')}
         runs = lambda each: each[0] == 'U' and each[2] == 'constructor'
         # `using kit::size;` names what stands elsewhere, and declares nothing that has a list of its own.
         brings = any(tag == 'U' and kind == 'using' for tag, _, kind in occurrences)
         names = lambda each: brings and each[0] in DECL and each[2] == 'using'
-        return [each for each in occurrences if not (others - {'constructor'} and runs(each) or names(each))]
+        is_left = lambda each: each[0] == 'U' and each[1] in unfit.get(at, ()) and len(occurrences) > 1
+        kept = [each for each in occurrences if not (others - {'constructor'} and runs(each) or names(each))]
+        fitting = [each for each in kept if not is_left(each)]
+        return fitting or kept
 
     for at, name in sorted(raw.items()):
         pos = positions[at]
-        hits = written(observations.get(at, ()))
+        hits = written(at, observations.get(at, ()))
         wanted, outside = targets(hits)
-        by_unit = {unit: targets(written(each)) for unit, each in variants.get(at, {}).items()}
+        by_unit = {unit: targets(written(at, each)) for unit, each in variants.get(at, {}).items()}
         if len({(tuple(ts), ext) for ts, ext in by_unit.values()}) > 1:
             disagreements.append([pos, by_unit])
         role = 'decl' if any(tag in DECL for tag, _, _ in hits) else next(

@@ -12,7 +12,7 @@ use super::ty::{Origin, Ty};
 use super::*;
 use crate::engine::facts::cpp::{is_loud, HIDDEN, MACROS, TAGS};
 use crate::engine::facts::flags::cpp as marks;
-use crate::engine::facts::{name_in, numbered_path, of_values, Language, List, TypePath, ROOT_PATH};
+use crate::engine::facts::{name_in, Part, numbered_path, of_values, Language, List, TypePath, ROOT_PATH};
 use crate::engine::name::HashedSet;
 use crate::engine::tables::{directory_of, Manifest, join, Candidates, End, Given, Key, Row, Standing as At, Stars, Written};
 use crate::engine::text::Span;
@@ -37,7 +37,7 @@ pub(crate) struct Memory {
     sources: RefCell<HashedMap<ThingKey, Rc<Sources>>>,
     /// The part of a namespace that stands for it, by its path: in the files that this one sees, in the file itself, and
     /// whether a macro opens one as well.
-    parts: RefCell<HashedMap<TypePath, Part>>,
+    parts: RefCell<HashedMap<TypePath, Opened>>,
     /// What a class above another one has under a name, itself or from those above it.
     above: RefCell<HashedMap<(ThingKey, Name, Usage, bool, Option<UseId>), Said>>,
     /// See [`Resolver::cpp_calls`].
@@ -45,14 +45,14 @@ pub(crate) struct Memory {
     /// See [`Resolver::cpp_joined`].
     joined: OnceCell<HashedSet<UseId>>,
     /// See [`Resolver::is_joining`].
-    joining: RefCell<HashedMap<Name, bool>>,
+    joining: RefCell<HashedMap<(Name, usize), bool>>,
     /// From where on in the text of this file another one is a part of it.
     starts: OnceCell<HashedMap<FileId, u32>>,
     /// What the names of templates are given.
     given: OnceCell<HashedMap<UseId, List>>,
 }
 
-type Part = (Option<Symbol>, Option<Symbol>, bool);
+type Opened = (Option<Symbol>, Option<Symbol>, bool);
 
 /// Where a class or a namespace has names from that it does not declare itself.
 #[derive(Clone, Default)]
@@ -389,7 +389,7 @@ impl<'g> Resolver<'g> {
         self.item_of(part).is_some_and(|item| marks::first(item.flags))
     }
 
-    fn cpp_find_part(&self, path: TypePath, name: Name) -> Part {
+    fn cpp_find_part(&self, path: TypePath, name: Name) -> Opened {
         let part_in = |file: FileId| {
             let all = (1..).map_while(|nth| self.item_of(Symbol { file, stable: numbered_path(path, nth) }));
             let mut first = None;
@@ -445,6 +445,7 @@ impl<'g> Resolver<'g> {
                 return Said::Here(self.found(own));
             }
         }
+        let special: Vec<_> = found.iter().filter(|each| !is_all && is_special(each)).copied().collect();
         if !is_all {
             found.retain(|each| !is_special(each));
         }
@@ -533,6 +534,11 @@ impl<'g> Resolver<'g> {
             }
         }
         match &things[..] {
+            // One of the templates for certain arguments can be meant as well.
+            [only] if has_special && is_odd && !self.reader.is_trusting && !special.is_empty() => {
+                let all = only.iter().take(1).chain(special.iter().filter(|each| self.cpp_sees(each.symbol.file)));
+                Said::Here(self.at_most(all.map(|each| each.symbol), Reason::SeveralMembers))
+            }
             // Something that nobody has read can have the name too, the call cannot mean it, or the arguments ask for another
             // template.
             [only] if is_odd => self.cpp_thing(only).map_or(Said::No, Said::Perhaps),
@@ -759,22 +765,31 @@ impl<'g> Resolver<'g> {
         if is_open { self.perhaps(found) } else { found }
     }
 
-    /// Whether a macro puts something in front of what it is given, by itself or with another macro that its body names.
-    fn is_joining(&self, id: Option<UseId>, name: Name) -> bool {
-        if let Some(known) = self.memory.cpp.joining.borrow().get(&name) {
+    /// Whether a macro puts something in front of what it is given at a place, or makes a longer word of it, by itself or
+    /// with another macro.
+    fn is_joining(&self, id: Option<UseId>, name: Name, nth: usize) -> bool {
+        if let Some(known) = self.memory.cpp.joining.borrow().get(&(name, nth)) {
             return *known;
         }
-        self.memory.cpp.joining.borrow_mut().insert(name, false);
+        self.memory.cpp.joining.borrow_mut().insert((name, nth), false);
         let ask = Ask { file: self.file, id, name, usage: Usage::Call(None), scope: None };
         let found = self.cpp_macro(&ask, false).map(|(found, _)| self.sets_of(found)).unwrap_or_default();
-        let joins = |item: crate::engine::tables::Item<'g>| {
-            let Typing::Written(others) = item.typing else { return marks::joins(item.flags) };
-            let Term::OneOf(others) = item.written(others).term() else { return marks::joins(item.flags) };
-            let mut others = item.place.list(others).filter_map(|other| if let Term::Name(id) = other.term() { Some(other.name(id).name) } else { None });
-            marks::joins(item.flags) || others.any(|other| self.bounded(true, || self.is_joining(None, other)))
+        let joins = |term: Written<'g>| match term.term() {
+            Term::OneOf(others) => term.list(others).any(|other| {
+                let Term::Element { of, part: Part::Nth(nth) } = other.term() else { return false };
+                let Term::Name(id) = other.at(of).term() else { return false };
+                self.bounded(true, || self.is_joining(None, other.name(id).name, nth as usize))
+            }),
+            Term::Literal(_) => true,
+            _ => false,
         };
-        let is_it = found.into_iter().filter_map(|target| self.item_behind(target.into())).any(joins);
-        self.memory.cpp.joining.borrow_mut().insert(name, is_it);
+        let is_it = found.into_iter().filter_map(|target| self.item_behind(target.into())).any(|item| {
+            let mut params: Vec<_> = item.signature.into_iter().flat_map(|own| item.place.list(item.place.signature(own).params)).collect();
+            // `...` takes all that is left.
+            let last = params.pop();
+            params.get(nth).copied().or(last).is_some_and(joins)
+        });
+        self.memory.cpp.joining.borrow_mut().insert((name, nth), is_it);
         is_it
     }
 
@@ -782,13 +797,13 @@ impl<'g> Resolver<'g> {
     fn cpp_joined(&self) -> HashedSet<UseId> {
         let callee = |term| name_in(self.facts, term);
         // `::KIT_CALL(size())` is `::size()` as well.
-        let is_macro = |id: UseId| {
+        let is_it = |id: UseId, nth| {
             let each = &self.facts.uses[id];
-            is_loud(self.facts.text(each.name)) && (matches!(each.place, Place::Member(_)) || self.is_joining(Some(id), self.name_of(id)))
+            matches!(each.place, Place::Member(_)) || self.is_joining(Some(id), self.name_of(id), nth)
         };
-        let joining = self.cpp_calls().iter().filter(|(id, _)| is_macro(**id));
-        let given = joining.flat_map(|(_, args)| self.facts.list(*args));
-        given.filter_map(|arg| if let Term::Call { callee: of, .. } = self.facts.terms[*arg] { callee(of) } else { callee(*arg) }).collect()
+        let calls = self.cpp_calls().iter().filter(|(id, _)| is_loud(self.facts.text(self.facts.uses[**id].name)));
+        let given = calls.flat_map(|(id, args)| self.facts.list(*args).iter().enumerate().filter(|(nth, _)| is_it(*id, *nth)));
+        given.filter_map(|(_, arg)| if let Term::Call { callee: of, .. } = self.facts.terms[*arg] { callee(of) } else { callee(*arg) }).collect()
     }
 
     /// What a name means after the preprocessor has read it.

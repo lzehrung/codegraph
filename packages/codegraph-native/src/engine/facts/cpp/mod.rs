@@ -36,6 +36,9 @@ pub(crate) const TAGS: TypePath = 32;
 /// What holds the names of the namespaces that macros open.
 pub(crate) const HIDDEN: TypePath = 48;
 
+/// A word that no text has, in each file with a macro that makes classes and their names.
+pub(crate) const MADE: &str = "##class";
+
 /// The marks of a parameter, which no outline shows.
 fn of_parameter() -> Flags {
     Flags::PARAMETER | Flags::UNLISTED | Flags::OUTLINE_HIDDEN
@@ -172,7 +175,8 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let names = facts.names.clone();
     for decl in facts.decls.as_mut_slice() {
         // `Row row;` runs a constructor without its name, and `a + b` an operator.
-        let is_silent = marks::constructor(decl.flags) || names.text(decl.name).starts_with("operator");
+        let is_inner = decl.kind == DeclKind::Function && decl.flags.has(Flags::LOCAL) && marks::bodiless(decl.flags);
+        let is_silent = is_inner || marks::constructor(decl.flags) || names.text(decl.name).starts_with("operator");
         if is_silent || around.contains(&decl.scope) && decl.flags.has(Flags::LOCAL) {
             decl.flags |= Flags::OPEN_USES;
         }
@@ -527,7 +531,7 @@ impl Cpp<'_, '_> {
     /// its own module, which stands around it.
     fn import_from(&mut self, from: String, kind: ImportKind, name: Node) {
         let span = Some(self.b.spelled(name).0);
-        let import = Import { imported_span: span, ..Import::new(from.into(), kind, Builder::module_scope()) };
+        let import = Import { imported_span: span, ..Import::new(from.into(), kind, self.b.scope()) };
         let id = self.b.import(import);
         self.leads(name, Some(id));
     }
@@ -558,19 +562,16 @@ impl Cpp<'_, '_> {
         // No scope binds a macro, so this place is free to say how far it certainly counts.
         self.b.facts.decls[decl].visible_from = self.state.until.unwrap_or(u32::MAX);
         self.defined.entry(Name::new(self.b.text(name))).or_default().push(decl);
+        let taken: Vec<_> = parameters.into_iter().flat_map(parts).map(|part| self.b.text(part).to_string()).collect();
+        let body = node.child_by_field_name("value").map_or(String::new(), |value| self.b.text(value).to_string());
+        if !taken.is_empty() && body.contains("##") && words(&body).any(|word| ["class", "struct", "typedef", "using"].contains(&&body[word])) {
+            let (own, span) = (self.b.name(MADE), self.b.span(name));
+            self.b.push_use(own, span, Place::Hint(None), Usage::Perhaps);
+        }
         let inside = self.b.enter(ScopeKind::Function, self.b.span(node));
         self.b.facts.scopes[inside].opening = None;
         for parameter in parameters.into_iter().flat_map(parts).filter(|part| part.kind() == "identifier") {
             self.b.declare(parameter, DeclKind::Variable, of_parameter());
-        }
-        let taken: Vec<_> = parameters.into_iter().flat_map(parts).map(|part| self.b.text(part)).collect();
-        let body = node.child_by_field_name("value").map_or("", |value| self.b.text(value));
-        let is_joined = |word: std::ops::Range<usize>| {
-            let (front, behind) = (body[..word.start].trim_end(), body[word.end..].trim_start());
-            taken.contains(&&body[word]) && (["::", "##", ".", "->"].iter().any(|sign| front.ends_with(sign)) || behind.starts_with("##"))
-        };
-        if words(body).any(is_joined) {
-            self.b.facts.decls[decl].flags |= marks::JOINS;
         }
         let before = self.b.facts.uses.len();
         for part in parts(node).filter(|part| Some(*part) != parameters) {
@@ -578,16 +579,64 @@ impl Cpp<'_, '_> {
             let each: Vec<_> = if part.is_error() { parts(part).collect() } else { vec![part] };
             each.into_iter().filter(|part| *part != name).for_each(|part| self.words(part, Place::Hint(None)));
         }
-        // Another macro can get what this one is given.
-        let inner: Vec<_> = self.b.facts.uses.iter().skip(before).filter(|(_, each)| each.usage == Usage::Call(None)).map(|(id, _)| id).collect();
-        let inner: Vec<_> = inner.into_iter().map(|id| self.b.term(Term::Name(id))).collect();
-        if !inner.is_empty() && !taken.is_empty() {
-            let inner = self.b.list(&inner);
-            self.b.facts.decls[decl].typing = Typing::Written(self.b.term(Term::OneOf(inner)));
+        if let Some(own) = self.handed_on(&taken, &body, before) {
+            let params = self.b.list(&own);
+            let signature = Signature { params, max_args: None, ..Signature::default() };
+            self.b.facts.decls[decl].signature = Some(self.b.facts.signatures.push(signature));
         }
         self.b.leave();
         self.b.leave();
         self.b.stand_in(around);
+    }
+
+    /// What a macro does with each thing that it is given: it puts something in front or makes a longer word of it, which is
+    /// a literal here, or hands it on to other macros at some places. Nothing for a macro that does neither.
+    fn handed_on(&mut self, taken: &[String], body: &str, from: usize) -> Option<Vec<TermId>> {
+        let is_taken = |word: &str, own: &str| word == own || own == "..." && word == "__VA_ARGS__";
+        let is_joined = |own: &String| words(body).any(|word| {
+            let (front, behind) = (body[..word.start].trim_end(), body[word.end..].trim_start());
+            let is_part = ["::", "##", ".", "->"].iter().any(|sign| front.ends_with(sign)) || behind.starts_with("##");
+            is_part && is_taken(&body[word], own)
+        });
+        // Where each of them stands among the arguments of each call in the body.
+        let mut calls: Vec<(usize, usize)> = Vec::new();
+        let mut inner = Vec::new();
+        let (mut all, mut at) = (words(body).enumerate().peekable(), 0);
+        for (place, each) in body.char_indices() {
+            while let Some((nth, word)) = all.next_if(|(_, word)| word.start == place) {
+                at = nth;
+                let own = taken.iter().position(|own| is_taken(&body[word.clone()], own));
+                inner.extend(own.into_iter().flat_map(|own| calls.iter().map(move |(call, nth)| (own, *call, *nth))));
+            }
+            match each {
+                '(' => calls.push((at, 0)),
+                ')' => drop(calls.pop()),
+                ',' => calls.last_mut().into_iter().for_each(|(_, nth)| *nth += 1),
+                _ => {}
+            }
+        }
+        let joined: Vec<_> = taken.iter().map(is_joined).collect();
+        if inner.is_empty() && !joined.contains(&true) {
+            return None;
+        }
+        let own = (0..taken.len()).map(|own| {
+            if joined[own] {
+                return self.b.term(Term::Literal(Literal::Other));
+            }
+            let called = inner.iter().filter(|(taken, ..)| *taken == own).filter_map(|(_, call, nth)| {
+                let of = self.b.facts.uses.iter().nth(from + call).map(|(id, _)| id)?;
+                let is_it = words(body).nth(*call).is_some_and(|word| body[word] == *self.b.facts.text(self.b.facts.uses[of].name));
+                if !is_it {
+                    return None;
+                }
+                let of = self.b.term(Term::Name(of));
+                Some(self.b.term(Term::Element { of, part: Part::Nth(*nth as u32) }))
+            });
+            let called: Vec<_> = called.collect();
+            let called = self.b.list(&called);
+            self.b.term(Term::OneOf(called))
+        });
+        Some(own.collect())
     }
 
     /// Takes each word of a text that the grammar does not read.

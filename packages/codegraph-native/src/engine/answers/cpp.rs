@@ -7,11 +7,12 @@ use std::collections::HashMap;
 use super::members::{of_token, Related};
 use super::references::{Doubt, DoubtKind};
 use super::{is_type, Declared};
-use crate::engine::facts::cpp::MACROS;
+use crate::engine::facts::cpp::{MACROS, MADE};
 use crate::engine::facts::flags::cpp as marks;
-use crate::engine::facts::{Decl, DeclId, DeclKind, FileFacts, Flags, Place};
+use crate::engine::facts::{Decl, DeclId, DeclKind, Flags, Place, ScopeKind, Usage, Use, UseId};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
+use crate::engine::name::Name;
 use crate::engine::resolve::cpp::{included, is_source};
 use crate::engine::resolve::{Reason, Resolution};
 use crate::engine::tables::FileId;
@@ -42,8 +43,12 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
     for file in files.iter().copied().filter(|file| !is_macro || *file == target.file) {
         let Some(facts) = generation.facts(file) else { continue };
         count(Work::PartsCompared, facts.decls.len());
-        let named = facts.decls.iter().filter(|(_, each)| facts.name(each.name) == name);
-        all.extend(named.filter(&is_it).map(|(decl, each)| (Declared { file, decl }, each)));
+        let named: Vec<_> = facts.decls.iter().filter(|(_, each)| facts.name(each.name) == name).collect();
+        // `int size(int);` in a function declares the one that other files have.
+        let is_inner = |each: &Decl| each.kind == DeclKind::Function && each.flags.has(Flags::LOCAL) && marks::bodiless(each.flags);
+        let inner = named.iter().filter(|(_, each)| own.kind == DeclKind::Function && is_inner(each));
+        found.doubts.extend(inner.map(|(decl, _)| doubt(DoubtKind::Linked, Declared { file, decl: *decl })));
+        all.extend(named.into_iter().filter(&is_it).map(|(decl, each)| (Declared { file, decl }, each)));
     }
     if is_macro {
         // Each `#define` is one of its own, which counts up to the next.
@@ -71,7 +76,7 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
     if own.kind == DeclKind::Function && all.iter().filter(is_body).count() > 1 {
         found.doubts.push(doubt(DoubtKind::OpenUse(Reason::SeveralMembers), target));
     }
-    found.doubts.extend(files.into_iter().filter_map(|file| relying(generation, file, target, is_macro)));
+    found.doubts.extend(files.into_iter().filter_map(|file| overlooked(generation, file, target, is_macro)));
     // A text that no grammar reads, which an `#include` puts where it can see the declaration.
     let is_kept = marks::internal(own.flags) && is_source(&generation.file(target.file).path);
     let taken = generation.mentions().of(generation.unlisted().iter().map(|file| About::Runs(*file)));
@@ -107,19 +112,31 @@ fn together(generation: &Generation, all: &[(Declared, &Decl)], viewers: &[FileI
     groups
 }
 
-/// A use in a header that says nothing about the name, so that it means what stands before the `#include`.
-fn relying(generation: &Generation, file: FileId, target: Declared, is_macro: bool) -> Option<Doubt> {
+/// A use that seems to mean something from outside the project, although it can mean the declaration.
+fn overlooked(generation: &Generation, file: FileId, target: Declared, is_macro: bool) -> Option<Doubt> {
     let (facts, results) = generation.facts(file).zip(generation.results(file))?;
-    let own = target.get(generation)?;
-    let name = generation.facts(target.file)?.name(own.name);
-    if file == target.file || own.flags.has(Flags::MEMBER) || is_source(&generation.file(file).path) {
-        return None;
-    }
-    let is_open = |facts: &FileFacts, at| {
-        let is_bare = matches!(facts.uses[at].place, Place::Bare) || is_macro && !matches!(facts.uses[at].place, Place::Declaration(_));
-        let means = Declared::all(generation, file, results, at).any(|each| each == target);
-        is_bare && !means && (is_macro || results.of(at) == Resolution::External)
+    let (there, own) = generation.facts(target.file).zip(target.get(generation))?;
+    let (name, start) = (there.name(own.name), own.span.start);
+    let (is_member, is_here) = (own.flags.has(Flags::MEMBER), file == target.file);
+    // A header can rely on what stands before it where it is included, and an `#include` in a namespace puts what it
+    // brings in there.
+    let is_header = !is_here && !is_source(&generation.file(file).path);
+    let is_moved = || facts.imports.iter().any(|(_, import)| facts.scopes[import.scope].kind != ScopeKind::Module);
+    let makes_classes = || !generation.mentions().of([About::Name(Name::new(MADE))]).is_empty();
+    let can_mean = |id: UseId, each: &Use| {
+        if is_macro {
+            return (is_header || is_here && each.span.start < start) && !matches!(each.place, Place::Declaration(_));
+        }
+        // Behind something that the parser could not read, nothing is sure to stand where it seems to.
+        let is_lost = || each.usage == Usage::Perhaps || facts.errors.iter().any(|error| error.start < each.span.start);
+        results.of(id) == Resolution::External
+            && match each.place {
+                Place::Bare => !is_member && (is_header || is_moved()) || is_lost(),
+                Place::Member(_) => is_lost() || is_member && makes_classes(),
+                _ => false,
+            }
     };
-    let (at, _) = facts.uses.iter().find(|(at, each)| facts.name(each.name) == name && is_open(facts, *at))?;
+    let mut named = facts.uses.iter().filter(|(_, each)| facts.name(each.name) == name);
+    let (at, _) = named.find(|(id, each)| can_mean(*id, each) && Declared::all(generation, file, results, *id).all(|each| each != target))?;
     Some(Doubt { kind: DoubtKind::OpenUse(Reason::UnknownName), file, at: Some(at) })
 }

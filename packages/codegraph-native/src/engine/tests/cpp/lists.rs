@@ -72,3 +72,39 @@ fn a_text_in_the_middle_of_a_function_knows_its_variables() {
     assert_eq!(listed(&files, "main.c", "int |size = 1"), "main.c:4:10 size, OpenUse(Unsupported) main.c:2:7 size");
     assert_eq!(listed(&files, "main.c", "int |size = by"), "main.c:6:43 size");
 }
+
+#[test]
+fn a_macro_that_makes_another_name_of_what_it_gets_says_nothing() {
+    let kit = "#define FIELD(row, name) ((row)->name)
+#define CALL(row, name) FIELD(row, name)
+#define SAME(row, name) ((row)->by + (name))
+struct row { int size; int by; };
+";
+    let main = "#include \"kit.h\"
+static int size;
+int use(struct row *row) { return FIELD(row, size) + CALL(row, size) + SAME(row, size); }
+";
+    let files = [("kit.h", kit), ("main.c", main)];
+    let open = "OpenUse(Unsupported) main.c:3:46 size, OpenUse(Unsupported) main.c:3:64 size";
+    assert_eq!(listed(&files, "main.c", "int |size;"), format!("main.c:3:82 size, {open}"));
+    assert_eq!(listed(&files, "kit.h", "int |size;"), open);
+    assert_eq!(listed(&files, "main.c", "*|row)"), "main.c:3:41 row, main.c:3:59 row, main.c:3:77 row");
+}
+
+#[test]
+fn a_name_from_outside_is_no_proof_where_the_text_is_odd() {
+    let kit = "int size(void);\nstruct Box { int fill(); };\n";
+    let doubt = |path: &str, text: &str, quote: &str| listed(&[("kit.h", kit), (path, text)], "kit.h", quote);
+    assert_eq!(doubt("other.cpp", "int other() { return size(); }\n", "int |size"), "OpenUse(Unsupported) other.cpp:1:22 size");
+    // A header in a namespace is a part of it.
+    let inside = "namespace kit {\n#include \"kit.h\"\n}\nint use() { return kit::size(); }\n";
+    assert!(doubt("wrapped.cpp", inside, "int |size").contains("OpenUse"));
+    // A macro makes the class.
+    let made = "#define LIST(name) class name##_list : public Box { };\nLIST(Row)\nint use(Row_list &rows) { return rows.fill(); }\n";
+    assert_eq!(doubt("made.cpp", made, "|fill"), "OpenUse(UnknownName) made.cpp:3:39 fill");
+    let plain = "int use(Row_list &rows) { return rows.fill(); }\n";
+    assert_eq!(doubt("plain.cpp", plain, "|fill"), "");
+    // A declaration in a function is the one that other files have.
+    let inner = "int use(void) { int size(void); return size(); }\n";
+    assert_eq!(doubt("inner.c", inner, "int |size"), "Linked inner.c:1:21 size");
+}

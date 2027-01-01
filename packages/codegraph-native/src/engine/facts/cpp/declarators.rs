@@ -180,8 +180,8 @@ impl Cpp<'_, '_> {
 
     /// Enters the scopes of what stands in front of the name of something that is declared elsewhere, and gives the path of
     /// what holds it, the term for that and the name itself: `int kit::Box::fill() {}`.
-    fn stand_at<'t>(&mut self, mut name: Node<'t>) -> (Option<(TypePath, TermId)>, Option<Node<'t>>) {
-        let (mut path, mut of) = (of_values(self.b.container()), None);
+    fn stand_at<'t>(&mut self, mut name: Node<'t>, from: TypePath) -> (Option<(TypePath, TermId)>, Option<Node<'t>>) {
+        let (mut path, mut of) = (from, None);
         while name.kind() == "qualified_identifier" {
             let term = match name.child_by_field_name("scope") {
                 Some(scope) => {
@@ -216,7 +216,7 @@ impl Cpp<'_, '_> {
         let before = name.prev_named_sibling().filter(|before| front.form == Form::Parameter && self.is_before_macro(*before));
         let own = before.and_then(first_part);
         let behind = own.map(|_| name);
-        let (at, name) = self.stand_at(own.unwrap_or(name));
+        let (at, name) = self.stand_at(own.unwrap_or(name), of_values(self.b.container()));
         let name = name.filter(|name| name.kind().ends_with("identifier"))?;
         let is_alias = front.form == Form::Alias;
         let mut flags = front.flags;
@@ -315,7 +315,7 @@ impl Cpp<'_, '_> {
             around = scopes.find(|(_, scope)| !matches!(scope.kind, ScopeKind::Block | ScopeKind::Function | ScopeKind::Head)).map_or(around, |(scope, _)| scope);
         }
         let whole = name;
-        let (at, name) = self.stand_at(name);
+        let (at, name) = self.stand_at(name, container);
         let mut flags = front.flags | self.membership() | Flags::VARIANT;
         if let Some((path, of)) = at {
             flags |= Flags::MEMBER | marks::OUTSIDE;
