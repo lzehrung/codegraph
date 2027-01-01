@@ -1208,7 +1208,7 @@ goto zig-bare-member/self.zig:1:7 "Self" -> ok zig-bare-member/self.zig:1:7-1:11
 goto zig-bare-member/self.zig:2:12 "helper" -> ok zig-bare-member/self.zig:2:12-2:18 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto zig-bare-member/self.zig:3:12 "caller" -> ok zig-bare-member/self.zig:3:12-3:18 function "caller" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto zig-bare-member/self.zig:3:28 "helper" -> ok zig-bare-member/self.zig:2:12-2:18 function "helper" prov={"backend":"native","confidence":"high","resolution":"exact"}
-project tests/samples/graph-navigation-parity files=118 goto=1088 declarations=511 referenceTargets=539
+project tests/samples/graph-navigation-parity files=118 goto=1088 declarations=513 referenceTargets=538
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:18-1:24 order=0
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:61-1:67 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref arity-receiver/Box.cs:1:18-1:24 function "Target" -> arity-receiver/Box.cs:1:95-1:101 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}

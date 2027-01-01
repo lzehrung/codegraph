@@ -206,7 +206,7 @@ goto translation-units/api.h:15:5 "STATUS_READY" -> ok translation-units/api.h:1
 goto translation-units/api.h:16:5 "STATUS_DONE" -> ok translation-units/api.h:16:5-16:16 variable "STATUS_DONE" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto translation-units/api.h:19:15 "Comparator" -> ok translation-units/api.h:19:15-19:25 type "Comparator" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto translation-units/api.h:19:31 "input" -> ok translation-units/api.h:19:31-19:36 variable "input" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto translation-units/api.h:1:9 "EDGE_API_H" -> not_found "Declared outside the project"
+goto translation-units/api.h:1:9 "EDGE_API_H" -> ok translation-units/api.h:2:9-2:19 variable "EDGE_API_H" prov={"backend":"native","confidence":"low","resolution":"member-access"}
 goto translation-units/api.h:21:12 "public_value" -> ok translation-units/api.h:21:12-21:24 function "public_value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto translation-units/api.h:21:29 "input" -> ok translation-units/api.h:21:29-21:34 variable "input" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto translation-units/api.h:22:21 "input" -> ok translation-units/api.h:22:21-22:26 variable "input" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -515,7 +515,8 @@ ref translation-units/api.h:26:9-26:20 function "DECOY_MACRO" -> translation-uni
 ref translation-units/api.h:26:9-26:20 function "DECOY_MACRO" -> translation-units/consumer.c:26:23-26:34 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref translation-units/api.h:27:9-27:21 variable "STATUS_ALIAS" -> translation-units/api.h:27:9-27:21 order=0
 ref translation-units/api.h:28:9-28:19 variable "DECOY_DONE" -> translation-units/api.h:28:9-28:19 order=0
-ref translation-units/api.h:2:9-2:19 variable "EDGE_API_H" -> translation-units/api.h:2:9-2:19 order=0
+ref translation-units/api.h:2:9-2:19 variable "EDGE_API_H" -> translation-units/api.h:1:9-1:19 order=0 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref translation-units/api.h:2:9-2:19 variable "EDGE_API_H" -> translation-units/api.h:2:9-2:19 order=1
 ref translation-units/api.h:4:16-4:22 class "Record" -> translation-units/api.h:4:16-4:22 order=0
 ref translation-units/api.h:5:9-5:14 variable "count" -> translation-units/api.h:5:9-5:14 order=0
 ref translation-units/api.h:5:9-5:14 variable "count" -> translation-units/consumer.c:11:22-11:27 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
@@ -689,7 +690,7 @@ refs translation-units/api.h:26:21-26:22 variable "x" -> ok translation-units/ap
 refs translation-units/api.h:26:9-26:20 function "DECOY_MACRO" -> ok translation-units/api.h:26:9-26:20 function "DECOY_MACRO" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs translation-units/api.h:27:9-27:21 variable "STATUS_ALIAS" -> ok translation-units/api.h:27:9-27:21 variable "STATUS_ALIAS" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs translation-units/api.h:28:9-28:19 variable "DECOY_DONE" -> ok translation-units/api.h:28:9-28:19 variable "DECOY_DONE" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs translation-units/api.h:2:9-2:19 variable "EDGE_API_H" -> ok translation-units/api.h:2:9-2:19 variable "EDGE_API_H" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=["translation-units/api.h"] at=translation-units/api.h:1:9-1:19 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs translation-units/api.h:2:9-2:19 variable "EDGE_API_H" -> ok translation-units/api.h:2:9-2:19 variable "EDGE_API_H" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=["translation-units/api.h"] at=translation-units/api.h:1:9-1:19 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs translation-units/api.h:4:16-4:22 class "Record" -> ok translation-units/api.h:4:16-4:22 class "Record" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs translation-units/api.h:5:9-5:14 variable "count" -> ok translation-units/api.h:5:9-5:14 variable "count" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs translation-units/api.h:6:10-6:15 variable "label" -> ok translation-units/api.h:6:10-6:15 variable "label" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}

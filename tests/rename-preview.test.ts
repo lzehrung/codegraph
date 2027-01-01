@@ -4172,7 +4172,8 @@ describe("rename preview", () => {
       for (const name of ["begin", "end"]) {
         const preview = await previewMember(snapshot, "main.cpp", name);
         expect(preview.safe, name).toBe(false);
-        expect(preview.unsafeSites.some((site) => site.provenance.reason?.includes("range-based for"))).toBe(true);
+        const reason = byEngine("the place of a doubt", "range-based for", "may look up this name");
+        expect(preview.unsafeSites.some((site) => site.provenance.reason?.includes(reason))).toBe(true);
       }
       expectProvenRename(await previewMember(snapshot, "main.cpp", "first"));
       expectProvenRename(await previewMember(snapshot, "control.c", "begin"));
