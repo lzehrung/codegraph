@@ -185,14 +185,15 @@ impl<'g> Resolver<'g> {
                 let mut look = |dir: &str, name: &str| {
                     let loads = self.reader.sources(rules.key(dir), rules.key(name));
                     for (parent, import) in loads {
-                        if self.sheet(parent, &import.from, true) != ImportTarget::File(child) { continue; }
+                        // A missing relative URL can still find this sheet through a search
+                        // root. An existing file beside the caller always wins.
+                        let loaded = self.sheet(parent, &import.from, true);
+                        if loaded != ImportTarget::File(child) && loaded != ImportTarget::Missing { continue; }
                         pending.push(parent);
                         visible.push(parent);
                         for earlier in self.reader.imports(parent).filter(|i| i.file_scope && i.kind == ImportKind::Whole) {
-                            if let ImportTarget::File(other) = self.sheet(parent, &earlier.from, true) {
-                                if other == child { break; }
-                                prior.push(other);
-                            }
+                            if earlier.from == import.from { break; }
+                            if let ImportTarget::File(other) = self.sheet(parent, &earlier.from, true) { prior.push(other); }
                         }
                     }
                 };
@@ -267,9 +268,11 @@ impl<'g> Resolver<'g> {
         if decl.kind != DeclKind::Variable || self.facts.scopes[decl.scope].kind != ScopeKind::Module { return found; }
         let text = spelling(self.facts.text(decl.name), self.facts.name(decl.name));
         let from = self.before(&text, decl.scope, decl.span.start);
-        // A caller outside the known relative paths can configure a default as well.
-        if matches!(from, Said::No) && decl.flags.has(Flags::OPTIONAL) && site.place == Place::Bare {
-            return self.unless_hidden(found);
+        // A guarded write can create its own slot in one build and use the caller's in another.
+        if decl.flags.has(Flags::OPTIONAL) {
+            if let Said::Here(other @ Resolution::OneOf(_)) = from {
+                return self.one_of_these(&[found, other], Reason::MayBeHidden);
+            }
         }
         self.answer(from, found)
     }

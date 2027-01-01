@@ -159,8 +159,36 @@ fn a_guarded_write_can_have_different_owners_in_two_entries() {
     assert!(!read.starts_with("_body.scss:") && !read.starts_with("a.scss:") && !read.starts_with("b.scss:"), "{read}");
     project.edit("a.scss", None);
     let alone = project.edit("b.scss", None);
-    assert_eq!(got(&alone), ["one of _body.scss:1:1 $mode"]);
+    assert_eq!(got(&alone), ["_body.scss:1:1 $mode"]);
     assert_eq!(ask(&alone, "_body.scss", body, ".|light-blue"), ["_body.scss:1:21 light-blue"]);
+}
+
+#[test]
+fn an_import_on_a_possible_load_path_can_supply_a_guarded_setting() {
+    use super::stored::{kept, reopen};
+    use super::support::{declared_in, everything};
+    use crate::engine::answers::rename_references;
+    let file = "src/themes/_panel.scss";
+    let text = "$width: 1 !default; .box { width: $width; }";
+    let owner = "src/themes/dark.scss";
+    let entry = "$width: 2; @import 'themes/panel';";
+    let mut project = Fixture::new(&[(file, text), (owner, entry)]);
+    for (input, open) in [(Some(entry), true), (Some("$width: 2; @import 'other/panel';"), false),
+        (Some(entry), true), (None, false)] {
+        let now = project.edit(owner, input);
+        let got = ask(&now, file, text, "width: |$width").join(",");
+        assert_eq!(got.starts_with("src/themes/_panel.scss:"), !open, "{got}");
+        if open {
+            let decl = declared_in(&now, owner, entry, "|$width");
+            let result = rename_references(&now, decl, "$size", 1);
+            assert!(!result.is_complete());
+            let own = declared_in(&now, file, text, "|$width");
+            assert!(!rename_references(&now, own, "$size", 1).is_complete());
+        }
+        let want = everything(&project.fresh());
+        assert_eq!(everything(&now), want);
+        assert_eq!(everything(&reopen(&project, &kept(&now)).0), want);
+    }
 }
 
 #[test]
@@ -246,6 +274,25 @@ fn taken_forwarded_spelling_is_not_safe() {
 }
 
 #[test]
+fn only_a_possible_use_in_the_project_keeps_a_sass_list_open() {
+    use super::support::declared_in;
+    use crate::engine::answers::rename_references;
+    let root = r#"@use 'sass:map';
+$shade: red !default;
+$menu: (shade: blue);
+.entry { color: $shade; background: map.get($menu, "shade"); }"#;
+    let mut project = Fixture::new(&[("entry.scss", root), ("other.scss", ".other { color: $another; }")]);
+    for (other, complete) in [(None, true), (Some(".other { color: $shade; }"), false),
+        (Some("$shade: blue; .other { color: $shade; }"), true)] {
+        let now = project.edit("other.scss", other);
+        let list = rename_references(&now, declared_in(&now, "entry.scss", root, "|$shade"), "$tone", 1);
+        assert_eq!(list.is_complete(), complete, "{other:?}: {:?}", super::support::listed_as(&now, &list));
+        assert_eq!(list.sites.len(), 1);
+        if complete { assert!(list.obstacles.is_empty()); }
+    }
+}
+
+#[test]
 fn string_lookups_and_reserved_function_names_prevent_unsafe_changes() {
     use super::support::declared_in;
     use crate::engine::answers::rename_references;
@@ -256,6 +303,11 @@ fn string_lookups_and_reserved_function_names_prevent_unsafe_changes() {
     let now = Fixture::new(&[("main.scss", code)]).now();
     let f = |name, new| rename_references(&now, declared_in(&now, "main.scss", code, name), new, 1);
     assert!(!f("|scale_num", "unit-size").is_complete());
+    let custom = r#"@function variable-exists($key) { @return false; }
+$shade: red; .card { color: $shade; ready: variable-exists('shade'); }"#;
+    let now = Fixture::new(&[("name.scss", custom)]).now();
+    let shade = declared_in(&now, "name.scss", custom, "|$shade");
+    assert!(rename_references(&now, shade, "$tint", 1).is_complete());
     for name in ["scale-num", "map_get", "rgba", "var", "calc"] {
         assert!(!f("|other", name).obstacles.is_empty(), "{name}");
     }

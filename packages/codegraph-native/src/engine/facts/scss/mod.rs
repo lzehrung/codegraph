@@ -409,41 +409,39 @@ impl Sheet<'_, '_> {
         if let PublicApi::Forwards(all) = api { all.push(Arc::new(clause)); }
     }
 
-    // A lookup by a string is not a use we can edit. A computed string can stand for any name in its space.
+    // Reflection takes a member name, not a map key. Keep the call site so resolution can
+    // distinguish a user function with the same spelling from a built-in lookup.
     fn lookup(&mut self, node: Node, function: Node) {
-        let (kinds, index) = match self.b.text(function) {
-            "get-function" | "function-exists" | "call" => (&["()"][..], 0),
-            "get-mixin" | "mixin-exists" => (&["@"][..], 0),
-            "variable-exists" | "global-variable-exists" => (&["$"][..], 0),
-            "module-functions" => (&["()"][..], usize::MAX),
-            "module-mixins" => (&["@"][..], usize::MAX),
-            "module-variables" => (&["$"][..], usize::MAX),
-            "map-get" | "get" => (&["$", "@", "()"][..], 1),
+        let text = self.b.text(function);
+        let folded = if text.contains('_') { &text.replace('_', "-") } else { text };
+        let (kind, all) = match folded {
+            "get-function" | "function-exists" | "call" => ("()", false),
+            "get-mixin" | "mixin-exists" => ("@", false),
+            "variable-exists" | "global-variable-exists" => ("$", false),
+            "module-functions" => ("()", true),
+            "module-mixins" => ("@", true),
+            "module-variables" => ("$", true),
             _ => return,
         };
-        let args = node.child_by_field_name("arguments");
-        let arg = args.and_then(|args| parts(args).nth(index));
-        let literal = arg.and_then(|arg| match arg.kind() {
+        let first = node.child_by_field_name("arguments").and_then(first_part);
+        let literal = first.filter(|_| !all).and_then(|arg| match arg.kind() {
             "string" if arg.named_child_count() == 1 => first_part(arg).filter(|p| p.kind() == "string_content"),
             "plain_value" => Some(arg),
             _ => None,
         });
-        if index == 1 && literal.is_none() { return; }
-        let span = self.b.span(literal.unwrap_or(function));
-        for &kind in kinds {
-            let name = if let Some(word) = literal {
-                let prefix = if kind == "()" { "" } else { kind };
-                self.b.name(&format!("{prefix}{}", self.b.text(word).replace('_', "-")))
-            } else {
-                self.b.name(kind)
-            };
-            self.b.facts.quotes.push((name, span));
-        }
+        let name = if let Some(word) = literal {
+            let prefix = if kind == "()" { "" } else { kind };
+            self.b.name(&format!("{prefix}{}", self.b.text(word).replace('_', "-")))
+        } else {
+            self.b.name(kind)
+        };
+        let span = self.b.span(function);
+        self.b.facts.quotes.push((name, span));
     }
 
     fn call(&mut self, node: Node) {
         let Some(word) = node.child_by_field_name("name") else { return };
-        self.lookup(node, word);
+        if node.kind() == "call_expression" { self.lookup(node, word); }
         let name = self.member(word, node.kind() == "include_statement");
         let place = self.qualified(node);
         let called = self.b.add_use_as(word, name, place, Usage::Call(None));

@@ -219,6 +219,15 @@ impl Row {
             let source = join(directory_of(path).unwrap_or_default(), &import.from);
             let (around, last) = source.rsplit_once('/').unwrap_or(("", &source));
             let clause = Row::Import(Arc::new(facts.import_shape(id)));
+            // A textual include can also be relative to a search root around the caller.
+            // Store the possible paths here instead of searching every caller of the same basename.
+            if facts.rules().takes_text && !import.from.starts_with(['/', '.']) {
+                for root in rules.upwards(directory_of(path).unwrap_or_default()).skip(1) {
+                    let source = join(root, &import.from);
+                    let (dir, name) = source.rsplit_once('/').unwrap_or(("", &source));
+                    contribution.push(Key::Source(rules.key(dir), rules.key(name)), clause.clone());
+                }
+            }
             contribution.push(Key::Source(rules.key(around), rules.key(last)), clause);
         }
         match (facts.rules().sharing, package) {

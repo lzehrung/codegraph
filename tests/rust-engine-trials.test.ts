@@ -256,7 +256,7 @@ describe("a language on trial in the Rust engine", () => {
     }
   });
 
-  it("opens the sheet beside a declaration shim and keeps public package Sass names open", async () => {
+  it("opens the sheet beside a declaration shim and counts only project uses of public Sass names", async () => {
     await fsp.writeFile(at("package.json"), '{"sass":"theme.scss"}');
     await fsp.writeFile(at("use.ts"), 'import a from "./x.module.scss";\na.card;\n');
     await fsp.writeFile(at("x.module.scss"), ".card {}\n");
@@ -269,7 +269,7 @@ describe("a language on trial in the Rust engine", () => {
       .locals.find(({ localName }) => localName === "$ink_color")!;
     const uses = await findReferences(trial, { def });
     if (uses.status !== "ok") throw new Error(uses.reason);
-    expect(uses.referenceCoverage.state).toBe("partial");
+    expect(uses.referenceCoverage.state).toBe("complete");
     expect(uses.references.map(({ file }) => path.basename(file))).toContain("other.scss");
   });
 

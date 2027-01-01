@@ -11,8 +11,6 @@ pub(crate) struct Package {
     pub name: Option<Box<str>>,
     /// Whether its scripts are modules, unless their names say something else: `"type": "module"`.
     pub has_modules: bool,
-    /// A stylesheet entry point makes non-private members part of the package API.
-    pub has_styles: bool,
     /// The files that stand for the whole package if it has no `exports`: its types before its code.
     pub entries: Vec<Box<str>>,
     /// The files that bundlers take in place of `main`.
@@ -67,7 +65,6 @@ impl Package {
         Some(Self {
             directory: directory.into(),
             name: text("name"),
-            has_styles: json.get("sass").is_some() || json.get("style").is_some(),
             has_modules: json.get("type").and_then(Json::text) == Some("module"),
             entries: ["types", "typings", "main"].into_iter().filter_map(text).collect(),
             bundled: ["module", "browser"].into_iter().filter_map(text).collect(),

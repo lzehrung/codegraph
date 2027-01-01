@@ -364,9 +364,7 @@ type ManifestKind = NonNullable<LanguageDefinition["rustEngineManifests"]>;
 
 /** Whether the imports of a language follow these manifests. */
 export function readsManifests(language: string | undefined, manifests: ManifestKind | undefined): boolean {
-  if (!language) return false;
-  const support = getLanguageById(language);
-  return (support?.rustEngineManifests ?? support?.trialManifests) === manifests;
+  return !!language && getLanguageById(language)?.rustEngineManifests === manifests;
 }
 
 /** The directories of the files in some languages and those around them, up to the project root. */

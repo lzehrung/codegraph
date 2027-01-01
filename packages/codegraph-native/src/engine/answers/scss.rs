@@ -6,7 +6,7 @@ use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::{HashedSet, Name};
 use crate::engine::resolve::ImportTarget;
-use crate::engine::tables::{directory_of, Manifest};
+use crate::engine::resolve::Resolution;
 use std::collections::HashSet;
 
 // A namespace and a placeholder keep their punctuation and spelling rules. Only Sass members fold underscores.
@@ -19,20 +19,6 @@ pub(crate) fn known_as(facts: &FileFacts, id: DeclId, next: &str) -> Option<Stri
     let plain = text.replace('_', "-");
     let prefix = if Name::new(&plain) == key { "" } else { "@" };
     Some(format!("{prefix}{}", next.replace('_', "-")))
-}
-
-fn published(g: &Generation, target: Declared) -> bool {
-    let reader = g.reader();
-    let path = reader.path_of(target.file);
-    let Some(directory) = directory_of(path) else { return false };
-    for dir in reader.rules().upwards(directory) {
-        match reader.manifest(&format!("{dir}/package.json")) {
-            Some(Manifest::Package(pkg)) => return pkg.has_styles,
-            Some(Manifest::Unread) => return true,
-            _ => {}
-        }
-    }
-    false
 }
 
 // Each barrel may change the spelling. Emit hidden spellings too: the hide clause itself must be edited.
@@ -88,11 +74,6 @@ pub(crate) fn unlisted(g: &Generation, target: Declared, names: &mut HashedSet<N
     let member = facts.scopes[decl.scope].decl.filter(|_| decl.flags.has(Flags::PARAMETER)).unwrap_or(target.decl);
     let top = &facts.decls[member];
     let public = facts.scopes[top.scope].kind == ScopeKind::Module && top.flags.has(Flags::EXPORTED);
-    let mut doubt = None;
-    if public {
-        let loaded = g.mentions().of([About::Runs(target.file), About::Takes(target.file)]);
-        if loaded.is_empty() || published(g, target) { doubt = own(DoubtKind::Exposed); }
-    }
     let name = known_as(facts, target.decl, word)?;
     if member != target.decl {
         let callable = known_as(facts, member, facts.text(top.name))?;
@@ -114,12 +95,14 @@ pub(crate) fn unlisted(g: &Generation, target: Declared, names: &mut HashedSet<N
         let Some(other) = g.facts(file).filter(|other| other.language.family() == facts.language.family()) else { continue };
         for &(name, span) in &other.quotes {
             let key = other.name(name);
-            if key == dynamic || names.contains(&key) {
-                return Some(Doubt { kind: DoubtKind::Quoted(span), file, at: None });
-            }
+            if key != dynamic && !names.contains(&key) { continue; }
+            let local = g.results(file).is_some_and(|results| other.uses_at(span.start).any(|id| {
+                matches!(results.of(id), Resolution::Local(_) | Resolution::Target(_))
+            }));
+            if !local { return Some(Doubt { kind: DoubtKind::Quoted(span), file, at: None }); }
         }
     }
-    doubt
+    None
 }
 
 pub(crate) fn unproven(facts: &FileFacts, id: &crate::engine::facts::Decl) -> Option<DoubtKind> {
