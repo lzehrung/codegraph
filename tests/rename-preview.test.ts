@@ -253,9 +253,10 @@ async function previewMember(snapshot: AgentProjectSnapshot, file: string, name:
 const outsideReason = (preview: RenamePreviewResponse) =>
   preview.unsafeSites.find((site) => site.provenance.reason?.includes("the outside supertype"));
 
-/** Python, and Java and Kotlin in the Rust engine, say that an outside type can have the member, and not which one. */
+/** Python, and C++, Java and Kotlin in the Rust engine, say that an outside type can have the member, and not which one. */
 const isBaseUnnamed = (extension: string): boolean =>
   extension === "py" ||
+  (extension === "cpp" && byEngine("a member of a known C or C++ value", false, true)) ||
   ((extension === "kt" || extension === "java") && byEngine("an override in Java or Kotlin", false, true));
 
 function expectOutsideMember(preview: RenamePreviewResponse, extension: string, external: string) {
@@ -639,6 +640,7 @@ describe("outside supertype member rename safety", () => {
   });
 
   it("recognizes a reopened C++ project's base without offering an isolated override rename", async () => {
+    useTypeScriptEngine("a C or C++ list that needs no doubt");
     const sources = {
       "base.hpp": [
         "namespace app { class Base {",
@@ -729,6 +731,7 @@ describe("outside supertype member rename safety", () => {
   });
 
   it("keeps a C++ virtual rename unsafe when indexed descendants exceed the hierarchy bound", async () => {
+    useTypeScriptEngine("a C or C++ list that needs no doubt");
     const sources = {
       "deep.cpp": [
         "struct Root { virtual void method(); };",

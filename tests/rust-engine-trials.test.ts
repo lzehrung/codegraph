@@ -105,7 +105,7 @@ describe("a language on trial in the Rust engine", () => {
       expect(await targetOf(today, file, line, name), file).toMatch(/:\d+$/);
       expect(await targetOf(trial, file, line, name), file).toBe(found);
     }
-    expect(namesIn(trial, "row.c")).toEqual(["width", "twice", "wide"]);
+    expect(namesIn(trial, "row.c")).toEqual(["width", "twice", "wide", "by"]);
     const graph = await buildSymbolGraphDetailed(trial);
     expect([...graph.nodes.values()].map(({ file }) => file)).toContain(at("row.c"));
     const width = trial.byFile
@@ -208,9 +208,7 @@ describe("a language on trial in the Rust engine", () => {
       const index = await build("RUBY", stored, engine);
       // The Rust engine lists `@size` nowhere yet, and today's rules do not know it.
       expect(namesIn(index, "box.rb"), `Ruby with "${engine}"`).toContain("Box");
-      // The Rust engine lists no parameter of C.
-      expect(namesIn(index, "row.c"), `C with "${engine}"`).toContain("width");
-      expect(namesIn(index, "row.c").includes("by"), `C with "${engine}"`).toBe(engine === "typescript");
+      expect(namesIn(index, "row.c"), `C with "${engine}"`).toEqual(expect.arrayContaining(["width", "by"]));
     }
     // A header can become C++ with an edit.
     await fsp.writeFile(at("row.h"), "class Row { public: int width(); };\n");

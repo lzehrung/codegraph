@@ -926,18 +926,15 @@ describe("C-family qualifiers with same-named decoys", () => {
     });
     const snapshot = await coldSnapshot(root);
     const target = { file: "main.hpp", line: 3, token: "api" };
-    const reason = "the openings of a C++ namespace";
-    const sites = ["a.hpp:1:11", "b.hpp:1:11", "main.hpp:3:11"];
-    expect(await coverageAt(root, snapshot, target)).toEqual(
-      byEngine(reason, { state: "partial", reasons: ["strategy_unavailable"], affected: ["a.hpp"] }, UNDOUBTED),
-    );
-    expect(await answersOf(root, snapshot, [target])).toEqual(
-      byEngine(
-        reason,
-        { references: [partial("main.hpp:3:11")], renames: [unsafe("main.hpp:3:11")] },
-        { references: [complete(...sites)], renames: [unsafe(...sites)] },
-      ),
-    );
+    expect(await coverageAt(root, snapshot, target)).toEqual({
+      state: "partial",
+      reasons: ["strategy_unavailable"],
+      affected: ["a.hpp"],
+    });
+    expect(await answersOf(root, snapshot, [target])).toEqual({
+      references: [partial("main.hpp:3:11")],
+      renames: [unsafe("main.hpp:3:11")],
+    });
   });
 
   it("proves namespace segments in longer qualifiers without editing a same-named decoy", async () => {
@@ -1100,31 +1097,17 @@ describe("C-family qualifiers with same-named decoys", () => {
     const snapshot = await coldSnapshot(root);
     const target = { file: "types.hpp", line: 4, token: "f" };
     const decoy = { file: "decoy.hpp", line: 2, token: "f" };
-    const reason = "a C++ class-scope using declaration";
-    expect(await coverageAt(root, snapshot, target)).toEqual(
-      byEngine(reason, { state: "partial", reasons: ["strategy_unavailable"], affected: ["types.hpp"] }, UNDOUBTED),
-    );
+    expect(await coverageAt(root, snapshot, target)).toEqual({
+      state: "partial",
+      reasons: ["strategy_unavailable"],
+      affected: ["types.hpp"],
+    });
     const usingSite = "types.hpp:5:55";
-    expect(await coverageAt(root, snapshot, decoy)).toEqual(byEngine(reason, unaccountedAt(usingSite), UNDOUBTED));
-    expect(await answersOf(root, snapshot, [target, decoy])).toEqual(
-      byEngine(
-        reason,
-        {
-          references: [
-            partial("types.hpp:4:33", "use.cpp:3:14"),
-            occurrence(usingSite, "decoy.hpp:2:38", "use.cpp:3:36"),
-          ],
-          renames: [unsafe("types.hpp:4:33", "use.cpp:3:14"), unsafe("decoy.hpp:2:38", "use.cpp:3:36")],
-        },
-        {
-          references: [
-            complete("types.hpp:4:33", usingSite, "use.cpp:3:14"),
-            complete("decoy.hpp:2:38", "use.cpp:3:36"),
-          ],
-          renames: [safe("types.hpp:4:33", usingSite, "use.cpp:3:14"), safe("decoy.hpp:2:38", "use.cpp:3:36")],
-        },
-      ),
-    );
+    expect(await coverageAt(root, snapshot, decoy)).toEqual(unaccountedAt(usingSite));
+    expect(await answersOf(root, snapshot, [target, decoy])).toEqual({
+      references: [partial("types.hpp:4:33", "use.cpp:3:14"), occurrence(usingSite, "decoy.hpp:2:38", "use.cpp:3:36")],
+      renames: [unsafe("types.hpp:4:33", "use.cpp:3:14"), unsafe("decoy.hpp:2:38", "use.cpp:3:36")],
+    });
   });
 
   it.each(["same file", "included header"])(

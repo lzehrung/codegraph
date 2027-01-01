@@ -25,6 +25,7 @@ auto take() { int add(int, int); return &add; }
 const moduleUse = "import shapes;\nint probe() { return area(); }\nint unused() { int area; return 0; }\n";
 
 const fixedGaps = new Set([
+  "cpp/header-declared-override",
   "cpp/header-declared-member-owner",
   "cpp/trailing-member-macro-receiver",
   "cpp/untyped-shadow",
