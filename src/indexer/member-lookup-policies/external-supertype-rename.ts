@@ -295,9 +295,13 @@ const javaEmpty = ["Object", "Cloneable", "java.lang.Object", "java.io.Serializa
 const javaMarkers = ["Override", "java.lang.Override"];
 const phpMarker = (node: SyntaxNodeLike) =>
   ["override", "\\override"].includes(foldPhpIdentifierCase(node.namedChildren[0]?.text ?? ""));
-// Complete declared member names of built-in supertypes that need not be in the index.
+// The members that known supertypes outside the index declare for others to fill.
+const PHPUNIT_HOOKS =
+  "setup teardown setupbeforeclass teardownafterclass assertpreconditions assertpostconditions " +
+  "onnotsuccessfultest run runtest runbare count tostring getname $backupglobals $backupglobalsblacklist " +
+  "$backupglobalsexcludelist $backupstaticattributes $preserveglobalstate $runtestinseparateprocess";
 const PHP_THROWABLE_METHODS = "getmessage getcode getfile getline gettrace getprevious gettraceasstring __tostring";
-const PHP_BUILTIN_METHODS = new Map([
+const PHP_KNOWN_MEMBERS = new Map([
   ["stdclass", ""],
   ["countable", "count"],
   ["traversable", ""],
@@ -307,7 +311,8 @@ const PHP_BUILTIN_METHODS = new Map([
   ["jsonserializable", "jsonserialize"],
   ["stringable", "__tostring"],
   ["throwable", PHP_THROWABLE_METHODS],
-  ["exception", `${PHP_THROWABLE_METHODS} __construct __wakeup`],
+  ["exception", `${PHP_THROWABLE_METHODS} __construct __wakeup $message $code $file $line`],
+  ["phpunit\\framework\\testcase", PHPUNIT_HOOKS],
 ]);
 
 function phpPrivate(name: SyntaxNodeLike): boolean {
@@ -326,13 +331,14 @@ const phpUnresolvedBase: NonNullable<Rules["unresolvedBase"]> = (index, spelling
   if (!name) return;
   const key = foldPhpIdentifierCase(name);
   if (phpNamespaceSymbolIndexFor(index)?.classes.has(key)) return { name, project: true };
-  const methods = PHP_BUILTIN_METHODS.get(key);
-  if (methods === undefined) return { name };
-  if (target.kind === SymbolKind.Function) {
-    if (` ${methods} `.includes(` ${foldPhpIdentifierCase(target.localName)} `)) return { name };
-  } else if (key === "exception" && ["$message", "$code", "$file", "$line"].includes(target.localName)) {
-    return { name };
+  const members = PHP_KNOWN_MEMBERS.get(key);
+  if (members === undefined) {
+    // A runner finds a test by its name. No base asks for it.
+    const discovered = owner.context.sup.identifierValidation?.discoveredTestNames;
+    const isTest = discovered?.some(({ files, methods }) => files.test(target.file) && methods?.test(target.localName));
+    return isTest ? undefined : { name };
   }
+  if (` ${members} `.includes(` ${foldPhpIdentifierCase(target.localName)} `)) return { name };
 };
 
 const phpComposedBases: NonNullable<Rules["composedBases"]> = async ({ index, deps }, owner, unresolved) => {

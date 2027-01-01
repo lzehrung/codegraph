@@ -1047,7 +1047,7 @@ class Rows implements Countable { public function count(): int { return 0; } }
     const files = {
       "Rows.php": `<?php
 trait Bridge { use \\Vendor\\Source; }
-class ParentRows extends \\PHPUnit\\Framework\\TestCase {
+class ParentRows extends \\Vendor\\Base {
   protected function setUp(): void {}
 }
 class Rows extends ParentRows {
@@ -1065,9 +1065,9 @@ class ViaTrait { use Bridge; public function traitSlot() {} }
     await withBatch3Fixture("cg-rename-php-outside-", files, async ({ root }) => {
       const snapshot = await coldSnapshot(root);
       for (const [name, base] of [
-        ["setUp", "PHPUnit\\Framework\\TestCase"],
-        ["LIMIT", "PHPUnit\\Framework\\TestCase"],
-        ["$size", "PHPUnit\\Framework\\TestCase"],
+        ["setUp", "Vendor\\Base"],
+        ["LIMIT", "Vendor\\Base"],
+        ["$size", "Vendor\\Base"],
         ["jsonSerialize", "JsonSerializable"],
         ["traitSlot", "Vendor\\Source"],
       ] as const) {
@@ -1080,6 +1080,42 @@ class ViaTrait { use Bridge; public function traitSlot() {} }
       expectProvenRename(await previewMember(snapshot, "Rows.php", "unrelated"));
     });
   });
+
+  it.each(["\\PHPUnit\\Framework\\TestCase", "\\Vendor\\WebTestCase"])(
+    "keeps PHP tests below %s renamable",
+    async (base) => {
+      const isKnown = base.includes("PHPUnit");
+      const files = {
+        "RowTest.php": `<?php
+class RowTest extends ${base} {
+  protected \$backupGlobals = false;
+  protected \$client;
+  protected function setUp(): void {}
+  protected function client() {}
+  public function testRow(): void {}
+}
+`,
+      };
+      await withBatch3Fixture("cg-rename-phpunit-", files, async ({ root }) => {
+        const snapshot = await coldSnapshot(root);
+        const isSafe = async (name: string, newName: string) => {
+          const symbol = snapshot.index.byFile
+            .values()
+            .next()
+            .value!.locals.find(({ localName }) => localName === name)!;
+          const { line, column } = symbol.range.start;
+          return (await previewRenameInSnapshot(snapshot, { root, handle: `RowTest.php:${line}:${column}`, newName }))
+            .safe;
+        };
+        expect(await isSafe("testRow", "testOther")).toBe(true);
+        expect(await isSafe("setUp", "prepare")).toBe(false);
+        expect(await isSafe("$backupGlobals", "$other")).toBe(false);
+        // Only PHPUnit's own base is known well enough to leave its helpers alone.
+        expect(await isSafe("client", "browser")).toBe(isKnown);
+        expect(await isSafe("$client", "$browser")).toBe(isKnown);
+      });
+    },
+  );
 
   it("recomputes rename safety when heritage changes in warm and reopened indexes", async () => {
     await withBatch3Fixture(
