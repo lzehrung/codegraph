@@ -11,7 +11,7 @@ use crate::engine::facts::{
     Usage, UseId, EXPORTS_PATH,
 };
 use crate::engine::generation::Generation;
-use crate::engine::name::HashedSet;
+use crate::engine::name::{HashedMap, HashedSet};
 use crate::engine::parallel;
 use crate::engine::resolve::{FileResults, Resolution};
 use crate::engine::rules::{MemberEdges, Sharing};
@@ -78,7 +78,7 @@ pub(crate) enum Extent {
 /// pass over the finished graph, which also sees the files of other engines.
 pub(crate) fn graph(generation: &Generation, files: &[FileId], extent: Extent, threads: usize) -> Graph {
     let parts = in_turn(generation, files, threads, |generation, file| {
-        let mut part = FileGraph { generation, file, extent, graph: Graph::default(), seen: HashedSet::default() };
+        let mut part = FileGraph { generation, file, extent, graph: Graph::default(), seen: HashedSet::default(), made_of: HashedMap::default() };
         part.collect();
         part.graph
     });
@@ -124,6 +124,8 @@ struct FileGraph<'g> {
     graph: Graph,
     /// Relations that are recorded once per pair, wherever and how often they are written.
     seen: HashedSet<(Declared, Declared, EdgeLabel)>,
+    /// The names in the types of what stands outside of every function, each with what has the type.
+    made_of: HashedMap<UseId, DeclId>,
 }
 
 impl<'g> FileGraph<'g> {
@@ -132,6 +134,9 @@ impl<'g> FileGraph<'g> {
         let Some(results) = self.generation.results(self.file) else { return };
         self.memberships(facts, results);
         self.bases(facts, results);
+        if facts.rules().member_edges == MemberEdges::Every {
+            self.types(facts);
+        }
         let announcements = facts.rules().announcements;
         self.graph.joined = announcements.map_or(Vec::new(), |announcements| announcements(self.generation, self.file));
         for (id, each) in facts.uses.iter() {
@@ -191,6 +196,26 @@ impl<'g> FileGraph<'g> {
     fn standing(&self, facts: &FileFacts, results: &FileResults, id: UseId) -> Option<Declared> {
         results.set(id).filter(|set| set.is_one && facts.rules().announcements.is_some())?;
         Declared::all(self.generation, self.file, results, id).next()
+    }
+
+    fn types(&mut self, facts: &FileFacts) {
+        for (id, decl) in facts.decls.iter().filter(|(_, decl)| !decl.flags.has(Flags::LOCAL)) {
+            let results = decl.signature.map(|signature| facts.list(facts.signatures[signature].results));
+            let mut open = results.unwrap_or_default().to_vec();
+            open.extend(if let Typing::Written(term) = decl.typing { Some(term) } else { None });
+            while let Some(term) = open.pop() {
+                match facts.terms[term] {
+                    Term::Name(name) if self.made_of.contains_key(&name) => {}
+                    Term::Name(name) => {
+                        self.made_of.insert(name, id);
+                        open.extend(if let Place::Member(of) = facts.uses[name].place { Some(of) } else { None });
+                    }
+                    Term::Applied { base, args } => open.extend(facts.list(args).iter().copied().chain([base])),
+                    Term::Pointer(of) | Term::Sequence(of) => open.push(of),
+                    _ => {}
+                }
+            }
+        }
     }
 
     fn push(&mut self, from: Declared, to: Declared, label: EdgeLabel, site: Option<Span>, field_is_callable: bool) {
@@ -386,7 +411,8 @@ impl<'g> FileGraph<'g> {
         let is_every = facts.rules().member_edges == MemberEdges::Every && label.is_none() && self.extent == Extent::All;
         // The type of a field is something that the class around it needs.
         let class = || self.enclosing_type(facts, each.scope).filter(|_| is_every);
-        if let Some(caller) = self.caller(facts, each.scope, true).or_else(class).filter(|caller| *caller != target) {
+        let typed = || self.made_of.get(&id).filter(|_| is_every).map(|decl| Declared { file: self.file, decl: *decl });
+        if let Some(caller) = self.caller(facts, each.scope, true).or_else(class).or_else(typed).filter(|caller| *caller != target) {
             let unit = |scope| facts.scopes_from(scope).find(|(_, s)| s.kind == ScopeKind::Namespace).map(|(id, _)| id);
             let crosses = target.file == self.file && matches!(each.usage, Usage::Type | Usage::Qualifier)
                 && facts.rules().member_edges == MemberEdges::InlineUnits && unit(each.scope) != unit(decl.scope);
