@@ -81,6 +81,8 @@ pub(crate) enum DoubtKind {
     FileName,
     /// The language gives the new name a meaning of its own where a use stands.
     Reserved,
+    /// The program reads this spelling as data.
+    Observed,
 }
 
 impl DoubtKind {
@@ -119,6 +121,7 @@ impl DoubtKind {
             Self::Generated => 20,
             Self::FileName => 21,
             Self::Reserved => 22,
+            Self::Observed => 23,
             Self::OpenUse(reason) => 32 + reason as u32,
         }
     }

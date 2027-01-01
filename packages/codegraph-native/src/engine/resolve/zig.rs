@@ -2,8 +2,94 @@
 //! project for a same-named file, and a member never searches unrelated structs.
 
 use super::*;
-use crate::engine::facts::{Part, ROOT_PATH};
+use crate::engine::answers::{Doubt, DoubtKind};
+use crate::engine::facts::flags::zig as marks;
+use crate::engine::facts::{of_name, Family, Part, ROOT_PATH};
+use crate::engine::generation::Generation;
+use crate::engine::mentions::About;
 use crate::engine::tables::{directory_of, join};
+
+type Observations = HashedMap<ThingKey, (FileId, UseId)>;
+
+// A type's name and its fields are two different contracts. Neither is another
+// written reference. Keep one witness per contract, only for this generation.
+pub(crate) fn observed(g: &Generation, file: FileId, decl: &Decl) -> Option<Doubt> {
+    let path = if marks::field(decl.flags) {
+        decl.container
+    } else if decl.kind == DeclKind::Type {
+        of_name(decl.path)
+    } else {
+        return None;
+    };
+    let names = g.observed.get_or_init(|| observations(g));
+    let &(file, at) = names.get(&ThingKey::new(UnitId::file(file), file, path))?;
+    Some(Doubt { kind: DoubtKind::Observed, file, at: Some(at) })
+}
+
+fn observations(g: &Generation) -> Observations {
+    let mut names = Observations::default();
+    let mut pending = Vec::new();
+    for file in g.mentions().of([About::Derives(Family::Zig)]) {
+        let Some(facts) = g.facts(file) else { continue };
+        let r = Resolver::new(file, facts, g.reader());
+        let mut unknown_tag = None;
+        for &call in &facts.derived {
+            let Term::Call { callee, args } = facts.terms[call] else { continue };
+            let Term::Name(id) = facts.terms[callee] else { continue };
+            let name = facts.text(facts.uses[id].name);
+            let Some(&arg) = facts.list(args).get(usize::from(name == "valueAlloc")) else { continue };
+            let ty = r.eval_value(r.own(arg));
+            let site = (file, id);
+            match (name, ty.thing()) {
+                ("@typeName", Some((key, _))) => { names.entry(key.of_name()).or_insert(site); }
+                ("@typeName", None) => {}
+                ("@tagName" | "stringToEnum", Some((key, _))) => { names.entry(key).or_insert(site); }
+                ("@tagName" | "stringToEnum", None) => unknown_tag = Some(site),
+                _ => pending.push((file, ty, site)),
+            }
+        }
+        if let Some(site) = unknown_tag {
+            for (_, d) in facts.decls.iter().filter(|(_, d)| marks::field(d.flags) && d.flags.has(Flags::STATIC)) {
+                names.entry(ThingKey::new(r.unit, file, d.container)).or_insert(site);
+            }
+        }
+    }
+    // A serializer follows nested values, including recursive records. Group the written
+    // field types only in files reached from an observed type, once for each such file.
+    let mut fields = HashedMap::default();
+    let mut seen = HashSet::new();
+    while let Some((file, value, site)) = pending.pop() {
+        let inner = std::iter::successors(Some(&value), |ty| match ty {
+            Ty::Pointer(inner) | Ty::Sequence(inner) | Ty::TypeName(inner) => Some(inner.as_ref()),
+            Ty::Applied(_, args) => args.first(),
+            _ => None,
+        });
+        let (key, file) = match inner.last() {
+            Some(Ty::Module(Module::File(id))) => (ThingKey::new(UnitId::file(*id), *id, ROOT_PATH), *id),
+            Some(ty) => {
+                let Some((key, symbol)) = ty.thing() else { continue };
+                (key, symbol.map_or(file, |s| s.file))
+            }
+            None => continue,
+        };
+        if !seen.insert(key) { continue; }
+        names.entry(key).or_insert(site);
+        let Some(facts) = g.facts(file) else { continue };
+        let (reader, types) = fields.entry(file).or_insert_with(|| {
+            let r = Resolver::new(file, facts, g.reader());
+            let mut types = HashedMap::<_, Vec<_>>::default();
+            for (_, field) in facts.decls.iter().filter(|(_, d)| marks::field(d.flags)) {
+                let Typing::Written(term) = field.typing else { continue };
+                types.entry(ThingKey::new(r.unit, file, field.container)).or_default().push(term);
+            }
+            (r, types)
+        });
+        for &term in types.get(&key).into_iter().flatten() {
+            pending.push((file, reader.eval_value(reader.own(term)), site));
+        }
+    }
+    names
+}
 
 impl<'g> Resolver<'g> {
     fn zig_file(&self, file: FileId, from: &str) -> ImportTarget {

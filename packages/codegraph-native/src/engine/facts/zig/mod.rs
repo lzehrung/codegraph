@@ -200,7 +200,7 @@ impl Zig<'_, '_> {
                 let context = if callee.kind() == "field_expression" { expected } else { Builder::unknown() };
                 let reads_fields = callee.child_by_field_name("member").is_some_and(|name| {
                     let name = self.b.text(name);
-                    matches!(name, "stringToEnum" | "fieldNames" | "fields" | "stringify" | "jsonStringify")
+                    matches!(name, "stringToEnum" | "fieldNames" | "fields" | "stringify" | "fmt" | "jsonStringify")
                         || name.starts_with("parseFrom")
                         || matches!(name, "value" | "valueAlloc")
                             && callee
@@ -210,12 +210,13 @@ impl Zig<'_, '_> {
                 });
                 let callee = self.path(callee, prefixes, context);
                 let args: Vec<_> = parts.map(|arg| self.node(arg)).collect();
-                if reads_fields {
-                    self.computed(node, FIELDS);
-                }
                 self.b.set_usage(callee, Usage::Call(count(args.len())));
                 let args = self.b.list(&args);
-                self.b.term(Term::Call { callee, args })
+                let call = self.b.term(Term::Call { callee, args });
+                if reads_fields {
+                    self.b.facts.derived.push(call);
+                }
+                call
             }
             "pointer_type" | "slice_type" | "array_type" | "nullable_type" | "error_union_type" => {
                 prefixes.push(node);
@@ -355,8 +356,16 @@ impl Zig<'_, '_> {
     fn builtin(&mut self, node: Node) -> TermId {
         let mut args = parts(node);
         let Some(word) = args.next() else { return Builder::unknown() };
-        self.node(word);
         let Some(args) = args.next() else { return Builder::unknown() };
+        if matches!(self.b.text(word), "@typeName" | "@tagName" | "@typeInfo") {
+            let callee = self.b.name_term(word, Place::Excluded(Exclusion::Description), Usage::Read);
+            let args = self.content(args);
+            let args = self.b.list(&[args]);
+            let call = self.b.term(Term::Call { callee, args });
+            self.b.facts.derived.push(call);
+            return Builder::unknown();
+        }
+        self.node(word);
         if self.b.text(word) == "@This" && args.named_child_count() == 0 {
             let path = self.b.container();
             if path == ROOT_PATH {
@@ -620,6 +629,10 @@ impl Zig<'_, '_> {
                     flags |= Flags::STATIC;
                 }
                 let id = self.b.declare(word, DeclKind::Variable, flags);
+                if tag {
+                    let ty = self.b.term(Term::Space(self.b.container()));
+                    self.b.facts.decls[id].typing = Typing::Written(ty);
+                }
                 declared = Some(id);
                 if !field {
                     self.b.facts.decls[id].visible_from = self.b.span(node).end;

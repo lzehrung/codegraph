@@ -288,7 +288,11 @@ it("protects reflected fields and tags, but keeps ordinary locals and known arms
     declarations: [at(1, "id"), at(2, "yes"), at(7, "id")],
     rename: true,
   });
-  expect(answer.references.map((r) => typeof r !== "string" && r.coverage)).toEqual(["partial", "partial", "complete"]);
+  expect(answer.references.map((r) => typeof r !== "string" && r.coverage)).toEqual([
+    "complete",
+    "complete",
+    "complete",
+  ]);
   expect(answer.renames.map((r) => typeof r !== "string" && r.safe)).toEqual([false, false, true]);
 });
 
@@ -320,7 +324,114 @@ it("keeps uncertain member, string and namespace reads open, without tainting in
   expect(result.renames.map((r) => typeof r !== "string" && r.safe)).toEqual([false, false, false, false, true]);
 });
 
-it("edits both spellings of a name, and requires quotes around a primitive", async () => {
+it.each([
+  "@typeInfo(Row)",
+  "std.meta.fields(Row)",
+  "std.json.parseFromValue(Row, alloc, input, .{})",
+  "std.json.stringify(row, .{}, writer)",
+  "std.json.fmt(row, .{})",
+])("protects file struct fields read by %s but not unrelated fields", async (call) => {
+  const root = await createTempProjectRoot("cg-zig-", [
+    {
+      path: file,
+      contents: [
+        'const Row = @import("row.zig");',
+        "const Other = struct { unused: u8 };",
+        `fn read(row: Row) void { _ = ${call}; }`,
+      ].join("\n"),
+    },
+    { path: "row.zig", contents: "value: u8," },
+  ]);
+  const answer = await probeAnswers(root, await coldSnapshot(root), {
+    uses: [],
+    declarations: [{ file: "row.zig", line: 1, token: "value" }, at(2, "unused")],
+    rename: true,
+  });
+  expect(answer.references).toMatchObject([{ coverage: "complete" }, { coverage: "complete" }]);
+  expect(answer.renames).toMatchObject([{ safe: false }, { safe: true }]);
+});
+
+it("recognizes the enum behind a qualified tag value", async () => {
+  const root = await createTempProjectRoot("cg-zig-", [
+    {
+      path: file,
+      contents: [
+        'const Color = @import("color.zig").Color;',
+        "const Other = enum { cold };",
+        "fn run() void { _ = @tagName(Color.red); }",
+      ].join("\n"),
+    },
+    { path: "color.zig", contents: "pub const Color = enum { red, blue };" },
+  ]);
+  const answer = await probeAnswers(root, await coldSnapshot(root), {
+    uses: [],
+    declarations: [{ file: "color.zig", line: 1, token: "blue" }, at(2, "cold")],
+    rename: true,
+  });
+  expect(answer.renames).toMatchObject([{ safe: false }, { safe: true }]);
+});
+
+it("keeps runtime name reads out of written lists and points at the observing call", async () => {
+  const root = await createTempProjectRoot("cg-zig-", [
+    {
+      path: file,
+      contents: [
+        'const Node = @import("api.zig").Node;',
+        "const Choice = union(enum) { selected: u8, other: u8 };",
+        "const Unseen = enum { plain };",
+        "fn read(value: Choice) void {",
+        "    const Packet = struct {};",
+        "    _ = @typeName(Packet);",
+        "    _ = @tagName(value);",
+        "    _ = std.json.parseFromSlice(Node, alloc, text, .{});",
+        "}",
+      ].join("\n"),
+    },
+    {
+      path: "api.zig",
+      contents: "pub const Node = struct { leaf: ?*Leaf };\nconst Leaf = struct { data: u32, next: *Node };",
+    },
+  ]);
+  const answer = await probeAnswers(root, await coldSnapshot(root), {
+    uses: [],
+    declarations: [
+      at(5, "Packet"),
+      at(2, "other"),
+      { file: "api.zig", line: 2, token: "data" },
+      at(3, "plain"),
+      { file: "api.zig", line: 1, token: "Node" },
+    ],
+    rename: true,
+    detail: true,
+  });
+  expect(answer.references.map((r) => typeof r !== "string" && r.coverage)).toEqual(Array(5).fill("complete"));
+  expect(answer.renames).toMatchObject([
+    { safe: false, warnings: ["dynamic_access:main.zig:6:9"] },
+    { safe: false, warnings: ["dynamic_access:main.zig:7:9"] },
+    { safe: false, warnings: ["dynamic_access:main.zig:8:18"] },
+    { safe: true },
+    { safe: true },
+  ]);
+});
+
+it("limits an unknown tag type to enums of its own file", async () => {
+  const root = await createTempProjectRoot("cg-zig-", [
+    {
+      path: file,
+      contents:
+        "const First = enum { known };\nconst Row = struct { other: u8 };\nfn read(x: anytype) void { _ = @tagName(x); _ = @typeName(x); }",
+    },
+    { path: "second.zig", contents: "const Second = enum { foreign };" },
+  ]);
+  const answer = await probeAnswers(root, await coldSnapshot(root), {
+    uses: [],
+    declarations: [at(1, "known"), at(2, "other"), at(2, "Row"), { file: "second.zig", line: 1, token: "foreign" }],
+    rename: true,
+  });
+  expect(answer.renames).toMatchObject([{ safe: false }, { safe: true }, { safe: true }, { safe: true }]);
+});
+
+it("edits both spellings of a name, but refuses a primitive even in quotes", async () => {
   const root = await createTempProjectRoot("cg-zig-", [
     {
       path: file,
@@ -339,7 +450,9 @@ it("edits both spellings of a name, and requires quotes around a primitive", asy
   };
   const sites = ["main.zig:1:4", "main.zig:2:17", "main.zig:2:25"];
   expect(await rename("next")).toEqual({ safe: true, sites });
-  expect(await rename('@"u8"')).toEqual({ safe: true, sites });
+  expect(await rename('@"new label"')).toEqual({ safe: true, sites });
+  expect(await rename('@"u8"')).toMatchObject({ safe: false });
+  expect(await rename('@"u17"')).toMatchObject({ safe: false });
   expect(await rename("u8")).toMatchObject({ safe: false });
   expect(await rename('@"a b"')).toMatchObject({ safe: false });
 });
