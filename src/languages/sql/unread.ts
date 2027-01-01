@@ -10,7 +10,7 @@ import { collectLineStartOffsets, positionAtOffset } from "../../util/lines.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { isSqlFilePath } from "./classify-sql-file.js";
 import { splitSqlStatements } from "./extract-facts.js";
-import { maskSqlStringsAndComments, sqlObjectBaseNameLookupKey, sqlObjectLookupKey } from "./lex.js";
+import { maskSqlStringsAndComments, sqlObjectBaseName, sqlObjectBaseNameLookupKey, sqlObjectLookupKey } from "./lex.js";
 import { sqlObjectNamesMatchConservatively } from "./lookup.js";
 import {
   sqlDefinedNameSpan,
@@ -33,14 +33,17 @@ const READ_CONCURRENCY = 8;
 /** The name of a declaration, a use of it, or a word that leads to it in the statement, as both do in `u.id`. */
 type Role = "declaration" | "use" | "alias";
 
-/** A name that the engine leaves open, where it stands without its schema, and what it most likely means. */
-export type LikelySqlUse = { file: string; range: Range; target: SymbolDef; role: Role };
+/**
+ * A name that the engine leaves open, and what it most likely means. `range` is the word itself, and `written` all of
+ * `[dbo].[Orders]`.
+ */
+export type LikelySqlUse = { file: string; range: Range; written: Range; target: SymbolDef; role: Role };
 
 /** What a name in a statement calls: a routine, a table, or either of them, as `name(` does in T-SQL. */
 type Called = "routine" | "relation" | "either";
 
 /** A name in a statement, as the older reader finds it. An alias has the name of its table. */
-type Mention = { name: string; range: Range; called: Called; role: Role };
+type Mention = { name: string; range: Range; written: Range; called: Called; role: Role };
 
 type Word = SqlNameSpan & { isAlias?: boolean };
 
@@ -56,6 +59,11 @@ const foundObjects = new WeakMap<ModuleIndex, readonly SymbolDef[]>();
 const provenEdges = new WeakMap<EngineModule, readonly Edge[]>();
 
 const OBJECT_KINDS = new Set([SymbolKind.Table, SymbolKind.View, SymbolKind.Index, SymbolKind.Routine]);
+
+/** A name without its quotes. Each reader writes them in its own way, and only PostgreSQL then tells letters apart. */
+const plain = (name: string): string => name.replace(/["`[\]]/g, "");
+
+const baseNameOf = (name: string): string => sqlObjectBaseNameLookupKey(plain(name));
 
 /** Completes the modules of SQL files with errors, and the edges of the files with the names in them. */
 export async function addUnreadSql(
@@ -77,14 +85,18 @@ export async function addUnreadSql(
   for (const [number, { module }] of broken) {
     const text = texts.get(number);
     for (const object of text === undefined ? [] : addObjects(module, text)) {
-      appendToArrayMap(objects, sqlObjectBaseNameLookupKey(object.localName), object);
+      appendToArrayMap(objects, baseNameOf(object.localName), object);
     }
   }
   // The engine does not know these objects, so it cannot say that a name in another file means one of them.
   const spelling = new Set<number>();
-  for (const name of objects.keys()) {
-    for (const known of [`table.${name}`, `function.${name}`]) {
-      for (const number of view.generation.spellingCandidates(known)) if (view.files.has(number)) spelling.add(number);
+  for (const [name, found] of objects) {
+    for (const spelled of new Set([name, ...found.map(({ localName }) => sqlObjectBaseName(plain(localName)))])) {
+      for (const known of [`table.${spelled}`, `function.${spelled}`]) {
+        for (const number of view.generation.spellingCandidates(known)) {
+          if (view.files.has(number)) spelling.add(number);
+        }
+      }
     }
   }
   await mapLimit([...spelling], READ_CONCURRENCY, read);
@@ -95,7 +107,7 @@ export async function addUnreadSql(
       openMentions(view, number, text, (name) => objects.has(name)),
     );
   }
-  const wanted = new Set([...mentions.values()].flat().map(({ name }) => sqlObjectBaseNameLookupKey(name)));
+  const wanted = new Set([...mentions.values()].flat().map(({ name }) => baseNameOf(name)));
   const known = objectsNamed([...view.files.values()].filter(isSql), wanted);
   const uses = new Map<string, LikelySqlUse[]>();
   for (const [number, each] of mentions) {
@@ -104,11 +116,11 @@ export async function addUnreadSql(
     const proven = provenEdges.get(row) ?? row.edges;
     provenEdges.set(row, proven);
     row.edges = [...proven];
-    for (const { name, range, called, role } of each) {
-      const all = meanings(known.get(sqlObjectBaseNameLookupKey(name)) ?? [], name, called);
+    for (const { name, range, written, called, role } of each) {
+      const all = nearest(file, meanings(known.get(baseNameOf(name)) ?? [], name, called));
       const target = all.find((object) => object.file === file) ?? all[0];
       if (!target) continue;
-      appendToArrayMap(uses, fileIdentityKey(file), { file, range, target, role });
+      appendToArrayMap(uses, fileIdentityKey(file), { file, range, written, target, role });
       const isOne = target.file !== file && all.every((object) => object.file === target.file);
       const isKnown = row.edges.some(({ to }) => to.type === "file" && to.path === target.file);
       if (isOne && !isKnown) {
@@ -125,11 +137,11 @@ function addObjects(module: ModuleIndex, text: string): readonly SymbolDef[] {
   if (!found) {
     const starts = new Map<string, number[]>();
     for (const { localName, range } of module.locals) {
-      appendToArrayMap(starts, sqlObjectBaseNameLookupKey(localName), range.start.index ?? 0);
+      appendToArrayMap(starts, baseNameOf(localName), range.start.index ?? 0);
     }
     found = buildSqlModuleIndex(module.file, text).locals.filter(({ localName, range }) => {
       const [start, end] = [range.start.index ?? 0, range.end.index ?? 0];
-      const isKnown = starts.get(sqlObjectBaseNameLookupKey(localName))?.some((at) => at >= start && at < end);
+      const isKnown = starts.get(baseNameOf(localName))?.some((at) => at >= start && at < end);
       return !isKnown && hasError(module, start, end);
     });
     foundObjects.set(module, found);
@@ -165,23 +177,35 @@ function openMentions(
     const routines = findSqlRoutineMentions(statement);
     for (const { start, speculative } of routines) calls.set(start, speculative ? "either" : "routine");
     const relations = sqlSyntacticObjectSpans(statement).filter(({ start }) => !calls.has(start));
-    const words: Word[] = [...routines, ...relations, ...qualifiers(statement)];
+    const words: Word[] = [...routines, ...relations, ...qualifiers(statement), ...renamed(statement)];
     for (const { name, start, end, isAlias } of words) {
-      const baseName = sqlObjectBaseNameLookupKey(name);
-      const written = /(?:[^."`\[\]\s]+|"[^"]*"|`[^`]*`|\[[^\]]*\])$/.exec(statement.slice(start, end).trimEnd())?.[0];
-      if (!written) continue;
-      const quote = /^["`[]/.test(written) ? 1 : 0;
-      const from = startIndex + start + statement.slice(start, end).lastIndexOf(written) + quote;
-      const range = {
-        start: positionAtOffset(lineStarts, from),
-        end: positionAtOffset(lineStarts, from + written.length - 2 * quote),
-      };
+      const baseName = baseNameOf(name);
+      const word = /(?:[^."`\[\]\s]+|"[^"]*"|`[^`]*`|\[[^\]]*\])$/.exec(statement.slice(start, end).trimEnd())?.[0];
+      if (!word) continue;
+      const quote = /^["`[]/.test(word) ? 1 : 0;
+      const from = startIndex + start + statement.slice(start, end).lastIndexOf(word);
+      const rangeOf = (left: number, right: number): Range => ({
+        start: positionAtOffset(lineStarts, left),
+        end: positionAtOffset(lineStarts, right),
+      });
+      const range = rangeOf(from + quote, from + word.length - quote);
+      const written = rangeOf(startIndex + start, from + word.length);
       if (!isFound(baseName) && !(isBroken && leavesNameOpen(view, number, range.start))) continue;
       const role = start === defined ? "declaration" : "use";
-      mentions.push({ name, range, called: calls.get(start) ?? "relation", role: isAlias ? "alias" : role });
+      mentions.push({ name, range, written, called: calls.get(start) ?? "relation", role: isAlias ? "alias" : role });
     }
   }
   return mentions;
+}
+
+/** The tables that MySQL gives another name: `RENAME TABLE a TO b, c TO d`. */
+function renamed(statement: string): Word[] {
+  const text = maskSqlStringsAndComments(statement);
+  if (!/^\s*rename\s+table\s/i.test(text)) return [];
+  return [...text.matchAll(RENAMED)].map(({ 1: name = "", index, 0: whole }) => {
+    const start = index + whole.indexOf(name, whole.startsWith(",") ? 1 : whole.search(/table/i) + "table".length);
+    return { name, start, end: start + name.length };
+  });
 }
 
 /** The words of `u.id` with the table that they stand for, as in `select u.id from users u`. */
@@ -195,8 +219,7 @@ function qualifiers(statement: string): Word[] {
   for (const { 0: whole, 1: written = "", 2: column = "", index: start } of text.matchAll(QUALIFIED)) {
     const word = written.replace(/["`[\]]/g, "").toLowerCase();
     if (sources.some((source) => start >= source.start && start < source.end)) continue;
-    const called = ({ name, alias }: (typeof sources)[number]): boolean =>
-      (alias ?? sqlObjectBaseNameLookupKey(name)) === word;
+    const called = ({ name, alias }: (typeof sources)[number]): boolean => (alias ?? baseNameOf(name)) === word;
     // A list of columns stands in front of its tables, and a condition behind them.
     const behind = sources.find((source) => source.start > start && called(source));
     const source = sources.findLast((each) => each.start < start && called(each)) ?? behind;
@@ -212,6 +235,7 @@ const ALIAS = /^\s+(?:as\s+)?([A-Za-z_][\w$]*)/i;
 const NO_ALIAS =
   /^(?:as|cross|for|full|group|having|inner|join|left|limit|natural|on|order|outer|right|set|union|using|where|with)$/;
 const WORD = String.raw`[\w$]+|"[^"]*"|${"`[^`]*`"}|\[[^\]]*\]`;
+const RENAMED = new RegExp(String.raw`(?:\btable\b|,)\s*((?:(?:${WORD})\s*\.\s*)?(?:${WORD}))\s+to\s`, "gi");
 const QUALIFIED = new RegExp(String.raw`(?<![\w$@#.\]"${"`"}])(${WORD})\s*\.\s*(${WORD}|\*)`, "g");
 
 /** The objects of these files with one of the names, by base name. */
@@ -220,21 +244,35 @@ function objectsNamed(rows: readonly EngineModule[], wanted: ReadonlySet<string>
   for (const { module } of rows) {
     const show = ({ kind, localName }: SymbolDef, place: number): void => {
       if (OBJECT_KINDS.has(kind)) {
-        appendToArrayMap(known, sqlObjectBaseNameLookupKey(localName), localAt(module, place));
+        appendToArrayMap(known, baseNameOf(localName), localAt(module, place));
       }
     };
-    visitLocals(module, show, (name) => wanted.has(sqlObjectBaseNameLookupKey(name)));
+    visitLocals(module, show, (name) => wanted.has(baseNameOf(name)));
   }
   return known;
 }
 
 /** What a written name can mean. `name(` is a table with a hint in T-SQL if no routine has the name. */
 function meanings(objects: readonly SymbolDef[], name: string, called: Called): readonly SymbolDef[] {
-  const alike = objects.filter(({ localName }) => sqlObjectNamesMatchConservatively(name, localName));
-  const exact = alike.filter(({ localName }) => sqlObjectLookupKey(localName) === sqlObjectLookupKey(name));
+  const alike = objects.filter(({ localName }) => sqlObjectNamesMatchConservatively(plain(name), plain(localName)));
+  const exact = alike.filter(
+    ({ localName }) => sqlObjectLookupKey(plain(localName)) === sqlObjectLookupKey(plain(name)),
+  );
   const best = exact.length ? exact : alike;
   const fitting = best.filter(({ kind }) => (kind === SymbolKind.Routine) === (called !== "relation"));
   return fitting.length || called !== "either" ? fitting : best;
+}
+
+/** The objects in the folders nearest to a file. `mysql/` and `sqlite/` can each hold all tables of a project. */
+function nearest(file: string, objects: readonly SymbolDef[]): readonly SymbolDef[] {
+  const folders = (each: string): string[] => fileIdentityKey(each).split("/").slice(0, -1);
+  const own = folders(file);
+  const shared = objects.map((object) => {
+    const apart = folders(object.file).findIndex((folder, at) => folder !== own[at]);
+    return apart < 0 ? Infinity : apart;
+  });
+  const most = Math.max(...shared);
+  return objects.filter((_, at) => shared[at] === most);
 }
 
 /** The likely uses in the SQL files of a project, by file. Nothing if the engine has read all of them. */

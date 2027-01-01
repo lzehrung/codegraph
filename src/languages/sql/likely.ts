@@ -18,7 +18,7 @@ export function likelySqlDefinition(index: ProjectIndex, request: GoToRequest): 
   if (!isSqlFilePath(request.file, index.languageExtensions)) return undefined;
   const use = likelySqlUses(index)
     ?.get(fileIdentityKey(request.file))
-    ?.find(({ range }) => isWithin(range, request));
+    ?.find(({ written }) => isWithin(written, request));
   return use && okGoToResult(index, use.target, { resolution: "exact", confidence: "low" });
 }
 
