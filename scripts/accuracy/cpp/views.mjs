@@ -18,7 +18,10 @@ function hiddenFiles(data) {
   if (include) return new Set([include.targets[0][0]]);
   const crossFileCall = data.calls?.find(([at, , targets]) => targets.some(([file]) => file !== at[0]));
   const other = crossFileCall?.[2].find(([file]) => file !== crossFileCall[0][0]);
-  return other ? new Set([other[0]]) : new Set();
+  if (other) return new Set([other[0]]);
+  // A corpus can have a checked source subset but no dependency between its checked members.
+  const checked = data.calls && data.files.length > 1 ? data.declarations[0]?.at : undefined;
+  return new Set(checked ? [checked[0]] : []);
 }
 
 function hiddenView(data, hidden) {

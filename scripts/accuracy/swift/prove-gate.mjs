@@ -40,7 +40,11 @@ async function proveLists(data) {
     },
     async references(at) {
       const refs = uses.get(positionKey(at)) ?? [];
-      return { target: at, complete: true, sites: bad && at === target.at ? refs.slice(1) : refs };
+      return {
+        target: at,
+        complete: true,
+        sites: bad && positionKey(at) === positionKey(target.at) ? refs.slice(1) : refs,
+      };
     },
     async rename() {
       return null;
@@ -66,9 +70,23 @@ export async function proveRenames() {
     });
     return { at: [0, 1, 6], name: "value", next: "newValue", edits: [edit(1, 6), edit(2, 7)].slice(0, n) };
   };
-  const { result } = await runJudge("rename", [{ ...input, renames: [[preview(2)], [preview(1)]] }]);
+  const captured = projectInput({
+    id: "capture-proof",
+    files: { "main.swift": "let total = 7\nfunc report(_ other: Int) -> Int {\n    return total + other\n}\n" },
+  });
+  const edit = (line, column) => ({
+    start: [0, line, column],
+    end: [0, line, column + 5],
+    before: "total",
+    after: "other",
+  });
+  const { result } = await runJudge("rename", [
+    { ...input, renames: [[preview(2)], [preview(1)]] },
+    { ...captured, renames: [[{ at: [0, 1, 5], name: "total", next: "other", edits: [edit(1, 5), edit(3, 12)] }]] },
+  ]);
   assert.equal(result[0][0][0].verdict, "equivalent");
-  assert.equal(result[0][1][0].verdict, "falseSafe");
+  assert.equal(result[0][1][0].why, "new Swift compiler error");
+  assert.equal(result[1][0][0].why, "Swift binding changed after typechecking");
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -95,5 +113,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   assert.equal(scoreCalls(data, new Set(), [[at, from, from]]).wrong.length, 1);
   console.log("caught: wrong call edge");
   await proveRenames();
-  console.log("accepted a working rename and caught a rename with a missing edit");
+  console.log("accepted a working rename; caught a missing edit and a compiling capture");
 }
