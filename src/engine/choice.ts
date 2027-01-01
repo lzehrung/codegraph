@@ -11,6 +11,8 @@ export type EngineChoice = {
 const TRIALS: Readonly<Record<string, string>> = {
   cfamily: "CODEGRAPH_RUST_CPP",
   terraform: "CODEGRAPH_RUST_TERRAFORM",
+  sql: "CODEGRAPH_RUST_SQL",
+  zig: "CODEGRAPH_RUST_ZIG",
 };
 
 /**

@@ -219,6 +219,7 @@ pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, thr
                         && next.from.strip_prefix(&*import.from).is_some_and(|tail| tail.starts_with('.'))
                 });
             let (kind, imported) = match import.kind {
+                _ if facts.rules().takes_text => (3, None),
                 _ if name.is_some() => (0, None),
                 ImportKind::Namespace if is_prefix => (5, None),
                 // The index has no word of its own for a module that is loaded as a whole.
@@ -297,6 +298,7 @@ pub(super) fn modules(generation: &Generation, files: &[FileId], word: Name, thr
         let address = (facts.rules().module_name)(&generation.file(file).path, None);
         let is_relative = matches!(address, Some(ModuleName::Relative(_)));
         let marks = marks | u32::from(is_relative) << 6;
+        let marks = marks | u32::from(facts.rules().takes_text) << 7;
         let before = public_names.len();
         let marks = if let PublicApi::Listed(names) = &facts.public_api {
             public_names.extend(names.iter().map(|name| strings.add(facts.text(*name))));

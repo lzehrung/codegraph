@@ -74,6 +74,8 @@ Run checkout commands through `node ./dist/cli.js`. `npm run build` rebuilds `di
 
 Building the native addon needs Rust 1.90 or newer, which the Tree-sitter 0.27 runtime requires; run `rustup update stable` when the build reports a crate that needs a newer `rustc`. It also needs Git access to the [pinned grammar forks](grammar-forks.md) unless Cargo already has them in its cache. Installing the published package is unaffected, because it ships prebuilt binaries.
 
+The native addon also builds PostgreSQL and PL/pgSQL from the released [`tree-sitter-postgres`](https://github.com/gmr/tree-sitter-postgres) crate. They are internal grammars; SQL navigation and chunking still use `tree-sitter-sequel`. Cargo compiles the generated C files shipped in the crate without running a grammar generator.
+
 `.cargo/config.toml` supplies defaults, but existing target-specific `CFLAGS_<target>` and `CXXFLAGS_<target>` values override them. Retain `-march=x86-64` for GNU/macOS, `/arch:SSE2` for MSVC, or `-mcpu=baseline` for Zig musl when setting those variables.
 
 Cross-compiling the x64 musl addon also needs Zig 0.15.2, `cargo-zigbuild`, and the Rust `x86_64-unknown-linux-musl` target. Use Zig's explicit CPU flag, as the release build does; GCC's `-march=x86-64` spelling is not accepted by Zig:

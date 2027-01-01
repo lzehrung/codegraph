@@ -5,11 +5,19 @@ use std::ops::Range;
 use tree_sitter::Node;
 
 use super::{At, MemberEdges, ModuleName, OverloadOwner, Relation, Rules, Sharing, Undeclared};
-use crate::engine::facts::{cpp, Kind, Meaning, Roles};
+use crate::engine::answers;
+use crate::engine::facts::{cpp, DeclKind, Kind, Meaning, Roles};
 use crate::engine::resolve::{Lead, Resolution};
 
 pub(super) static RULES: Rules = Rules {
     lower: cpp::lower,
+    // Lists have no word for a namespace.
+    presentation: Some(|decl| super::DeclPresentation {
+        kind: if decl.kind == DeclKind::Namespace { DeclKind::Class } else { decl.kind },
+        ending: "",
+        expression_local: false,
+        own: 0,
+    }),
     mended: Some(cpp::mended),
     kinds: &[
         (Kind::NO_NAME, cpp::NOT_NAMES),
@@ -18,6 +26,12 @@ pub(super) static RULES: Rules = Rules {
         (Kind::TEXT, &["string_content", "raw_string_content"]),
     ],
     quoted,
+    parts: Some(answers::cpp::parts),
+    related: Some(answers::cpp_names::related),
+    unproven: answers::cpp_names::unproven,
+    new_name_obstacle: answers::cpp_names::new_name_obstacle,
+    takes_text: true,
+    files_behind: |path, _, _| vec![path.to_string()],
     type_names: Some(Meaning::TYPE),
     applies_types: true,
     sharing: Sharing::Program,
@@ -39,7 +53,7 @@ pub(super) static RULES: Rules = Rules {
     key: |resolver, id, name, of| resolver.cpp_key(id, name, of),
     outside: |resolver, at, id, before, given| resolver.cpp_outside(at, id, before, given),
     built_in_call: |resolver, at, callee, args| resolver.cpp_called(at, callee, args),
-    member_edges: MemberEdges::Accesses,
+    member_edges: MemberEdges::Every,
     reach: &[(At::Label, &[])],
     overloads: Some(OverloadOwner::Scope),
     roles: |node, _, _| Some(if node.kind() == "preproc_arg" { Roles::WORDS } else { Roles::ANY }),

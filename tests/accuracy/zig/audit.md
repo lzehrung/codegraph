@@ -14,6 +14,10 @@ The audit command in the [README](README.md) ranks written names by a stable has
 
 An audit of the source and a language-server answer is not a compiler proof. The generated programs give a separate check: hide the method declaration and require compiler diagnostics at the marked calls. The marker gate separately plants mistakes in definitions, complete lists and renames.
 
+## Primitive-name correction
+
+The correction changed 353 existing ZLS sites and added five named underscore sites there and three in Zigup. No clap site changed. A deterministic sample from the changed ZLS sites, stratified by spelling, matched the surrounding source in all 20 cases: one named field use, 18 enum tag uses, and one enum tag declaration. The underscore sites without a ZLS binding are counted as undecided, not outside.
+
 ## Rename audit
 
 A SHA-256 sample of 40 from the 471 unsafe previews in the visible ZLS view was replayed one preview at a time. Comparing Zig's `ast-check` diagnostics before and after confirmed 35 with new undeclared-name or missing-label errors. Five more edit the wrong written name: separate block labels (`insert_text` and `source`), a standard-library selector (`Allocator`), and literal field keys (`dependencies` and `msg`). None of the sampled findings was a checker error.

@@ -14,7 +14,7 @@ pub(super) fn check(files: &[(&str, &str)], expected: &[(&str, &str, &str)]) {
     assert_eq!(wrong.collect::<Vec<_>>(), [""; 0]);
 }
 
-fn text<'t>(files: &[(&str, &'t str)], path: &str) -> &'t str {
+pub(super) fn text<'t>(files: &[(&str, &'t str)], path: &str) -> &'t str {
     files.iter().find(|(own, _)| *own == path).unwrap().1
 }
 
@@ -627,21 +627,97 @@ class Box : public Core { public: int fill(); };
     ]);
 }
 
-/// Until somebody has worked out what a list can miss, none of them says that it is complete.
 #[test]
-fn no_list_is_complete_yet() {
-    use super::super::support::uses_of;
-    use crate::engine::answers::Purpose;
-    let files = [("kit.h", "int size(int by);\n"), ("main.c", "#include \"kit.h\"\nint now(void) { int by = 1; return size(by); }\n")];
-    let now = Fixture::new(&files).now();
-    let used = |path: &str, quote: &str| uses_of(&now, path, text(&files, path), quote, Purpose::Read);
-    let lists = [("kit.h", "|size"), ("kit.h", "|by"), ("main.c", "|now"), ("main.c", "|by = 1")];
-    let lists = lists.map(|(path, quote)| used(path, quote).join(", "));
-    let open = "OpenUse(Unsupported)";
-    assert_eq!(lists, [
-        format!("main.c:2:36 size, {open} kit.h:1:5 size"),
-        format!("{open} kit.h:1:14 by"),
-        format!("{open} main.c:2:5 now"),
-        format!("main.c:2:41 by, {open} main.c:2:21 by"),
+fn a_call_finds_the_functions_beside_its_arguments() {
+    let kit = "namespace kit { struct Row { int by; }; int size(Row row) { return row.by; } template <class T> struct Box { T held; }; }
+namespace odd { int size(kit::Row row) { return 9; } struct Cell {}; int wide(kit::Box<Cell> box); }
+int size(int by) { return by; }
+struct Line : kit::Row {};
+";
+    let main = "#include \"kit.h\"
+int one(kit::Row row) { return size(row) + size(1); }
+int two(Line line, kit::Box<odd::Cell> box) { return size(line) + wide(box); }
+int three(kit::Row row) { auto size = [](kit::Row) { return 1; }; return size(row); }
+";
+    check(&[("kit.h", kit), ("main.cpp", main)], &[
+        ("main.cpp", "return |size(row) +", "|size(Row row)"),
+        ("main.cpp", "|size(1)", "|size(int by)"),
+        ("main.cpp", "|size(line)", "|size(Row row)"),
+        ("main.cpp", "|wide(box)", "|wide(kit::Box"),
+        ("main.cpp", "return |size(row); }", "auto |size"),
+    ]);
+}
+
+#[test]
+fn a_using_counts_from_its_line_on_and_beside_what_is_there() {
+    let main = "int size(long by);
+namespace kit { int size(int by); enum class Kind { A, B }; }
+int before() { return size(1); }
+using kit::size;
+int behind() { return size(2) + size(3L); }
+namespace app { int wide(); namespace odd { int wide(); } int use() { using namespace odd; return wide(); } }
+namespace two { int high(); }
+namespace app { int high(); int call() { using namespace two; return high(); } }
+struct Base { int fill(int by); };
+struct Box : Base { using Base::fill; int fill(const char *text); };
+int boxes(Box box) { using enum kit::Kind; return box.fill(1) + box.fill(\"\") + int(B); }
+template <class T> struct Shelf : Base2<T> {};
+template <class T> struct Rack { int size2(); };
+int size2();
+template <class T> struct Room : Rack<T> { int use() { return size2(); } };
+";
+    check(&[("main.cpp", main)], &[
+        ("main.cpp", "|size(1)", "|size(long"),
+        ("main.cpp", "|size(2)", "|size(int by); enum"),
+        ("main.cpp", "|size(3L)", "open"),
+        ("main.cpp", "return |high()", "namespace app { int |high()"),
+        ("main.cpp", "|fill(1)", "struct Base { int |fill(int"),
+        ("main.cpp", "|fill(\"\")", "|fill(const"),
+        ("main.cpp", "int(|B)", "{ A, |B }"),
+        ("main.cpp", "return |size2()", "\nint |size2()"),
+    ]);
+}
+
+#[test]
+fn a_struct_in_a_function_counts_from_its_name_on() {
+    let main = "struct row { int size; };
+typedef struct node node;
+struct node { node *next; };
+int use(int count, int by) {
+  struct row first;
+  struct row { int by; };
+  struct row second;
+  count * by;
+  return first.size + second.by + (use)(1, 2);
+}
+";
+    check(&[("main.c", main)], &[
+        ("main.c", "struct |row first", "struct |row { int size"),
+        ("main.c", "struct |row second", "struct |row { int by"),
+        ("main.c", "first.|size", "int |size"),
+        ("main.c", "second.|by", "{ int |by"),
+        ("main.c", "{ |node *next", "struct node |node;"),
+        ("main.c", "* |by;", "int |by) {"),
+        ("main.c", "(|use)(1", "int |use(int count"),
+    ]);
+}
+
+#[test]
+fn a_friend_is_found_by_an_object_of_its_class() {
+    let main = "struct Row { friend int size(const Row &row) { return 0; } friend int wide(Row row); };
+int one(Row row) { return size(row) + wide(row); }
+struct Base { int fill(int by); int fill(const char *text); };
+struct Box : Base { using Base::fill; int fill(int by); };
+int two(Box box) { return box.fill(1) + box.fill(\"\"); }
+template <class T> int high(T by) { return 1; }
+template <> int high<int>(int by) { return 0; }
+int three() { return high(1); }
+";
+    check(&[("main.cpp", main)], &[
+        ("main.cpp", "return |size(row)", "friend int |size"),
+        ("main.cpp", "|wide(row);", "|wide(Row"),
+        ("main.cpp", "|fill(1)", "using Base::fill; int |fill"),
+        ("main.cpp", "|fill(\"\")", "|fill(const"),
+        ("main.cpp", "|high(1)", "~int |high(T"),
     ]);
 }

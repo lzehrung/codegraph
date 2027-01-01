@@ -180,8 +180,8 @@ impl Cpp<'_, '_> {
 
     /// Enters the scopes of what stands in front of the name of something that is declared elsewhere, and gives the path of
     /// what holds it, the term for that and the name itself: `int kit::Box::fill() {}`.
-    fn stand_at<'t>(&mut self, mut name: Node<'t>) -> (Option<(TypePath, TermId)>, Option<Node<'t>>) {
-        let (mut path, mut of) = (of_values(self.b.container()), None);
+    fn stand_at<'t>(&mut self, mut name: Node<'t>, from: TypePath) -> (Option<(TypePath, TermId)>, Option<Node<'t>>) {
+        let (mut path, mut of) = (from, None);
         while name.kind() == "qualified_identifier" {
             let term = match name.child_by_field_name("scope") {
                 Some(scope) => {
@@ -216,7 +216,8 @@ impl Cpp<'_, '_> {
         let before = name.prev_named_sibling().filter(|before| front.form == Form::Parameter && self.is_before_macro(*before));
         let own = before.and_then(first_part);
         let behind = own.map(|_| name);
-        let (at, name) = self.stand_at(own.unwrap_or(name));
+        let whole = own.unwrap_or(name);
+        let (at, name) = self.stand_at(whole, of_values(self.b.container()));
         let name = name.filter(|name| name.kind().ends_with("identifier"))?;
         let is_alias = front.form == Form::Alias;
         let mut flags = front.flags;
@@ -231,6 +232,9 @@ impl Cpp<'_, '_> {
         }
         let kind = if is_alias { DeclKind::Type } else { DeclKind::Variable };
         let decl = self.b.declare_in(name, kind, flags, scope, container);
+        if let Some((path, scope, flags)) = at.and_then(|_| self.opened_place(whole, decl)) {
+            self.b.declare_in(name, kind, flags, scope, path);
+        }
         if let Some(behind) = behind {
             self.path(behind, None, Usage::Read);
         }
@@ -246,8 +250,11 @@ impl Cpp<'_, '_> {
             }
         }
         own.typing = if front.ty == Builder::unknown() { Typing::Unknown } else { Typing::Written(front.ty) };
-        if is_alias {
-            own.meaning = if own.flags.has(Flags::LOCAL) { Meaning::ANY } else { Meaning::VALUE | Meaning::TYPE };
+        // In some places nothing but the declaration says whether a name is one of a type.
+        if own.flags.has(Flags::LOCAL) {
+            own.meaning = Meaning::ANY;
+        } else if is_alias {
+            own.meaning = Meaning::VALUE | Meaning::TYPE | Meaning::NAMESPACE;
         }
         Some(decl)
     }
@@ -305,14 +312,17 @@ impl Cpp<'_, '_> {
         };
         let entered = std::mem::take(&mut self.entered);
         let is_template = self.b.facts.scopes[self.b.scope()].kind == ScopeKind::Head;
-        let (mut around, mut container) = self.friend_of.take().unwrap_or((self.outside_of_heads(), of_values(self.b.container())));
+        let friend_of = self.friend_of.take();
+        let membership = if friend_of.is_some() { marks::FRIEND.into() } else { Properties::from(self.membership()) };
+        let (mut around, mut container) = friend_of.unwrap_or((self.outside_of_heads(), of_values(self.b.container())));
         if front.form == Form::Body {
             // No function stands in another one, also where the text in front is broken.
             let mut scopes = self.b.facts.scopes_from(around);
             around = scopes.find(|(_, scope)| !matches!(scope.kind, ScopeKind::Block | ScopeKind::Function | ScopeKind::Head)).map_or(around, |(scope, _)| scope);
         }
-        let (at, name) = self.stand_at(name);
-        let mut flags = front.flags | self.membership() | Flags::VARIANT;
+        let whole = name;
+        let (at, name) = self.stand_at(name, container);
+        let mut flags = front.flags | membership | Flags::VARIANT;
         if let Some((path, of)) = at {
             flags |= Flags::MEMBER | marks::OUTSIDE;
             container = path;
@@ -331,7 +341,9 @@ impl Cpp<'_, '_> {
             flags |= marks::READS;
         }
         let is_asked = |part: Node| part.kind() == "trailing_return_type" && self.b.text(part).contains("decltype(");
-        if !self.asked.is_empty() || parts(node).any(is_asked) {
+        // `typename T::key *` takes only what has such a type.
+        let has_asked = is_template && parameters.is_some_and(|list| self.b.text(list).contains("typename "));
+        if has_asked || !self.asked.is_empty() || parts(node).any(is_asked) {
             flags |= marks::PICKY;
         }
         let decl = name.and_then(|name| self.declare_function(name, flags, (around, container)));
@@ -341,11 +353,14 @@ impl Cpp<'_, '_> {
         self.signature_in(node, signature);
         if let Some(decl) = decl {
             let own = parameters.map(|list| self.overload(list, node)).filter(|_| !self.state.is_plain);
-            let own = own.map(|own| Name::new(&own));
+            let own = own.map(|own| Name::new(&(own + &self.own_head(whole))));
             let facts = &mut self.b.facts;
             facts.decls[decl].signature = Some(signature);
             if let Some(own) = own {
                 facts.decls[decl].path = of_name(path_of(facts.decls[decl].path, own));
+            }
+            if let Some(name) = name.filter(|_| at.is_some()) {
+                self.in_opened_space(whole, name, decl, own);
             }
         }
         if front.form != Form::Body {
@@ -353,6 +368,31 @@ impl Cpp<'_, '_> {
             self.leave_head(entered);
         }
         decl
+    }
+
+    /// Declares `int Box::fill() {}` behind `using namespace kit;` once more as what it is if the class stands in there.
+    fn in_opened_space(&mut self, whole: Node, name: Node, decl: DeclId, own: Option<Name>) {
+        let Some((path, scope, flags)) = self.opened_place(whole, decl) else { return };
+        let signature = self.b.facts.decls[decl].signature;
+        let Some(other) = self.declare_function(name, flags, (scope, path)) else { return };
+        let other = &mut self.b.facts.decls[other];
+        other.signature = signature;
+        if let Some(own) = own {
+            other.path = of_name(path_of(other.path, own));
+        }
+    }
+
+    fn opened_place(&mut self, mut whole: Node, decl: DeclId) -> Option<(TypePath, ScopeId, Properties)> {
+        let facts = &self.b.facts;
+        let Decl { container, flags, scope, .. } = facts.decls[decl];
+        let is_known = self.b.has_declared(container);
+        let ([space], false) = (&self.spaces[..], is_known) else { return None };
+        let mut path = *space;
+        while let (Some(around), "qualified_identifier") = (whole.child_by_field_name("scope"), whole.kind()) {
+            path = path_of(path, self.name_of(around));
+            whole = whole.child_by_field_name("name")?;
+        }
+        Some((path, scope, flags | Flags::UNLISTED | Flags::OUTLINE_HIDDEN))
     }
 
     /// Whether what looks like a function without a type is the call of a macro: `KIT_TEST(first, second) {}`.
@@ -456,9 +496,15 @@ impl Cpp<'_, '_> {
         if class.is_some_and(|class| self.b.facts.text(class) == self.b.text(own)) {
             flags |= marks::CONSTRUCTOR;
         }
+        // `template <> int of<int>(int)`
+        if name.kind().starts_with("template_") {
+            flags |= marks::SPECIAL;
+        }
+        let plain = self.b.name(self.b.text(own));
         let known: String = self.b.text(name).split_whitespace().collect();
         let known = self.b.name_as(&known, self.b.text(own));
         let decl = self.b.declare_at(own, known, DeclKind::Function, flags, scope, container);
+        self.b.facts.decls[decl].name = plain;
         self.until(decl);
         if let Some(arguments) = name.child_by_field_name("arguments") {
             self.children(arguments);
@@ -560,6 +606,27 @@ impl Cpp<'_, '_> {
         let behind = parts(head).filter(|part| matches!(part.kind(), "ref_qualifier" | "type_qualifier"));
         behind.for_each(|word| text.push_str(self.b.text(word)));
         text
+    }
+
+    /// How many parameters a template has itself, and not the class in front of its name: `template <class T> void
+    /// Box<T>::fill() {}`.
+    fn own_head(&self, mut name: Node) -> String {
+        let scopes = self.b.facts.scopes_from(self.b.scope()).map(|(id, _)| id);
+        let is_name = |id: &ScopeId| self.b.facts.scopes[*id].kind == ScopeKind::Function;
+        let mut heads = scopes.skip_while(is_name).take_while(|id| self.b.facts.scopes[*id].kind == ScopeKind::Head);
+        let Some(own) = heads.next() else { return String::new() };
+        let mut others = heads.count();
+        while let (Some(around), Some(next)) = (name.child_by_field_name("scope"), name.child_by_field_name("name")) {
+            let is_given = around.kind() == "template_type";
+            name = next;
+            match others.checked_sub(usize::from(is_given)) {
+                Some(rest) => others = rest,
+                None => return String::new(),
+            }
+        }
+        let start = self.b.facts.scopes[own].span.start;
+        let inside = self.b.facts.decls.as_slice().iter().rev().take_while(|each| each.span.start >= start);
+        format!("<{}>", inside.filter(|each| each.scope == own).count())
     }
 
     fn type_words<'t>(&'t self, node: Node, words: &mut Vec<&'t str>) {
