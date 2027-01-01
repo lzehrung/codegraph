@@ -679,6 +679,12 @@ describe("PHP runtime names in string literals", () => {
       String.raw`$class = 'app\service'; new $class();`,
     ],
     ["rooted function", "zap", "namespace App { function zap() {} }", String.raw`call_user_func('\\APP\\ZAP');`],
+    [
+      "PHPUnit attribute",
+      "provide",
+      "class Provider { public static function provide() {} }",
+      "class Suite { #[DataProvider('provide')] public function testIt() {} }",
+    ],
   ])("does not claim complete references or a safe rename for a %s", async (_label, target, declaration, call) => {
     const files = { "decl.php": `<?php\n${declaration}\n`, "call.php": `<?php\n${call}\n` };
     await withBatch3Fixture("cg-rename-php-literal-", files, async ({ root }) => {
@@ -730,6 +736,35 @@ describe("PHP runtime names in string literals", () => {
       const preview = await previewMember(snapshot, "decl.php", target);
       expectProvenRename(preview);
       expect(preview.edits.map((edit) => edit.file)).toEqual(["decl.php"]);
+    });
+  });
+
+  it("names the PHPDoc tag line without treating ordinary comment words as uses", async () => {
+    const files = {
+      "decl.php": "<?php\nclass Provider { public function dateProvider() {} public function testA() {} }\n",
+      "call.php": [
+        "<?php",
+        "/* @dataProvider testA */",
+        "/** Prose mentions testA and @see TESTA.",
+        " * @dataProvider \\App\\Provider::dateProvider",
+        " * @depends testA",
+        " */",
+        "class Suite { public function testIt() {} }",
+      ].join("\n"),
+    };
+    await withBatch3Fixture("cg-rename-phpdoc-", files, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      for (const [name, line] of [
+        ["dateProvider", 4],
+        ["testA", 5],
+      ] as const) {
+        const preview = await previewMember(snapshot, "decl.php", name);
+        expect(preview.safe).toBe(false);
+        expect(preview.edits.map((edit) => edit.file)).toEqual(["decl.php"]);
+        expect(preview.unsafeSites).toMatchObject([
+          { reason: "unaccounted_occurrence", location: { file: "call.php", range: { start: { line } } } },
+        ]);
+      }
     });
   });
 
