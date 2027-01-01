@@ -1,0 +1,1 @@
+PHP rename previews report when Composer needs the type's source file renamed too.

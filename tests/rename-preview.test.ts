@@ -679,6 +679,12 @@ describe("PHP runtime names in string literals", () => {
       String.raw`$class = 'app\service'; new $class();`,
     ],
     ["rooted function", "zap", "namespace App { function zap() {} }", String.raw`call_user_func('\\APP\\ZAP');`],
+    [
+      "PHPUnit attribute",
+      "provide",
+      "class Provider { public static function provide() {} }",
+      "class Suite { #[DataProvider('provide')] public function testIt() {} }",
+    ],
   ])("does not claim complete references or a safe rename for a %s", async (_label, target, declaration, call) => {
     const files = { "decl.php": `<?php\n${declaration}\n`, "call.php": `<?php\n${call}\n` };
     await withBatch3Fixture("cg-rename-php-literal-", files, async ({ root }) => {
@@ -730,6 +736,35 @@ describe("PHP runtime names in string literals", () => {
       const preview = await previewMember(snapshot, "decl.php", target);
       expectProvenRename(preview);
       expect(preview.edits.map((edit) => edit.file)).toEqual(["decl.php"]);
+    });
+  });
+
+  it("names the PHPDoc tag line without treating ordinary comment words as uses", async () => {
+    const files = {
+      "decl.php": "<?php\nclass Provider { public function dateProvider() {} public function testA() {} }\n",
+      "call.php": [
+        "<?php",
+        "/* @dataProvider testA */",
+        "/** Prose mentions testA and @see TESTA.",
+        " * @dataProvider \\App\\Provider::dateProvider",
+        " * @depends testA",
+        " */",
+        "class Suite { public function testIt() {} }",
+      ].join("\n"),
+    };
+    await withBatch3Fixture("cg-rename-phpdoc-", files, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      for (const [name, line] of [
+        ["dateProvider", 4],
+        ["testA", 5],
+      ] as const) {
+        const preview = await previewMember(snapshot, "decl.php", name);
+        expect(preview.safe).toBe(false);
+        expect(preview.edits.map((edit) => edit.file)).toEqual(["decl.php"]);
+        expect(preview.unsafeSites).toMatchObject([
+          { reason: "unaccounted_occurrence", location: { file: "call.php", range: { start: { line } } } },
+        ]);
+      }
     });
   });
 
@@ -993,22 +1028,92 @@ use Countable as SizeContract;
 class Rows implements SizeContract { public function count(): int { return 0; } }
 `,
       "decoy.php": `<?php namespace Decoy;
+interface Countable {}
 class Rows implements Countable { public function count(): int { return 0; } }
 `,
     };
     await withBatch3Fixture("cg-external-countable-rename-", sources, async ({ root }) => {
       const snapshot = await coldSnapshot(root);
-      for (const [file, base] of [
-        ["global.php", "Countable"],
-        ["alias.php", "SizeContract"],
-      ] as const) {
+      for (const file of ["global.php", "alias.php"]) {
         const preview = await previewMember(snapshot, file, "count");
         expect(preview.safe).toBe(false);
-        expect(outsideReason(preview)?.provenance.reason).toContain(base);
+        expect(outsideReason(preview)?.provenance.reason).toContain("Countable");
       }
       expect((await previewMember(snapshot, "decoy.php", "count")).safe).toBe(true);
     });
   });
+
+  it("protects nonprivate PHP members up through external bases and composed traits", async () => {
+    const files = {
+      "Rows.php": `<?php
+trait Bridge { use \\Vendor\\Source; }
+class ParentRows extends \\Vendor\\Base {
+  protected function setUp(): void {}
+}
+class Rows extends ParentRows {
+  public const LIMIT = 1;
+  protected int $size = 0;
+  private const HIDDEN = 0;
+}
+class Builtin implements \\JsonSerializable {
+  public function jsonSerialize(): mixed { return null; }
+  public function unrelated(): void {}
+}
+class ViaTrait { use Bridge; public function traitSlot() {} }
+`,
+    };
+    await withBatch3Fixture("cg-rename-php-outside-", files, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      for (const [name, base] of [
+        ["setUp", "Vendor\\Base"],
+        ["LIMIT", "Vendor\\Base"],
+        ["$size", "Vendor\\Base"],
+        ["jsonSerialize", "JsonSerializable"],
+        ["traitSlot", "Vendor\\Source"],
+      ] as const) {
+        const preview = await previewMember(snapshot, "Rows.php", name);
+        expect(preview.safe).toBe(false);
+        expect(preview.edits).toMatchObject([{ file: "Rows.php", oldText: name }]);
+        expect(outsideReason(preview)?.provenance.reason).toContain(base);
+      }
+      expectProvenRename(await previewMember(snapshot, "Rows.php", "HIDDEN"));
+      expectProvenRename(await previewMember(snapshot, "Rows.php", "unrelated"));
+    });
+  });
+
+  it.each(["\\PHPUnit\\Framework\\TestCase", "\\Vendor\\WebTestCase"])(
+    "keeps PHP tests below %s renamable",
+    async (base) => {
+      const isKnown = base.includes("PHPUnit");
+      const files = {
+        "RowTest.php": `<?php
+class RowTest extends ${base} {
+  protected \$backupGlobals = false;
+  protected function setUp(): void {}
+  protected function client() {}
+  public function testRow(): void {}
+}
+`,
+      };
+      await withBatch3Fixture("cg-rename-phpunit-", files, async ({ root }) => {
+        const snapshot = await coldSnapshot(root);
+        const isSafe = async (name: string, newName: string) => {
+          const symbol = snapshot.index.byFile
+            .values()
+            .next()
+            .value!.locals.find(({ localName }) => localName === name)!;
+          const { line, column } = symbol.range.start;
+          return (await previewRenameInSnapshot(snapshot, { root, handle: `RowTest.php:${line}:${column}`, newName }))
+            .safe;
+        };
+        expect(await isSafe("testRow", "testOther")).toBe(true);
+        expect(await isSafe("setUp", "prepare")).toBe(false);
+        expect(await isSafe("$backupGlobals", "$other")).toBe(false);
+        // Only PHPUnit's own base is known well enough to leave its helpers alone.
+        expect(await isSafe("client", "browser")).toBe(isKnown);
+      });
+    },
+  );
 
   it("recomputes rename safety when heritage changes in warm and reopened indexes", async () => {
     await withBatch3Fixture(
@@ -4493,6 +4598,7 @@ describe("rename preview", () => {
   async function withPhpRenameSessions(
     files: Readonly<Record<string, string>>,
     run: (session: ReturnType<typeof createAgentSession>, root: string) => Promise<void>,
+    policy: "check" | "auto" = "check",
   ): Promise<void> {
     const temporary = await mkTmpDir("cg-rename-php-");
     const root = path.join(temporary, "project");
@@ -4503,7 +4609,7 @@ describe("rename preview", () => {
         if (cache === "disk") closeDiskCacheDatabase(root, diskOptions);
         const session = createAgentSession({
           root,
-          freshness: { policy: "check" },
+          freshness: { policy },
           buildOptions: { ...diskOptions, cache, threads: 1 },
         });
         try {
@@ -4540,6 +4646,91 @@ describe("rename preview", () => {
       reasons: preview.unsafeSites.map((site) => site.provenance.reason ?? ""),
     };
   }
+
+  it("requires a PHP autoload file rename without losing edits or reference coverage", async () => {
+    const file = "src/Row.php";
+    const files = {
+      [file]: "<?php\nnamespace App;\nclass Row {}\nclass Companion {}\n",
+      "main.php": "<?php\nuse App\\Row;\nnew Row();\n",
+      "composer.json": JSON.stringify({ autoload: { "psr-4": { "App\\": "src/" } } }),
+    };
+    await withPhpRenameSessions(
+      files,
+      async (session, root) => {
+        const manifest = path.join(root, "composer.json");
+        const at = await requestAt(root, { file, line: 3, token: "Row" });
+        const preview = () => previewRenameWithSession(session, { root, handle: `${file}:3:7`, newName: "Fresh" });
+        try {
+          const covered = await preview();
+          expect(covered.safe).toBe(false);
+          expect(covered.unsafeSites).toMatchObject([
+            {
+              location: { file, range: { start: { line: 3, column: 7 } } },
+              reason: "unsupported_syntax",
+              provenance: { reason: expect.stringContaining('Rename the file to "src/Fresh.php" too.') },
+            },
+          ]);
+          expect(covered.edits.map(({ file, range }) => `${file}:${range.start.line}`)).toEqual([
+            "main.php:2",
+            "main.php:3",
+            "src/Row.php:3",
+          ]);
+          const { index } = await session.loadProject();
+          const refs = await findReferences(index, at);
+          expect(refs).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+          expect(refs.status === "ok" && refs.references.map(({ range }) => range.start.line).sort()).toEqual([
+            2, 3, 3,
+          ]);
+          const companion = await phpRename(session, root, "Companion", { file, line: 4 }, "Neighbor");
+          expect(companion).toMatchObject({ safe: true, edits: ["src/Row.php:4"], unsafe: [] });
+
+          await fsp.writeFile(manifest, JSON.stringify({ autoload: { classmap: ["src/"] } }));
+          session.markChanged?.();
+          const classmapped = await preview();
+          expect(classmapped).toMatchObject({ safe: true, freshness: { state: "refreshed" }, unsafeSites: [] });
+          expect(classmapped.edits).toEqual(covered.edits);
+          await fsp.rm(manifest);
+          session.markChanged?.();
+          expectProvenRename(await preview());
+        } finally {
+          await fsp.writeFile(manifest, files["composer.json"]);
+        }
+      },
+      "auto",
+    );
+  });
+
+  it("requires matching PHP autoload paths for interfaces, traits, and enums", async () => {
+    const files = {
+      "composer.json": JSON.stringify({
+        autoload: { files: ["src/Eager.php"], "psr-4": { "App\\": "src/" } },
+        "autoload-dev": { "psr-0": { "Trial\\": "legacy/" }, "psr-4": { "Trial\\": ["unused/", "dev/"] } },
+      }),
+      "legacy/Trial/Contract.php": "<?php namespace Trial; interface Contract {}\n",
+      "dev/Actions.php": "<?php namespace Trial; trait Actions {}\n",
+      "src/Status.php": "<?php namespace App; enum Status { case Ready; }\n",
+      "src/Eager.php": "<?php namespace Other; class Eager {}\n",
+      "src/other/Unmapped.php": "<?php namespace App; class Unmapped {}\n",
+      "src/casefold.php": "<?php namespace App; class CaseFold {}\n",
+      "src/Unrelated.php": "<?php namespace App; class OtherName {}\n",
+    };
+    await withPhpRenameSessions(files, async (session, root) => {
+      for (const [file, name, destination] of [
+        ["legacy/Trial/Contract.php", "Contract", "legacy/Trial/Fresh.php"],
+        ["dev/Actions.php", "Actions", "dev/Fresh.php"],
+        ["src/Status.php", "Status", "src/Fresh.php"],
+        ["src/Eager.php", "Eager", undefined],
+        ["src/other/Unmapped.php", "Unmapped", undefined],
+        ["src/casefold.php", "CaseFold", undefined],
+        ["src/Unrelated.php", "OtherName", undefined],
+      ] as const) {
+        const preview = await phpRename(session, root, name, { file, line: 1 }, "Fresh");
+        expect(preview).toMatchObject({ safe: !destination, edits: [`${file}:1`] });
+        expect(preview.unsafe).toEqual(destination ? [`${file}:1:unsupported_syntax`] : []);
+        if (destination) expect(preview.reasons).toEqual([expect.stringContaining(`"${destination}"`)]);
+      }
+    });
+  });
 
   it("keeps a PHP property rename unsafe, writing `$` only where the old token has it", async () => {
     const files = {

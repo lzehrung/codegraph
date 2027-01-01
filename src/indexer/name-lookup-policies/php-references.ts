@@ -1,6 +1,9 @@
 import { containsNode, sliceText, toRange } from "../../util/ast.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../../languages/types.js";
 import { foldPhpIdentifierCase } from "../../util/identifiers.js";
+import { collectLineStartOffsets } from "../../util/lines.js";
+import type { Range } from "../../types.js";
+import { sourceRangeFromOffsets } from "../imports/binding-ranges.js";
 import {
   comparePhpReferenceNames,
   isInsidePhpUseDeclaration,
@@ -34,19 +37,36 @@ function variableFunction(declaration: SyntaxNodeLike): SyntaxNodeLike | undefin
 }
 
 // Only whole identifier strings can be callable or class names, not interpolation or words in prose.
-const LITERAL_NAME = /^[a-zA-Z_\u0080-\uFFFF][a-zA-Z_0-9\u0080-\uFFFF]*$/;
-const literalNames = new WeakMap<SyntaxTreeLike, Map<string, SyntaxNodeLike[]>>();
+const NAME = String.raw`[a-zA-Z_\u0080-\uFFFF][\w\u0080-\uFFFF]*`;
+const LITERAL_NAME = new RegExp(`^${NAME}$`);
+const DOC_METHOD = new RegExp(
+  String.raw`(?:^|[\s*])@[a-zA-Z_]\w*[ \t]+(?:\\?(?:${NAME}\\)*${NAME}::)?(${NAME})(?![\w\u0080-\uFFFF\\:])`,
+  "g",
+);
+const literalNames = new WeakMap<SyntaxTreeLike, Map<string, Range[]>>();
 
-function namesInLiterals(tree: SyntaxTreeLike): ReadonlyMap<string, readonly SyntaxNodeLike[]> {
+function namesInLiterals(tree: SyntaxTreeLike, source: string): ReadonlyMap<string, readonly Range[]> {
   const cached = literalNames.get(tree);
   if (cached) return cached;
-  const names = new Map<string, SyntaxNodeLike[]>();
-  const add = (name: string, node: SyntaxNodeLike): void => {
+  const names = new Map<string, Range[]>();
+  let lineStarts: number[] | undefined;
+  const add = (name: string, range: Range): void => {
     const previous = names.get(name);
-    if (previous) previous.push(node);
-    else names.set(name, [node]);
+    if (previous) previous.push(range);
+    else names.set(name, [range]);
   };
   const walk = (node: SyntaxNodeLike): void => {
+    if (node.type === "comment") {
+      const text = node.text;
+      if (!text.startsWith("/**")) return;
+      for (const match of text.matchAll(DOC_METHOD)) {
+        const name = match[1]!;
+        const end = node.startIndex + match.index + match[0].length;
+        lineStarts ??= collectLineStartOffsets(source);
+        add(`@doc:${name}`, sourceRangeFromOffsets(lineStarts, end - name.length, end));
+      }
+      return;
+    }
     if (node.type === "string" || node.type === "encapsed_string") {
       const parts = node.namedChildren;
       if (
@@ -65,13 +85,15 @@ function namesInLiterals(tree: SyntaxTreeLike): ReadonlyMap<string, readonly Syn
       if (!path.split("\\").every((name) => LITERAL_NAME.test(name))) return;
       const key = bare ? path : `\\${foldPhpIdentifierCase(path)}`;
       if (separator < 0) {
-        add(key, node);
-        if (bare) add(`()${foldPhpIdentifierCase(path)}`, node);
+        const range = toRange(node);
+        add(key, range);
+        if (bare) add(`()${foldPhpIdentifierCase(path)}`, range);
       } else {
         const member = text.slice(separator + 2);
         if (!LITERAL_NAME.test(member)) return;
-        add(`@${key}`, node); // The receiver of a qualified callback names a type, not a function.
-        add(`::${foldPhpIdentifierCase(member)}`, node);
+        const range = toRange(node);
+        add(`@${key}`, range); // The receiver of a qualified callback names a type, not a function.
+        add(`::${foldPhpIdentifierCase(member)}`, range);
       }
       return;
     }
@@ -92,7 +114,7 @@ export const phpReferenceHooks: ReferenceHooks = {
     let keys: readonly string[];
     let probeName = folded;
     if (callable && target.isMember) {
-      keys = [name, `::${folded}`];
+      keys = [name, `::${folded}`, `@doc:${name}`];
     } else {
       const namespace = readPhpNamespaceFromRange(origin.tree, origin.source, target.range);
       if (namespace) {
@@ -107,11 +129,10 @@ export const phpReferenceHooks: ReferenceHooks = {
     }
     return {
       probeName,
-      firstUnlisted({ tree }, listed) {
-        const names = namesInLiterals(tree);
+      firstUnlisted({ tree, source }, listed) {
+        const names = namesInLiterals(tree, source);
         for (const key of keys) {
-          for (const node of names.get(key) ?? []) {
-            const range = toRange(node);
+          for (const range of names.get(key) ?? []) {
             if (!listed(range)) return range;
           }
         }

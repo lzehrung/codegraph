@@ -808,5 +808,25 @@
     "cause": "goto miss explanation changed",
     "digest": "90d8db640671f6988f2c7c4f2b1cb4a0dcf5d4e3a05c8b93d1959e4b6ed3ceaa",
     "reason": "The positions remain unresolved; the new explanation identifies declaration labels instead of reporting an ordinary missing local, import, or member."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "rename",
+    "cause": "answer changed",
+    "digest": "bf1da64296f1121840ecfc339955c5e3ebe358f1b15293b4fca3274b2897d7e5",
+    "reason": "The same edits are listed for DigestAuth and MessageFormatterInterface, but Composer also needs their source files renamed."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference coverage complete -> partial",
+    "digest": "9373254c697c6f030018d1120b451f4f2207269afd5bc10511154ee5258ec634",
+    "reason": "The reference sites are unchanged from 3.19.0. As in 3.19.1, these lists account for an indirect callable or other same-name strings by reporting partial coverage."
   }
 ]
