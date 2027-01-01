@@ -107,6 +107,7 @@ const NODE_KIND_CODES: Record<SymbolNodeKind, number> = {
   output: 14,
   import: 15,
   namespaceImport: 16,
+  column: 17,
 };
 const NODE_KINDS = (Object.keys(NODE_KIND_CODES) as SymbolNodeKind[]).sort(
   (left, right) => NODE_KIND_CODES[left] - NODE_KIND_CODES[right],

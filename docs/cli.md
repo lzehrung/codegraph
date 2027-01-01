@@ -215,8 +215,7 @@ Usage: `codegraph doctor [artifact-path] [--root <path>] [--json | --pretty]`
 $ codegraph doctor
 ...
 Engine:
-  Rust: js
-  TypeScript (not in the Rust engine): sql
+  Rust: js, sql
 Native:
   Available: yes
   Native grammar language ids:
@@ -305,13 +304,13 @@ priceWithTax [function] src/pricing.ts:3:17
 
 The line shows the name, kind, and `file:line:column`. The `handle:` line is the portable handle that other commands take, such as `callers` or `rename-preview`; `--json` has it as `symbols[].handle`. Pass the location, the handle, or `src/pricing.ts::priceWithTax` to `goto`, `refs`, or `callers`.
 
-| Option               | Purpose                                                                                                                                                                  | Default |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
-| `--kind <kind,...>`  | Filter by `function`, `class`, `variable`, `interface`, `type`, `default`, `table`, `view`, `index`, `constraint`, `routine`, `resource`, `data`, `module`, or `output`. | all     |
-| `--exported`         | Return only exported declarations.                                                                                                                                       | off     |
-| `--include-imports`  | Include import aliases (pointing to declaration handles when resolved).                                                                                                  | off     |
-| `--file-glob <glob>` | Project-relative glob filter.                                                                                                                                            | none    |
-| `--limit <0-500>`    | Maximum symbols to return.                                                                                                                                               | `50`    |
+| Option               | Purpose                                                                                                                                                                            | Default |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `--kind <kind,...>`  | Filter by `function`, `class`, `variable`, `interface`, `type`, `default`, `table`, `view`, `column`, `index`, `constraint`, `routine`, `resource`, `data`, `module`, or `output`. | all     |
+| `--exported`         | Return only exported declarations.                                                                                                                                                 | off     |
+| `--include-imports`  | Include import aliases (pointing to declaration handles when resolved).                                                                                                            | off     |
+| `--file-glob <glob>` | Project-relative glob filter.                                                                                                                                                      | none    |
+| `--limit <0-500>`    | Maximum symbols to return.                                                                                                                                                         | `50`    |
 
 Exact `file::symbol` ranks first. Empty query needs `--kind` or `--file-glob`. Check `freshness`, `omittedCounts`, and handles.
 
@@ -523,6 +522,7 @@ Coverage is `partial` when the answer may miss uses. Pretty output adds `note: r
 - Import references include `via.importBinding`: `imported` (source name) or `local` (alias/default binding).
 - `provenance.resolution` and `provenance.confidence` describe target selection, not reference coverage. `low` means that code which Codegraph cannot read, such as a base class from a package, might declare the name instead.
 - For JSON module targets (including imported ones), `refs` returns `not_found` with exit code `1`; `goto` still resolves the synthetic default export.
+- A column of a SQL table or view has the kind `column`. Parameters, variables, and aliases have `variable`.
 - Terraform declarations use kinds `resource`, `data`, `module`, `output`, and `variable`. See [Language parity](./language-parity.md#terraform).
 
 Exits `1` on `not_found`.

@@ -2322,7 +2322,7 @@ export const ENGINE_DIFFERENCES = table({
     },
     rust: {
       gotos: ["1_orders.sql:1:30", "2_report.sql:1:28"],
-      kinds: ["variable", "variable"],
+      kinds: ["column", "variable"],
       references: ["complete 1_orders.sql:1:14 2_report.sql:1:21", "complete 1_orders.sql:1:30 2_report.sql:1:10"],
       safe: [false, false],
       calls: [],

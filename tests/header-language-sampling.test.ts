@@ -11,7 +11,6 @@ import { nativeWorkerWork } from "../src/indexer/build-workers.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
 import { supportForFile, supportForFileWithSource, supportForFileWithoutHeaderSample } from "../src/languages.js";
 import { normalizePath } from "../src/util/paths.js";
-import { byEngine } from "./helpers/engine.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 
 const CPP_HEADER = "namespace widgets {\nclass Widget {\npublic:\n  int value;\n};\n}\n";
@@ -192,8 +191,7 @@ describe("header language classification", () => {
     expect(built.reads).toBe(headerCount);
     // The single remaining sample still drives the parser: C++ syntax yields C++ symbols.
     expect(exportedNames(built.value, "widget0.h")).toEqual(["widgets", "widgets::Widget"]);
-    const columns = byEngine("a column of a SQL table", [], ["id"]);
-    expect(exportedNames(built.value, "schema.sql")).toEqual([...columns, "widgets"]);
+    expect(exportedNames(built.value, "schema.sql")).toEqual(["widgets"]);
   });
 
   it("indexes a mapped header project without sampling any header", async () => {
@@ -207,8 +205,7 @@ describe("header language classification", () => {
     // Parsed as C, so the C++ namespace, class and its field never become symbols: the C exports
     // query only publishes translation-unit scope, and this header has none once it misparses.
     expect(exportedNames(built.value, "widget0.h")).toEqual([]);
-    const columns = byEngine("a column of a SQL table", [], ["id"]);
-    expect(exportedNames(built.value, "schema.sql")).toEqual([...columns, "widgets"]);
+    expect(exportedNames(built.value, "schema.sql")).toEqual(["widgets"]);
   });
   it("builds a header bloom filter without a second synchronous sample", async () => {
     const root = await createTempProjectRoot("cg-header-sampling-bloom-", [{ path: "widget.h", contents: CPP_HEADER }]);

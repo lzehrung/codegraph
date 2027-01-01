@@ -251,7 +251,7 @@ describe("CLI regressions", () => {
             raw: byEngine("the text of a SQL dependency", "sql:reads_from:users", "users"),
           },
         ]);
-        const columns = byEngine("a column of a SQL table", [], [{ name: "id", kind: "variable" }]);
+        const columns = byEngine("a column of a SQL table", [], [{ name: "id", kind: "column" }]);
         const byName = (left: { name: string }, right: { name: string }) => left.name.localeCompare(right.name);
         expect(
           symbols.symbols

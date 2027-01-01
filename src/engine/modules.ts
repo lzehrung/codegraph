@@ -116,6 +116,7 @@ const BLOCK_KINDS: readonly SymbolKind[] = [
   SymbolKind.Index,
   SymbolKind.Constraint,
   SymbolKind.Routine,
+  SymbolKind.Column,
 ];
 
 /** The number of an interface, which only C# has a kind of its own for. */
