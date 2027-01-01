@@ -28,7 +28,6 @@ use super::generation::Generation;
 use super::resolve::{FileResults, Resolution, Target};
 use super::rules::Sharing;
 use super::tables::{FileId, Symbol};
-use super::text::Span;
 pub(crate) use definition::{is_undecided, declared_at, definition, Answer};
 pub(crate) use dependencies::{dependencies, Dependency};
 pub(crate) use graph::{graph, EdgeLabel, Extent, Graph, Origin};
@@ -59,7 +58,7 @@ impl Declared {
         Self { decl, ..self }
     }
 
-    /// Of several writes of a variable, the nearest one before a use in the same function.
+    /// Of several writes of a variable, the nearest one that has run before a use in the same function.
     fn nearest(self, file: FileId, facts: &FileFacts, id: UseId) -> Self {
         let each = &facts.uses[id];
         if self.file != file || facts.decls[self.decl].kind != DeclKind::Variable {
@@ -67,9 +66,13 @@ impl Declared {
         }
         let mut around = facts.scopes_from(each.scope).filter(|(_, scope)| scope.kind == ScopeKind::Function);
         let function = around.next().map(|(_, scope)| scope.span);
-        let is_near = |at: Span| at.start <= each.span.start && function.is_none_or(|function| function.contains(at));
+        // `size = size + 1` reads the value from before.
+        let is_near = |decl: &Decl| {
+            let has_run = decl.span == each.span || decl.visible_from <= each.span.start;
+            has_run && function.is_none_or(|function| function.contains(decl.span))
+        };
         let writes = facts.decls.iter().filter(|(_, decl)| decl.narrows == Some(self.decl) && !facts.is_copy(decl));
-        let last = writes.filter(|(_, decl)| is_near(decl.span)).max_by_key(|(_, decl)| decl.span.start);
+        let last = writes.filter(|(_, decl)| is_near(decl)).max_by_key(|(_, decl)| decl.span.start);
         last.map_or(self, |(decl, _)| Self { decl, ..self })
     }
 

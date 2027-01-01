@@ -354,3 +354,11 @@ fn a_variable_before_a_bracket_or_a_sign_is_no_call() {
         ("]), |size [at]", method),
     ]);
 }
+
+#[test]
+fn of_several_definitions_the_one_of_a_required_file_comes_first() {
+    let part = "class Box\n  def size = 1\nend\n";
+    let main = "require_relative 'real'\nBox.new.size\n";
+    let of_real = "real.rb:1:7 Box + decoy.rb:1:7 Box";
+    check(&[("decoy.rb", part), ("real.rb", part)], main, &[("|Box.new", of_real), ("new.|size", "one of real.rb:2:7 size + decoy.rb:2:7 size")]);
+}

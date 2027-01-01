@@ -56,6 +56,8 @@ fn others_can_use_what_nobody_here_can_see() {
     // A gem fills the module, or includes it.
     assert!(is_open(&listed("module |Kit; SIZE = 1; end\n", "Kit::GONE\n")));
     assert_eq!(listed("module |Kit; SIZE = 1; end\n", "Kit::SIZE\n"), ["main.rb:1:1 Kit"]);
+    let both = "class Box; attr_accessor :|size; end\n";
+    assert_eq!(listed(both, "class Box; def grow = self.size += 1; end\n"), ["main.rb:1:28 size"]);
     let module = "module Kit; def |size = 1; end\n";
     assert!(is_open(&listed(module, "Gem.include(Kit)\n")));
     assert!(!is_open(&listed(module, "class Box; include Kit; def go = size; end\n")));
@@ -74,6 +76,10 @@ fn of_several_writes_the_nearest_one_is_shown() {
         other => panic!("{other:?}"),
     };
     assert_eq!([shown(2, 3), shown(3, 3), shown(4, 3), shown(5, 4)], [1, 3, 3, 3]);
+    // A value is worked out before the variable has it.
+    let own = Fixture::new(&[("own.rb", "def go(size)\n  size = size + 1\nend\n")]).now();
+    let Answer::Found(before, ..) = definition(&own, FileId(0), 2, 10) else { panic!("no answer") };
+    assert_eq!(own.facts(FileId(0)).unwrap().decls[before.decl].span.start, 7);
     // Another method says nothing about the order.
     assert_eq!([shown(5, 9), shown(8, 3), shown(9, 3), shown(10, 3)], [8, 8, 9, 9]);
     // Whichever is asked for, the list is that of the variable.
@@ -145,6 +151,9 @@ fn a_likely_answer_rules_nobody_out() {
     assert!(is_safe(&format!("{kit}{twice}"), "fresh"));
     // Every object has what stands outside of all classes.
     assert!(!is_safe(&format!("{kit}def size = 3\n"), "fresh"));
+    assert!(!is_safe("class Box; def |tap = 1; end\nBox.new.tap\n", "fresh"));
+    assert!(is_safe("require_relative 'title'\nclass Box; def |title = 1; end\nBox.new.title\n", "fresh"));
+    assert!(!is_safe("require_relative 'title'\nclass Box; def |title = 1; end\nBox.new.send('title')\n", "fresh"));
     // A library has the class already, and nobody here sees who calls its methods.
     assert!(!is_safe("class Box; def |size = 1; end\ngo(1 1)\nBox.new.size\n", "fresh"));
     let library = "class HTTP; def |start = 1; end\n";

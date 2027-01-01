@@ -288,6 +288,8 @@ pub(crate) enum Unnamed {
     Arrow,
     Lambda,
     Closure,
+    /// `each { |row| row }`, which is a scope for its variables and no function of its own.
+    Block,
 }
 
 #[derive(Debug)]
@@ -1358,7 +1360,8 @@ impl FileFacts {
 
     /// The innermost function around a scope, which has no name if [`Self::enclosing_function`] finds nothing.
     pub(crate) fn unnamed_function(&self, scope: ScopeId) -> Option<&Scope> {
-        self.scopes_from(scope).map(|(_, each)| each).find(|each| each.kind == ScopeKind::Function)
+        let mut around = self.scopes_from(scope).map(|(_, each)| each);
+        around.find(|each| each.kind == ScopeKind::Function || each.unnamed != Unnamed::Function)
     }
 
     /// The open scopes between a name and what the file binds it to, from the inside out.

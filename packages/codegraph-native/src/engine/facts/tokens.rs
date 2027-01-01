@@ -53,6 +53,8 @@ impl Kind {
     pub(crate) const HOLES: Self = Self(1 << 13);
     /// Unattached documentation links can still be uses, but cannot introduce names.
     pub(crate) const LINKS: Self = Self(1 << 14);
+    /// The grammar puts the comments above its first part before it.
+    pub(crate) const BODY: Self = Self(1 << 15);
 
     fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0
@@ -236,7 +238,8 @@ impl<'t> Walk<'_, 't> {
             // Some grammars make an escape in a text a token of its own.
             if name.is_none() && !kind.has(Kind::TEXT) && cursor.goto_first_child() {
                 let block = if self.is_below(Kind::BLOCK) { Kind::BLOCK } else { Kind::default() };
-                self.around.push(Level { node, kind: Kind(kind.0 | block.0), before, run: None, row: None });
+                let run = before.filter(|_| kind.has(Kind::BODY));
+                self.around.push(Level { node, kind: Kind(kind.0 | block.0), before, run, row: None });
                 if self.around.len() > MAX_DEPTH {
                     return Err(LowerError::TooDeep);
                 }
@@ -404,7 +407,7 @@ impl Builder<'_> {
     /// Reads one tree. The rules take the names they know, and every other name that the walk found becomes a use
     /// without a role, and so does every role that a name still needs.
     pub(crate) fn read_tree(&mut self, tokens: Tokens, rules: impl FnOnce(&mut Self)) {
-        let Tokens { names, quotes, errors, docs } = tokens;
+        let Tokens { names, mut quotes, errors, docs } = tokens;
         self.docs = docs;
         rules(self);
         #[cfg(test)]
@@ -414,6 +417,8 @@ impl Builder<'_> {
             let span = self.byte_span(error);
             self.facts.errors.push(span);
         }
+        // `require "price"` names a file, and nothing that is called so.
+        quotes.retain(|quoted| self.lacking.get(&quoted.start) != Some(&Roles::ANY));
         for quoted in quotes {
             let span = self.byte_span(&quoted);
             let name = self.name(&self.source[quoted]);

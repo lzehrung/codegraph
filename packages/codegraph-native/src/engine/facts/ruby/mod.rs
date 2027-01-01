@@ -136,7 +136,15 @@ pub(crate) const NOT_NAMES: &[&str] = &[
     "uninterpreted",
 ];
 
+/// `# frozen_string_literal: true` is for Ruby, and documents nothing.
+fn is_magic(comment: &str) -> bool {
+    let words = comment.trim_start_matches(['#', ' ', '-', '*']).split_once(':');
+    let word = words.map_or("", |(word, _)| word.trim());
+    ["coding", "encoding", "frozen_string_literal", "shareable_constant_value", "typed", "warn_indent"].contains(&word)
+}
+
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
+    builder.docs.leave_out(builder.source, is_magic);
     let module = Builder::module_scope();
     let main = builder.unnamed_path();
     let around = Around {
@@ -821,9 +829,10 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         let Some(path) = parts(arguments).last().filter(|path| path.kind() == "string") else { return };
         let mut texts = parts(path);
         let (Some(text), None) = (texts.next().filter(|text| text.kind() == "string_content"), texts.next()) else { return };
-        let mut import = Import::new(self.b.text(text).into(), ImportKind::Effect, self.b.scope());
+        let mut import = Import::new(self.b.text(text).into(), ImportKind::Star, self.b.scope());
         import.way = if word == "require_relative" { Way::Plain } else { Way::Require };
         self.b.import(import);
+        self.b.lacks(text, Roles::ANY);
     }
 
     /// `private :size` and `module_function :size`
@@ -968,7 +977,8 @@ impl<'s, 't> Ruby<'_, 's, 't> {
     /// Reads a block. The method of a `call` can run it for another object than the one around it.
     fn block(&mut self, node: Node, around: Around, call: Option<UseId>) -> TermId {
         let whole = self.b.span(node);
-        self.b.enter(ScopeKind::Block, whole);
+        let scope = self.b.enter(ScopeKind::Block, whole);
+        self.b.facts.scopes[scope].unnamed = Unnamed::Block;
         let outer = self.around;
         let mode = std::mem::take(&mut self.mode);
         if (around.itself, around.class) != (outer.itself, outer.class) {
@@ -1001,7 +1011,8 @@ impl<'s, 't> Ruby<'_, 's, 't> {
     /// `->(row) { row }`
     fn lambda(&mut self, node: Node) {
         let around = self.inside_block_of("lambda", None);
-        self.b.enter(ScopeKind::Block, self.b.span(node));
+        let scope = self.b.enter(ScopeKind::Block, self.b.span(node));
+        self.b.facts.scopes[scope].unnamed = Unnamed::Lambda;
         let outer = self.around;
         if around.itself == outer.itself {
             self.around = Around { asked: self.kept(None), ..around };

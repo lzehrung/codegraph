@@ -175,7 +175,10 @@ impl<'g> FileGraph<'g> {
     fn push(&mut self, from: Declared, to: Declared, label: EdgeLabel, site: Option<Span>, field_is_callable: bool) {
         if site.is_some() || self.seen.insert((from, to, label)) {
             let is_overridable = from.get(self.generation).is_some_and(|decl| decl.flags.has(Flags::OVERRIDABLE));
-            self.graph.edges.push(Edge { from, to, label, site, is_overridable, field_is_callable });
+            let edge = Edge { from, to, label, site, is_overridable, field_is_callable };
+            if self.graph.edges.last() != Some(&edge) {
+                self.graph.edges.push(edge);
+            }
         }
     }
 

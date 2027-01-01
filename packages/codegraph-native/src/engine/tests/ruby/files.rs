@@ -150,3 +150,15 @@ fn an_object_that_is_made_belongs_to_its_class_and_runs_its_set_up() {
     let edges: Vec<_> = graph.edges.iter().filter(|edge| edge.label != EdgeLabel::MemberOf).map(|edge| (name(edge.to), edge.label)).collect();
     assert_eq!(edges, [("Plain", EdgeLabel::Instantiates), ("Row", EdgeLabel::Instantiates), ("initialize", EdgeLabel::Calls)]);
 }
+
+#[test]
+fn a_comment_documents_what_stands_below_it() {
+    let main = "# frozen_string_literal: true\n# About it\nclass Box\n  # Its size\n  def size = 1 # no more\n  def wide = 2\n\
+                # Its lid\n  attr_reader :lid\n  # Made\n  def self.make = 3\nend\n";
+    let now = Fixture::new(&[("main.rb", main)]).now();
+    let facts = now.facts(file_id(&now, "main.rb")).unwrap();
+    let docs: Vec<_> = facts.decls.iter().map(|(_, decl)| (facts.text(decl.name), decl.doc.as_deref())).collect();
+    let methods = [("size", Some("Its size")), ("wide", None), ("lid", Some("Its lid")), ("make", Some("Made"))];
+    let expected = [&[("Box", Some("About it"))], &methods[..]].concat();
+    assert_eq!(docs, expected);
+}

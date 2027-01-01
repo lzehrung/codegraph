@@ -46,6 +46,8 @@ pub(crate) struct Memory {
     elsewhere: RefCell<HashMap<Name, Rc<[Misnamed]>>>,
     /// What writes a variable, and whether more does than anybody follows.
     pub(super) writes: RefCell<HashMap<(ThingKey, Name, bool), (Rc<[Symbol]>, bool)>>,
+    /// The files that this one requires itself.
+    loaded: OnceCell<HashSet<FileId>>,
     /// How many more calls are followed for the value in question.
     pub(super) steps: Cell<usize>,
     orders: RefCell<HashedMap<ThingKey, Rc<Order>>>,
@@ -606,7 +608,22 @@ impl<'g> Resolver<'g> {
                 said => said,
             };
         }
-        self.ruby_one_of(&all.found.iter().map(|each| self.found(each)).collect::<Vec<_>>())
+        let mut found: Vec<_> = all.found.iter().collect();
+        found.sort_by_key(|each| self.ruby_is_far(each));
+        self.ruby_one_of(&found.into_iter().map(|each| self.found(each)).collect::<Vec<_>>())
+    }
+
+    /// Of several definitions, the one of this file most likely counts, and then one of a file that it requires.
+    fn ruby_is_far(&self, each: &Found) -> (bool, bool) {
+        let imports = || self.facts.imports.iter();
+        let loaded = self.memory.ruby.loaded.get_or_init(|| {
+            let files = imports().filter_map(|(id, import)| match self.ruby_import_target(Some(id), &import.from) {
+                ImportTarget::File(file) => Some(file),
+                _ => None,
+            });
+            files.collect()
+        });
+        (each.symbol.file != self.file, !loaded.contains(&each.symbol.file))
     }
 
     pub(super) fn ruby_order(&self, key: ThingKey) -> Rc<Order> {
@@ -828,8 +845,8 @@ impl<'g> Resolver<'g> {
         // The part of this file comes first, and then those with members of their own.
         let rank = |each: &Found| (each.symbol.file != self.file, marks::nests(each.flags));
         let are_parts = all.found.iter().all(|each| each.flags.has(Flags::PART));
-        if are_parts {
-            all.found.sort_by_key(rank);
+        if are_parts && all.found.len() > 1 {
+            all.found.sort_by_key(|each| (rank(each), self.ruby_is_far(each)));
         }
         let has_many = are_parts && all.found.len() > MAX_PARTS;
         if has_many {

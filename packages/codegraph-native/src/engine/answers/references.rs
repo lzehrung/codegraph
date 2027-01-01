@@ -849,7 +849,12 @@ impl Search<'_> {
                 let Some(reached) = meant.filter(|_| is_renamed) else { continue };
                 if !matches!(each.place, Place::Declaration(_)) {
                     let how = How::of(self.generation, file, id, reached);
-                    found.sites.push(Site { file, at: id, how, through: Through::of(facts, results, id) });
+                    let site = Site { file, at: id, how, through: Through::of(facts, results, id) };
+                    // `size += 1` runs both methods that one word makes.
+                    let is_same = |last: &Site| last.file == file && facts.uses[last.at].span == each.span;
+                    if !found.sites.last().is_some_and(is_same) {
+                        found.sites.push(site);
+                    }
                 }
                 // One of several bindings can keep the old name, or belong to an alias. Where a build decides, only what
                 // some build means is left.

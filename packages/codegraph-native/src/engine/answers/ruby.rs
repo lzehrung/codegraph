@@ -22,7 +22,10 @@ use crate::engine::resolve::{ImportTarget, Reason, Resolution};
 use crate::engine::tables::{FileId, Symbol};
 
 /// Methods that Ruby, its library or a test library calls by their names, by what they are for.
-const CALLED_BY_OTHERS: [&str; 9] = [
+const CALLED_BY_OTHERS: [&str; 10] = [
+    // Every object has these, and whoever has an object of any class calls them.
+    "display enum_for extend freeze frozen? inspect instance_of? instance_variable_get instance_variable_set instance_variables is_a? \
+        itself kind_of? method methods nil? object_id public_send send singleton_class tap then to_enum",
     // An object is made, copied, compared, or has no such method.
     "allocate clone coerce dup eql? equal? hash initialize initialize_clone initialize_copy initialize_dup method_missing new \
         respond_to? respond_to_missing? succ",
@@ -43,7 +46,7 @@ const CALLED_BY_OTHERS: [&str; 9] = [
     "binmode close closed? each_byte each_char each_line eof eof? external_encoding fileno flush getbyte getc gets isatty pos read \
         read_nonblock readline readlines readpartial rewind seek tty? ungetbyte ungetc write write_nonblock",
     // A test library runs it.
-    "autorun does_not_match? failure_message failure_message_when_negated matches? run setup supports_block_expectations? teardown",
+    "autorun does_not_match? failure_message failure_message_when_negated matches? setup supports_block_expectations? teardown",
     // A framework runs it.
     "change down perform send up",
 ];
@@ -104,8 +107,9 @@ pub(crate) fn unlisted(generation: &Generation, target: Declared) -> Option<Doub
         return Some(text);
     }
     let Some(kin) = Kin::of(target.file, facts, generation.reader(), decl) else {
-        // `def row.size`: nobody knows who else has the object.
-        return at(generation, DoubtKind::Outside, target).filter(|_| decl.flags.has(Flags::METHOD) && is_own_file(decl.container));
+        // `def row.size`: nobody knows who else has the object. A group of tests has its methods for itself.
+        let is_of_object = decl.flags.has(Flags::METHOD) && is_own_file(decl.container) && facts.scopes[decl.scope].container != decl.container;
+        return at(generation, DoubtKind::Outside, target).filter(|_| is_of_object);
     };
     if kin.is_for_others() {
         return at(generation, DoubtKind::Outside, target);

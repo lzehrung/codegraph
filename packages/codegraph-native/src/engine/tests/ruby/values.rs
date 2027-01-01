@@ -131,7 +131,7 @@ fn what_others_change_is_only_likely() {
         // A class that extends it has what it is sure of itself.
         ("class Kid < Row; def size = 5; end\nRow.prepend(Loud)\nKid.new.|size", "main.rb:1:22 size"),
         // One that only one build of the program opens.
-        ("if flag\n  class Row; def size = 5; end\nend\nRow.new.|size", "one of kit.rb:2:7 size + main.rb:2:18 size"),
+        ("if flag\n  class Row; def size = 5; end\nend\nRow.new.|size", "one of main.rb:2:18 size + kit.rb:2:7 size"),
     ]);
     // A constant is no method.
     check(&[], "class Row; PART = 1; def go = PART; end\nRow.prepend(Loud)\n", &[("go = |PART", "main.rb:1:12 PART")]);

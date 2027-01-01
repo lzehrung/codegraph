@@ -17,6 +17,12 @@ pub(super) static RULES: Rules = Rules {
     runs_variables: false,
     kinds: &[
         (Kind::NO_NAME, ruby::NOT_NAMES),
+        (Kind::OF_PARENT, &["constant", "identifier", "simple_symbol"]),
+        // What stands above `private def size` or `attr_reader :size` is about the method.
+        (Kind::ASSIGNMENT, &["argument_list"]),
+        (Kind::STATEMENT, &["call"]),
+        (Kind::DECLARATOR, &["scope_resolution", "setter"]),
+        (Kind::BODY, &["body_statement"]),
         (Kind::STRING, &["simple_symbol", "bare_symbol"]),
         (Kind::TEXT, &["string_content", "heredoc_content"]),
     ],
