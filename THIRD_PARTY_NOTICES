@@ -11,10 +11,6 @@ include musl libc (MIT, Copyright (c) 2005-2020 Rich Felker, et al.). The MIT
 terms below apply to these libraries. It also includes ryu (Boost Software License 1.0,
 distributed here as compiled object code).
 
-The native addon includes the Codegraph fork of tree-sitter-ruby
-(https://github.com/lzehrung/tree-sitter-ruby), copyright (c) 2016 Rob Rix,
-under the MIT license. The MIT terms below apply to this grammar.
-
 Bundled graph viewer libraries
 
 The packaged graph viewer vendors browser builds of graphology, graphology-layout-forceatlas2, and sigma under src/viewer/vendor/. Full MIT license texts for those bundles are also shipped alongside the assets:

@@ -1,1 +1,0 @@
-The Ruby grammar recovers declarations around anonymous block forwarding and punctuation-global symbols.
