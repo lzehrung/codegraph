@@ -233,7 +233,7 @@ Situations that once went wrong in one language, asked of every language. Each c
 | Rust       | 18    | 1    | 1     | 2   |
 | Swift      | 12    | 10   | 0     | 0   |
 | Zig        | 13    | 1    | 0     | 8   |
-| Total      | 207   | 68   | 25    | 30  |
+| Total      | 207   | 69   | 24    | 30  |
 
 ### Why each situation matters
 
