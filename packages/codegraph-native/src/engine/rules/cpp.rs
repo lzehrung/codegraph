@@ -46,7 +46,7 @@ pub(super) static RULES: Rules = Rules {
     key: |resolver, id, name, of| resolver.cpp_key(id, name, of),
     outside: |resolver, at, id, before, given| resolver.cpp_outside(at, id, before, given),
     built_in_call: |resolver, at, callee, args| resolver.cpp_called(at, callee, args),
-    member_edges: MemberEdges::Accesses,
+    member_edges: MemberEdges::Every,
     reach: &[(At::Label, &[])],
     overloads: Some(OverloadOwner::Scope),
     roles: |node, _, _| Some(if node.kind() == "preproc_arg" { Roles::WORDS } else { Roles::ANY }),

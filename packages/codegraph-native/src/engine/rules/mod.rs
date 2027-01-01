@@ -86,6 +86,8 @@ pub(crate) enum MemberEdges {
     Accesses,
     /// Member accesses and type references across namespace units of a file.
     InlineUnits,
+    /// Whatever a function names that is not its own, also in its own file.
+    Every,
 }
 
 /// The address of a file that code can import by name.
