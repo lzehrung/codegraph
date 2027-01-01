@@ -42,9 +42,16 @@ type EngineText = { row: EngineModule; declarations: EngineDeclarations; scopes:
 const SCOPE_WORDS = 4;
 const BOUND_WORDS = 2;
 const USE_WORDS = 8;
+/** In place of whether a use means an import: nothing in the text binds the name. */
+const UNBOUND = 2;
 
 /** Standalone ECMAScript APIs distinguish a lexical declaration from a published property or load. */
-const SOURCE_RULES: Readonly<Record<string, { mergeNamedCommonJs?: true; checkTypeScriptClause?: true }>> = {
+const SOURCE_RULES: Readonly<
+  Record<string, { mergeNamedCommonJs?: true; checkTypeScriptClause?: true; clauseNamesImport?: true }>
+> = {
+  // The name in the clause counts as the first use of an import.
+  java: { clauseNamesImport: true },
+  kotlin: { clauseNamesImport: true },
   js: { mergeNamedCommonJs: true },
   ts: { checkTypeScriptClause: true },
   tsx: { checkTypeScriptClause: true },
@@ -391,6 +398,7 @@ export function scopesOfText(
     const key = importKey(imp, own.name);
     supplied.set(imp.localRange ? `${key}\0${imp.localRange.start.index}` : key, imp);
   }
+  const countsClause = row.isPython || !!SOURCE_RULES[support.id]?.clauseNamesImport;
   const imported = new Map<number, Binding>();
   const claimed = new Set<ImportBinding>();
   for (const [number, imp] of row.imports.entries()) {
@@ -404,7 +412,7 @@ export function scopesOfText(
     if (given) claimed.add(given);
     const canonicalName = support.normalizeIdentifier(own.name);
     const scope = loadedScope === undefined ? root : scopeAt(loadedScope, def?.start.index ?? 0)!;
-    const occurrences = def && (row.isPython || loadedScope !== undefined) ? [def] : [];
+    const occurrences = def && (countsClause || loadedScope !== undefined) ? [def] : [];
     const binding: Binding = given
       ? { ...own, canonicalName, occurrences, import: given }
       : { name: own.name, canonicalName, kind: "local", occurrences, ...(def ? { def } : {}) };
@@ -454,8 +462,16 @@ export function scopesOfText(
   }
   for (let at = 0; at < uses.length; at += USE_WORDS) {
     const number = uses[at + 1]!;
+    const range = readRange(uses, at + 2);
+    if (uses[at] === UNBOUND) {
+      // The caller knows what a wildcard brings.
+      const name = support.normalizeIdentifier(source.slice(range.start.index, range.end.index));
+      const known = root.map.get(name);
+      if (known?.import) known.occurrences.push(range);
+      continue;
+    }
     const binding = uses[at] ? imported.get(number) : declared.get(number);
-    binding?.occurrences.push(readRange(uses, at + 2));
+    binding?.occurrences.push(range);
   }
   for (const { mergedDeclarations, occurrences } of all) {
     if (mergedDeclarations) occurrences.sort((left, right) => left.start.index! - right.start.index!);
