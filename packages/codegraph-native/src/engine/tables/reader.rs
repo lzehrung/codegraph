@@ -9,7 +9,7 @@ use super::{
 };
 use crate::engine::arena::Id;
 use crate::engine::facts::{
-    name_in, tags_in, BaseKind, Binder, BuildTag, Condition, Decl, DeclId, DeclKind, FileFacts, ImportId,
+    name_in, tags_in, BaseKind, Binder, BuildTag, Condition, Decl, DeclId, DeclKind, Family, FileFacts, ImportId,
     ImportKind, ImportShape, Language, Lexical, List, Meaning, NameId, NameShape, Opening, Properties, ScopeKind, Signature, SignatureId, Tag,
     Term, TermId, TypePath, Typing, UseId,
 };
@@ -343,10 +343,11 @@ impl<'g> Reader<'g> {
     /// The clauses that load a file under a name in a directory, and the files that have them.
     pub(crate) fn sources(
         &self,
+        family: Family,
         directory: PathKey,
         name: PathKey,
     ) -> impl Iterator<Item = (FileId, &'g ImportShape)> + use<'g> {
-        self.rows(Key::Source(directory, name)).filter_map(|(file, row)| match row {
+        self.rows(Key::Source(family, directory, name)).filter_map(|(file, row)| match row {
             Row::Import(import) => Some((file, import.as_ref())),
             _ => None,
         })
@@ -393,8 +394,8 @@ impl<'g> Reader<'g> {
     }
 
     /// The importable files of a directory, each with its package and whether only some builds have it.
-    pub(crate) fn importable(&self, directory: &str) -> impl Iterator<Item = (FileId, UnitId, Name, bool)> + use<'g> {
-        self.rows(Key::Directory(self.rules().key(directory))).filter_map(|(file, row)| match row {
+    pub(crate) fn importable(&self, family: Family, directory: &str) -> impl Iterator<Item = (FileId, UnitId, Name, bool)> + use<'g> {
+        self.rows(Key::Directory(family, self.rules().key(directory))).filter_map(|(file, row)| match row {
             Row::Importable { unit, package, is_conditional } => Some((file, *unit, *package, *is_conditional)),
             _ => None,
         })
@@ -402,8 +403,8 @@ impl<'g> Reader<'g> {
 
     /// Whether a file that nobody could read may add to the names of a place: the directory of a package, or the root of
     /// the project for global names.
-    pub(crate) fn has_unread(&self, place: &str) -> bool {
-        self.rows(Key::Unread(self.rules().key(place))).next().is_some()
+    pub(crate) fn has_unread(&self, family: Family, place: &str) -> bool {
+        self.rows(Key::Unread(family, self.rules().key(place))).next().is_some()
     }
 
     /// What stands at a path.
@@ -418,18 +419,19 @@ impl<'g> Reader<'g> {
     /// The files that a directory gives to imports under a name, each with its rank and, for a package, its directory.
     pub(crate) fn modules(
         &self,
+        family: Family,
         directory: PathKey,
         name: Name,
     ) -> impl Iterator<Item = (FileId, u8, Option<PathKey>)> + use<'g> {
-        self.rows(Key::Module(directory, name)).filter_map(|(file, row)| match row {
+        self.rows(Key::Module(family, directory, name)).filter_map(|(file, row)| match row {
             Row::Module { rank, inside } => Some((file, *rank, *inside)),
             _ => None,
         })
     }
 
     /// The directory of a name in another one, for imports that go on from there.
-    pub(crate) fn space(&self, directory: PathKey, name: Name) -> Option<PathKey> {
-        self.rows(Key::Space(directory, name)).find_map(|(_, row)| match row {
+    pub(crate) fn space(&self, family: Family, directory: PathKey, name: Name) -> Option<PathKey> {
+        self.rows(Key::Space(family, directory, name)).find_map(|(_, row)| match row {
             Row::Space(inside) => Some(*inside),
             _ => None,
         })
@@ -447,8 +449,8 @@ impl<'g> Reader<'g> {
         self.rows(Key::Package(unit, package)).map(|(file, _)| file)
     }
 
-    pub(crate) fn qualified_module(&self, name: Name) -> impl Iterator<Item = FileId> + use<'g> {
-        self.rows(Key::QualifiedModule(name)).map(|(file, _)| file)
+    pub(crate) fn qualified_module(&self, family: Family, name: Name) -> impl Iterator<Item = FileId> + use<'g> {
+        self.rows(Key::QualifiedModule(family, name)).map(|(file, _)| file)
     }
 
     pub(crate) fn space_path(&self, key: PathKey) -> Option<&'g str> {
@@ -459,8 +461,8 @@ impl<'g> Reader<'g> {
     }
 
     /// Whether imports can have this name for anything in the project.
-    pub(crate) fn has_module(&self, name: Name) -> bool {
-        self.rows(Key::AnyModule(name)).next().is_some()
+    pub(crate) fn has_module(&self, family: Family, name: Name) -> bool {
+        self.rows(Key::AnyModule(family, name)).next().is_some()
     }
 
     /// The file at a path, and its language if this engine owns it.

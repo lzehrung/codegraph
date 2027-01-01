@@ -11,6 +11,7 @@ use super::python_members::Above;
 use super::python_names::STANDARD_MODULES;
 use super::ty::Module;
 use super::*;
+use crate::engine::facts::Family;
 use crate::engine::rules::ModuleName;
 use crate::engine::tables::{directory_of, Manifest, PathKey};
 
@@ -125,9 +126,9 @@ impl<'g> Resolver<'g> {
     }
 
     fn python_module(&self, directory: PathKey, name: Name) -> Option<PythonTarget> {
-        let first = self.reader.modules(directory, name).min_by_key(|(_, rank, _)| *rank);
+        let first = self.reader.modules(Family::Python, directory, name).min_by_key(|(_, rank, _)| *rank);
         let file = first.map(|(file, _, inside)| PythonTarget::File(file, inside));
-        file.or_else(|| self.reader.space(directory, name).map(PythonTarget::Directory))
+        file.or_else(|| self.reader.space(Family::Python, directory, name).map(PythonTarget::Directory))
     }
 
     /// The package that a directory is.
@@ -196,7 +197,7 @@ impl<'g> Resolver<'g> {
         match own {
             Some(own) if !is_standard => own,
             // Another program can start where the project has the name.
-            _ if !is_standard && self.reader.has_module(name) => PythonTarget::Missing,
+            _ if !is_standard && self.reader.has_module(Family::Python, name) => PythonTarget::Missing,
             _ => PythonTarget::Outside,
         }
     }

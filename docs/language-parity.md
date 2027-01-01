@@ -52,7 +52,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 
 ### Engines
 
-Two engines read source code. The Rust engine in the native addon reads Go, Python, C#, Java, Kotlin, Rust, JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components. The TypeScript engine reads every other language. It also keeps its older rules for C#, Java, Kotlin, and Rust: `CODEGRAPH_ENGINE=typescript` selects them. Go, Python, JavaScript, and TypeScript have no other rules than those of the Rust engine. The setting does not change their answers, and a native addon without a matching Rust engine is an error.
+Two engines read source code. The Rust engine in the native addon reads Go, Python, C#, Java, Kotlin, Rust, JavaScript, TypeScript, TSX, the scripts of Vue and Svelte components, and Terraform. The TypeScript engine reads every other language. It also keeps its older rules for C#, Java, Kotlin, Rust, and Terraform: `CODEGRAPH_ENGINE=typescript` selects them. Go, Python, JavaScript, and TypeScript have no other rules than those of the Rust engine. The setting does not change their answers, and a native addon without a matching Rust engine is an error.
 
 [`codegraph doctor`](./cli.md#doctor) names the engine of each language family in your project. A limit that starts with "TypeScript engine:" holds only where that engine reads the file.
 
@@ -1089,15 +1089,25 @@ The following limits apply when the [TypeScript engine](#engines) reads Rust ins
 
 ## Terraform
 
-- Every `.tf` file in a directory shares one module namespace; `.terraform/` directories are not discovered.
-- A local module `source` (`./`, `../`, or absolute in the root) depends on every `.tf` file there; remote sources stay external.
-- Rename: same-kind names in a module collide (`name_collision`); meta-argument names such as `source` give `invalid_identifier`; a `check` data-source name is `shadowing`.
-- Renaming a `resource` or a `module` call is never `safe` and reports `recreates_resource`: Terraform finds what it created by this name, so it deletes it and creates it again unless a `moved` block names both addresses. The edits are still complete.
+- Every `.tf` file in a directory shares one module namespace; `.terraform/` directories and Terraform's ignored names (such as `.dev_override.tf`) are not discovered.
+- A local module `source` (`./`, `../`, or absolute in the root) depends on every `.tf` file there; remote sources and folders without indexed files stay external.
+- Go-to-definition and references cover input variables, locals, outputs, module calls with their arguments, resources, data sources, ephemeral resources, and actions. They also cover the variables of `for`, `dynamic`, and the `for` of a template, and the addresses in `import`, `moved`, `removed`, and `depends_on`, also between quotes. `depends_on = [module.net.id]` names the output `id`, but `[module.net]` only orders the call.
+- With `count` or `for_each`, the first step behind a module call is an instance and the next one an output: `module.net["a"].id`. Without them, `module.net["id"]` is the output `id`.
+- `override.tf` and `*_override.tf` count last, as in Terraform. A `source`, `count`, or `for_each` there changes what `module.net.id` means, and a rename edits both blocks.
+- Only a `check` block sees the data sources in it.
+- No definition: `each`, `count`, `self`, `path`, and `terraform` values; attributes that a provider declares; the paths in `ignore_changes`; providers and their aliases (`provider = aws.west`); names in files for `templatefile`; block labels written with escapes; `terraform_remote_state` and remote module outputs.
+- References are `partial` for a name declared twice, a file that cannot be read, an output whose module is used as a whole (`value = module.net`) or through an index that is no plain text, and a variable that a values file sets.
+- Rename: a name that something of the same kind in the module has is taken (`name_collision`), also by a data source in a `check`. Reserved input names such as `source` and `provider` give `invalid_identifier`. So do words such as `var`, `module`, and `true` for the variable of a `for`, which would hide them.
+- Renaming a `resource` or a `module` call is never `safe` and reports `recreates_resource`: Terraform finds what it created by this name, so it deletes it and creates it again unless a `moved` block names both addresses. The edits are still complete. Actions and ephemeral resources have no state address, so this warning does not apply to them.
 - A rename does not look for the name in files of other languages. Check scripts, workflows, and tests that read an output or set `TF_VAR_<name>` yourself.
-- `.tfvars`, `.tfvars.json`, and `terragrunt.hcl` files are indexed as text and have no edges. Search finds them by path only; it neither stores nor shows their text, which can hold secrets. References of an input variable are `partial` while such a file holds its name as a word, also inside a value, and its rename is not `safe`. A JSON key written with escapes (`\u0072egion`) is not recognized. A file counts for the module in its own directory, or else for the nearest one above it (`env/prod.tfvars`). A `terragrunt.hcl` with no module beside it, and a `.tfvars` file with none above it, count for every module. Codegraph does not open a file that Git ignores, as `*.tfvars` often is. If one lies in the directory of the module, a rename of its variables is not `safe` and names the file in `uncheckedFiles`; one in another directory, such as `env/`, is not noticed.
-- References are `partial` for a name declared twice, an unreadable file, a whole-module value (`value = module.net`), indexes that do not fit `count`/`for_each`, and addresses in `import`, `moved`, `removed`.
-- Not references: `for`, template `for`, `dynamic` iterators; `count`, `each`, `self`, `path`, `terraform` values; a `check` block's data sources.
-- Not supported: unquoted block labels, provider configurations and aliases, `ephemeral` resources, `terraform_remote_state` and remote module outputs, `.tf.json`, `.tftest.hcl`, `.tofu`.
+- `.tfvars`, `.tfvars.json`, and `terragrunt.hcl` files set input variables. Codegraph reads only their keys, and of `terragrunt.hcl` only those of `inputs`. The values are not in the index or the search results. Search finds these files by path only.
+- `terragrunt.hcl` is source code: `codegraph file` shows its contents like any other source file, including values.
+- References of a variable that a values file sets are `partial`, and its rename is not `safe`. The same holds for every variable of the module if the file has a mistake, a key with an escape (`\u0072egion`), or `inputs` that are worked out from something else. A Terragrunt `generate` block or `extra_arguments` with `arguments` can also set variables, so those leave every variable of the module `partial`. A rename cannot take a name that a values file already sets (`shadowing`).
+- A file counts for the module in its own directory, or else for the nearest one above it (`env/prod.tfvars`). A `terragrunt.hcl` with no module beside it, and a `.tfvars` file with none above it, count for every module.
+- Codegraph does not open a file that Git ignores, as `*.tfvars` often is. If one lies in the directory of the module, a rename of its variables is not `safe` and names the file in `uncheckedFiles`; one in another directory, such as `env/`, is not noticed.
+- Codegraph does not index Terraform in JSON, so navigation and reference lists do not account for it; for example, `override.tf.json` can redirect a call to a module whose output has no listed uses and whose rename can still be marked `safe`, because only JSON beside the declaration or a listed use is checked.
+- TypeScript engine: `for`, template `for`, and `dynamic` variables, data sources in a `check`, unquoted block labels, ephemeral resources, actions, and addresses that lead through a module have no definition. A module call with an override file counts as declared twice. Every word of a values file counts, also inside a value, except a key written with escapes. `provider = box.west` and `ignore_changes = [box.west]` open a resource `box.west` if there is one.
+- Not supported: `.tftest.hcl`, `.tofu`.
 
 ## Project file discovery coverage
 

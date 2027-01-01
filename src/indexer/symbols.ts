@@ -406,8 +406,8 @@ export function getUndocumentedApiSurface(index: ProjectIndex): UndocumentedApiS
   const uncheckedFiles = new Set<string>();
   for (const mod of index.byFile.values()) {
     const partial = hasPartialPublicApi(index, mod);
-    if (partial || !mod.docstringsChecked) {
-      const support = supportForFileWithoutHeaderSample(mod.file, index.languageExtensions);
+    const support = supportForFileWithoutHeaderSample(mod.file, index.languageExtensions);
+    if (partial || !mod.docstringsChecked || support?.hasDescriptions) {
       if (!support || isGraphOnlyLanguage(support.id)) continue;
       // Languages without docstring capture contribute nothing checkable when
       // they export nothing local (e.g. an export-less .php file alongside a
