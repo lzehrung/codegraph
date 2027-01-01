@@ -25,6 +25,9 @@ pub(crate) enum Language {
     TerraformValues,
     Sql,
     Zig,
+    Scss,
+    Css,
+    LessCss,
     Swift,
 }
 
@@ -43,6 +46,7 @@ pub(crate) enum Family {
     Terraform,
     Sql,
     Zig,
+    Scss,
     Swift,
 }
 
@@ -63,6 +67,7 @@ pub(crate) fn grammar_for_id(id: &str) -> Option<tree_sitter::Language> {
     match id {
         "postgres" => Some(tree_sitter_postgres::LANGUAGE.into()),
         "plpgsql" => Some(tree_sitter_postgres::LANGUAGE_PLPGSQL.into()),
+        "sass-module" => Some(tree_sitter_scss::LANGUAGE.into()),
         _ => crate::languages::language_for_id(id),
     }
 }
@@ -70,6 +75,29 @@ pub(crate) fn grammar_for_id(id: &str) -> Option<tree_sitter::Language> {
 #[cfg(test)]
 mod tests {
     use super::grammar_for_id;
+
+    #[test]
+    fn both_scss_grammars_keep_their_own_parser_and_scanner() {
+        let source = "$x: 1 !default;";
+        let parse = |id| {
+            let grammar = grammar_for_id(id).unwrap();
+            crate::parser_pool::parse_source(source, id, &grammar).unwrap()
+        };
+        assert!(crate::languages::language_for_id("sass-module").is_none());
+        for id in ["scss", "sass-module", "scss"] {
+            let tree = parse(id);
+            let root = tree.root_node();
+            let declaration = root.named_child(0).unwrap();
+            if id == "scss" {
+                assert_eq!(declaration.kind(), "declaration");
+                assert_eq!(declaration.named_child(0).unwrap().kind(), "property_name");
+            } else {
+                assert!(!root.has_error(), "{}", root.to_sexp());
+                assert_eq!(declaration.kind(), "variable_declaration");
+                assert_eq!(declaration.named_child(0).unwrap().kind(), "variable_name");
+            }
+        }
+    }
 
     #[test]
     fn postgres_grammars_are_private_and_read_statements_and_functions() {
@@ -89,7 +117,7 @@ mod tests {
     }
 }
 
-pub(crate) const LANGUAGES: [Language; 18] = [
+pub(crate) const LANGUAGES: [Language; 21] = [
     Language::Go,
     Language::JavaScript,
     Language::TypeScript,
@@ -107,6 +135,9 @@ pub(crate) const LANGUAGES: [Language; 18] = [
     Language::TerraformValues,
     Language::Sql,
     Language::Zig,
+    Language::Scss,
+    Language::Css,
+    Language::LessCss,
     Language::Swift,
 ];
 
@@ -134,13 +165,20 @@ impl Language {
             Self::TerraformValues => "terraform-values",
             Self::Sql => "sql",
             Self::Zig => "zig",
+            Self::Scss => "scss",
+            Self::Css => "css",
+            Self::LessCss => "less",
             Self::Swift => "swift",
         }
     }
 
     /// The grammar that reads it here. Another one still reads SQL for everything outside of the engine.
     pub(crate) fn grammar(self) -> Option<(&'static str, tree_sitter::Language)> {
-        let id = if self == Self::Sql { "postgres" } else { self.id() };
+        let id = match self {
+            Self::Sql => "postgres",
+            Self::Scss => "sass-module",
+            _ => self.id(),
+        };
         Some((id, grammar_for_id(id)?))
     }
 
@@ -157,6 +195,7 @@ impl Language {
             Self::Terraform | Self::TerraformValues => Family::Terraform,
             Self::Sql => Family::Sql,
             Self::Zig => Family::Zig,
+            Self::Scss | Self::Css | Self::LessCss => Family::Scss,
             Self::Swift => Family::Swift,
         }
     }

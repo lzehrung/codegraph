@@ -20,6 +20,8 @@ pub(crate) enum Answer<'g> {
     Nothing,
     /// The declaration that it most likely means, which nobody can prove.
     Likely(Declared, How),
+    /// A module that a search root outside the source text could select.
+    LikelyModule(FileId),
     Open(Reason),
     /// Only another build reads the place. See [`Generation::elsewhere`].
     LeftOut,
@@ -125,6 +127,7 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
             let roles = facts.uses_at(facts.uses[id].span.start);
             let mut led = roles.filter(|role| !matches!(facts.uses[*role].place, Place::Declaration(_)));
             let found = led.find_map(|role| generation.likely(file, role));
+            if let Some(Resolution::Module(Module::File(to))) = found { return Answer::LikelyModule(to); }
             let target = found.and_then(|found| Declared::one(generation, file, found));
             target.map_or(Answer::Open(reason), |target| Answer::Likely(target, How::of(generation, file, id, target)))
         }
@@ -171,6 +174,9 @@ pub(crate) fn declared_at(generation: &Generation, file: FileId, line: u32, colu
     use Resolution::{Local, Module, Several, Target};
     let (facts, results) = generation.facts(file).zip(generation.results(file))?;
     let meant = role_at(facts, results, line, column)?;
+    if let (Place::Declaration(decl), Target(to)) = (facts.uses[meant].place, results.of(meant)) {
+        if to.file != file && facts.can_rebind(decl) { return None; }
+    }
     let is_led = matches!(results.of(meant), Local(_) | Target(_) | Several(_) | Module(_));
     let uses = facts.uses_at(facts.lines.offset(line, column)?);
     let named = |id| if let Place::Declaration(decl) = facts.uses[id].place { Some((id, decl)) } else { None };

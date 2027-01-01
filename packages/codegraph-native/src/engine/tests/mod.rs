@@ -22,6 +22,7 @@ mod python_members;
 mod python_names;
 mod renames;
 mod ruby;
+mod scss;
 mod scripts;
 mod search;
 mod sizes;

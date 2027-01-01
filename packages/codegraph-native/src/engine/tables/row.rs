@@ -57,6 +57,7 @@ pub(crate) enum Row {
     Adds(ThingKey, Told),
     Constraint(Told),
     Import(Arc<ImportShape>),
+    Forward(Arc<crate::engine::facts::Forward>),
     Export(Arc<ExportRow>),
     Unit {
         unit: UnitId,
@@ -131,7 +132,8 @@ fn module_rows(family: Family, path: &str, module: ModuleName, rules: &PathRules
     let (directory, name, rank) = match module {
         ModuleName::Directory { directory, name, rank } => (directory, name, rank),
         ModuleName::Qualified(name, _) => {
-            rows.push((Key::QualifiedModule(family, name).into(), Row::Open));
+            // This file publishes a name. A trusting reader skips Row::Open, but must still see this file.
+            rows.push((Key::QualifiedModule(family, name).into(), Row::Module { rank: 0, inside: None }));
             return;
         }
         ModuleName::Relative(_) => return,
@@ -222,6 +224,15 @@ impl Row {
             let source = join(directory_of(path).unwrap_or_default(), &import.from);
             let (around, last) = source.rsplit_once('/').unwrap_or(("", &source));
             let clause = Row::Import(Arc::new(facts.import_shape(id)));
+            // A textual include can also be relative to a search root around the caller.
+            // Store the possible paths here instead of searching every caller of the same basename.
+            if facts.rules().takes_text && !import.from.starts_with(['/', '.']) {
+                for root in rules.upwards(directory_of(path).unwrap_or_default()).skip(1) {
+                    let source = join(root, &import.from);
+                    let (dir, name) = source.rsplit_once('/').unwrap_or(("", &source));
+                    contribution.push(Key::Source(family, rules.key(dir), rules.key(name)), clause.clone());
+                }
+            }
             contribution.push(Key::Source(family, rules.key(around), rules.key(last)), clause);
         }
         match (facts.rules().sharing, package) {
@@ -466,6 +477,11 @@ impl Rows<'_> {
 
     fn imports_and_exports(&mut self) {
         let facts = self.facts;
+        if let crate::engine::facts::PublicApi::Forwards(clauses) = &facts.public_api {
+            for clause in clauses {
+                self.push(Key::Imports(self.file), Row::Forward(clause.clone()));
+            }
+        }
         for (id, import) in facts.imports.iter().filter(|(_, import)| import.standing != Standing::Replaced) {
             let shape = facts.import_shape(id);
             let is_shared = facts.scopes[import.scope].kind == ScopeKind::Module;

@@ -1,6 +1,7 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import {
   WARM_BUILDS,
@@ -90,6 +91,7 @@ describe("warm builds re-resolve importers of a Sass partial like a cold build",
   );
 
   it.each(WARM_BUILDS)("extracts only the stylesheets that name a partial when it is added ($name)", async (warm) => {
+    useTypeScriptEngine("importers of an edit");
     const root = await roots.create("cg-scss-partial-add-");
     await writeFiles(root, {
       ...C_IMPORTERS,

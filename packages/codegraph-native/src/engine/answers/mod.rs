@@ -20,6 +20,7 @@ pub(crate) mod python;
 mod references;
 mod renames;
 pub(crate) mod ruby;
+pub(crate) mod scss;
 pub(crate) mod terraform;
 pub(crate) mod sql;
 pub(crate) mod swift;
@@ -60,8 +61,18 @@ impl Declared {
 
     /// The first write of a variable, of which this can be a later one.
     fn first(self, generation: &Generation) -> Self {
-        let decl = self.get(generation).and_then(|decl| decl.narrows).unwrap_or(self.decl);
-        Self { decl, ..self }
+        let Some(facts) = generation.facts(self.file) else { return self };
+        // A handle names the write in the outline. Follow a proved assignment to its original slot.
+        if facts.can_rebind(self.decl) {
+            let binding = |file, facts: &FileFacts, decl| {
+                let at = facts.declaring_use(decl)?;
+                Self::one(generation, file, generation.results(file)?.of(at))
+            };
+            if let Some(to) = binding(self.file, facts, self.decl).filter(|to| to.file != self.file) {
+                if generation.facts(to.file).and_then(|f| binding(to.file, f, to.decl)) == Some(to) { return to; }
+            }
+        }
+        Self { decl: facts.decls[self.decl].narrows.unwrap_or(self.decl), ..self }
     }
 
     /// Of several writes of a variable, the nearest one before a use in the same function.

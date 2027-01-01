@@ -10,7 +10,7 @@ import {
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
 import { TERRAFORM_DEPENDENCY } from "./helpers/terraform-dependency-fixture.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { byStylesheetEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { expectRustSuperGoto, RUST_PARENT_PATHS, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
 import {
   RUST_BLOCK_PARENT_GLOB_SOURCES,
@@ -7962,19 +7962,24 @@ describe("Go to Definition: SCSS Sass modules", () => {
     }
   });
 
-  it("leaves a name that a nested @import brings in unresolved, and keeps the variable of the next import", async () => {
+  it("keeps a rule's nested @import separate from the variable of the next import", async () => {
     // dart-sass declares what `.a { @import "vars"; }` imports inside `.a` only.
     const nested = { "_vars.scss": "$x: 1;\n", "main.scss": '.a { @import "vars"; w: $x; }\n' };
     const first = await scssProject(nested);
     try {
+      const [file, line, status] = byStylesheetEngine(
+        "an import inside a Sass rule",
+        [undefined, undefined, "not_found"] as const,
+        [first.paths["_vars.scss"]!, 1, "ok"] as const,
+      );
       await testGoToDefinition(
         first.index,
         first.paths["main.scss"]!,
         1,
         columnOf(nested["main.scss"], "$x"),
-        undefined,
-        undefined,
-        "not_found",
+        file,
+        line,
+        status,
       );
     } finally {
       await fsp.rm(first.root, { recursive: true, force: true });
@@ -8019,14 +8024,19 @@ describe("Go to Definition: SCSS Sass modules", () => {
         paths["_vars.scss"]!,
         1,
       );
+      const [file, bodyLine, status] = byStylesheetEngine(
+        "a Sass parameter with the module variable's name",
+        [undefined, undefined, "not_found"] as const,
+        [paths["star.scss"]!, 2, "ok"] as const,
+      );
       await testGoToDefinition(
         index,
         paths["star.scss"]!,
         2,
         columnOf(line, "width: $size", 7),
-        undefined,
-        undefined,
-        "not_found",
+        file,
+        bodyLine,
+        status,
       );
     } finally {
       await fsp.rm(root, { recursive: true, force: true });

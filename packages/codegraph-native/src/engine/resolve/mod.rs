@@ -36,6 +36,7 @@ mod ruby_lists;
 mod ruby_values;
 pub(crate) mod rust;
 mod search;
+pub(crate) mod scss;
 pub(crate) mod sql;
 pub(crate) mod swift;
 pub(crate) mod terraform;
@@ -565,6 +566,7 @@ pub(crate) fn likely(file: FileId, facts: &FileFacts, mut reader: Reader, result
         };
         match found {
             Resolution::Local(_) => Some(found),
+            Resolution::Module(Module::File(_)) if matches!(facts.uses[id].place, Place::Address(_)) => Some(found),
             _ => resolver.first_target(found).map(Resolution::Target),
         }
     };
