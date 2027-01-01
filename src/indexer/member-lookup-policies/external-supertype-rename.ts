@@ -46,8 +46,6 @@ type Rules = {
 
 const childrenOf = (node: SyntaxNodeLike | null | undefined, type: string) =>
   node?.namedChildren.find((child) => child.type === type)?.namedChildren;
-const hasModifier = (name: SyntaxNodeLike, type: string, text: string) =>
-  name.parent?.namedChildren.some((node) => node.type === type && node.text === text) ?? false;
 function overrideModifier(name: SyntaxNodeLike) {
   let declaration = name.parent;
   while (declaration?.type === "pattern" || declaration?.type === "variable_declaration")
