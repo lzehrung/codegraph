@@ -3,7 +3,11 @@ import { foldPhpIdentifierCase } from "../../util/identifiers.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { isJvmLanguage } from "../../util/syntax-tree.js";
 import { isDeclaredSymbol } from "../declarations.js";
-import { isPrivateDeclaration, isSwiftFileHiddenSharedOwnerMember } from "../declaration-visibility.js";
+import {
+  isPrivateDeclaration,
+  isSwiftCrossFileHiddenSharedOwnerMember,
+  isSwiftFileHiddenSharedOwnerMember,
+} from "../declaration-visibility.js";
 import { canonicalPhpReferenceNames } from "../navigation-php.js";
 import { moduleLocalDefinitionsNamed } from "../navigation-resolve.js";
 import { ignoreQueryParseFailure } from "../parsed-cache.js";
@@ -23,6 +27,7 @@ type Rules = {
   marked?: (name: SyntaxNodeLike) => boolean | undefined;
   virtualMember?: (name: SyntaxNodeLike) => boolean;
   indexedOverrideRequiresFamilyRename?: true;
+  indexedMethods?: "php" | "swift";
   hidden?: (name: SyntaxNodeLike, owner: MemberOwnerRef) => boolean;
   unmarked?: false | ((base: string, owner: MemberOwnerRef, member: string) => boolean);
 };
@@ -78,7 +83,10 @@ function sameTypeLanguage(left: string, right: string): boolean {
 export const outsideContract = (spelling: string) =>
   `Renaming this member may break its contract with the outside supertype ${spelling}.`;
 const PROJECT_OVERRIDE = "Rename the overriding member and its project base member together.";
+const PROJECT_OVERRIDES = "Rename the member and its project overrides together.";
 const projectContract = (name: string) => `The override link to the project type ${name} could not be proven.`;
+const isSwiftStatic = (name: SyntaxNodeLike) =>
+  childrenOf(name.parent, "modifiers")?.some((node) => node.type === "property_modifier" && node.text === "static");
 async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rules) {
   const { index, deps, target } = args;
   if (!target.isMember && !rules.methodsWithoutMemberFlag) return undefined;
@@ -91,20 +99,33 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
   if (!name || name.parent?.type === "constructor_declaration") return undefined;
   const { id, normalizeIdentifier } = context.sup;
   const member = normalizeIdentifier(target.localName);
-  if (member === rules.constructorName) return undefined;
+  if ((rules.indexedMethods === "php" ? foldPhpIdentifierCase(member) : member) === rules.constructorName)
+    return undefined;
   if (rules.methodsWithoutMemberFlag && member === normalizeIdentifier(container.childForFieldName("name")?.text ?? ""))
     return undefined;
   const marked = rules.marked?.(name);
   const acceptsUnmarked = rules.unmarked || undefined;
-  const mayImplement = rules.unmarked !== false && !rules.hidden?.(name, owner) && !isPrivateDeclaration(id, name);
-  if (!marked && !mayImplement && !rules.virtualMember) return undefined;
+  const privateMember = isPrivateDeclaration(id, name);
+  const hiddenMember = rules.hidden?.(name, owner);
+  const mayImplement = rules.unmarked !== false && !hiddenMember && !privateMember;
+  const indexedMethods = rules.indexedMethods;
+  const checksIndexedMethod =
+    !!indexedMethods &&
+    !privateMember &&
+    !property &&
+    (indexedMethods === "php" ? !hiddenMember : !isSwiftStatic(name));
+  if (!marked && !mayImplement && !rules.virtualMember && !checksIndexedMethod) return undefined;
   const isStatic = rules.staticMembers && deps.hasStaticModifier(target, context, container);
   if (isStatic) return undefined;
   let outside: string | undefined;
   let possibleProjectType: string | undefined;
   let indexedMatch = false;
+  const methodIsStatic = checksIndexedMethod && deps.hasStaticModifier(target, context, container);
   const arity = target.callable?.arity?.maxArgs;
-  const matchingMember = (part: MemberOwnerRef, match: "signature" | "virtual" | "name" = "signature") => {
+  const matchingMember = (
+    part: MemberOwnerRef,
+    match: "signature" | "virtual" | "name" | "base" | "override" = "signature",
+  ) => {
     const { module, container, context } = part;
     const candidates = deps.findDirectLocalsWithinNode(
       module.locals,
@@ -116,12 +137,33 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
     return candidates.find((candidate) => {
       const other = candidate.callable?.arity?.maxArgs;
       if (candidate.kind !== target.kind) return false;
-      if (match !== "name" && arity !== undefined && other !== undefined && arity !== other) return false;
+      if (
+        (match === "signature" || match === "virtual") &&
+        arity !== undefined &&
+        other !== undefined &&
+        arity !== other
+      )
+        return false;
       if (rules.staticMembers && deps.hasStaticModifier(candidate, context, container)) return false;
       if (match !== "virtual" && rules.methodsWithoutMemberFlag) return true; // C++ can override a private base member.
       const token = deps.nameNodeForDef(context, candidate);
       if (match === "virtual") return !!token && !!(rules.marked?.(token) || rules.virtualMember?.(token));
-      return !!token && !rules.hidden?.(token, part) && !isPrivateDeclaration(context.sup.id, token);
+      if (!token || isPrivateDeclaration(context.sup.id, token)) return false;
+      const family = match === "base" || match === "override";
+      if (!family || indexedMethods === "php") {
+        if (rules.hidden?.(token, part)) return false;
+        if (!family) return true;
+      }
+      if (args.includesDeclaration(candidate)) return false;
+      if (indexedMethods === "swift") {
+        if (isSwiftStatic(token)) return false;
+        const hidden =
+          match === "base"
+            ? isSwiftCrossFileHiddenSharedOwnerMember(id, owner.file, part.file, token)
+            : isSwiftCrossFileHiddenSharedOwnerMember(id, part.file, owner.file, name);
+        if (hidden) return false;
+      }
+      return deps.hasStaticModifier(candidate, context, container) === methodIsStatic;
     });
   };
   const todo = [{ owner, ancestor: false }];
@@ -131,6 +173,27 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
     if (seen.has(key)) continue;
     seen.add(key);
     if (marked && ancestor) indexedMatch ||= !!matchingMember(part);
+    if (ancestor && checksIndexedMethod && matchingMember(part, "base")) return PROJECT_OVERRIDE;
+    if (!ancestor && checksIndexedMethod) {
+      const offset = part.container.childForFieldName("name")?.startIndex;
+      const nominal =
+        offset === undefined
+          ? undefined
+          : part.module.locals.find((local) => deps.declaresMembers(local) && local.range.start.index === offset);
+      if (nominal) {
+        // PHP trait composition is recorded in the hierarchy, not in the declared class base clauses.
+        const directions = indexedMethods === "php" ? (["super", "sub"] as const) : (["sub"] as const);
+        for (const direction of directions) {
+          const related = args.relatedTypes(nominal, direction);
+          const reason = direction === "super" ? PROJECT_OVERRIDE : PROJECT_OVERRIDES;
+          for (const definition of related?.definitions ?? []) {
+            const ref = await deps.keywordClassRefFromDef(index, definition).catch(ignoreQueryParseFailure);
+            if (ref && matchingMember(ref, direction === "super" ? "base" : "override")) return reason;
+          }
+          if (related && !related.complete) return reason;
+        }
+      }
+    }
     // The base member alone makes this an override, with or without the keyword.
     if (ancestor && rules.virtualMember && !marked && matchingMember(part, "virtual")) return PROJECT_OVERRIDE;
     if (rules.sharedParts) {
@@ -183,7 +246,7 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
       (local) => local.kind === SymbolKind.Class && local.range.start.index === offset,
     );
     const descendants = def && args.relatedTypes(def, "sub");
-    const reason = "Rename the member and its project overrides together.";
+    const reason = PROJECT_OVERRIDES;
     if (!descendants?.complete) return reason;
     for (const subtype of descendants.definitions) {
       const part = await deps.keywordClassRefFromDef(index, subtype).catch(ignoreQueryParseFailure);
@@ -213,6 +276,7 @@ const phpMarker = (node: SyntaxNodeLike) =>
 const swift: Rules = {
   properties: true,
   sharedParts: true,
+  indexedMethods: "swift",
   marked: overrideModifier,
   hidden: (name, owner) => isSwiftFileHiddenSharedOwnerMember(owner.context.sup.id, name),
   unmarked(base, { container }) {
@@ -244,6 +308,7 @@ export const externalSupertypeRenames = {
   kotlin: withOutsideSupertype({ properties: true, unmarked: false, marked: overrideModifier, implicitBase: "Any" }),
   php: withOutsideSupertype({
     constructorName: "__construct",
+    indexedMethods: "php",
     marked: (name) => childrenOf(name.parent, "attribute_list")?.some((group) => group.namedChildren.some(phpMarker)),
     hidden: (name) => hasModifier(name, "visibility_modifier", "private"),
     // Countable has exactly one requirement. Unknown interfaces do not prove an unmarked method is a witness.
