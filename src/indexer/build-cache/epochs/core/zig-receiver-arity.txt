@@ -1,0 +1,1 @@
+Recognize bound Zig receivers for call compatibility and distinguish callable declarations by their positions.

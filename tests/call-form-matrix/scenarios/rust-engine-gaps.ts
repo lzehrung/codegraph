@@ -8,6 +8,12 @@ import { SCENARIO_GAPS } from "./gaps.js";
 
 /** The cells of the call-form matrix that state an answer of the TypeScript engine on which the engines differ on purpose. */
 export const RUST_ENGINE_CELLS: Readonly<Record<string, Parameters<typeof useTypeScriptEngine>[0]>> = {
+  "swift/untyped-shadow": "a Swift receiver with a known result",
+  "swift/named-argument-label": "a Swift call with a shared argument label",
+  "swift/construction": "a Swift construction",
+  "swift/nested-construction": "a Swift construction",
+  "swift/miscounted-lone-member": "a rejected Swift call",
+  "swift/pattern-bound-local-beside-property-and-method": "the place of a doubt",
   "java/constructor-property": "a member of a known Java or Kotlin value",
   "java/untyped-shadow": "a member of a known Java or Kotlin value",
   "java/enclosing-field-inner": "a member of a known Java or Kotlin value",
@@ -46,6 +52,28 @@ export const RUST_ENGINE_CELLS: Readonly<Record<string, Parameters<typeof useTyp
 };
 
 export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
+  "swift/neighbour-import": {
+    frequency: "rare",
+    reason: "The hidden type still has a possible use in the adjoining module.",
+    failures: ["cautious: references hidden: says partial"],
+  },
+  "swift/two-meanings": SCENARIO_GAPS["swift/two-meanings"]!,
+  "swift/two-spellings": {
+    frequency: "rare",
+    reason: "The rename cannot preserve the quoted spelling.",
+    failures: ["cautious: rename fn to read: says unsafe"],
+  },
+  "swift/static-and-mixin": {
+    frequency: "everyday",
+    reason: "The metatype returned by type(of:) is not known, and a new member name may already be taken.",
+    failures: [
+      "cautious: definition u2: not found",
+      "cautious: graph u2: no call edge",
+      "cautious: references st: misses u2",
+      "cautious: rename ext to write: says unsafe",
+      "cautious: rename st to name: says unsafe",
+    ],
+  },
   "zig/unread-text": {
     frequency: "rare",
     reason: "A field read by name through @field is not an editable selector, so the list stays partial.",
@@ -294,7 +322,7 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
 
 /** The gaps of the engines that answer: those of the TypeScript engine, except where the Rust engine owns the language. */
 export function scenarioGaps(isRust: boolean): Readonly<Record<string, ScenarioGap>> {
-  const owned = isRust ? /^(?:go|java|js|kotlin|python|rust|ts|tsx)\//u : /^(?:go|js|python|ts|tsx)\//u;
+  const owned = isRust ? /^(?:go|java|js|kotlin|python|rust|ts|tsx|zig)\//u : /^(?:go|js|python|ts|tsx)\//u;
   const own = Object.entries(RUST_ENGINE_GAPS).filter(([id]) => owned.test(id));
   const others = Object.entries(SCENARIO_GAPS).filter(([id]) => !owned.test(id));
   return Object.fromEntries([...others, ...own]);

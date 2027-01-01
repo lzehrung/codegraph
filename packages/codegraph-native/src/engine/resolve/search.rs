@@ -200,6 +200,12 @@ impl<'g> Resolver<'g> {
     fn scope_has(&self, at: Written<'g>, kind: ScopeKind, opening: Opening, ask: &Ask) -> Said {
         let (ty, term) = match opening {
             Opening::MembersOf(term) => (self.eval(at.at(term)), at.at(term).term()),
+            Opening::Implicit(name) => {
+                if ask.name == at.spelling(name) && ask.usage != Usage::Type {
+                    return Said::Here(Resolution::NotAReference);
+                }
+                return Said::No;
+            }
             Opening::Globs(first) if at.is_own() => {
                 return (self.rules.brought)(self, first, ask.name, ask.usage).map_or(Said::No, Said::Here);
             }

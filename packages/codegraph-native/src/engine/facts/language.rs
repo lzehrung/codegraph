@@ -25,6 +25,7 @@ pub(crate) enum Language {
     TerraformValues,
     Sql,
     Zig,
+    Swift,
 }
 
 /// Languages whose files can refer to each other. Shared code only compares families with each other. How one differs
@@ -42,6 +43,7 @@ pub(crate) enum Family {
     Terraform,
     Sql,
     Zig,
+    Swift,
 }
 
 /// The ends of files without code. Any other file can pass on what the project declares, also one with an end that only
@@ -87,7 +89,7 @@ mod tests {
     }
 }
 
-pub(crate) const LANGUAGES: [Language; 17] = [
+pub(crate) const LANGUAGES: [Language; 18] = [
     Language::Go,
     Language::JavaScript,
     Language::TypeScript,
@@ -105,6 +107,7 @@ pub(crate) const LANGUAGES: [Language; 17] = [
     Language::TerraformValues,
     Language::Sql,
     Language::Zig,
+    Language::Swift,
 ];
 
 impl Language {
@@ -131,6 +134,7 @@ impl Language {
             Self::TerraformValues => "terraform-values",
             Self::Sql => "sql",
             Self::Zig => "zig",
+            Self::Swift => "swift",
         }
     }
 
@@ -153,6 +157,7 @@ impl Language {
             Self::Terraform | Self::TerraformValues => Family::Terraform,
             Self::Sql => Family::Sql,
             Self::Zig => Family::Zig,
+            Self::Swift => Family::Swift,
         }
     }
 

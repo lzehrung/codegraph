@@ -17,6 +17,7 @@ import { previewRenameWithSession } from "../src/agent/rename-preview.js";
 import { createAgentSession, type AgentSession } from "../src/agent/session.js";
 import { workspaceSymbolsWithSession } from "../src/agent/workspace-symbols.js";
 import { referenceDoubtSite } from "./helpers/coverage-witness.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 type Fixture = { paths: Record<string, string>; rows: Record<string, readonly string[]> };
 type Site = { file: string; line: number; column: number };
@@ -357,6 +358,7 @@ describe("Swift call shapes use the shared argument-count rules", () => {
   });
 
   it("rejects a mislabeled call only when overloads compete for it", async () => {
+    useTypeScriptEngine("a rejected Swift call");
     const rows = [
       "func place(_ name: String, at point: Int = 0, scale: Int = 1) {}",
       'func placeAll() { place("a", at: 1); place("a", scale: 2); place("a", 3); place() }',
@@ -388,6 +390,7 @@ describe("Swift call shapes use the shared argument-count rules", () => {
 
 describe("Swift calls that miscount their only candidate", () => {
   it("keeps a lone same-name function as the target, whatever its labels, and rejects competing overloads", async () => {
+    useTypeScriptEngine("a rejected Swift call");
     const rows = [
       "func helper(_ a: String, b: Int) {}",
       'func run() { helper("x") }',
@@ -436,6 +439,7 @@ describe("Swift parameter lists the grammar could not parse", () => {
   ];
 
   it("gives such a callable no arity, so it is never rejected, and leaves overloads of it open", async () => {
+    useTypeScriptEngine("a rejected Swift call");
     await withFixture("cg-swift-recovered-params-", { "Recovered.swift": rows }, async (fixture, root) => {
       const at = (line: number, token: string, occurrence = 0) =>
         siteOf(fixture, "Recovered.swift", line, token, occurrence);
@@ -641,6 +645,8 @@ describe("Swift member forms that main resolved", () => {
   });
 
   it("shows private members to extensions of nested types in the same file only", async () => {
+    // The compiler rejects the private access from the nested type's extension.
+    useTypeScriptEngine("a rejected Swift call");
     const rows = [
       "final class Retrier {",
       "  private static let queue = 1",
@@ -661,6 +667,7 @@ describe("Swift member forms that main resolved", () => {
 
 describe("Swift receivers spelled like their member", () => {
   it("adds no call edge to the receiver variable but keeps proven function-valued properties", async () => {
+    useTypeScriptEngine("the place of a doubt");
     const rows = [
       "import Foundation",
       "final class Cache {",
@@ -791,6 +798,7 @@ describe("Swift trailing closures nested in a declaration initializer", () => {
 
 describe("Swift leading-dot static members", () => {
   it("resolves OptionSet constants and static functions from the context a literal, return, or argument proves", async () => {
+    useTypeScriptEngine("a likely definition");
     const rows = [
       "struct RectCorner: OptionSet {",
       "  let rawValue: Int",
@@ -861,6 +869,7 @@ describe("Swift leading-dot static members", () => {
 
 describe("Swift references and renames of a miscounted lone call", () => {
   it("lists the call as a reference and renames it with its declaration from a cold and a reopened cache", async () => {
+    useTypeScriptEngine("a rejected Swift call");
     const rows = ["func helper(_ a: String, b: Int) {}", 'func run() { helper("x") }'];
     await withFixture("cg-swift-lone-rename-", { "Lone.swift": rows }, async (fixture, root) => {
       const at = (line: number, token: string) => siteOf(fixture, "Lone.swift", line, token);
@@ -892,6 +901,7 @@ describe("Swift references and renames of a miscounted lone call", () => {
 
 describe("Swift member calls that miscount their only candidate", () => {
   it("keeps a lone same-name member as the target, whatever its labels, and rejects competing overloads", async () => {
+    useTypeScriptEngine("a rejected Swift call");
     const rows = [
       "class Box {",
       "  func target(_ x: Int) -> Int { x }",
@@ -956,6 +966,7 @@ describe("Swift member calls that miscount their only candidate", () => {
 
 describe("Swift leading-dot calls and static variables", () => {
   it("resolves a call to a static function or a function-valued variable, never to a variable holding a value", async () => {
+    useTypeScriptEngine("a rejected Swift call");
     const rows = [
       "struct Cfg {",
       "  enum Storage { case disabled(cap: Int) }",
@@ -1101,6 +1112,7 @@ describe("Swift rename previews of receiver-spelled and leading-dot members", ()
 
 describe("Swift callable facts after edits, deletes, renames, and restores", () => {
   it("answers from memory, reopened disk, and incremental builds as a cold build does", async () => {
+    useTypeScriptEngine("a rejected Swift call");
     const send = [
       "extension Box {",
       '  func send(to value: String, retries: Int = 0) -> String { "to" }',
@@ -1313,6 +1325,7 @@ describe("Swift inherited members that miscount or mislabel their only candidate
       .map((line) => `Inherit.swift:${line}`);
 
   it("keeps the only same-name member of a base class as the target of a mislabeled or miscounted call", async () => {
+    useTypeScriptEngine("a rejected Swift call");
     await withFixture("cg-swift-inherited-lone-", { "Inherit.swift": rows }, async (fixture, root) => {
       const at = (line: number, token: string) => siteOf(fixture, "Inherit.swift", line, token);
       const solo = lineOf("func solo(");
@@ -1433,6 +1446,7 @@ describe("Swift calls whose labels fit none of the overloads", () => {
       .map((line) => `Overloads.swift:${line}`);
 
   it("chooses the one overload whose argument count fits and leaves the call open otherwise", async () => {
+    useTypeScriptEngine("a rejected Swift call");
     await withFixture("cg-swift-label-overloads-", { "Overloads.swift": rows }, async (fixture, root) => {
       const at = (line: number, token: string) => siteOf(fixture, "Overloads.swift", line, token);
       const oneX = lineOf("func one(x:");
@@ -1558,6 +1572,7 @@ describe("Swift private and fileprivate types with extensions", () => {
   const sitesAt = (...lines: number[]): string[] => lines.map((line) => `Types.swift:${line}`);
 
   it("resolves a file-private type, never its extension header, and leaves other files without it", async () => {
+    useTypeScriptEngine("a Swift construction");
     await withFixture(
       "cg-swift-private-ext-",
       { "Types.swift": types, "Other.swift": other },
@@ -1662,6 +1677,7 @@ describe("Swift private and fileprivate types with extensions", () => {
   });
 
   it("names the type an extension spells only when the project declares it", async () => {
+    useTypeScriptEngine("a Swift construction");
     const rows = [
       "extension String { func escape() -> String { String(self) } }",
       "struct Mine { var value = 1 }",
@@ -1816,6 +1832,7 @@ describe("Swift witnesses spelled differently from their requirements", () => {
   };
 
   it("resolves the concrete member and keeps a different concrete overload unresolved", async () => {
+    useTypeScriptEngine("a Swift protocol witness");
     await withFixture("cg-swift-witness-", { "Witness.swift": rows }, async (fixture, root) => {
       const at = (line: number, token: string, occurrence = 0) =>
         siteOf(fixture, "Witness.swift", line, token, occurrence);
@@ -2042,6 +2059,7 @@ describe("Swift protocol property requirements", () => {
   });
 
   it("never resolves a bare name, an argument label, or a binding in another file to a requirement", async () => {
+    useTypeScriptEngine("a Swift call with a shared argument label");
     const files = {
       "Proto.swift": [
         "protocol Relay { var title: String { get }; var count: Int { get }; associatedtype Element; func send(to value: Int) }",
@@ -2084,6 +2102,7 @@ describe("Swift protocol property requirements", () => {
   });
 
   it("names the requirement through written protocol types but not through a generic constraint", async () => {
+    useTypeScriptEngine("a Swift generic bound");
     const rows = [
       "protocol Named { var title: String { get } }",
       "func plain(_ n: Named) { _ = n.title }",
@@ -2105,6 +2124,7 @@ describe("Swift protocol property requirements", () => {
   });
 
   it("renames a requirement with its proven witnesses and uses, and leaves a nonconformer alone", async () => {
+    useTypeScriptEngine("a Swift protocol witness");
     await withFixture("cg-swift-property-rename-", rows, async (_fixture, root) => {
       for (let pass = 0; pass < 2; pass += 1) {
         clearMemoryCache();
@@ -2168,6 +2188,7 @@ describe("Swift protocol property requirements", () => {
   });
 
   it("reports unsafe when a witness cannot be proven from the conformance clauses", async () => {
+    useTypeScriptEngine("a Swift protocol witness");
     const unproven = [
       "protocol Parented { var inherited: String { get } }",
       'class Parent { var inherited: String { "p" } }',
@@ -2212,6 +2233,7 @@ describe("Swift protocol property requirements", () => {
   });
 
   it("reports unsafe, with its reason, for each form the witness walk cannot prove", async () => {
+    useTypeScriptEngine("a Swift protocol witness");
     const named = "protocol Named { var title: String { get } }";
     type Case = { name: string; rows: string[]; token: string; line: number; why: string; edits?: string[] };
     const cases: Case[] = [
@@ -2324,6 +2346,7 @@ describe("Swift protocol property requirements", () => {
   });
 
   it("keeps an initializer parameter and label out of a requirement rename", async () => {
+    useTypeScriptEngine("a Swift protocol witness");
     const rows = [
       "protocol Named { var title: String { get } }",
       "struct Item: Named {",
@@ -2365,6 +2388,7 @@ describe("Swift protocol property requirements", () => {
   });
 
   it("lists a protocol default, a second protocol, and a static requirement apart, and renames each with its conformers", async () => {
+    useTypeScriptEngine("a Swift protocol witness");
     const files = {
       "P.swift": [
         "protocol Named { var title: String { get } }",
@@ -2657,6 +2681,7 @@ describe("Swift requirements and constraint extensions after edits, deletes, ren
 
 describe("Swift member selectors", () => {
   it("are never uses of a parameter, in a reference list or a rename", async () => {
+    useTypeScriptEngine("a Swift call with a shared argument label");
     const rows = [
       "struct Item {",
       "  var title: String",
@@ -2763,6 +2788,7 @@ describe("Swift synthesized initializer labels", () => {
       false,
     ],
   ] as const)("%s", async (kind, model, call, name, synthesized) => {
+    useTypeScriptEngine("a Swift memberwise initializer");
     const read = kind === "static" ? "Point" : "point";
     const type = kind === "qualified type" ? "Outer.Point" : "Point";
     const construction =
@@ -2829,6 +2855,7 @@ it("calls static but not instance members through Swift Self", async () => {
 });
 
 it("resolves written receivers to visible extensions of unindexed Swift types", async () => {
+  useTypeScriptEngine("a Swift conditional extension");
   const extensions = [
     "import Foundation",
     "extension String {",

@@ -16,7 +16,7 @@ import { expandStarImports } from "../src/indexer/expand-star-imports.js";
 import { SymbolKind, type ModuleIndex } from "../src/indexer/types.js";
 import { __resetNativeTreeSitterBindingForTests } from "../src/native/tree-sitter-native.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
-import { cacheFolder } from "./helpers/engine.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { failNativeTreeReconstructionFor } from "./helpers/native-tree.js";
 
@@ -209,6 +209,7 @@ describe("thin project snapshot", () => {
   });
 
   it("rebuilds a malformed SQLite module rather than trusting missing documentation", async () => {
+    useTypeScriptEngine("module rows");
     const root = await roots.create("cg-module-docstring-marker-");
     await fsp.writeFile(
       path.join(root, "api.zig"),

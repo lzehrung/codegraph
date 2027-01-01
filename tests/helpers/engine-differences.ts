@@ -21,6 +21,408 @@ export type EngineDifferenceProgram = {
 const table = <Id extends string>(programs: Record<Id, EngineDifferenceProgram>) => programs;
 
 export const ENGINE_DIFFERENCES = table({
+  "a Swift capture declaration": {
+    why: "The compiler gives a shorthand capture its own declaration at the bracketed name. The source binding cannot safely be changed alone.",
+    files: { "Main.swift": "func run(_ image: Int) {\n  _ = { [image] in image }\n}\n" },
+    uses: [{ file: "Main.swift", line: 2, token: "image" }],
+    declarations: [{ file: "Main.swift", line: 1, token: "image" }],
+    typescript: {
+      gotos: ["Main.swift:1:12"],
+      kinds: ["variable"],
+      references: ["partial Main.swift:1:12 Main.swift:2:10"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["Main.swift:2:10"],
+      kinds: ["variable"],
+      references: ["partial Main.swift:1:12"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "a Swift call with a shared argument label": {
+    why: "The compiler assigns a written label to the parameter. The same spelling also names the value in the body.",
+    files: {
+      "Main.swift": "func read(size: Int) -> Int { size }\nfunc run() -> Int { read(size: 3) }\n",
+    },
+    uses: [
+      {
+        file: "Main.swift",
+        line: 2,
+        token: "size",
+      },
+    ],
+    declarations: [
+      {
+        file: "Main.swift",
+        line: 1,
+        token: "size",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial Main.swift:1:11 Main.swift:1:31"],
+      safe: [false],
+      calls: ["Main.swift:run -> Main.swift:read @Main.swift:2:21"],
+    },
+    rust: {
+      gotos: ["Main.swift:1:11"],
+      kinds: ["variable"],
+      references: ["complete Main.swift:1:11 Main.swift:1:31 Main.swift:2:26"],
+      safe: [true],
+      calls: ["Main.swift:run -> Main.swift:read @Main.swift:2:21"],
+    },
+  },
+  "a Swift memberwise initializer": {
+    why: "A stored property supplies the synthesized label; changing it changes the call too.",
+    files: {
+      "Main.swift": "struct Point { var x: Int }\nfunc run() { _ = Point(x: 1) }\n",
+    },
+    uses: [
+      {
+        file: "Main.swift",
+        line: 2,
+        token: "x",
+      },
+    ],
+    declarations: [
+      {
+        file: "Main.swift",
+        line: 1,
+        token: "x",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial Main.swift:1:20"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["Main.swift:1:20"],
+      kinds: ["variable"],
+      references: ["complete Main.swift:1:20 Main.swift:2:24"],
+      safe: [true],
+      calls: ["Main.swift:run -> Main.swift:Point @Main.swift:2:18"],
+    },
+  },
+  "a Swift construction": {
+    why: "The compiler records a call at a construction, even when there is no written initializer declaration.",
+    files: {
+      "Main.swift": "class Box {}\nfunc run() { _ = Box() }\n",
+    },
+    uses: [
+      {
+        file: "Main.swift",
+        line: 2,
+        token: "Box",
+      },
+    ],
+    declarations: [
+      {
+        file: "Main.swift",
+        line: 1,
+        token: "Box",
+      },
+    ],
+    typescript: {
+      gotos: ["Main.swift:1:7"],
+      kinds: ["class"],
+      references: ["complete Main.swift:1:7 Main.swift:2:18"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["Main.swift:1:7"],
+      kinds: ["class"],
+      references: ["complete Main.swift:1:7 Main.swift:2:18"],
+      safe: [true],
+      calls: ["Main.swift:run -> Main.swift:Box @Main.swift:2:18"],
+    },
+  },
+  "a rejected Swift call": {
+    why: "The compiler rejects the missing argument. A unique name alone does not prove a matching call.",
+    files: {
+      "Main.swift": "func take(_ n: Int) {}\nfunc run() { take() }\n",
+    },
+    uses: [
+      {
+        file: "Main.swift",
+        line: 2,
+        token: "take",
+      },
+    ],
+    declarations: [
+      {
+        file: "Main.swift",
+        line: 1,
+        token: "take",
+      },
+    ],
+    typescript: {
+      gotos: ["Main.swift:1:6"],
+      kinds: ["function"],
+      references: ["complete Main.swift:1:6 Main.swift:2:14"],
+      safe: [true],
+      calls: ["Main.swift:run -> Main.swift:take @Main.swift:2:14"],
+    },
+    rust: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial Main.swift:1:6"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "a Swift protocol witness": {
+    why: "A requirement and its implementation have separate callers but a single rename.",
+    files: {
+      "Main.swift":
+        "protocol Readable { func read() }\nstruct Item: Readable { func read() {} }\nfunc run(_ x: Item) { x.read() }\n",
+    },
+    uses: [
+      {
+        file: "Main.swift",
+        line: 3,
+        token: "read",
+      },
+    ],
+    declarations: [
+      {
+        file: "Main.swift",
+        line: 2,
+        token: "read",
+      },
+    ],
+    typescript: {
+      gotos: ["Main.swift:2:30"],
+      kinds: ["function"],
+      references: ["complete Main.swift:2:30 Main.swift:3:25"],
+      safe: [false],
+      calls: ["Main.swift:run -> Main.swift:read @Main.swift:3:25"],
+    },
+    rust: {
+      gotos: ["Main.swift:2:30"],
+      kinds: ["function"],
+      references: ["complete Main.swift:2:30 Main.swift:3:25"],
+      safe: [true],
+      calls: ["Main.swift:run -> Main.swift:read @Main.swift:3:25"],
+    },
+  },
+  "a Swift receiver with a known result": {
+    why: "The written result type determines the receiver, not the local spelling.",
+    files: {
+      "Main.swift": "struct Book { func read() {} }\nfunc make() -> Book { Book() }\nfunc run() { make().read() }\n",
+    },
+    uses: [
+      {
+        file: "Main.swift",
+        line: 3,
+        token: "read",
+      },
+    ],
+    declarations: [
+      {
+        file: "Main.swift",
+        line: 1,
+        token: "read",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial Main.swift:1:20"],
+      safe: [false],
+      calls: ["Main.swift:run -> Main.swift:make @Main.swift:3:14"],
+    },
+    rust: {
+      gotos: ["Main.swift:1:20"],
+      kinds: ["function"],
+      references: ["complete Main.swift:1:20 Main.swift:3:21"],
+      safe: [true],
+      calls: [
+        "Main.swift:make -> Main.swift:Book @Main.swift:2:23",
+        "Main.swift:run -> Main.swift:make @Main.swift:3:14",
+        "Main.swift:run -> Main.swift:read @Main.swift:3:21",
+      ],
+    },
+  },
+  "a Swift generic bound": {
+    why: "The compiler selects a requirement on the written bound, not a same-named concrete type.",
+    files: {
+      "Main.swift": "protocol Work { func go() }\nfunc run<T: Work>(_ x: T) { x.go() }\n",
+    },
+    uses: [
+      {
+        file: "Main.swift",
+        line: 2,
+        token: "go",
+      },
+    ],
+    declarations: [
+      {
+        file: "Main.swift",
+        line: 1,
+        token: "go",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial Main.swift:1:22"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["Main.swift:1:22"],
+      kinds: ["function"],
+      references: ["complete Main.swift:1:22 Main.swift:2:31"],
+      safe: [true],
+      calls: ["Main.swift:run -> Main.swift:go @Main.swift:2:31"],
+    },
+  },
+  "a Swift extension head": {
+    why: "The head of a nested extension is a reference to the type, not another declaration.",
+    files: {
+      "Main.swift": "struct Outer { struct Inner {} }\nextension Outer.Inner { func run() {} }\n",
+    },
+    uses: [
+      {
+        file: "Main.swift",
+        line: 2,
+        token: "Inner",
+      },
+    ],
+    declarations: [
+      {
+        file: "Main.swift",
+        line: 1,
+        token: "Inner",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial Main.swift:1:23"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["Main.swift:1:23"],
+      kinds: ["class"],
+      references: ["complete Main.swift:1:23 Main.swift:2:17"],
+      safe: [true],
+      calls: [],
+    },
+  },
+  "the module of a Swift file": {
+    why: "Loose sources in one module share their top-level declarations across directories. Duplicate declarations are ambiguous.",
+    files: {
+      "Lib.swift": "func read() {}\n",
+      "Main.swift": "func run() { read() }\n",
+      "other/Lib.swift": "func read() {}\n",
+    },
+    uses: [
+      {
+        file: "Main.swift",
+        line: 1,
+        token: "read",
+      },
+    ],
+    declarations: [
+      {
+        file: "Lib.swift",
+        line: 1,
+        token: "read",
+      },
+    ],
+    typescript: {
+      gotos: ["Lib.swift:1:6"],
+      kinds: ["function"],
+      references: ["partial Lib.swift:1:6 Main.swift:1:14"],
+      safe: [false],
+      calls: ["Main.swift:run -> Lib.swift:read @Main.swift:1:14"],
+    },
+    rust: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial Lib.swift:1:6"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "a Swift local with a quoted name": {
+    why: "The compiler accepts both spellings; a quoted keyword still needs a safe replacement.",
+    files: {
+      "Main.swift": "func run(_ `init`: Int) {\n  print(`init`)\n}\n",
+    },
+    uses: [
+      {
+        file: "Main.swift",
+        line: 2,
+        token: "init",
+      },
+    ],
+    declarations: [
+      {
+        file: "Main.swift",
+        line: 1,
+        token: "init",
+      },
+    ],
+    typescript: {
+      gotos: ["Main.swift:1:12"],
+      kinds: ["variable"],
+      references: ["complete Main.swift:1:12 Main.swift:2:9"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["Main.swift:1:12"],
+      kinds: ["variable"],
+      references: ["complete Main.swift:1:12 Main.swift:2:9"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "a Swift conditional extension": {
+    why: "The call cannot be proved when a bound on an extension is not known to hold.",
+    files: {
+      "Main.swift":
+        "struct Box<T> {}\nextension Box where T == Int { func read() {} }\nfunc run<T>(_ x: Box<T>) { x.read() }\n",
+    },
+    uses: [
+      {
+        file: "Main.swift",
+        line: 3,
+        token: "read",
+      },
+    ],
+    declarations: [
+      {
+        file: "Main.swift",
+        line: 2,
+        token: "read",
+      },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial Main.swift:2:37"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["Main.swift:2:37"],
+      kinds: ["function"],
+      references: ["partial Main.swift:2:37"],
+      safe: [false],
+      calls: [],
+    },
+  },
   "a call with too many arguments": {
     why: "The compiler reports the number of arguments and still finds the function, so the call is one of it.",
     files: {
@@ -2055,6 +2457,245 @@ export const ENGINE_DIFFERENCES = table({
       references: ["complete app/Use.kt:5:13 p/Service.kt:3:5"],
       safe: [true],
       calls: ["app/Use.kt:run -> p/Service.kt:open @app/Use.kt:5:13"],
+    },
+  },
+  "unquoted Terraform labels": {
+    why: "An identifier can stand for a block label without quotes.",
+    files: {
+      "main.tf":
+        'resource terraform_data main {}\nvariable size {}\noutput "both" { value = [terraform_data.main.id, var.size] }\n',
+    },
+    uses: [
+      { file: "main.tf", line: 3, token: "main" },
+      { file: "main.tf", line: 3, token: "size" },
+    ],
+    declarations: [
+      { file: "main.tf", line: 1, token: "main" },
+      { file: "main.tf", line: 2, token: "size" },
+    ],
+    typescript: {
+      gotos: ["not_found", "not_found"],
+      kinds: ["not_found", "not_found"],
+      references: ["not_found", "not_found"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["main.tf:1:25", "main.tf:2:10"],
+      kinds: ["resource", "variable"],
+      references: ["complete main.tf:1:25 main.tf:3:41", "complete main.tf:2:10 main.tf:3:54"],
+      safe: [false, true],
+      calls: [],
+    },
+  },
+  "a variable of a Terraform loop": {
+    why: "A variable of `for` or `dynamic` has one place that declares it, and its uses stand in the block behind it.",
+    files: {
+      "main.tf":
+        'locals {\n  ids = [for zone in ["a"] : zone]\n}\n\nresource "box" "main" {\n  dynamic "part" {\n    for_each = [1]\n    content {\n      size = part.value\n    }\n  }\n}\n',
+    },
+    uses: [
+      { file: "main.tf", line: 2, token: "zone" },
+      { file: "main.tf", line: 9, token: "part" },
+    ],
+    declarations: [],
+    typescript: {
+      gotos: ["not_found", "not_found"],
+      kinds: ["not_found", "not_found"],
+      references: [],
+      safe: [],
+      calls: [],
+    },
+    rust: {
+      gotos: ["main.tf:2:14", "main.tf:6:12"],
+      kinds: ["variable", "variable"],
+      references: [],
+      safe: [],
+      calls: [],
+    },
+  },
+  "a Terraform data source in a check": {
+    why: "Only the check sees it, and there it comes before one of the module. No other one of the module can have its name.",
+    files: {
+      "main.tf":
+        'data "http" "health" {}\n\ncheck "up" {\n  data "http" "status" {}\n  assert {\n    condition = data.http.status.status_code == data.http.health.status_code\n  }\n}\n',
+    },
+    uses: [
+      { file: "main.tf", line: 6, token: "status" },
+      { file: "main.tf", line: 6, token: "health" },
+    ],
+    declarations: [{ file: "main.tf", line: 1, token: "health" }],
+    typescript: {
+      gotos: ["not_found", "main.tf:1:14"],
+      kinds: ["not_found", "data"],
+      references: ["complete main.tf:1:14 main.tf:6:59"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["main.tf:4:16", "main.tf:1:14"],
+      kinds: ["data", "data"],
+      references: ["complete main.tf:1:14 main.tf:6:59"],
+      safe: [true],
+      calls: [],
+    },
+  },
+  "a Terraform address that leads through a module": {
+    why: "`module.net.box.main` in `import`, `moved` and `removed` names a resource of the module `net`.",
+    files: {
+      "main.tf": 'module "net" {\n  source = "./net"\n}\n\nimport {\n  to = module.net.box.main\n  id = "a"\n}\n',
+      "net/main.tf": 'resource "box" "main" {}\n\noutput "box" {\n  value = 1\n}\n',
+    },
+    uses: [
+      { file: "main.tf", line: 6, token: "main" },
+      { file: "main.tf", line: 6, token: "box" },
+    ],
+    declarations: [
+      { file: "net/main.tf", line: 1, token: "main" },
+      { file: "net/main.tf", line: 3, token: "box" },
+    ],
+    typescript: {
+      gotos: ["not_found", "not_found"],
+      kinds: ["not_found", "not_found"],
+      references: ["partial net/main.tf:1:17", "complete net/main.tf:3:9"],
+      safe: [false, true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["net/main.tf:1:17", "not_found"],
+      kinds: ["resource", "not_found"],
+      references: ["complete main.tf:6:23 net/main.tf:1:17", "complete net/main.tf:3:9"],
+      safe: [false, true],
+      calls: [],
+    },
+  },
+  "a key of a Terraform module call": {
+    why: "With `for_each`, the first name behind the call is a key, and the second one is an output. So nothing is open about the output that has the name of the key.",
+    files: {
+      "main.tf":
+        'module "net" {\n  source   = "./net"\n  for_each = toset(["first"])\n}\n\noutput "all" {\n  value = module.net.first.id\n}\n',
+      "net/main.tf": 'output "first" {\n  value = 1\n}\n\noutput "id" {\n  value = 2\n}\n',
+    },
+    uses: [
+      { file: "main.tf", line: 7, token: "first" },
+      { file: "main.tf", line: 7, token: "id" },
+    ],
+    declarations: [
+      { file: "net/main.tf", line: 1, token: "first" },
+      { file: "net/main.tf", line: 5, token: "id" },
+    ],
+    typescript: {
+      gotos: ["not_found", "not_found"],
+      kinds: ["not_found", "not_found"],
+      references: ["partial net/main.tf:1:9", "partial net/main.tf:5:9"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["not_found", "net/main.tf:5:9"],
+      kinds: ["not_found", "output"],
+      references: ["complete net/main.tf:1:9", "complete main.tf:7:28 net/main.tf:5:9"],
+      safe: [true, true],
+      calls: [],
+    },
+  },
+  "a path behind an output of Terraform": {
+    why: "The index leads to an output, and what stands behind that is no output any more.",
+    files: {
+      "main.tf": 'module "net" {\n  source = "./net"\n}\n\noutput "all" {\n  value = module.net["settings"].id\n}\n',
+      "net/main.tf": 'output "settings" {\n  value = 1\n}\n\noutput "id" {\n  value = 2\n}\n',
+    },
+    uses: [
+      { file: "main.tf", line: 6, token: "settings" },
+      { file: "main.tf", line: 6, token: "id" },
+    ],
+    declarations: [
+      { file: "net/main.tf", line: 1, token: "settings" },
+      { file: "net/main.tf", line: 5, token: "id" },
+    ],
+    typescript: {
+      gotos: ["not_found", "not_found"],
+      kinds: ["not_found", "not_found"],
+      references: ["partial net/main.tf:1:9", "partial net/main.tf:5:9"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["net/main.tf:1:9", "not_found"],
+      kinds: ["output", "not_found"],
+      references: ["complete main.tf:6:23 net/main.tf:1:9", "complete net/main.tf:5:9"],
+      safe: [true, true],
+      calls: [],
+    },
+  },
+  "a word in a value of a Terraform variable": {
+    why: "Only the keys of a file with values name a variable.",
+    files: { "main.tf": 'variable "region" {}\n', "terraform.tfvars": 'place = "region"\n' },
+    uses: [],
+    declarations: [{ file: "main.tf", line: 1, token: "region" }],
+    typescript: { gotos: [], kinds: [], references: ["partial main.tf:1:11"], safe: [false], calls: [] },
+    rust: { gotos: [], kinds: [], references: ["complete main.tf:1:11"], safe: [true], calls: [] },
+  },
+  "a Terraform variable file with a mistake": {
+    why: "Nobody knows which variables it sets, so it can set each of them.",
+    files: { "main.tf": 'variable "region" {}\n', "terraform.tfvars": 'place = "eu\n' },
+    uses: [],
+    declarations: [{ file: "main.tf", line: 1, token: "region" }],
+    typescript: { gotos: [], kinds: [], references: ["complete main.tf:1:11"], safe: [true], calls: [] },
+    rust: { gotos: [], kinds: [], references: ["partial main.tf:1:11"], safe: [false], calls: [] },
+  },
+  "a Terraform path that only looks like a resource": {
+    why: "`provider` names an alias of a provider, and `ignore_changes` attributes of the resource around it.",
+    files: {
+      "main.tf":
+        'resource "box" "west" {}\n\nresource "thing" "main" {\n  provider = box.west\n  lifecycle {\n    ignore_changes = [box.west]\n  }\n}\n',
+    },
+    uses: [
+      { file: "main.tf", line: 4, token: "west" },
+      { file: "main.tf", line: 6, token: "west" },
+    ],
+    declarations: [{ file: "main.tf", line: 1, token: "west" }],
+    typescript: {
+      gotos: ["main.tf:1:17", "main.tf:1:17"],
+      kinds: ["resource", "resource"],
+      references: ["complete main.tf:1:17 main.tf:4:18 main.tf:6:27"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["not_found", "not_found"],
+      kinds: ["not_found", "not_found"],
+      references: ["complete main.tf:1:17"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "an override file of Terraform": {
+    why: "What `override.tf` says about a call replaces what the other file says, so the output is one of the other module.",
+    files: {
+      "main.tf": 'module "net" {\n  source = "./child"\n}\n\noutput "all" {\n  value = module.net.id\n}\n',
+      "override.tf": 'module "net" {\n  source = "./other"\n}\n',
+      "child/main.tf": 'output "id" {\n  value = 1\n}\n',
+      "other/main.tf": 'output "id" {\n  value = 2\n}\n',
+    },
+    uses: [{ file: "main.tf", line: 6, token: "id" }],
+    declarations: [
+      { file: "child/main.tf", line: 1, token: "id" },
+      { file: "other/main.tf", line: 1, token: "id" },
+    ],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial child/main.tf:1:9", "partial other/main.tf:1:9"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["other/main.tf:1:9"],
+      kinds: ["output"],
+      references: ["complete child/main.tf:1:9", "complete main.tf:6:22 other/main.tf:1:9"],
+      safe: [true, true],
+      calls: [],
     },
   },
 });

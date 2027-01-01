@@ -50,6 +50,7 @@ const NOT_FOUND: Readonly<Record<number, string>> = {
   3: "No name to resolve at position",
   6: "The name stands for a file without code",
   7: "The name stands for a namespace package with no declaration file",
+  9: "The language gives this name",
 };
 
 /** By the number of a `Reason` in `engine/resolve`. */
@@ -138,6 +139,8 @@ const OBSTACLES: Readonly<Record<number, Omit<RenameObstacle, "file" | "range">>
     message:
       "A database that has run this file keeps the name, and programs can use it. Rename it there with a statement of its own.",
   },
+  24: { reason: "dynamic_access", message: "The program reads this name here while it runs." },
+  25: { reason: "unsupported_syntax", message: "Renaming a block label is not supported." },
 };
 
 /** By the kind of a doubt: why the new name itself does not fit. */

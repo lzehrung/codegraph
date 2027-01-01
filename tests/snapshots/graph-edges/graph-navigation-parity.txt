@@ -396,5 +396,6 @@ symbol vis-rust-private/src/vis.rs::local@7:4 -[calls]-> vis-rust-private/src/vi
 symbol vis-rust-private/src/vis.rs::local@7:4 -[calls]-> vis-rust-private/src/vis.rs::self_vis@3:14 site=7:24
 symbol vis-rust-private/src/vis.rs::local@7:4 -[calls]-> vis-rust-private/src/vis.rs::shared@6:15 site=7:65
 symbol vis-rust-private/src/vis.rs::local@7:4 -[calls]-> vis-rust-private/src/vis.rs::spaced_self@4:17 site=7:36
+symbol zig-bare-member/self.zig::caller@3:12 -[calls]-> zig-bare-member/self.zig::helper@2:12 site=3:28
 symbol zig-bare-member/self.zig::caller@3:12 -[member_of]-> zig-bare-member/self.zig::Self@1:7
 symbol zig-bare-member/self.zig::helper@2:12 -[member_of]-> zig-bare-member/self.zig::Self@1:7

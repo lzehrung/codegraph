@@ -61,6 +61,7 @@ import {
   terraformDeclarationForDefinition,
   terraformRenameCollisions,
   terraformScopedDataCaptures,
+  unreadTerraformFiles,
 } from "../languages/terraform/resolution.js";
 import {
   isScssFile,
@@ -256,8 +257,10 @@ export async function previewRenameInSnapshot(
     ? scssRenamedName(resolved.def.localName, request.newName)
     : sigil + bareName;
   const policy = memberLookupPolicyFor(targetLanguage);
-  const unprovenLinkage = policy.renameLinkageUnproven?.(snapshot.symbolGraph, resolved.def, resolved.id);
   const findsRelatives = !!policy.engineFindsRelatives && !!engineFileOf(snapshot.index, resolved.def.file);
+  const unprovenLinkage = findsRelatives
+    ? undefined
+    : policy.renameLinkageUnproven?.(snapshot.symbolGraph, resolved.def, resolved.id);
   let implementationResult: ImplementationsResult = { status: "unsupported_target", reason: "" };
   if (unprovenLinkage) implementationResult = { ...implementationResult, reason: unprovenLinkage.unsupportedReason };
   else if (!findsRelatives) {
@@ -512,6 +515,7 @@ export async function previewRenameInSnapshot(
   const selectedReferences = boundedSemanticReferences.items;
   // The Rust engine lists each name in an import or export clause that changes, and leaves out those that stay.
   const listsClauses = !!engineFileOf(snapshot.index, resolved.def.file);
+  const usePrefix = listsClauses ? policy.engineUsePrefix : undefined;
   const importDeclarations: ImportDeclarationScan = listsClauses
     ? { candidates: [], missing: [] }
     : await collectImportDeclarationCandidates(selectedReferences, resolved.def.localName, loadSource);
@@ -600,6 +604,7 @@ export async function previewRenameInSnapshot(
     ) {
       continue;
     }
+    const derived = usePrefix?.(resolved.def.localName, oldText);
     let newText = sigil && !oldText.startsWith(sigil) ? bareName : newName;
     if (written && written !== newName) {
       const language = supportForFileWithoutHeaderSample(candidate.file, snapshot.index.languageExtensions);
@@ -630,6 +635,8 @@ export async function previewRenameInSnapshot(
         continue;
       }
       newText = replaced;
+    } else if (derived) {
+      newText = derived + newName;
     } else if (listsClauses && targetSupport?.alternateUseNames?.(resolved.def.localName).includes(oldText)) {
       newText = targetSupport.alternateUseNames(newName)[0] ?? newName;
     } else if (
@@ -688,7 +695,12 @@ export async function previewRenameInSnapshot(
       sourceName &&
       edits.some((edit) => edit.kind === "definition" && sourceName(edit.oldText) === resolved.def.localName)
     );
-  const unplainEdit = declarationPlain && edits.find((edit) => !isPlainName(targetSupport, resolved.def, edit.oldText));
+  const unplainEdit =
+    declarationPlain &&
+    edits.find(
+      (edit) =>
+        !isPlainName(targetSupport, resolved.def, edit.oldText) && !usePrefix?.(resolved.def.localName, edit.oldText),
+    );
   if (sigilProperty || !declarationPlain || unplainEdit) {
     const text = unplainEdit ? unplainEdit.oldText : resolved.def.localName;
     let reason = `"${text}" is not a plain name; its uses may be written in another form.`;
@@ -817,6 +829,23 @@ export async function previewRenameInSnapshot(
       safe = false;
       break;
     }
+  }
+
+  const renamedFile = !conflicts.length && (await policy.renamedTypeFile?.(snapshot.index, resolved.def, newName));
+  if (renamedFile) {
+    const file = normalizeAgentFilePath(snapshot.root, resolved.def.file);
+    const destination = normalizeAgentFilePath(snapshot.root, renamedFile);
+    unsafeSites.push({
+      location: { file, range: resolved.def.range },
+      text: resolved.def.localName,
+      reason: "unsupported_syntax",
+      provenance: {
+        ...provenance,
+        confidence: "low",
+        reason: `The public type must have the same name as its source file. Rename the file to "${destination}" too.`,
+      },
+    });
+    safe = false;
   }
 
   return {
@@ -992,34 +1021,19 @@ function isPlainName(support: LanguageSupport | undefined, def: SymbolDef, token
   return !!support && support.normalizeIdentifier(token) !== token;
 }
 
-/**
- * The values files beside the module of an input variable that the index does not have, or has as another language.
- * Nobody opens them: they can hold secrets.
- */
-async function unreadTerraformValues(index: ProjectIndex, target: SymbolDef): Promise<string[]> {
-  const declaration = await terraformDeclarationForDefinition(index, target);
-  if (declaration?.kind !== "variable") return [];
-  const directory = path.dirname(target.file);
-  const isRead = (file: string): boolean =>
-    index.byFile.has(fileIdentityKey(file)) &&
-    !!supportForFileWithoutHeaderSample(file, index.languageExtensions)?.isTextHidden;
-  return (await fs.readdir(directory, { withFileTypes: true }))
-    .filter((entry) => !entry.isDirectory() && supportForFileWithoutHeaderSample(entry.name)?.isTextHidden)
-    .map((entry) => path.join(directory, entry.name))
-    .filter((file) => !isRead(file));
-}
-
 /** What a rename does beyond the files of the index: values that nobody has read, and what Terraform has created. */
 async function addTerraformEffects(
   snapshot: AgentProjectSnapshot,
   target: SymbolDef,
   newName: string,
+  references: readonly Reference[],
   conflicts: RenameConflict[],
   unsafeSites: RenameUnsafeSite[],
   provenance: SemanticProvenance,
 ): Promise<void> {
-  const unread = await unreadTerraformValues(snapshot.index, target);
-  if (unread.length) {
+  const declaration = await terraformDeclarationForDefinition(snapshot.index, target);
+  const files = await unreadTerraformFiles(snapshot.index, target, references, declaration?.kind === "variable");
+  if (files.length) {
     unsafeSites.push({
       location: { file: normalizeAgentFilePath(snapshot.root, target.file), range: target.range },
       text: target.localName,
@@ -1027,13 +1041,20 @@ async function addTerraformEffects(
       provenance: {
         ...provenance,
         confidence: "low",
-        reason:
-          "A values file beside the module is not in the index, for example because Git ignores it. It can set the variable.",
+        reason: "Terraform reads a file beside a declaration or use that Codegraph has not read as Terraform.",
       },
-      uncheckedFiles: unread.map((file) => normalizeAgentFilePath(snapshot.root, file)),
+      uncheckedFiles: files.map((file) => normalizeAgentFilePath(snapshot.root, file)),
     });
   }
-  const change = await terraformAddressChange(snapshot.index, target, newName);
+  if (!declaration && (target.kind === SymbolKind.Resource || target.kind === SymbolKind.Module)) {
+    unsafeSites.push({
+      location: { file: normalizeAgentFilePath(snapshot.root, target.file), range: target.range },
+      text: target.localName,
+      reason: "unsupported_syntax",
+      provenance: { ...provenance, confidence: "low", reason: "The Terraform state address could not be proven." },
+    });
+  }
+  const change = terraformAddressChange(declaration, newName);
   if (change) {
     const { kind, from, to } = change;
     const file = normalizeAgentFilePath(snapshot.root, target.file);
@@ -1162,7 +1183,7 @@ async function addScopeConflicts(
   // an unsafe site and must not be followed by parsing the replaced text.
   if ((await loadSource(target.file)) === null) return;
   const isTerraform = isTerraformFile(snapshot.index, target.file);
-  if (isTerraform) await addTerraformEffects(snapshot, target, newName, conflicts, unsafeSites, provenance);
+  if (isTerraform) await addTerraformEffects(snapshot, target, newName, references, conflicts, unsafeSites, provenance);
   // The Rust engine has looked at the new name where it found the uses.
   if (engineFileOf(snapshot.index, target.file)) return;
   if (isTerraform) {
