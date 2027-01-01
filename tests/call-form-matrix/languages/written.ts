@@ -251,7 +251,6 @@ const examples: Record<Language, ReceiverExamples> = {
 
 const missing: Partial<Record<Language, readonly ReceiverForm[]>> = {
   js: ["this-field", "inherited-field"],
-  java: ["constructor-property"],
   php: ["this-field", "constructor-property", "inherited-field"],
   cpp: ["untyped-shadow"],
   zig: ["this-field", "member-read"],
@@ -305,21 +304,37 @@ function enclosingFieldCells(language: "java" | "kotlin"): MatrixCell[] {
   const baseFile = language === "java" ? "Base.java" : "Base.kt";
   const repo = { file, line: 2, token: "save" };
   const other = { file, line: 3, token: "save" };
-  return Object.entries(cases).map(([variant, [body, reachesOuter]]) => ({
-    id: `${language}/enclosing-field-${variant}`,
-    language,
-    callForm: "inherited-field",
-    files: {
-      [file]: `${prelude}\n${owner("Repo")}\n${owner("Other")}\nclass Host {\n  ${field}\n  ${body}\n}\n`,
-      [baseFile]: `${prelude}\n${bases}\n`,
-    },
-    use: { file, line: 6, token: "save" },
-    expected: reachesOuter ? repo : "not_found",
-    decoy: reachesOuter ? other : repo,
-    decoyKind: "callable",
-    edge: { label: "calls", fromFile: file, fromName: "run", atUse: true },
-    ...(reachesOuter ? {} : { decoyAmbiguous: true }),
-  }));
+  return Object.entries(cases).map(([variant, [body, reachesOuter]]) => {
+    const outer = reachesOuter || variant.startsWith("external-");
+    const staticNested = variant === "static-nested" || variant === "non-inner";
+    let expected: MatrixCell["expected"] = other;
+    if (outer) expected = repo;
+    if (staticNested) expected = "not_found";
+    return {
+      id: `${language}/enclosing-field-${variant}`,
+      language,
+      callForm: "inherited-field",
+      files: {
+        [file]: `${prelude}\n${owner("Repo")}\n${owner("Other")}\nclass Host {\n  ${field}\n  ${body}\n}\n`,
+        [baseFile]: `${prelude}\n${bases}\n`,
+      },
+      use: { file, line: 6, token: "save" },
+      expected,
+      decoy: outer ? other : repo,
+      decoyKind: "callable",
+      edge: { label: "calls", fromFile: file, fromName: "run", atUse: true },
+      ...(staticNested ? { decoyAmbiguous: true } : {}),
+      ...(language === "kotlin" && variant === "external-class"
+        ? {
+            knownGap: {
+              reason: "A member inherited from an unread class leaves the enclosing receiver unproven.",
+              repro: body,
+              classification: "common-code-miss" as const,
+            },
+          }
+        : {}),
+    };
+  });
 }
 
 export function writtenReceivers(language: Language): { cells: MatrixCell[]; omissions: CallFormOmission[] } {
@@ -346,9 +361,12 @@ export function writtenReceivers(language: Language): { cells: MatrixCell[]; omi
     const other = append(owner("Other"));
     const site = append(use);
     const from = { fromFile: file, fromName: "run" };
-    // Only Go knows the type of the shadowing variable, because a slice says the one of its elements.
+    // Slices and the JVM collection callbacks here give a type to the shadowing variable.
     let expected: MatrixCell["expected"] = repo;
-    if (shadow) expected = language === "go" ? other : "not_found";
+    if (shadow) {
+      const typed = language === "go" || language === "java" || language === "kotlin";
+      expected = typed ? other : "not_found";
+    }
     const reason = shadow
       ? "References report complete coverage despite the unknown lambda parameter."
       : "The receiver does not reach its declared member.";

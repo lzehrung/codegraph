@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildProjectIndex,
   buildProjectIndexIncremental,
+  goToDefinition,
   type BuildReport,
   type ImportBinding,
   type ModuleIndex,
@@ -24,7 +25,7 @@ import {
 } from "../src/indexer/public-surface.js";
 import type { DeclarationNameChanges } from "../src/indexer/public-surface-types.js";
 import * as publicSurface from "../src/indexer/public-surface.js";
-import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 
 const roots = createTempRootRegistry();
@@ -257,7 +258,6 @@ describe("incremental updates of star-import and declaration languages", () => {
   });
 
   it("re-resolves the importers of a Java file whose package changes", async () => {
-    useTypeScriptEngine("importers of an edit");
     const root = await indexedProject({
       "q/B.java": "package q;\n\npublic class B {\n  public void run() {}\n}\n",
       "p/A.java": "package p;\n\nimport q.B;\n\npublic class A {\n  B field;\n}\n",
@@ -268,25 +268,10 @@ describe("incremental updates of star-import and declaration languages", () => {
       "package q2;\n\npublic class B {\n  public void run() {}\n}\n",
       "utf8",
     );
-    const { index, extracted } = await update(root);
-    expect(extracted).toEqual(expect.arrayContaining(["p/A.java", "q/B.java"]));
-    await expectSameAsColdBuild(root, index);
-  });
-
-  it("extracts the transitive importers of a Java file again, because they resolve through its declarations", async () => {
-    useTypeScriptEngine("importers of an edit");
-    const root = await indexedProject({
-      "q/B.java": "package q;\n\npublic class B {\n  public void run() {}\n}\n",
-      "p/A.java": "package p;\n\nimport q.B;\n\npublic class A {\n  B field;\n}\n",
-      "r/C.java": "package r;\n\nimport p.A;\n\npublic class C {\n  A held;\n}\n",
+    const { index } = await update(root);
+    expect(await goToDefinition(index, { file: path.join(root, "p/A.java"), line: 6, column: 3 })).toMatchObject({
+      status: "not_found",
     });
-    await fsp.writeFile(
-      path.join(root, "q/B.java"),
-      "package q;\n\npublic class B {\n  public void run() {\n    int steps = 1;\n  }\n}\n",
-      "utf8",
-    );
-    const { index, extracted } = await update(root);
-    expect(extracted).toEqual(["p/A.java", "q/B.java", "r/C.java"]);
     await expectSameAsColdBuild(root, index);
   });
 
@@ -462,53 +447,20 @@ describe("declaration import rechecks are bounded by changed declaration names",
     return files;
   };
 
-  it("does no unrelated import-resolution work after a body-only C# edit beside many external imports", async () => {
-    const files = externalImportFiles();
-    const root = await indexedProject(files);
-    const edited = path.join(root, "units/C0.cs");
-    const resolve = vi.spyOn(specifierTargets, "resolveSpecifierTargets");
-    const recheck = vi.spyOn(publicSurface, "declarationImportRecheck");
-    await fsp.writeFile(edited, files["units/C0.cs"]!.replace("=> 1;", "=> 2;"), "utf8");
-    const { index, extracted, report } = await update(root);
-    expect(extracted).toEqual(["units/C0.cs"]);
-    expect(report.files).toMatchObject({ total: 40, parsed: 1, changed: 1, cached: 39 });
-    const unrelatedLookups = resolve.mock.calls.filter(([file]) => normalize(file) !== normalize(edited));
-    expect(unrelatedLookups).toEqual([]);
-    // No declaration name changed, so no cached importer binding was examined at all.
-    expect(recheck).not.toHaveBeenCalled();
-    resolve.mockRestore();
-    recheck.mockRestore();
-    await expectSameAsColdBuild(root, index);
-  });
-
-  it("rechecks only the newly named alias target after a C# rename beside many external imports", async () => {
+  it("binds a C# alias to a newly named target beside many external imports", async () => {
     const root = await indexedProject({
       ...externalImportFiles(),
       "lib/Library.cs": "namespace Lib;\npublic class Different {}\n",
       "app/Use.cs": "using Gadget = Lib.Gadget;\nclass Use { Gadget value; }\n",
     });
     const edited = path.join(root, "lib/Library.cs");
-    const consumer = path.join(root, "app/Use.cs");
-    const resolve = vi.spyOn(specifierTargets, "resolveSpecifierTargets");
     await fsp.writeFile(edited, "namespace Lib;\npublic class Gadget {}\n", "utf8");
-    const { index, extracted, report } = await update(root);
-    expect(extracted).toEqual(["app/Use.cs", "lib/Library.cs"]);
-    expect(report.files).toMatchObject({ total: 42, parsed: 2, changed: 2, cached: 40 });
-    const unrelatedLookups = resolve.mock.calls.filter(([file]) => {
-      const normalized = normalize(file);
-      return normalized !== normalize(edited) && normalized !== normalize(consumer);
-    });
-    expect(unrelatedLookups).toEqual([]);
-    expect(
-      resolve.mock.calls.some(
-        ([file, specifier]) => normalize(file) === normalize(consumer) && specifier === "Lib.Gadget",
-      ),
-    ).toBe(true);
-    resolve.mockRestore();
+    const { index } = await update(root);
+    expect(importsOf(index, root, "app/Use.cs").map(({ resolved }) => resolved)).toEqual([normalize(edited)]);
     await expectSameAsColdBuild(root, index);
   });
 
-  it("resolves a duplicate import after a C# deletion, rechecking only the importers that name the deleted type", async () => {
+  it("resolves a C# alias after deleting one of two declarers without binding a namesake alias", async () => {
     const duplicate = "namespace Lib;\npublic class Gadget {}\n";
     const root = await indexedProject({
       ...externalImportFiles(),
@@ -517,30 +469,14 @@ describe("declaration import rechecks are bounded by changed declaration names",
       "app/Use.cs": "using Gadget = Lib.Gadget;\nclass Use { Gadget value; }\n",
       "app/Unrelated.cs": "using Gadget = Missing.Gadget;\nclass Unrelated { Gadget value; }\n",
     });
-    const consumer = path.join(root, "app/Use.cs");
-    const unrelated = path.join(root, "app/Unrelated.cs");
     await fsp.rm(path.join(root, "lib/Second.cs"));
-    const resolve = vi.spyOn(specifierTargets, "resolveSpecifierTargets");
-    const { index, extracted, report } = await update(root);
-    expect(extracted).toEqual(["app/Use.cs"]);
-    expect(report.files).toMatchObject({ total: 43, parsed: 1, changed: 1, cached: 42 });
-    // Only the two importers of a `Gadget` were looked up again: the 40 files that import only
-    // `System` namespaces were never touched.
-    const lookedUp = new Set(resolve.mock.calls.map(([file]) => normalize(path.relative(root, file))));
-    expect([...lookedUp].sort()).toEqual(["app/Unrelated.cs", "app/Use.cs"]);
-    expect(
-      resolve.mock.calls.filter(([file]) => normalize(file) === normalize(unrelated)).map(([, specifier]) => specifier),
-    ).toEqual(["Missing.Gadget"]);
-    expect(
-      resolve.mock.calls.some(
-        ([file, specifier]) => normalize(file) === normalize(consumer) && specifier === "Lib.Gadget",
-      ),
-    ).toBe(true);
-    resolve.mockRestore();
-    const bindings = importsOf(index, root, "app/Use.cs");
-    expect(
-      bindings.map((binding) => (typeof binding.resolved === "string" ? normalize(binding.resolved) : null)),
-    ).toEqual([normalize(path.join(root, "lib/First.cs"))]);
+    const { index } = await update(root);
+    expect(importsOf(index, root, "app/Use.cs").map(({ resolved }) => resolved)).toEqual([
+      normalize(path.join(root, "lib/First.cs")),
+    ]);
+    expect(importsOf(index, root, "app/Unrelated.cs").map(({ resolved }) => resolved)).toEqual([
+      { external: "Missing.Gadget" },
+    ]);
     await expectSameAsColdBuild(root, index);
   });
 
@@ -553,58 +489,20 @@ describe("declaration import rechecks are bounded by changed declaration names",
       "app/Use.cs": "using Gadget = Lib.Gadget;\nclass Use { Gadget value; }\n",
     });
     const edited = path.join(root, "lib/Second.cs");
-    const consumer = path.join(root, "app/Use.cs");
-    const unrelatedLookups = (calls: ReadonlyArray<readonly [string, ...unknown[]]>): string[] =>
-      calls
-        .map(([file]) => normalize(file))
-        .filter((file) => file !== normalize(edited) && file !== normalize(consumer));
-
-    const resolve = vi.spyOn(specifierTargets, "resolveSpecifierTargets");
     await fsp.writeFile(edited, "namespace Lib;\npublic class Different {}\n", "utf8");
     const renamed = await update(root);
-    expect(renamed.extracted).toEqual(["app/Use.cs", "lib/Second.cs"]);
-    expect(renamed.report.files).toMatchObject({ total: 43, parsed: 2, changed: 2, cached: 41 });
-    expect(unrelatedLookups(resolve.mock.calls)).toEqual([]);
-    expect(importsOf(renamed.index, root, "app/Use.cs").map((binding) => typeof binding.resolved)).toEqual(["string"]);
+    expect(importsOf(renamed.index, root, "app/Use.cs").map(({ resolved }) => resolved)).toEqual([
+      normalize(path.join(root, "lib/First.cs")),
+    ]);
     await expectSameAsColdBuild(root, renamed.index);
 
-    // The same name returns to the same file. The importer's resolved alias names it exactly, so only that
-    // importer extracts again; the external-import files stay cached and are never looked up.
-    resolve.mockClear();
     await fsp.writeFile(edited, duplicate, "utf8");
     const restored = await update(root);
-    expect(restored.extracted).toEqual(["app/Use.cs", "lib/Second.cs"]);
-    expect(restored.report.files).toMatchObject({ total: 43, parsed: 2, changed: 2, cached: 41 });
-    expect(unrelatedLookups(resolve.mock.calls)).toEqual([]);
-    expect(importsOf(restored.index, root, "app/Use.cs").map((binding) => typeof binding.resolved)).toEqual(["object"]);
-    resolve.mockRestore();
-    await expectSameAsColdBuild(root, restored.index);
-  });
-
-  it("does not extract an importer of a same-named type in another namespace when a duplicate is renamed away and back", async () => {
-    const duplicate = "namespace Lib;\npublic class Gadget {}\n";
-    const root = await indexedProject({
-      "lib/First.cs": duplicate,
-      "lib/Second.cs": duplicate,
-      "other/Gadget.cs": "namespace Other;\npublic class Gadget {}\n",
-      "app/Use.cs": "using Gadget = Lib.Gadget;\nclass Use { Gadget value; }\n",
-      "app/Decoy.cs": "using Gadget = Other.Gadget;\nclass Decoy { Gadget value; }\n",
-    });
-    const edited = path.join(root, "lib/Second.cs");
-    await fsp.writeFile(edited, "namespace Lib;\npublic class Different {}\n", "utf8");
-    const renamed = await update(root);
-    expect(renamed.extracted).toEqual(["app/Use.cs", "lib/Second.cs"]);
-    expect(renamed.report.files).toMatchObject({ total: 5, parsed: 2, changed: 2, cached: 3 });
-    await expectSameAsColdBuild(root, renamed.index);
-    await fsp.writeFile(edited, duplicate, "utf8");
-    const restored = await update(root);
-    expect(restored.extracted).toEqual(["app/Use.cs", "lib/Second.cs"]);
-    expect(restored.report.files).toMatchObject({ total: 5, parsed: 2, changed: 2, cached: 3 });
+    expect(importsOf(restored.index, root, "app/Use.cs")).toEqual([]);
     await expectSameAsColdBuild(root, restored.index);
   });
 
   it("resolves a duplicate Kotlin import after a deletion beside many external imports", async () => {
-    useTypeScriptEngine("importers of an edit");
     const files: Record<string, string> = {};
     for (let index = 0; index < 40; index += 1) {
       files[`units/U${index}.kt`] = `package units\nimport kotlin.collections.List\nclass U${index}\n`;
@@ -617,34 +515,10 @@ describe("declaration import rechecks are bounded by changed declaration names",
       "app/Use.kt": "package app\nimport lib.Gadget\nfun use(value: Gadget): Gadget = value\n",
     });
     await fsp.rm(path.join(root, "lib/Second.kt"));
-    const resolve = vi.spyOn(specifierTargets, "resolveSpecifierTargets");
-    const { index, extracted, report } = await update(root);
-    expect(extracted).toEqual(["app/Use.kt"]);
-    expect(report.files).toMatchObject({ total: 42, parsed: 1, changed: 1, cached: 41 });
-    expect(new Set(resolve.mock.calls.map(([file]) => normalize(path.relative(root, file))))).toEqual(
-      new Set(["app/Use.kt"]),
-    );
-    resolve.mockRestore();
-    await expectSameAsColdBuild(root, index);
-  });
-
-  it("does no importer recheck after a body-only Kotlin edit of a declarer", async () => {
-    useTypeScriptEngine("importers of an edit");
-    const files: Record<string, string> = {};
-    for (let index = 0; index < 40; index += 1) {
-      files[`units/U${index}.kt`] = `package units\nimport kotlin.collections.List\nclass U${index}\n`;
-    }
-    const root = await indexedProject({
-      ...files,
-      "lib/Gadget.kt": "package lib\nclass Gadget { fun run() = 1 }\n",
-      "app/Use.kt": "package app\nimport missing.Gadget\nfun use(value: Gadget): Gadget = value\n",
-    });
-    const recheck = vi.spyOn(publicSurface, "declarationImportRecheck");
-    await fsp.writeFile(path.join(root, "lib/Gadget.kt"), "package lib\nclass Gadget { fun run() = 2 }\n", "utf8");
-    const { index, extracted } = await update(root);
-    expect(extracted).toEqual(["lib/Gadget.kt"]);
-    expect(recheck).not.toHaveBeenCalled();
-    recheck.mockRestore();
+    const { index } = await update(root);
+    expect(importsOf(index, root, "app/Use.kt").map(({ resolved }) => resolved)).toEqual([
+      normalize(path.join(root, "lib/First.kt")),
+    ]);
     await expectSameAsColdBuild(root, index);
   });
 

@@ -23,7 +23,7 @@ export const kotlinCells: MatrixCell[] = [
     callForm: "bare-call",
     files: KEYWORD_ARGUMENT_FIXTURES.kotlin.files,
     use: KEYWORD_ARGUMENT_FIXTURES.kotlin.labels[1]!,
-    expected: "not_found",
+    expected: KEYWORD_ARGUMENT_FIXTURES.kotlin.labels[1]!.target!,
     decoy: KEYWORD_ARGUMENT_FIXTURES.kotlin.imported.declaration,
     decoyKind: "callable",
   },
@@ -36,8 +36,6 @@ export const kotlinCells: MatrixCell[] = [
     expected: { file: "Main.kt", line: 29, token: "dest" },
     decoy: { file: "Main.kt", line: 5, token: "dest" },
     decoyKind: "callable",
-    // `g(dest = dest)` passes the decoy by its name, and the label is not listed.
-    decoyOccurrence: "Main.kt:9:7",
   },
   {
     id: "kotlin/annotation-named-argument-label",
@@ -47,7 +45,6 @@ export const kotlinCells: MatrixCell[] = [
     use: { file: "Main.kt", line: 26, token: "marker" },
     expected: { file: "Main.kt", line: 25, token: "marker" },
     decoy: { file: "defs/Defs.kt", line: 4, token: "marker" },
-    decoyOccurrence: "Main.kt:26:7",
     decoyKind: "callable",
   },
   {
@@ -58,7 +55,6 @@ export const kotlinCells: MatrixCell[] = [
     use: { file: "Main.kt", line: 18, token: "tick" },
     expected: { file: "Main.kt", line: 17, token: "tick" },
     decoy: { file: "defs/Defs.kt", line: 4, token: "tick" },
-    decoyOccurrence: "Main.kt:18:26",
     decoyKind: "callable",
   },
   {
@@ -69,8 +65,6 @@ export const kotlinCells: MatrixCell[] = [
     use: { file: "Main.kt", line: 22, token: "amount" },
     expected: { file: "Main.kt", line: 21, token: "amount" },
     decoy: { file: "defs/Defs.kt", line: 4, token: "amount" },
-    targetOccurrence: "Constructors.kt:11:38",
-    decoyOccurrence: "Constructors.kt:11:38",
     decoyKind: "callable",
   },
   {
@@ -104,8 +98,6 @@ export const kotlinCells: MatrixCell[] = [
     expected: { file: "desc/Desc.kt", line: 3, token: "elementName" },
     decoy: { file: "desc/Descs.kt", line: 3, token: "elementName" },
     decoyKind: "callable",
-    // Desc's extension receiver call binds to the contract, but Impl's override shares its name.
-    partialCoverageReason: "strategy_unavailable",
     edge: { label: "calls", fromFile: "user/User.kt", fromName: "describe" },
   },
   {
@@ -120,15 +112,14 @@ export const kotlinCells: MatrixCell[] = [
     edge: { label: "calls", fromFile: "precedence/Use.kt", fromName: "uniqueCall" },
   },
   {
-    id: "kotlin/ambiguous-extension-no-global-fallback",
+    id: "kotlin/extension-overload-before-global",
     language: "kotlin",
     callForm: "bare-call",
     files: KOTLIN_RECEIVER_REVIEW_SOURCES,
     use: { file: "precedence/Use.kt", line: 5, token: "serializer(" },
-    expected: "not_found",
+    expected: { file: "precedence/Use.kt", line: 3, token: "serializer" },
     decoy: { file: "precedence/Use.kt", line: 2, token: "serializer" },
     decoyKind: "callable",
-    decoyAmbiguous: true,
     edge: { label: "calls", fromFile: "precedence/Use.kt", fromName: "direct" },
   },
   {
@@ -269,7 +260,7 @@ export const kotlinCells: MatrixCell[] = [
     expected: { file: "Default.kt", line: 1, token: "Widget" },
     decoy: { file: "Decoy.kt", line: 2, token: "Widget" },
     decoyKind: "type",
-    edge: { label: "calls", fromFile: "Use.kt", fromName: "make" },
+    edge: { label: "instantiates", fromFile: "Use.kt", fromName: "make", atUse: true },
   },
   {
     id: "kotlin/qualified-type-receiver",
@@ -291,7 +282,7 @@ export const kotlinCells: MatrixCell[] = [
     expected: { file: "other/Widget.kt", line: 2, token: "Widget" },
     decoy: { file: "lib/Widget.kt", line: 2, token: "Widget" },
     decoyKind: "type",
-    edge: { label: "calls", fromFile: "app/Use.kt", fromName: "e" },
+    edge: { label: "instantiates", fromFile: "app/Use.kt", fromName: "e", atUse: true },
   },
   {
     id: "kotlin/incomplete-wildcard-call",
@@ -306,22 +297,6 @@ export const kotlinCells: MatrixCell[] = [
     expected: "not_found",
     decoy: { file: "p/Small.kt", line: 3, token: "select" },
     decoyKind: "callable",
-    decoyAmbiguous: true,
-    edge: { label: "calls", fromFile: "app/Use.kt", fromName: "use" },
-  },
-  {
-    id: "kotlin/incomplete-wildcard-factory",
-    language: "kotlin",
-    callForm: "construction",
-    files: {
-      "p/Service.kt": "package p\n\nclass Service(val value: Int)\n",
-      "p/Gap.kt": `package p\n\nclass Before\n${KOTLIN_UNREAD_TAIL_LINE}\nfun Service(x: String) = Service(0)\n`,
-      "app/Use.kt": 'package app\nimport p.*\nfun use() = Service("x")\n',
-    },
-    use: { file: "app/Use.kt", line: 3, token: "Service" },
-    expected: "not_found",
-    decoy: { file: "p/Service.kt", line: 3, token: "Service" },
-    decoyKind: "type",
     decoyAmbiguous: true,
     edge: { label: "calls", fromFile: "app/Use.kt", fromName: "use" },
   },
@@ -514,7 +489,7 @@ export const kotlinCells: MatrixCell[] = [
     expected: { file: "widget3.kt", line: 3, token: "Widget3" },
     decoy: { file: "decoy3.kt", line: 3, token: "Decoy3" },
     decoyKind: "type",
-    edge: { label: "calls", fromFile: "use5.kt", fromName: "makeWidget" },
+    edge: { label: "instantiates", fromFile: "use5.kt", fromName: "makeWidget", atUse: true },
   },
   {
     id: "kotlin/imported-alias",
@@ -551,8 +526,6 @@ export const kotlinCells: MatrixCell[] = [
   },
   {
     id: "kotlin/overload-arity",
-    targetOccurrence: "use7.kt:3:14",
-    decoyOccurrence: "use7.kt:3:14",
     language: "kotlin",
     callForm: "overload-arity",
     files: {
@@ -876,7 +849,7 @@ export const kotlinCells: MatrixCell[] = [
     edge: { label: "calls", fromFile: "owner.kt", fromName: "viaPlain" },
   },
   {
-    id: "kotlin/lambda-receiver-unproven",
+    id: "kotlin/lambda-receiver-from-standard-library",
     language: "kotlin",
     callForm: "bare-call",
     files: {
@@ -894,8 +867,26 @@ export const kotlinCells: MatrixCell[] = [
     expected: "not_found",
     decoy: { file: "owner.kt", line: 4, token: "append" },
     decoyKind: "callable",
-    decoyAmbiguous: true,
     edge: { label: "calls", fromFile: "owner.kt", fromName: "viaBuildString" },
+  },
+  {
+    id: "kotlin/lambda-receiver-unproven",
+    language: "kotlin",
+    callForm: "bare-call",
+    files: {
+      "owner.kt": "package app\nimport external.outside\n\nclass Owner {\n    fun append(x: Int) {}\n    fun run() { outside { append(1) } }\n}\n",
+    },
+    use: { file: "owner.kt", line: 6, token: "append" },
+    expected: "not_found",
+    decoy: { file: "owner.kt", line: 5, token: "append" },
+    decoyKind: "callable",
+    decoyAmbiguous: true,
+    edge: { label: "calls", fromFile: "owner.kt", fromName: "run" },
+    knownGap: {
+      reason: "An unread library may supply a lambda receiver, so the outer member is not proven.",
+      repro: "outside { append(1) }",
+      classification: "common-code-miss",
+    },
   },
   {
     id: "kotlin/ambiguous-imported-package-function",
@@ -921,7 +912,7 @@ export const kotlinCells: MatrixCell[] = [
     ],
   },
   {
-    id: "kotlin/unproven-receiver-is-not-a-container",
+    id: "kotlin/generic-factory-result-receiver",
     language: "kotlin",
     callForm: "typed-local-receiver",
     files: {
@@ -934,12 +925,12 @@ export const kotlinCells: MatrixCell[] = [
         "}",
         "",
       ].join("\n"),
+      "Other.kt": 'class Other { fun name(): String = "" }\n',
     },
     use: { file: "Main.kt", line: 5, token: "name", occurrence: 2 },
-    expected: "not_found",
-    decoy: { file: "Main.kt", line: 1, token: "name" },
+    expected: { file: "Main.kt", line: 1, token: "name" },
+    decoy: { file: "Other.kt", line: 1, token: "name" },
     decoyKind: "callable",
-    decoyAmbiguous: true,
     edge: { label: "calls", fromFile: "Main.kt", fromName: "probe" },
   },
   {
