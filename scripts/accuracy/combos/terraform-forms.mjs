@@ -253,6 +253,15 @@ add(
   v("floor", "0") +
     'variable "item" {\n default = 1\n validation {\n condition = var.item > var.floor\n error_message = "Item must be positive."\n }\n}\n',
 );
+// A call in a dependency list orders the call, but a word behind it names an output.
+const calls =
+  mod("one") + mod("many", "./child", "  count = 1\n") + mod("named", "./child", "  for_each = { a = 1 }\n");
+const order = '  depends_on = [module.one.id, module.many[0].id, module.named["a"].id]\n';
+add("depends-on-output-in-resource", child(calls + `resource "terraform_data" "other" {\n${order}}\n`));
+add("depends-on-output-in-data", child(calls + `data "example_item" "other" {\n${order}}\n`));
+add("depends-on-output-in-module", child(calls + mod("other", "./child", order)));
+add("depends-on-output-in-output", child(calls + `output "other" {\n  value = 1\n${order}}\n`));
+
 add("depends-on-quoted", res("item") + 'resource "terraform_data" "other" { depends_on = ["terraform_data.item"] }\n');
 add(
   "depends-on-prefixed-quoted",
