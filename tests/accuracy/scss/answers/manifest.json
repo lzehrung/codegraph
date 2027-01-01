@@ -3,7 +3,7 @@
   "tools": {
     "versions": "Dart Sass 2.3.0 / PostCSS Modules 9.1.4 / TypeScript 6.0.3"
   },
-  "judgeSha256": "78e97a4c04457665f634170e5172955927b8c883ed5e80646884c42bd7a7c322",
+  "judgeSha256": "1b5b2e24da7e520a81558c035de6dce84410b43185fb5e4e68dbd459790f77df",
   "sets": [
     {"id":"bootstrap","commit":"25aa8cc0b32f0d1a54be575347e6d84b70b1acd7","inputSha256":"65adefdfbf18977f58b1702be9631694883822684c81145643f0815fc0c032de","answerSha256":"b37576be05f2cd8a2d29b3be718437709b15114ed6a9e223153707a6932c629e","files":92,"names":8567,"declarations":2108,"unknown":491,"outside":1126,"disagreements":2,"errors":0},
     {"id":"bulma","commit":"e133d45b7a829b278d2613cd0591b793f2f69f13","inputSha256":"cb5737066a5f5390cef553b95aaa43503dae7400588898e25d90e3b616e20257","answerSha256":"d6b34ea3f790bff51c2dda191d34472b83d6096ff07d2981dff5a900f9a54b92","files":73,"names":10690,"declarations":1205,"unknown":415,"outside":436,"disagreements":0,"errors":0},
@@ -11,7 +11,7 @@
     {"id":"edge-configuration","inputSha256":"8f37391b2211d2744120939a300308af509219712ebd095df3beb7728765b8ce","answerSha256":"10b9c46288a8fccab25471549808e37228d828821bb61d1df4378257527085d9","files":2,"names":4,"declarations":1,"unknown":0,"outside":0,"disagreements":0,"errors":0},
     {"id":"edge-escape-trivia","inputSha256":"27eecfebf7eccf3e830e5d6b40bc2647533253f04c5466c6a3c043a39bbd8eb8","answerSha256":"86866383c8630de1d8fc921bced0473ec8b88be76029d5f5540c28f7be8a51c0","files":1,"names":3,"declarations":2,"unknown":0,"outside":0,"disagreements":0,"errors":0},
     {"id":"edge-meta-shadow","inputSha256":"219c9c59d22b56c5664b7709ec35f33b24ffa924c5b3bb920c2e9d62e4914def","answerSha256":"f76276a8846619a617fa7da1349893b893c5fea921cbf07b9dbe78f5f66a6e4b","files":2,"names":6,"declarations":3,"unknown":0,"outside":0,"disagreements":0,"errors":0},
-    {"id":"edge-modules","inputSha256":"acdea91447642251763a60dbdd77f981057ead0c9be4f52bcd7fc3707f9431f0","answerSha256":"bc0e447872e1f9728c24dd18b3d423e01e4d26ffa1636e08d5e4bf0ff179b680","files":12,"names":93,"declarations":11,"unknown":82,"outside":0,"disagreements":0,"errors":3},
+    {"id":"edge-modules","inputSha256":"acdea91447642251763a60dbdd77f981057ead0c9be4f52bcd7fc3707f9431f0","answerSha256":"14205a713a2095547b4778e2471e52e2e536ceb9f6e666f7e9ae9240c4d72df7","files":12,"names":93,"declarations":11,"unknown":82,"outside":0,"disagreements":0,"errors":3},
     {"id":"edge-url-trivia","inputSha256":"8806716f288623b78622f962b5cc3ae726d08148e17cec0a655dc10572241cf9","answerSha256":"9cd26f950a17e59b871bed5da4ccd6a17485cbef4a223de08b9b4bc8368a10fc","files":3,"names":7,"declarations":5,"unknown":0,"outside":0,"disagreements":0,"errors":0},
     {"id":"handwritten","inputSha256":"274b34c1538d12a1dcf7b9aab0d8bf5d863fae979e44fd3d4587aef5696e17b4","answerSha256":"61d0f2ef2e7fdd01f1c53a17ee0136bb60d0f4cfb14342287334be25eec34799","file":"handwritten.json.gz","files":5,"names":55,"declarations":19,"unknown":2,"outside":3,"disagreements":0,"errors":0},
     {"id":"minima","commit":"4de322363fca5927e6f4012cb94f6dad69ab5e6c","inputSha256":"f67341b515dbfe422959ab50a4890ed18a914881f80d92fb46fabdeacf001490","answerSha256":"92c3cc922abd4efd2a7760314914fac86c228b722a5460b6959537331efcc1d4","files":11,"names":944,"declarations":417,"unknown":0,"outside":67,"disagreements":48,"errors":0},

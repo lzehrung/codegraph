@@ -31,7 +31,7 @@ import {
 } from "../declaration-visibility.js";
 import { getOrBuildScopeIndex } from "../navigation-local.js";
 import type { ParsedFileContext } from "../parse-context.js";
-import { ensureParsedContextForIndex, rethrowStaleQuerySource } from "../parsed-cache.js";
+import { ensureParsedContextForIndex, ignoreQueryParseFailure, rethrowStaleQuerySource } from "../parsed-cache.js";
 import { perIndexCache } from "../reference-query-index.js";
 import {
   isSwiftCaptureRead,
@@ -52,6 +52,92 @@ import type {
 } from "./types.js";
 import { externalSupertypeRenames } from "./external-supertype-rename.js";
 import { swiftPropertyRenameCompanions } from "./swift-property-witness.js";
+
+const BUILDER_METHODS = new Set([
+  "buildBlock",
+  "buildExpression",
+  "buildOptional",
+  "buildEither",
+  "buildArray",
+  "buildLimitedAvailability",
+  "buildFinalResult",
+  "buildPartialBlock",
+]);
+
+function hasSwiftAttribute(owner: SyntaxNodeLike, attribute: string): boolean {
+  return (
+    owner.namedChildren
+      .find((node) => node.type === "modifiers")
+      ?.namedChildren.some((node) => {
+        if (node.type !== "attribute") return false;
+        const name = node.namedChildren[0]?.text;
+        return name === attribute || name === `Swift.${attribute}`;
+      }) ?? false
+  );
+}
+
+function listsSwiftBase(owner: SyntaxNodeLike, base: string): boolean {
+  return owner.namedChildren.some(
+    (node) => node.type === "inheritance_specifier" && (node.text === base || node.text === `Swift.${base}`),
+  );
+}
+
+type SwiftRenameArgs = Parameters<NonNullable<MemberLookupPolicy["renameCompanions"]>>[0];
+
+/** Names Swift can use without a written reference, in addition to ordinary protocol witnesses. */
+async function swiftImplicitNameReason({ index, target, deps }: SwiftRenameArgs): Promise<string | undefined> {
+  if (!target.isMember) return undefined;
+  const name = normalizeSwiftIdentifier(target.localName);
+  const method = target.kind === SymbolKind.Function;
+  if (method && (name === "callAsFunction" || name === "dynamicallyCall")) {
+    return `Swift can call "${name}" without writing its name.`;
+  }
+  const builder = method && BUILDER_METHODS.has(name);
+  if (!builder && target.kind !== SymbolKind.Variable) return undefined;
+  const ref = await deps.keywordClassRefFromDef(index, target).catch(ignoreQueryParseFailure);
+  if (!ref) return undefined;
+  const { file, container, context } = ref;
+  const token = deps.nameNodeForDef(context, target);
+  if (token?.parent?.type === "enum_entry") {
+    let value = token.nextSibling;
+    while (value && isCommentNode(value)) value = value.nextSibling;
+    if (value?.type === "=") {
+      value = value.nextSibling;
+      while (value && isCommentNode(value)) value = value.nextSibling;
+      if (value?.type.endsWith("string_literal")) return undefined;
+    }
+    const synthesis = "Swift derives this case's string value from its name.";
+    if (listsSwiftBase(container, "String") || listsSwiftBase(container, "CodingKey")) return synthesis;
+    const parts = await deps.resolveSharedOwnerContainers({
+      index,
+      ownerFile: file,
+      ownerContainer: container,
+      ownerSource: context.source,
+      languageId: "swift",
+    });
+    return parts.some((part) => listsSwiftBase(part.container, "CodingKey")) ? synthesis : undefined;
+  }
+
+  const wrapper = target.kind === SymbolKind.Variable && (name === "wrappedValue" || name === "projectedValue");
+  if ((!builder && !wrapper) || deps.hasStaticModifier(target, context, container) !== builder) return undefined;
+  const attribute = builder ? "resultBuilder" : "propertyWrapper";
+  const reason = `Swift uses "${name}" for @${attribute}.`;
+  if (hasSwiftAttribute(container, attribute)) return reason;
+  if (!isSwiftExtensionContainer(container, context.source)) return undefined;
+  const parts = await deps.resolveSharedOwnerContainers({
+    index,
+    ownerFile: file,
+    ownerContainer: container,
+    ownerSource: context.source,
+    languageId: "swift",
+  });
+  return parts.some((part) => hasSwiftAttribute(part.container, attribute)) ? reason : undefined;
+}
+
+const swiftRenameCompanions = externalSupertypeRenames.swift(async (args) => {
+  const unprovenReason = await swiftImplicitNameReason(args);
+  return unprovenReason ? { definitions: [], unprovenReason } : swiftPropertyRenameCompanions(args);
+});
 
 /** The written type or initializer next to this binding, not the first value in a grouped declaration. */
 function swiftBindingSyntax(name: SyntaxNodeLike): SyntaxNodeLike | null {
@@ -793,7 +879,7 @@ export const swiftMemberLookupPolicy: MemberLookupPolicy = {
       ambiguityReason: "Swift protocol requirement or default linkage is not proven for rename.",
     };
   },
-  renameCompanions: externalSupertypeRenames.swift(swiftPropertyRenameCompanions),
+  renameCompanions: swiftRenameCompanions,
   referenceFamilyUnproven: (name) =>
     isSwiftCaptureRead(name) ||
     (name.parent?.type === "capture_list_item" && normalizeSwiftIdentifier(name.text) === "self"),

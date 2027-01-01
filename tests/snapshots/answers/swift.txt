@@ -57,7 +57,7 @@ goto StaticMembers.swift:7:26 "WorkerImpl" -> ok Protocols.swift:8:7-8:17 class 
 goto StaticMembers.swift:8:16 "name" -> not_found "A selector or argument label does not name a lexical value"
 goto StaticMembers.swift:8:5 "WorkerImpl" -> ok Protocols.swift:8:7-8:17 class "WorkerImpl" via={"exportedName":"WorkerImpl"} prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto Utils.swift:1:13 "helperFunction" -> ok Utils.swift:1:13-1:27 function "helperFunction" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto Utils.swift:1:28 "_" -> not_found "No matching local or imported definition"
+goto Utils.swift:1:28 "_" -> not_found "A selector or argument label does not name a lexical value"
 goto Utils.swift:1:30 "input" -> ok Utils.swift:1:30-1:35 variable "input" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto Utils.swift:1:37 "Int" -> not_found "No matching local or imported definition"
 goto Utils.swift:1:45 "Int" -> not_found "No matching local or imported definition"
