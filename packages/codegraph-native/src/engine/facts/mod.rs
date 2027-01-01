@@ -26,6 +26,7 @@ mod stored;
 pub(crate) mod sql;
 pub(crate) mod terraform;
 mod tokens;
+pub(crate) mod zig;
 
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};

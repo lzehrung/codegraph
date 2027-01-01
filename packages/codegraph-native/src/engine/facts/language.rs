@@ -24,6 +24,7 @@ pub(crate) enum Language {
     /// `.tfvars` and `terragrunt.hcl`, which give the variables of a module their values.
     TerraformValues,
     Sql,
+    Zig,
 }
 
 /// Languages whose files can refer to each other. Shared code only compares families with each other. How one differs
@@ -40,6 +41,7 @@ pub(crate) enum Family {
     Ruby,
     Terraform,
     Sql,
+    Zig,
 }
 
 /// The ends of files without code. Any other file can pass on what the project declares, also one with an end that only
@@ -85,7 +87,7 @@ mod tests {
     }
 }
 
-pub(crate) const LANGUAGES: [Language; 16] = [
+pub(crate) const LANGUAGES: [Language; 17] = [
     Language::Go,
     Language::JavaScript,
     Language::TypeScript,
@@ -102,6 +104,7 @@ pub(crate) const LANGUAGES: [Language; 16] = [
     Language::Terraform,
     Language::TerraformValues,
     Language::Sql,
+    Language::Zig,
 ];
 
 impl Language {
@@ -127,6 +130,7 @@ impl Language {
             Self::Terraform => "terraform",
             Self::TerraformValues => "terraform-values",
             Self::Sql => "sql",
+            Self::Zig => "zig",
         }
     }
 
@@ -148,6 +152,7 @@ impl Language {
             Self::Ruby => Family::Ruby,
             Self::Terraform | Self::TerraformValues => Family::Terraform,
             Self::Sql => Family::Sql,
+            Self::Zig => Family::Zig,
         }
     }
 
