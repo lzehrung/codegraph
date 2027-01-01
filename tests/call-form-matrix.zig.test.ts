@@ -4,11 +4,11 @@ import { registerMatrixSuite, registerScenarioSuite } from "./call-form-matrix/h
 import { zigCells } from "./call-form-matrix/languages/zig.js";
 import { zigScenarios } from "./call-form-matrix/scenarios/zig.js";
 import type { MatrixCell } from "./call-form-matrix/types.js";
-import { ZIG_TRIAL } from "./helpers/engine.js";
+import { isInRust } from "./helpers/engine.js";
 
 const suite = isNativeTreeSitterAvailable() ? describe : describe.skip;
 
-function trialCell(cell: MatrixCell): MatrixCell {
+function rustCell(cell: MatrixCell): MatrixCell {
   if (cell.targetOccurrence || cell.decoyOccurrence) {
     // A written receiver separates both same-named declarations, including fields.
     const { knownGap: _gap, targetOccurrence: _target, decoyOccurrence: _decoy, ...proven } = cell;
@@ -28,6 +28,6 @@ function trialCell(cell: MatrixCell): MatrixCell {
 }
 
 suite("call-form matrix: Zig", () => {
-  registerMatrixSuite(ZIG_TRIAL ? zigCells.map(trialCell) : zigCells);
+  registerMatrixSuite(isInRust("zig") ? zigCells.map(rustCell) : zigCells);
   registerScenarioSuite("zig", zigScenarios);
 });
