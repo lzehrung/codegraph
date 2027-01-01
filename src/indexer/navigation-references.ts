@@ -2012,6 +2012,7 @@ export const REFERENCE_COVERAGE_REASON_ORDER: readonly ReferenceCoverageReason[]
   "name_equivalence_unavailable",
   "unindexed_trait",
   "unaccounted_occurrence",
+  "untracked_selector_uses",
   "truncated",
 ];
 
@@ -2327,6 +2328,8 @@ export function buildIndexedCandidateCoverage(args: {
    */
   strategies?: ReferenceStrategyReport;
   strategyUnavailableFiles?: readonly FileId[];
+  /** A known gap without a finite set of unchecked files. */
+  additionalReason?: ReferenceCoverageReason;
   /** Candidate files whose import the language leaves unbound although it spells the definition's qualified name. */
   unboundImportFiles?: readonly FileId[];
 }): ReferenceCoverage {
@@ -2409,6 +2412,7 @@ export function buildIndexedCandidateCoverage(args: {
     reasons.push("unindexed_trait");
   }
 
+  if (args.additionalReason) reasons.push(args.additionalReason);
   if (truncated) reasons.push("truncated");
 
   if (!reasons.length) {

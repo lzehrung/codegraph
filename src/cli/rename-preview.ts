@@ -94,5 +94,6 @@ function appendUnsafeSites(lines: string[], unsafeSites: RenameUnsafeSite[]): vo
     const { file, range } = site.location;
     const unchecked = site.uncheckedFiles?.length ? ` (not checked: ${formatFileList(site.uncheckedFiles)})` : "";
     lines.push(`  ${site.reason} ${file}:${range.start.line}:${range.start.column} ${site.text}${unchecked}`);
+    if (site.provenance.reason) lines.push(`    ${site.provenance.reason}`);
   }
 }

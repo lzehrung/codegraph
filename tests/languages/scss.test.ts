@@ -871,6 +871,63 @@ async function previewScssRename(
   }
 }
 
+it("keeps CSS selectors partial and Sass-only names complete after reopening the index", async () => {
+  await withScssProject(
+    {
+      "view.scss": [
+        ".card { color: red; }",
+        "#panel { color: red; }",
+        "$tone: red;",
+        "%card { color: $tone; }",
+        "@mixin paint { color: $tone; }",
+        "@function size() { @return 1px; }",
+        "aside { @extend .card; @extend %card; @include paint; width: size(); }",
+      ].join("\n"),
+    },
+    async (project) => {
+      const { root } = project;
+      const file = "view.scss";
+      const verify = async (index: ProjectIndex) => {
+        const snapshot = await snapshotOf(root, index);
+        for (const [needle, offset, name, newName, partial, lines] of [
+          [".card", 1, "card", "tile", true, [1]],
+          ["#panel", 1, "panel", "banner", true, [2]],
+          ["$tone", 0, "$tone", "$shade", false, [3, 4, 5]],
+          ["%card", 1, "card", "tile", false, [4, 7]],
+          ["@mixin paint", 7, "paint", "brush", false, [5, 7]],
+          ["@function size", 10, "size", "widthValue", false, [6, 7]],
+        ] as const) {
+          const position = project.position(file, needle, 0, offset);
+          const refs = await findReferences(index, position);
+          if (refs.status !== "ok") throw new Error(refs.reason);
+          expect(refs.definition.localName).toBe(name);
+          expect(refs.references.map(({ range }) => range.start.line)).toEqual(lines);
+          expect(refs.referenceCoverage).toEqual(
+            partial
+              ? { scope: "indexed_candidates", state: "partial", reasons: ["untracked_selector_uses"] }
+              : { scope: "indexed_candidates", state: "complete" },
+          );
+          const handle = `${file}:${position.line}:${position.column}`;
+          const preview = await previewRenameInSnapshot(snapshot, { root, handle, newName });
+          expect(preview.safe, needle).toBe(!partial);
+          expect(preview.edits.map(({ range }) => range.start.line)).toEqual(lines);
+        }
+      };
+
+      await verify(project.index);
+      await buildProjectIndex(root, { cache: "disk", logLevel: "silent" });
+      await fsp.writeFile(path.join(root, "page.html"), '<div id="panel" class="card"></div>\n');
+      closeDiskCacheDatabase(root);
+      clearMemoryCache();
+      try {
+        await verify(await buildProjectIndexIncremental(root, { cache: "disk", logLevel: "silent" }));
+      } finally {
+        closeDiskCacheDatabase(root);
+      }
+    },
+  );
+});
+
 describe("SCSS module navigation: lexing, scopes, forwards, imports, and coverage", () => {
   const native = isNativeTreeSitterAvailable();
 
@@ -5356,10 +5413,10 @@ describe("SCSS module navigation: nested callables, legacy call, comments, and e
       async (project) => {
         const refs = await scssRefs(project, "a.module.scss", ".card", 0, 1);
         expect(refs.sites).toEqual(["a.module.scss:1", "loaded.js:2", "star.ts:2"]);
-        expect(refs.coverage?.state).toBe("complete");
+        expect(refs.coverage).toMatchObject({ state: "partial", reasons: ["untracked_selector_uses"] });
         const other = await scssRefs(project, "other.module.scss", ".card", 0, 1);
         expect(other.sites).toEqual(["other.module.scss:1"]);
-        expect(other.coverage?.state).toBe("complete");
+        expect(other.coverage).toMatchObject({ state: "partial", reasons: ["untracked_selector_uses"] });
       },
     );
     // What a default import of a stylesheet holds is up to the bundler.
@@ -5371,8 +5428,9 @@ describe("SCSS module navigation: nested callables, legacy call, comments, and e
     ] as const) {
       await withScssProject({ "a.module.scss": card, [name]: text }, async (project) => {
         const { coverage } = await scssRefs(project, "a.module.scss", ".card", 0, 1);
-        expect(coverage?.state).toBe("partial");
-        expect(coverage?.affectedFiles?.map(project.relative)).toEqual([name]);
+        expect(coverage.state).toBe("partial");
+        expect(coverage.reasons).toContain("untracked_selector_uses");
+        expect(coverage.affectedFiles?.map(project.relative)).toEqual([name]);
       });
     }
   });

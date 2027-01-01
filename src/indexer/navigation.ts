@@ -175,6 +175,7 @@ import {
 import {
   findScssReferences,
   goToScssDefinition,
+  scssSelectorUsesUntracked,
   UNPROVEN_SCSS_LOCAL_READ_REASON,
 } from "../languages/scss/navigation.js";
 import {
@@ -2505,6 +2506,9 @@ async function findReferencesInternal(
         : {}),
     }),
     strategyUnavailableFiles,
+    ...(referenceRules.scopedStylesheetNames && scssSelectorUsesUntracked(referenceDefinitionName)
+      ? { additionalReason: "untracked_selector_uses" }
+      : {}),
     ...(unboundImportFiles ? { unboundImportFiles } : {}),
   });
   // Only probe for an extra gap when it would change completeness.
