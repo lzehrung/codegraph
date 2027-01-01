@@ -21,4 +21,10 @@ own_flags! {
     DOUBTED = 11 => doubted,
     /// A view passes this column on from what stands behind its `FROM`. No text declares it again.
     PASSED = 12 => passed,
+    /// `OR REPLACE`: if something has the name, it goes on with this text.
+    REPLACING = 13 => replacing,
+    /// It replaces another declaration of its own file.
+    CONTINUES = 14 => continues,
+    /// A column in a statement that makes no table if there is one.
+    REPEATED = 15 => repeated,
 }

@@ -2,9 +2,11 @@
 
 use tree_sitter::Node;
 
+use super::tree::leaves;
 use super::{schema_path, Sql};
 use crate::engine::facts::lower::Mended;
 use crate::engine::facts::spelling::words;
+use crate::engine::facts::{Place, Usage};
 use crate::engine::name::Name;
 
 /// The marks that migration tools put between what a file does and what takes it back.
@@ -31,7 +33,8 @@ pub(crate) fn mended(source: &str, root: Node) -> Option<Mended> {
         if cursor.goto_first_child() {
             continue;
         }
-        let is_name = start > 0 && start < end && !bytes[start].is_ascii_digit() && bytes[start..end].iter().all(is_word);
+        let is_name =
+            start > 0 && start < end && !bytes[start].is_ascii_digit() && bytes[start..end].iter().all(is_word);
         if is_name && b"@:$".contains(&bytes[start - 1]) && bytes[..start - 1].last().is_none_or(is_apart) {
             let text = text.get_or_insert_with(|| bytes.to_vec());
             text[start - 1] = b'$';
@@ -50,6 +53,14 @@ pub(crate) fn mended(source: &str, root: Node) -> Option<Mended> {
 const CHANGING: [&str; 5] = ["create", "drop", "rename", "add", "schema"];
 
 impl Sql<'_, '_> {
+    /// Takes note of what the parser could not place. Most of its own words can be names there as well, such as `name`.
+    pub(super) fn broken(&mut self, node: Node) {
+        for word in leaves(node).into_iter().filter(|leaf| leaf.kind().starts_with("kw_")) {
+            self.b.add_use(word, Place::Unplaced, Usage::Read);
+        }
+        self.unread(node);
+    }
+
     /// Each word of a text that nobody reads can be the name of something that it makes, changes or drops.
     pub(super) fn unread(&mut self, node: Node) {
         if self.is_idle {

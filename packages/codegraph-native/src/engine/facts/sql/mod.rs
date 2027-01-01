@@ -31,8 +31,31 @@ pub(crate) use unread::mended;
 
 /// Tokens with a kind of their own that spell no name.
 pub(crate) const NOT_NAMES: &[&str] = &[
-    "kw_*", "sql_expression", "MathOp", "bit_string_literal", "dollar_quoted_string", "empty_grouping_set", "escape_string_literal",
-    "float_literal", "hex_string_literal", "integer_literal", "operator", "opt_equal", "param", "string_literal",
+    "kw_*",
+    "sql_expression",
+    "MathOp",
+    "bit_string_literal",
+    "dollar_quoted_string",
+    "empty_grouping_set",
+    "escape_string_literal",
+    "float_literal",
+    "hex_string_literal",
+    "integer_literal",
+    "operator",
+    "opt_equal",
+    "param",
+    "string_literal",
+];
+
+/// Names that do not look like one to the other languages. Most keywords can be names: a column `name`, a table `users`.
+/// The parser then puts one of these nodes around the word.
+pub(crate) const ODD_NAMES: &[&str] = &[
+    "bare_label_keyword",
+    "col_name_keyword",
+    "quoted_identifier",
+    "reserved_keyword",
+    "type_func_name_keyword",
+    "unreserved_keyword",
 ];
 
 /// The parser nests a list to the left, and the rules go through it in a loop.
@@ -105,11 +128,31 @@ pub(super) struct Sql<'b, 's> {
     is_idle: bool,
     /// Whether a statement runs is worked out in a `DO` block.
     is_guarded: bool,
+    /// Another program makes the SQL out of this text, and can name everything in it.
+    is_template: bool,
+    /// The query in `WITH` that is being read. Behind its first `UNION` it can name itself. Without `RECURSIVE`, that
+    /// depends on the database.
+    itself: Option<(Name, DeclId, bool)>,
 }
 
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
-    let mut sql = Sql { b: builder, types: HashMap::new(), objects: Vec::new(), world: HashMap::new(), homes: HashMap::new(), parameters: HashMap::new(), search_path: vec![ROOT_PATH], is_undoing: false,
-        bodies: Vec::new(), triggers: HashMap::new(), is_idle: false, is_guarded: false };
+    let builder_source = builder.source;
+    let mut sql = Sql {
+        b: builder,
+        types: HashMap::new(),
+        objects: Vec::new(),
+        world: HashMap::new(),
+        homes: HashMap::new(),
+        parameters: HashMap::new(),
+        search_path: vec![ROOT_PATH],
+        is_undoing: false,
+        bodies: Vec::new(),
+        triggers: HashMap::new(),
+        is_idle: false,
+        is_guarded: false,
+        itself: None,
+        is_template: ["{{", "{%"].iter().any(|mark| builder_source.contains(mark)),
+    };
     let mut cursor = root.walk();
     let statements: Vec<_> = root.named_children(&mut cursor).collect();
     for statement in statements {
@@ -118,7 +161,8 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
             sql.run_bodies();
             sql.is_undoing = true;
         }
-        sql.top(statement, &Env::default());
+        let rows = sql.top(statement, &Env::default());
+        sql.hand_out(&rows, false);
     }
     if !sql.is_undoing {
         sql.end();
@@ -142,6 +186,27 @@ fn in_text_order(facts: &mut FileFacts) {
             *id = UseId::new(moved[id.index()]);
         }
     }
+}
+
+/// How a word is known that no rule reads: without its quotes and in lower case, as nobody says what it stands for.
+pub(crate) fn normal(name: std::borrow::Cow<'_, str>) -> std::borrow::Cow<'_, str> {
+    let plain = name.trim_matches(['"', '`', '[', ']']);
+    if plain.len() == name.len() && !name.chars().any(char::is_uppercase) {
+        name
+    } else {
+        plain.to_lowercase().into()
+    }
+}
+
+/// What stands before the name of each kind of thing, so that things of two kinds never have one name.
+const SPACES: [&str; 9] = ["column", "alias", "table", "function", "type", "constraint", "trigger", "policy", "schema"];
+
+/// The name that a declaration has with another text.
+pub(crate) fn known_as(facts: &FileFacts, id: DeclId, text: &str) -> Option<String> {
+    let (name, own) = (facts.name(facts.decls[id].name), facts.text(facts.decls[id].name));
+    let lower = own.to_lowercase();
+    let is_it = |space: &str| [own, &lower].iter().any(|own| Name::new(&format!("{space}.{own}")) == name);
+    SPACES.iter().find(|space| is_it(space)).map(|space| format!("{space}.{}", text.to_lowercase()))
 }
 
 /// The database has several words for some types.
@@ -208,8 +273,15 @@ impl<'s> Sql<'_, 's> {
 
     fn named(&mut self, space: &str, node: Node) -> NameId {
         let known = format!("{space}.{}", self.text(node));
-        let range = quoted(node, self.b.source).unwrap_or(node.byte_range());
-        self.b.name_as(&known, &self.b.source[range])
+        let between = quoted(node, self.b.source);
+        let range = between.clone().unwrap_or(node.byte_range());
+        let name = self.b.name_as(&known, &self.b.source[range]);
+        // A new name with capitals is another one there than without quotes.
+        if let Some(range) = between {
+            let span = self.b.byte_span(&range);
+            self.b.facts.quotes.push((name, span));
+        }
+        name
     }
 
     fn known(&self, name: NameId) -> Name {
@@ -228,14 +300,26 @@ impl<'s> Sql<'_, 's> {
         let id = self.b.add_use_as(node, name, Place::Key(of), usage);
         if let Some(decl) = hint {
             self.b.facts.uses[id].lexical = Lexical::Local(decl);
+            self.b.facts.uses[id].place = Place::KeyOrName(of);
         }
         self.b.term(Term::Name(id))
     }
 
-    /// A name that stands for nothing of the project, or for something that no rule finds.
+    /// What a use asks that certainly means nothing of the project.
+    fn nothing(&mut self) -> TermId {
+        let none = self.b.list(&[]);
+        self.b.term(Term::Union(none))
+    }
+
+    /// A name of which nobody knows what it means.
     fn leave_open(&mut self, space: &str, node: Node) {
         let name = self.named(space, node);
-        self.ask(node, name, Builder::unknown(), None, Usage::Read);
+        // It can be in any table, but it is no parameter that a call names.
+        let any = self.b.list(&[Builder::unknown()]);
+        let any = self.b.term(Term::OneOf(any));
+        let any = self.b.list(&[any]);
+        let any = self.b.term(Term::Union(any));
+        self.ask(node, name, any, None, Usage::Read);
     }
 
     /// Where a name is looked for, and the term that says so to other files.
@@ -263,12 +347,16 @@ impl<'s> Sql<'_, 's> {
         let known = self.known(name);
         let found = places.iter().map(|place| (*place, known)).find(|key| self.world.contains_key(key));
         // Nobody writes the schema if the connection says where names are looked for.
-        let home = self.homes.get(&known).and_then(|homes| if let [only] = homes[..] { Some((only, known)) } else { None });
+        let home =
+            self.homes.get(&known).and_then(|homes| if let [only] = homes[..] { Some((only, known)) } else { None });
         let home = home.filter(|_| found.is_none() && before.is_empty() && space != "schema");
         let key = found.or(home).unwrap_or((places[0], known));
         let at = self.world.get(&key).copied();
         let term = match at {
-            Some(None) => self.ask(*last, name, Builder::unknown(), None, usage),
+            Some(None) => {
+                let nothing = self.nothing();
+                self.ask(*last, name, nothing, None, usage)
+            }
             Some(Some(at)) => {
                 let object = &self.objects[at];
                 let usage = if object.is_doubted { Usage::Perhaps } else { usage };
@@ -283,10 +371,28 @@ impl<'s> Sql<'_, 's> {
     }
 
     /// Declares something at the top of the file, or a member of it.
-    fn declare(&mut self, node: Node, name: NameId, kind: DeclKind, mark: Mark, flags: Flags, container: TypePath) -> DeclId {
-        // Not every form that can name something has a rule yet.
-        let flags = flags | Flags::OPEN_USES | if self.is_undoing { Flags::REPLACED } else { Flags::default() };
-        self.b.declare_at(node, name, kind, flags | mark, Builder::module_scope(), container)
+    fn declare(
+        &mut self,
+        node: Node,
+        name: NameId,
+        kind: DeclKind,
+        mark: Mark,
+        flags: Flags,
+        container: TypePath,
+    ) -> DeclId {
+        let flags = flags | if self.is_undoing { Flags::REPLACED } else { Flags::default() };
+        let flags = flags | if self.is_template { Flags::OPEN_USES } else { Flags::default() };
+        let decl = self.b.declare_at(node, name, kind, flags | mark, Builder::module_scope(), container);
+        let word = self.text(node).to_lowercase();
+        self.also_known(decl, &word);
+        decl
+    }
+
+    /// Counts uses under another name for a declaration: one of another kind, or a word that no rule reads.
+    fn also_known(&mut self, decl: DeclId, known: &str) {
+        let text = self.b.facts.text(self.b.facts.decls[decl].name).to_string();
+        let word = self.b.name_as(known, &text);
+        self.b.facts.also.push((decl, word));
     }
 
     /// Makes an object, unless it is there already. Says whether it was.
@@ -304,8 +410,15 @@ impl<'s> Sql<'_, 's> {
         }
         let is_gone = self.world.contains_key(&key);
         let is_soft = making.is_soft && !is_gone;
+        let old = self.now(key).and_then(|at| self.objects[at].decl).filter(|_| making.is_replacing);
+        let is_ended = self.world.get(&key) == Some(&None);
         self.take(key);
         let decl = self.declare(*last, name, DeclKind::Variable, mark, Flags::EXPORTED, place);
+        // Every table is a type as well.
+        if space == "table" {
+            let known = format!("type.{}", self.text(*last));
+            self.also_known(decl, &known);
+        }
         let flags = &mut self.b.facts.decls[decl].flags;
         // A statement that finds the name taken fails, so what was there before stays.
         if !making.is_replacing && !is_gone {
@@ -314,9 +427,40 @@ impl<'s> Sql<'_, 's> {
         if making.is_whole {
             *flags |= marks::WHOLE;
         }
+        // `bit` and `json` are types of the language as well.
+        if tree::leaves(*last).iter().any(|leaf| leaf.kind().starts_with("kw_")) {
+            *flags |= Flags::OPEN_USES;
+        }
+        if making.is_replacing && !is_ended && !marks::index(self.b.facts.decls[decl].flags) {
+            self.goes_on(decl, old);
+        }
         let path = object_path(key);
         self.put(key, Object { decl: Some(decl), is_whole: making.is_whole, is_soft, ..Object::at(path) });
         Some((key, false))
+    }
+
+    /// Says that a declaration replaces what has the name, also in this file.
+    fn goes_on(&mut self, decl: DeclId, old: Option<DeclId>) {
+        let decls = &mut self.b.facts.decls;
+        decls[decl].flags |= marks::REPLACING;
+        if let Some(old) = old {
+            decls[decl].flags |= marks::CONTINUES;
+            // Later uses name the same thing, and its list stops at this statement.
+            decls[old].flags |= Flags::OPEN_USES;
+        }
+    }
+
+    /// Whoever runs a query knows the names of its results, and so does everybody who uses a view.
+    fn hand_out(&mut self, rows: &Rows, is_view: bool) {
+        for decl in rows.all_labels() {
+            let flags = &mut self.b.facts.decls[decl].flags;
+            if flags.has(Flags::LOCAL) {
+                *flags |= marks::PASSED;
+                if is_view {
+                    flags.remove(Flags::LOCAL);
+                }
+            }
+        }
     }
 
     fn now(&self, key: Key) -> Option<usize> {
@@ -350,7 +494,9 @@ impl<'s> Sql<'_, 's> {
         let object = &self.objects[at];
         let decls: Vec<_> = object.decl.into_iter().chain(object.parts.values().copied().flatten()).collect();
         self.hide(decls);
-        let goes_with = |(each, now): (&Key, &Option<usize>)| now.is_some_and(|now| self.objects[now].on == Some(at)).then_some(*each);
+        let goes_with = |(each, now): (&Key, &Option<usize>)| {
+            now.is_some_and(|now| self.objects[now].on == Some(at)).then_some(*each)
+        };
         let others: Vec<_> = self.world.iter().filter_map(goes_with).collect();
         others.into_iter().for_each(|other| self.take(other));
     }
@@ -390,21 +536,28 @@ impl<'s> Sql<'_, 's> {
     }
 
     /// Gives an object a member, unless it has one of the name.
-    fn add_part(&mut self, space: &str, mark: Mark, node: Node, to: Key, is_soft: bool) {
+    fn add_part(&mut self, space: &str, mark: Mark, node: Node, to: Key, making: Making) {
         let name = self.named(space, node);
         let known = self.known(name);
         let object = self.changed(to);
-        let (path, is_whole) = (object.path, object.is_whole);
+        let (path, is_whole, table) = (object.path, object.is_whole, object.decl);
         let old = object.parts.get(&known).copied();
-        if let (true, Some(Some(decl))) = (is_soft, old) {
+        if let (true, Some(Some(decl))) = (making.is_soft, old) {
             self.mean(node, name, decl, Usage::Read);
             return;
         }
         self.hide(old.flatten());
         let decl = self.declare(node, name, DeclKind::Variable, mark, Flags::MEMBER, path);
         // `ADD COLUMN` fails if the table has one of the name.
-        if !is_whole && old.is_none() {
-            self.b.facts.decls[decl].flags |= marks::SOFT;
+        match old {
+            Some(None) => {}
+            _ if making.is_replacing => self.goes_on(decl, old.flatten()),
+            Some(_) => {}
+            None if !is_whole => self.b.facts.decls[decl].flags |= marks::SOFT,
+            None if table.is_some_and(|table| marks::soft(self.b.facts.decls[table].flags)) => {
+                self.b.facts.decls[decl].flags |= marks::REPEATED
+            }
+            None => {}
         }
         self.changed(to).parts.insert(known, Some(decl));
     }
@@ -429,7 +582,9 @@ impl<'s> Sql<'_, 's> {
                         said.push((*place, *name, marks::DOUBTED, Flags::UNLISTED, None));
                     }
                     let ended = object.parts.iter().filter(|(_, part)| part.is_none() && !object.is_whole);
-                    said.extend(ended.map(|(part, _)| (object.path, *part, marks::GONE, Flags::UNLISTED | Flags::MEMBER, None)));
+                    said.extend(
+                        ended.map(|(part, _)| (object.path, *part, marks::GONE, Flags::UNLISTED | Flags::MEMBER, None)),
+                    );
                     let rows = object.rows.as_ref().filter(|_| object.decl.is_some());
                     // The list of names behind `AS` and `DROP COLUMN` say something else.
                     let is_passed = |name: &Name| match object.parts.get(name) {
@@ -437,7 +592,9 @@ impl<'s> Sql<'_, 's> {
                         known => known.is_none(),
                     };
                     let passed = rows.iter().flat_map(|rows| &rows.own).filter(|(name, _)| is_passed(name));
-                    said.extend(passed.map(|(name, known)| (object.path, *name, marks::PASSED, Flags::UNLISTED | Flags::MEMBER, Some(*known))));
+                    said.extend(passed.map(|(name, known)| {
+                        (object.path, *name, marks::PASSED, Flags::UNLISTED | Flags::MEMBER, Some(*known))
+                    }));
                 }
             }
         }
@@ -463,10 +620,14 @@ impl<'s> Sql<'_, 's> {
             _ => return None,
         };
         let levels = loop {
-            let Use { place: Place::Key(of), lexical, .. } = self.b.facts.uses[id] else { return None };
+            let Use { place: Place::Key(of) | Place::KeyOrName(of), lexical, .. } = self.b.facts.uses[id] else {
+                return None;
+            };
             match self.b.facts.terms[of] {
                 _ if matches!(lexical, Lexical::Local(_)) => return None,
-                Term::Cast(same) => id = if let Term::Name(same) = self.b.facts.terms[same] { same } else { return None },
+                Term::Cast(same) => {
+                    id = if let Term::Name(same) = self.b.facts.terms[same] { same } else { return None }
+                }
                 Term::Union(levels) => break levels,
                 _ => return None,
             }
@@ -484,7 +645,13 @@ impl<'s> Sql<'_, 's> {
     /// A use of a table with the places where it is looked for, which no other file knows from its name.
     fn located(&mut self, table: TermId) -> TermId {
         let places = match self.b.facts.terms[table] {
-            Term::Name(id) => if let Place::Key(of) = self.b.facts.uses[id].place { of } else { Builder::unknown() },
+            Term::Name(id) => {
+                if let Place::Key(of) | Place::KeyOrName(of) = self.b.facts.uses[id].place {
+                    of
+                } else {
+                    Builder::unknown()
+                }
+            }
             _ => Builder::unknown(),
         };
         self.b.term(Term::Either(table, places))
@@ -516,7 +683,7 @@ impl<'s> Sql<'_, 's> {
     /// Reads a statement, and gives the columns of its result.
     fn top(&mut self, node: Node, env: &Env) -> Rows {
         if node.is_error() {
-            self.unread(node);
+            self.broken(node);
             return Rows::unread();
         }
         let Some(mut statement) = tree::first(node) else { return Rows::unread() };
@@ -533,7 +700,7 @@ impl<'s> Sql<'_, 's> {
         };
         // What the parser could not place can hold a statement of its own.
         for broken in all(statement, &["ERROR"]) {
-            self.unread(broken);
+            self.broken(broken);
         }
         rows
     }
@@ -593,7 +760,7 @@ impl<'s> Sql<'_, 's> {
                 let name = child(node, &["name"]);
                 if let (Some(table), Some(name)) = (table, name) {
                     if node.kind() == "CreatePolicyStmt" {
-                        self.add_part("policy", marks::CONSTRAINT, name, table.key, false);
+                        self.add_part("policy", marks::CONSTRAINT, name, table.key, Making::default());
                     } else {
                         self.part("policy", name, &self.row(Some(table)));
                     }
@@ -663,16 +830,20 @@ impl<'s> Sql<'_, 's> {
         let elements = all(node, &["TableElement", "TypedTableElement"]);
         let others = all(node, &["OptInherit", "TableLikeClause"]);
         let is_whole = whole.is_none() && others.is_empty() && !has(node, "kw_of");
-        let Some((key, is_old)) = self.make("table", marks::TABLE, &words(name), Making { is_whole, ..making }) else { return };
-        self.relation(whole);
-        for other in others.into_iter().flat_map(|other| all(other, &["qualified_name"])) {
-            self.relation(Some(other));
+        let Some((key, is_old)) = self.make("table", marks::TABLE, &words(name), Making { is_whole, ..making }) else {
+            return;
+        };
+        // It has the columns of these as well.
+        let others = others.into_iter().flat_map(|other| all(other, &["qualified_name"])).chain(whole);
+        let others: Vec<_> = others.filter_map(|other| self.relation(Some(other))).map(Row::of_table).collect();
+        if !others.is_empty() {
+            self.pass_on(key, Rows::of_rows(others));
         }
         fn defined<'t>(element: &Node<'t>) -> Option<Node<'t>> {
             child(*element, &["columnDef", "columnOptions"])
         }
         for name in elements.iter().filter_map(defined).filter_map(|column| child(column, &["ColId"])) {
-            self.add_part("column", marks::NONE, name, key, is_old);
+            self.add_part("column", marks::NONE, name, key, Making { is_soft: is_old, ..Making::default() });
         }
         let row = self.own_row(key);
         for element in &elements {
@@ -711,7 +882,7 @@ impl<'s> Sql<'_, 's> {
 
     fn constraint(&mut self, node: Node, key: Key, row: &Row) {
         if let Some(name) = child(node, &["name"]) {
-            self.add_part("constraint", marks::CONSTRAINT, name, key, false);
+            self.add_part("constraint", marks::CONSTRAINT, name, key, Making::default());
         }
         let Some(rule) = child(node, &["ConstraintElem", "ColConstraintElem"]) else { return };
         let env = Env::of(row.clone());
@@ -761,7 +932,8 @@ impl<'s> Sql<'_, 's> {
                 let object = self.changed(key);
                 object.on = on;
                 if let (Some(decl), Some(table)) = (object.decl, table) {
-                    self.b.facts.decls[decl].typing = Typing::Value(self.b.term(Term::Either(table.term, Builder::unknown())));
+                    self.b.facts.decls[decl].typing =
+                        Typing::Value(self.b.term(Term::Either(table.term, Builder::unknown())));
                 }
             }
             self.search_path = path;
@@ -785,7 +957,7 @@ impl<'s> Sql<'_, 's> {
         let names = list.into_iter().flat_map(|list| all(list, &["columnElem"])).filter_map(tree::first);
         let mut own = Vec::new();
         for column in names {
-            self.add_part("column", marks::NONE, column, key, false);
+            self.add_part("column", marks::NONE, column, key, Making::default());
             own.push(column);
         }
         rows.own.drain(..own.len().min(rows.own.len()));
@@ -807,7 +979,12 @@ impl<'s> Sql<'_, 's> {
         for (known, decl) in rows.labels() {
             self.changed(key).parts.insert(known, Some(decl));
         }
-        // `SELECT *` passes on whatever its tables have.
+        self.hand_out(&rows, true);
+        self.pass_on(key, rows);
+    }
+
+    /// Gives an object the columns of a query. `SELECT *` passes on whatever its tables have.
+    fn pass_on(&mut self, key: Key, rows: Rows) {
         let tables: Vec<_> = rows.tables().into_iter().map(|table| self.located(table)).collect();
         if let (Some(decl), false) = (self.changed(key).decl, tables.is_empty()) {
             let tables = self.b.list(&tables);
@@ -819,10 +996,13 @@ impl<'s> Sql<'_, 's> {
     fn create_type(&mut self, node: Node) {
         if has(node, "kw_type") {
             let name = child(node, &["any_name"]).map(words).unwrap_or_default();
-            let Some((key, _)) = self.make("type", marks::TYPE, &name, Making { is_whole: true, ..Making::default() }) else { return };
+            let Some((key, _)) = self.make("type", marks::TYPE, &name, Making { is_whole: true, ..Making::default() })
+            else {
+                return;
+            };
             for field in all(node, &["TableFuncElement"]) {
                 if let Some(name) = child(field, &["ColId"]) {
-                    self.add_part("column", marks::NONE, name, key, false);
+                    self.add_part("column", marks::NONE, name, key, Making::default());
                 }
                 self.walk_all(parts(field).filter(|part| part.kind() == "Typename"), &Env::default());
             }
@@ -830,7 +1010,7 @@ impl<'s> Sql<'_, 's> {
             let Some(name) = child(node, &["func_name"]) else { return };
             let given = child(node, &["aggr_args"]);
             let types = given.map_or(String::new(), |given| self.types(given));
-            self.make_function(&words(name), types, 0, None);
+            self.make_function(&words(name), types, 0, None, has(node, "opt_or_replace"));
             let given = given.map_or(Vec::new(), |given| all(given, &["Typename"]));
             let count = given.len() as u16;
             self.walk_all(given.into_iter(), &Env::default());
@@ -840,9 +1020,9 @@ impl<'s> Sql<'_, 's> {
                 match &what[..] {
                     _ if path.is_empty() => {}
                     // It takes what the aggregate has so far, and then the arguments.
-                    "sfunc" => self.called(&path, count + 1),
-                    "combinefunc" => self.called(&path, 2),
-                    "finalfunc" => self.called(&path, 1),
+                    "sfunc" => drop(self.called(&path, count + 1)),
+                    "combinefunc" => drop(self.called(&path, 2)),
+                    "finalfunc" => drop(self.called(&path, 1)),
                     "stype" => drop(self.type_path(&path)),
                     _ => {}
                 }
@@ -854,7 +1034,7 @@ impl<'s> Sql<'_, 's> {
         let table = self.relation(child(node, &["qualified_name"]));
         let row = self.row(table);
         if let (Some(table), Some(name)) = (table, child(node, &["name"])) {
-            self.add_part("trigger", marks::TRIGGER, name, table.key, false);
+            self.add_part("trigger", marks::TRIGGER, name, table.key, self.making(node));
         }
         let given: Vec<_> = all(node, &["TransitionRelName"]).into_iter().filter_map(tree::first).collect();
         let given = given.into_iter().map(|name| self.local("alias", name)).collect::<Vec<_>>();
@@ -872,16 +1052,23 @@ impl<'s> Sql<'_, 's> {
     }
 
     fn rename_any(&mut self, node: Node) {
-        let Some(of) = child(node, &["relation_expr", "qualified_name", "any_name", "function_with_argtypes"]) else { return };
+        let Some(of) = child(node, &["relation_expr", "qualified_name", "any_name", "function_with_argtypes"]) else {
+            return;
+        };
         let names: Vec<_> = parts(node).filter(|part| part.kind() == "name").collect();
-        let (Some(to), from) = (names.last().copied(), names.first().copied().filter(|_| names.len() > 1)) else { return };
+        let (Some(to), from) = (names.last().copied(), names.first().copied().filter(|_| names.len() > 1)) else {
+            return;
+        };
         if of.kind() == "function_with_argtypes" {
             return self.rename_function(of, to);
         }
         let Some(from) = from else {
             let kinds = [
-                ("kw_type", "type", marks::TYPE), ("kw_domain", "type", marks::TYPE), ("kw_view", "table", marks::VIEW),
-                ("kw_index", "table", marks::INDEX), ("kw_sequence", "table", marks::SEQUENCE),
+                ("kw_type", "type", marks::TYPE),
+                ("kw_domain", "type", marks::TYPE),
+                ("kw_view", "table", marks::VIEW),
+                ("kw_index", "table", marks::INDEX),
+                ("kw_sequence", "table", marks::SEQUENCE),
             ];
             let kind = kinds.iter().find(|(word, ..)| has(node, word) && !has(node, "kw_table"));
             let (space, mark) = kind.map_or(("table", marks::TABLE), |(_, space, mark)| (space, *mark));
@@ -896,7 +1083,7 @@ impl<'s> Sql<'_, 's> {
         };
         self.part(space, from, &self.row(Some(table)));
         self.take_part(space, from, table.key);
-        self.add_part(space, mark, to, table.key, false);
+        self.add_part(space, mark, to, table.key, Making::default());
     }
 
     fn alter_table(&mut self, node: Node) {
@@ -912,7 +1099,13 @@ impl<'s> Sql<'_, 's> {
         for command in all(node, &["alter_table_cmd"]) {
             if let Some(column) = child(command, &["columnDef"]) {
                 if let Some(name) = child(column, &["ColId"]) {
-                    self.add_part("column", marks::NONE, name, key, has(command, "kw_exists"));
+                    self.add_part(
+                        "column",
+                        marks::NONE,
+                        name,
+                        key,
+                        Making { is_soft: has(command, "kw_exists"), ..Making::default() },
+                    );
                 }
                 self.column_rest(column, key, &row);
                 continue;
@@ -922,7 +1115,9 @@ impl<'s> Sql<'_, 's> {
                 continue;
             }
             let words = ["kw_owner", "kw_schema", "kw_cluster", "kw_inherit", "kw_tablespace"];
-            let Some(name) = child(command, &["ColId", "name"]).filter(|_| !words.iter().any(|word| has(command, word))) else {
+            let Some(name) =
+                child(command, &["ColId", "name"]).filter(|_| !words.iter().any(|word| has(command, word)))
+            else {
                 self.relations(command);
                 continue;
             };
@@ -943,7 +1138,8 @@ impl<'s> Sql<'_, 's> {
     fn drop_any(&mut self, node: Node) {
         let what = ["object_type_any_name", "drop_type_name", "object_type_name", "object_type_name_on_any_name"];
         let what = child(node, &what).map(|what| self.b.source[what.byte_range()].to_lowercase());
-        let what = what.as_deref().unwrap_or(if has(node, "kw_type") || has(node, "kw_domain") { "type" } else { "index" });
+        let what =
+            what.as_deref().unwrap_or(if has(node, "kw_type") || has(node, "kw_domain") { "type" } else { "index" });
         match what {
             "trigger" | "policy" | "rule" => {
                 let table = self.relation(child(node, &["any_name"]));
@@ -995,7 +1191,14 @@ impl<'s> Sql<'_, 's> {
         child(parameter, &["arg_class"]).is_some_and(|class| self.text(class) == "out")
     }
 
-    fn make_function(&mut self, path: &[Node], types: String, least: u16, most: Option<u16>) -> Option<DeclId> {
+    fn make_function(
+        &mut self,
+        path: &[Node],
+        types: String,
+        least: u16,
+        most: Option<u16>,
+        is_replacing: bool,
+    ) -> Option<DeclId> {
         let (last, before) = path.split_last()?;
         let name = self.named("function", *last);
         let place = before.last().map_or(self.search_path[0], |schema| self.places(Some(*schema)).0[0]);
@@ -1004,6 +1207,10 @@ impl<'s> Sql<'_, 's> {
         let version = Name::new(&types);
         let old = self.changed((place, self.known(name))).parts.insert(version, Some(decl));
         self.hide(old.flatten());
+        // After a `DROP` it is another function.
+        if is_replacing && old != Some(None) {
+            self.goes_on(decl, old.flatten());
+        }
         Some(decl)
     }
 
@@ -1017,7 +1224,14 @@ impl<'s> Sql<'_, 's> {
     /// Keeps what tells a function from others of its name.
     fn sign(&mut self, decl: DeclId, types: &str, least: u16, most: Option<u16>) {
         let none = self.b.list(&[]);
-        let signature = Signature { receiver: None, params: none, results: none, min_args: least, construct_only: false, max_args: most };
+        let signature = Signature {
+            receiver: None,
+            params: none,
+            results: none,
+            min_args: least,
+            construct_only: false,
+            max_args: most,
+        };
         let typing = Typing::Value(self.version(types));
         let signature = self.b.facts.signatures.push(signature);
         let decl = &mut self.b.facts.decls[decl];
@@ -1038,15 +1252,18 @@ impl<'s> Sql<'_, 's> {
         }
         let types = self.types(node);
         let path = words(name);
-        let decl = self.make_function(&path, types, least, (!is_endless).then_some(most));
+        let decl = self.make_function(&path, types, least, (!is_endless).then_some(most), has(node, "opt_or_replace"));
         let scope = self.b.enter(ScopeKind::Block, self.b.byte_span(&node.byte_range()));
         let mut vars = Vec::new();
         for argument in all(node, &["func_arg", "table_func_column"]) {
-            let row = child(argument, &["func_type"]).and_then(|ty| all(ty, &["Typename"]).first().copied()).and_then(|ty| self.type_name(ty));
+            let row = child(argument, &["func_type"])
+                .and_then(|ty| all(ty, &["Typename"]).first().copied())
+                .and_then(|ty| self.type_name(ty));
             if let Some(name) = child(argument, &["param_name"]) {
                 vars.push(self.variable(name, row));
             }
         }
+        self.label_parameters(decl, &vars);
         if let Some(decl) = decl {
             self.parameters.insert(decl, vars.iter().filter_map(|var: &Var| Some((var.name, var.decl?))).collect());
         }
@@ -1059,7 +1276,14 @@ impl<'s> Sql<'_, 's> {
         let own = vars.iter().filter_map(|var: &Var| Some((var.name, query::Known::Here(var.decl?)))).collect();
         let whole = Row::of_rows(Rows::of_columns(own));
         let name = path.last().map(|last| Name::new(&format!("column.{}", self.text(*last))));
-        vars.extend(name.map(|name| Var { name, decl, row: Some(whole), space: "function", is_bare: false, is_record: false }));
+        vars.extend(name.map(|name| Var {
+            name,
+            decl,
+            row: Some(whole),
+            space: "function",
+            is_bare: false,
+            is_record: false,
+        }));
         if let Some(routine) = child(node, &["opt_routine_body"]) {
             self.walk_body(routine, &vars);
         }
@@ -1069,6 +1293,18 @@ impl<'s> Sql<'_, 's> {
         if let Some((range, is_sql)) = self.text_of(node) {
             self.bodies.push(Body { range, is_sql, scope, vars, search_path: self.search_path.clone(), key });
         }
+    }
+
+    /// Lets a call name the parameters: `f(wanted => 1)`.
+    fn label_parameters(&mut self, function: Option<DeclId>, vars: &[Var]) {
+        let Some(signature) = function.and_then(|decl| self.b.facts.decls[decl].signature) else { return };
+        let mut named = Vec::new();
+        for decl in vars.iter().filter_map(|var| var.decl) {
+            self.b.facts.decls[decl].flags |= Flags::PARAMETER;
+            let label = Some(self.b.facts.decls[decl].name);
+            named.push((Builder::unknown(), Tag { label, parameter: Some(decl), ..Tag::default() }));
+        }
+        self.b.facts.signatures[signature].params = self.b.tagged(&named);
     }
 
     fn function_key(&self, path: &[Node]) -> Option<Key> {
@@ -1110,7 +1346,11 @@ impl<'s> Sql<'_, 's> {
             let name = self.named("column", parameter);
             match own.iter().find(|(own, _)| *own == self.known(name)) {
                 Some((_, decl)) => drop(self.mean(parameter, name, *decl, Usage::Read)),
-                None => self.leave_open("column", parameter),
+                None => {
+                    let args = self.b.list(&[]);
+                    let of = self.b.term(Term::Call { callee: term, args });
+                    self.ask(parameter, name, of, None, Usage::Read);
+                }
             }
         }
         Some((Named { key, at, term, is_guess: false }, found.map_or(version, |(each, _)| Some(each))?))
@@ -1128,10 +1368,17 @@ impl<'s> Sql<'_, 's> {
         let old = self.changed(named.key).parts.insert(version, None).flatten();
         let signature = old.and_then(|old| self.b.facts.decls[old].signature);
         self.hide(old);
-        let (least, most) = signature.map_or((0, None), |id| (self.b.facts.signatures[id].min_args, self.b.facts.signatures[id].max_args));
+        let (least, most) = signature
+            .map_or((0, None), |id| (self.b.facts.signatures[id].min_args, self.b.facts.signatures[id].max_args));
         let name = self.named("function", to);
         let decl = self.declare(to, name, DeclKind::Function, marks::NONE, Flags::EXPORTED, named.key.0);
-        let types = self.b.facts.names.iter().find(|(id, _)| self.b.facts.name(*id) == version).map(|(id, _)| self.b.facts.text(id).to_string());
+        let types = self
+            .b
+            .facts
+            .names
+            .iter()
+            .find(|(id, _)| self.b.facts.name(*id) == version)
+            .map(|(id, _)| self.b.facts.text(id).to_string());
         self.sign(decl, &types.unwrap_or_default(), least, most);
         self.changed((named.key.0, self.known(name))).parts.insert(version, Some(decl));
     }
@@ -1148,13 +1395,17 @@ impl<'s> Sql<'_, 's> {
         if on.is_some() || has(node, "kw_constraint") {
             let table = self.relation(child(node, &["any_name", "qualified_name"]));
             let space = on.as_deref().unwrap_or("constraint");
-            if let Some(name) = child(node, &["name"]).filter(|_| matches!(space, "constraint" | "trigger" | "policy")) {
+            if let Some(name) = child(node, &["name"]).filter(|_| matches!(space, "constraint" | "trigger" | "policy"))
+            {
                 self.part(space, name, &self.row(table));
             }
             return;
         }
         let what = self.b.source[node.byte_range()].chars().take(40).collect::<String>().to_lowercase();
-        let is_type = has(node, "kw_type") || has(node, "kw_domain") || what.starts_with("comment on type") || what.starts_with("comment on domain");
+        let is_type = has(node, "kw_type")
+            || has(node, "kw_domain")
+            || what.starts_with("comment on type")
+            || what.starts_with("comment on domain");
         let is_moved = node.kind() == "AlterObjectSchemaStmt";
         for name in all(node, &["qualified_name", "any_name"]) {
             let named = self.object(if is_type { "type" } else { "table" }, &words(name), Usage::Read);
@@ -1170,7 +1421,10 @@ impl<'s> Sql<'_, 's> {
                 self.object("schema", &[name], Usage::Read);
             }
         }
-        self.walk_all(parts(node).filter(|part| part.kind().contains("expr") || part.kind() == "func_application"), env);
+        self.walk_all(
+            parts(node).filter(|part| part.kind().contains("expr") || part.kind() == "func_application"),
+            env,
+        );
     }
 }
 

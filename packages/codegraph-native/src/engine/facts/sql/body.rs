@@ -91,7 +91,14 @@ impl Sql<'_, '_> {
                 let row = if rows.is_empty() { Row::unknown() } else { Row::of_each(rows) };
                 for name in ["column.new", "column.old"] {
                     let row = Some(row.clone());
-                    vars.push(Var { name: Name::new(name), decl: None, row, space: "alias", is_bare: false, is_record: false });
+                    vars.push(Var {
+                        name: Name::new(name),
+                        decl: None,
+                        row,
+                        space: "alias",
+                        is_bare: false,
+                        is_record: false,
+                    });
                 }
             }
             self.read_body(range, is_sql, &mut vars, &given);
@@ -197,7 +204,9 @@ impl Sql<'_, '_> {
             "stmt_if" | "stmt_case" | "stmt_loop" | "stmt_while" | "stmt_foreach_a" => {
                 self.is_guarded = true;
                 // A loop over an array fills variables that are there already.
-                for name in child(node, &["for_variable"]).map(|names| all(names, &["any_identifier"])).unwrap_or_default() {
+                for name in
+                    child(node, &["for_variable"]).map(|names| all(names, &["any_identifier"])).unwrap_or_default()
+                {
                     self.path(&[name], false, &Env::of_body(vars, Given::new()));
                 }
                 drop(self.steps(node, vars, given));
@@ -217,11 +226,16 @@ impl Sql<'_, '_> {
         for part in parts(node) {
             match part.kind() {
                 "sql_expression" => {
-                    let is_query = matches!(node.kind(), "stmt_execsql" | "for_query") || matches!(before, "kw_for" | "kw_query");
+                    let is_query =
+                        matches!(node.kind(), "stmt_execsql" | "for_query") || matches!(before, "kw_for" | "kw_query");
                     // The name of a cursor stands there too.
-                    let is_name = self.b.source[part.byte_range()].trim().bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
+                    let is_name = self.b.source[part.byte_range()]
+                        .trim()
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
                     let is_query = is_query && !is_name;
-                    let found = self.piece(part.byte_range(), if is_query { "" } else { "select " }, is_query, vars, given);
+                    let found =
+                        self.piece(part.byte_range(), if is_query { "" } else { "select " }, is_query, vars, given);
                     if is_name && node.kind() == "for_query" {
                         rows = self.rows_of(part, vars);
                     } else if before.is_empty() || is_query {
@@ -309,7 +323,9 @@ fn into<'t>(root: Node<'t>, source: &str) -> (Vec<Vec<Node<'t>>>, Option<Range<u
     let leaves = leaves(root);
     let text = |at: usize| leaves.get(at).map_or("", |leaf| &source[leaf.byte_range()]);
     // Where SQL has no `INTO`, its parser takes the word for a name.
-    let is_one = |at: &usize| text(*at).eq_ignore_ascii_case("into") && *at > 0 && !matches!(leaves[*at - 1].kind(), "kw_insert" | "kw_merge");
+    let is_one = |at: &usize| {
+        text(*at).eq_ignore_ascii_case("into") && *at > 0 && !matches!(leaves[*at - 1].kind(), "kw_insert" | "kw_merge")
+    };
     let Some(start) = (0..leaves.len()).find(is_one) else { return Default::default() };
     let is_name = |at: usize| text(at).starts_with(|first: char| first.is_alphabetic() || matches!(first, '_' | '"'));
     let mut at = start + 1 + usize::from(text(start + 1).eq_ignore_ascii_case("strict"));

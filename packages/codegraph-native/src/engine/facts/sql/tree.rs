@@ -6,8 +6,17 @@ use crate::engine::facts::builder::parts;
 
 /// The nodes around one written name. The word inside can be a keyword to the parser.
 const NAMES: [&str; 11] = [
-    "BareColLabel", "ColId", "ColLabel", "NonReservedWord", "any_identifier", "attr_name", "identifier", "name", "param_name",
-    "quoted_identifier", "type_function_name",
+    "BareColLabel",
+    "ColId",
+    "ColLabel",
+    "NonReservedWord",
+    "any_identifier",
+    "attr_name",
+    "identifier",
+    "name",
+    "param_name",
+    "quoted_identifier",
+    "type_function_name",
 ];
 
 pub(super) fn first(node: Node) -> Option<Node> {
