@@ -159,7 +159,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let (this, owner, opened, entered, friend_of, defined) = Default::default();
     let state = State { is_plain: is_c, ..State::default() };
     let condition = None;
-    let mut cpp = Cpp { b: builder, is_c, macros, built_in: HashMap::new(), values: HashMap::new(), this, owner, state, opened, entered, friend_of, condition, defined, given: HashSet::new(), spaces: Vec::new(), asked: String::new(), bound: None, module: None, is_broken: false, done: 0, is_condition: false };
+    let mut cpp = Cpp { b: builder, is_c, macros, built_in: HashMap::new(), values: HashMap::new(), this, owner, state, opened, entered, friend_of, condition, defined, given: HashSet::new(), spaces: Vec::new(), heads: Vec::new(), asked: String::new(), bound: None, module: None, is_broken: false, done: 0, is_condition: false };
     if root.is_error() {
         cpp.broken(root);
     } else {
@@ -256,6 +256,8 @@ struct Cpp<'b, 's> {
     given: HashSet<NameId>,
     /// What `using namespace` has opened in the file so far, apart from the standard library.
     spaces: Vec<TypePath>,
+    /// The scopes of what stands in the head of a function before its name.
+    heads: Vec<ScopeId>,
     /// What the head of the current template asks of its types.
     asked: String,
     /// The names that a structured binding has declared and that wait for its value, by their numbers.
@@ -527,6 +529,7 @@ impl Cpp<'_, '_> {
         if has_word(node, "export") {
             self.b.facts.package = Some(self.b.name(&whole));
             self.leads(name, None);
+            node.child_by_field_name("partition").into_iter().for_each(|part| self.leads(part, None));
         } else {
             self.import_from(whole, ImportKind::Around, name);
         }

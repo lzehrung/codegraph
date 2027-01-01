@@ -240,7 +240,11 @@ impl Cpp<'_, '_> {
 
     /// The name behind `struct`, `union` or `enum`. In C a variable or a `typedef` of the name is something else.
     fn tag(&mut self, name: Node) -> TermId {
-        if !self.is_c {
+        // In C++ only a local that is no type takes the place of the class.
+        let is_other = |decl: &Decl| !matches!(decl.kind, DeclKind::Class | DeclKind::Enum) && !decl.flags.has(Flags::ALIAS) && !decl.flags.has(Flags::TYPE_PARAMETER);
+        let own = self.b.name(self.b.text(name));
+        let known = self.b.declaring_scope(self.b.text(name)).map(|scope| self.b.meant(scope, own));
+        if !self.is_c && !known.and_then(|(own, _)| own).is_some_and(|own| is_other(&self.b.facts.decls[own])) {
             return self.path(name, None, Usage::Type);
         }
         let scope = self.b.enter(ScopeKind::Block, self.b.span(name));
@@ -271,6 +275,11 @@ impl Cpp<'_, '_> {
         let own = if name.kind() == "template_type" { name.child_by_field_name("name")? } else { name };
         if !matches!(own.kind(), "type_identifier" | "identifier") {
             self.node(name);
+            return None;
+        }
+        // `struct Row #ifndef KIT_SMALL : Base`: the parser takes the word of the directive for the name.
+        let line = self.b.source[..own.start_byte()].rsplit('\n').next().unwrap_or_default();
+        if line.trim_start().starts_with('#') {
             return None;
         }
         // The code says by the arguments which one it means, so its members know it by them as well.

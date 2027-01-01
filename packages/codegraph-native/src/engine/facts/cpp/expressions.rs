@@ -199,13 +199,20 @@ impl Cpp<'_, '_> {
     }
 
     /// `size_(size)` in front of the body of a constructor.
+    /// Whether the class around a constructor is written with a base of this name, which can stand for another one.
+    fn is_base(&self, name: Node) -> bool {
+        let (facts, class) = (&self.b.facts, of_values(self.b.container()));
+        let mut bases = facts.bases.iter().rev().filter(|base| of_values(base.of) == class && base.kind == BaseKind::Extends);
+        bases.any(|base| name_in(facts, base.term).is_some_and(|id| facts.text(facts.uses[id].name) == self.b.text(name)))
+    }
+
     fn field_value(&mut self, node: Node) -> TermId {
         let of = self.this.unwrap_or(Builder::unknown());
         for part in parts(node) {
             let is_parameter = || self.b.declaring_scope(self.b.text(part)).is_some_and(|scope| self.b.facts.scopes[scope].kind == ScopeKind::Head);
             match part.kind() {
                 // `template <class Base> struct Row : Base { Row() : Base(1) {} };`
-                "field_identifier" if is_parameter() => drop(self.path(part, None, Usage::Type)),
+                "field_identifier" if is_parameter() || self.is_base(part) => drop(self.path(part, None, Usage::Type)),
                 "field_identifier" | "template_method" => drop(self.path(part, Some(of), Usage::Write)),
                 "qualified_identifier" => drop(self.path(part, None, Usage::Type)),
                 _ => drop(self.node(part)),

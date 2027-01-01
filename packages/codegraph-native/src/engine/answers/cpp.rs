@@ -15,7 +15,7 @@ use crate::engine::mentions::About;
 use crate::engine::name::Name;
 use crate::engine::resolve::cpp::{included, is_source};
 use crate::engine::resolve::{Reason, Resolution};
-use crate::engine::tables::{FileId, Found, Symbol, ThingKey};
+use crate::engine::tables::{FileId, Found, Reader, Symbol, ThingKey};
 use crate::engine::work::{count, Work};
 
 /// The other declarations of the thing, in any file, and what can be one or can mean it although nothing says so.
@@ -48,8 +48,9 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
         count(Work::PartsCompared, facts.decls.len());
         let named: Vec<_> = facts.decls.iter().filter(|(_, each)| facts.name(each.name) == name).collect();
         // `int size(int);` or `extern int size;` in a function declares the one that other files have.
-        let is_inner = |each: &Decl| each.kind == own.kind && each.flags.has(Flags::LOCAL) && marks::bodiless(each.flags);
-        let inner = named.iter().filter(|(_, each)| !is_type(own.kind) && is_inner(each));
+        let is_inner = |each: &Decl| each.kind == own.kind && each.flags.has(Flags::LOCAL) && !each.flags.has(Flags::MEMBER) && marks::bodiless(each.flags);
+        let is_it_self = |decl: DeclId| (Declared { file, decl }) == target;
+        let inner = named.iter().filter(|(decl, each)| !is_type(own.kind) && is_inner(each) && !is_it_self(*decl));
         found.doubts.extend(inner.map(|(decl, _)| doubt(DoubtKind::Linked, Declared { file, decl: *decl })));
         for (decl, each) in named {
             let at = Declared { file, decl };
@@ -115,33 +116,53 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
     found
 }
 
-/// The declarations that only say that there is the thing which this one is, such as the prototypes of a function with a
-/// body. If several programs have a body of it, those that this one sees and no other.
-pub(crate) fn announcements(generation: &Generation, body: Declared) -> Vec<Declared> {
-    let known = generation.facts(body.file).zip(body.get(generation)).zip(generation.unit(body.file));
-    let Some(((facts, own), unit)) = known else { return Vec::new() };
-    let is_other = own.container == MACROS || matches!(own.kind, DeclKind::Label | DeclKind::Namespace);
-    if is_other || own.flags.has(Flags::LOCAL) || own.flags.has(Flags::ALIAS) || marks::bodiless(own.flags) {
-        return Vec::new();
+/// The declarations that only say that there is something which this file has, such as the prototypes of a function with its
+/// body here. If several programs have a body of it, those that this file sees and no other.
+pub(crate) fn announcements(generation: &Generation, file: FileId) -> Vec<(Declared, Declared)> {
+    let Some((facts, unit)) = generation.facts(file).zip(generation.unit(file)) else { return Vec::new() };
+    let reader = generation.reader();
+    // All of one name, each kind and each list of parameters apart.
+    let mut known: HashMap<(u64, Name, bool), HashMap<ThingKey, Vec<Found>>> = HashMap::new();
+    let mut joined = Vec::new();
+    for (decl, own) in facts.decls.iter() {
+        let is_other = own.container == MACROS || matches!(own.kind, DeclKind::Label | DeclKind::Namespace);
+        if is_other || own.flags.has(Flags::LOCAL) || own.flags.has(Flags::ALIAS) || marks::bodiless(own.flags) {
+            continue;
+        }
+        let (name, is_class) = (facts.name(own.name), is_type(own.kind));
+        let all = known.entry((own.container, name, is_class)).or_insert_with(|| {
+            let meaning = if is_class { Meaning::TYPE } else { Meaning::VALUE };
+            let found = if own.container == ROOT_PATH {
+                reader.names(unit, meaning, name).found
+            } else {
+                reader.members(ThingKey::new(unit, file, of_values(own.container)), meaning, name).found
+            };
+            // In C the parameters do not tell functions apart.
+            let is_plain = found.iter().any(|each| each.kind == DeclKind::Function && marks::plain(each.flags));
+            let first = found.first().map(|first| first.ty);
+            let mut all: HashMap<_, Vec<_>> = HashMap::new();
+            if found.iter().any(|each| marks::bodiless(each.flags)) {
+                found.into_iter().for_each(|each| all.entry(first.filter(|_| is_plain).unwrap_or(each.ty)).or_default().push(each));
+            }
+            all
+        });
+        let symbol = Symbol { file, stable: own.stable };
+        let Some(same) = all.values().find(|same| same.iter().any(|each| each.symbol == symbol)) else { continue };
+        let one = Declared { file, decl };
+        joined.extend(announced(generation, &reader, (symbol, own), same).into_iter().map(|other| (other, one)));
     }
-    let (reader, name) = (generation.reader(), facts.name(own.name));
-    let meaning = if is_type(own.kind) { Meaning::TYPE } else { Meaning::VALUE };
-    let found = if own.container == ROOT_PATH {
-        reader.names(unit, meaning, name).found
-    } else {
-        reader.members(ThingKey::new(unit, body.file, of_values(own.container)), meaning, name).found
-    };
-    let symbol = Symbol { file: body.file, stable: own.stable };
-    let Some(ty) = found.iter().find(|each| each.symbol == symbol).map(|each| each.ty) else { return Vec::new() };
+    joined
+}
+
+fn announced(generation: &Generation, reader: &Reader, (symbol, own): (Symbol, &Decl), same: &[Found]) -> Vec<Declared> {
     // `static int size(void) {}` is one of its file, also if a header of another `size` is included there.
     let is_kept = |file: FileId, flags| marks::internal(flags) && is_source(&generation.file(file).path);
-    let is_near = |each: &&Found| each.symbol.file == body.file || !is_kept(body.file, own.flags) && !is_kept(each.symbol.file, each.flags);
-    let is_plain = |each: &Found| own.kind == DeclKind::Function && (marks::plain(own.flags) || marks::plain(each.flags));
-    let is_one = |each: &&Found| each.kind == own.kind && each.symbol != symbol && (each.ty == ty || is_plain(each));
-    let (mut all, rivals): (Vec<_>, Vec<_>) = found.iter().filter(is_one).filter(is_near).partition(|each| marks::bodiless(each.flags));
+    let is_near = |each: &&Found| each.symbol.file == symbol.file || !is_kept(symbol.file, own.flags) && !is_kept(each.symbol.file, each.flags);
+    let others = same.iter().filter(|each| each.kind == own.kind && each.symbol != symbol).filter(is_near);
+    let (mut all, rivals): (Vec<_>, Vec<_>) = others.partition(|each| marks::bodiless(each.flags));
     if !all.is_empty() && !rivals.is_empty() {
-        let sees = |file, other: &Found| included(&reader, file, |files| files.contains(&other.symbol.file));
-        let (homes, others): (Vec<_>, Vec<_>) = all.into_iter().partition(|each| sees(body.file, each));
+        let sees = |file, other: &Found| included(reader, file, |files| files.contains(&other.symbol.file));
+        let (homes, others): (Vec<_>, Vec<_>) = all.into_iter().partition(|each| sees(symbol.file, each));
         all = homes.into_iter().filter(|each| !rivals.iter().any(|rival| sees(rival.symbol.file, each))).collect();
         let beside: Vec<_> = others.into_iter().filter(|each| all.iter().any(|home| sees(each.symbol.file, home))).collect();
         all.extend(beside);

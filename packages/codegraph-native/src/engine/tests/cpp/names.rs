@@ -754,7 +754,71 @@ fn a_header_of_the_language_is_none_of_the_project() {
     let near = "#include \"math.h\"\ndouble second() { return sqrt(2); }\n";
     check(&[("math.h", math), ("kit.h", "int size(void);\n"), ("main.c", main), ("near.c", near)], &[
         ("main.c", "|sqrt(1)", "~double |sqrt"),
-        ("main.c", "|size()", "int |size"),
+        ("main.c", "|size()", "~int |size"),
         ("near.c", "|sqrt(2)", "double |sqrt"),
+    ]);
+}
+
+#[test]
+fn a_module_that_two_files_declare_proves_nothing() {
+    let [one, two] = [1, 2].map(|by| format!("export module twice;\nexport int both() {{ return {by}; }}\n"));
+    let other = "export module other;\nexport int lone() { return 3; }\n";
+    let main = "import twice;\nint use() { return both() + lone(); }\n";
+    let whole = "export module kit;\nexport import :a;\nexport import :b;\n";
+    let [a, b] = ["a", "b"].map(|part| format!("export module kit:{part};\nexport int part() {{ return 1; }}\nexport int {part}() {{ return 1; }}\n"));
+    let user = "import kit;\nint user() { return part() + a(); }\n";
+    let files = [("one.cppm", &*one), ("two.cppm", &*two), ("other.cppm", other), ("main.cpp", main), ("kit.cppm", whole), ("a.cppm", &*a), ("b.cppm", &*b), ("user.cpp", user)];
+    let now = Fixture::new(&files).now();
+    assert_eq!(ask(&now, "main.cpp", main, "|both()"), ["Unresolved(MissingModule)"]);
+    assert_eq!(ask(&now, "main.cpp", main, "|lone()"), ["External"]);
+    let part = ask(&now, "user.cpp", user, "|part()");
+    assert!(part[0].starts_with("one of"), "{part:?}");
+    assert_eq!(ask(&now, "user.cpp", user, "|a()"), ["a.cppm:3:12 a"]);
+}
+
+#[test]
+fn old_and_odd_forms_of_c_mean_what_they_say() {
+    let kit = "int a(void);\nint b(void);\nenum { Width = 2 };\nstruct item { int by; };\n#define DECLARE(name) name\n";
+    let main = "#include \"kit.h\"
+int old(a, b) int a; long b; { return a + b; }
+int first(void) { struct Bits { unsigned : Width; }; return 0; }
+int second(void) { int DECLARE(own); return 0; }
+int third(void) { int item = 1; struct item made = { item }; return made.by; }
+";
+    for main_path in ["main.c", "main.cpp"] {
+        let files = [("kit.h", kit), (main_path, main)];
+        check(&files, &[
+            (main_path, "unsigned : |Width", "enum { |Width"),
+            (main_path, "int |DECLARE(own)", "#define |DECLARE"),
+            (main_path, "struct |item made", "struct |item"),
+            (main_path, "{ |item }", "int |item = 1"),
+        ]);
+    }
+    check(&[("kit.h", kit), ("main.c", main)], &[
+        ("main.c", "old(|a", ") int |a; long"),
+        ("main.c", "old(a, |b", "long |b; {"),
+        ("main.c", "return |a + b", ") int |a; long"),
+    ]);
+}
+
+#[test]
+fn parameters_that_a_caller_cannot_tell_apart_are_one() {
+    let main = "int relay(void run(int));
+int relay(void (*run)(int)) { return 1; }
+int hold(int *const by);
+int hold(int *by) { return 1; }
+int empty(int run(void));
+int empty(int (*run)()) { return 1; }
+int use() { return relay(nullptr) + hold(nullptr) + empty(nullptr); }
+struct Parent { Parent(); };
+using Base = Parent;
+struct Row : Base { int by; Row() : Base{}, by(1) {} };
+";
+    check(&[("main.cpp", main)], &[
+        ("main.cpp", "|relay(nullptr)", "int |relay(void (*"),
+        ("main.cpp", "|hold(nullptr)", "int |hold(int *by) {"),
+        ("main.cpp", "|empty(nullptr)", "int |empty(int (*"),
+        ("main.cpp", ": |Base{}", "using |Base"),
+        ("main.cpp", ", |by(1)", "int |by; Row"),
     ]);
 }

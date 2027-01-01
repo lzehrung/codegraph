@@ -31,6 +31,11 @@ const NAMES: [&str; 10] = [
     "qualified_identifier", "template_function", "template_method", "type_identifier",
 ];
 
+/// Whether nothing but the name stands behind a pointer, so that it is the parameter itself.
+fn is_last_pointer(node: Node) -> bool {
+    node.kind().ends_with("pointer_declarator") && node.child_by_field_name("declarator").is_none_or(|own| own.kind() == "identifier")
+}
+
 /// The marks of what a block only says to be there.
 fn of_block() -> Properties {
     Properties::from(marks::FRIEND) | Flags::UNLISTED | Flags::OUTLINE_HIDDEN | Flags::VARIANT
@@ -191,7 +196,7 @@ impl Cpp<'_, '_> {
             let term = match name.child_by_field_name("scope") {
                 Some(scope) => {
                     path = path_of(path, self.name_of(scope));
-                    self.path(scope, of, Usage::Qualifier)
+                    self.in_head(scope, |cpp| cpp.path(scope, of, Usage::Qualifier))
                 }
                 None => {
                     path = ROOT_PATH;
@@ -314,6 +319,7 @@ impl Cpp<'_, '_> {
         if let (Some(name), true, Some(list)) = (name, is_inside && front.form == Form::Variable, parameters) {
             if is_value(list) {
                 let decl = self.variable(name, front);
+                decl.into_iter().for_each(|decl| self.b.facts.decls[decl].flags |= marks::CALLED);
                 self.arguments(list);
                 return decl;
             }
@@ -376,6 +382,9 @@ impl Cpp<'_, '_> {
             flags |= marks::PICKY;
         }
         let decl = name.and_then(|name| self.declare_function(name, flags, (around, container)));
+        for head in std::mem::take(&mut self.heads) {
+            self.b.facts.scopes[head].decl = decl.filter(|_| front.form == Form::Body);
+        }
         let scope = self.b.enter(ScopeKind::Function, Span { end: self.b.facts.lines.len(), ..self.b.span(node) });
         self.entered += 1;
         (self.b.facts.scopes[scope].opening, self.b.facts.scopes[scope].decl) = (None, decl);
@@ -622,6 +631,11 @@ impl Cpp<'_, '_> {
         for part in parts(list).filter(|part| self.b.text(*part) != "void") {
             let mut words = Vec::new();
             self.type_words(part, &mut words);
+            // `int run(int)` as a parameter is a pointer to such a function.
+            let inner = part.child_by_field_name("declarator").filter(|inner| inner.kind().ends_with("function_declarator"));
+            if inner.is_some_and(|inner| inner.child_by_field_name("declarator").is_none_or(|own| own.kind() == "identifier")) {
+                words.push("*");
+            }
             // `const int by` and `int by` are one type to a caller.
             if !words.iter().any(|word| matches!(*word, "*" | "&" | "&&")) {
                 words.retain(|word| *word != "const");
@@ -667,7 +681,10 @@ impl Cpp<'_, '_> {
                 "]" | "(" | ")" | "::" | "=" | "class" | "comment" | "enum" | "struct" | "typename" | "union" => {}
                 "identifier" if is_name => {}
                 "qualified_identifier" => open.extend(node.child_by_field_name("name").map(|name| (name, false))),
+                "parameter_list" if self.b.text(node) == "(void)" => {}
                 _ if node.child_count() == 0 => words.push(self.b.text(node)),
+                // `int *const by` and `int *by` are one type to a caller.
+                "type_qualifier" if node.parent().is_some_and(is_last_pointer) => {}
                 kind => {
                     let is_around = is_name && kind.ends_with("declarator");
                     for at in 0..node.child_count() as u32 {

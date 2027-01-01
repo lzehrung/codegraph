@@ -130,16 +130,22 @@ impl<'g> Resolver<'g> {
         let stands = |directory: &str| at(&join(directory, path));
         let (own, root) = (directory_of(self.reader.path_of(self.file)).unwrap_or_default(), &*self.reader.rules().root);
         let (near, top) = (stands(own).filter(|_| is_quoted), stands(root));
-        // The language has such a header itself, and nothing but an option of the build makes `<math.h>` one of the project.
-        let is_standard = !is_quoted && STANDARD.contains(&Name::new(path));
-        if let Some(found) = near.or(top).filter(|_| !is_standard) {
+        // `<kit.h>` can be a header of the system, unless an option of the build or a folder for headers says otherwise.
+        // The language has `<math.h>` itself.
+        let is_plain = !is_quoted && !path.contains('/');
+        let is_standard = is_plain && STANDARD.contains(&Name::new(path));
+        if let Some(found) = near.or(top).filter(|_| !is_plain) {
             return found;
         }
         // What the options of the build say counts for a path that says too little.
         let told = || match self.reader.manifest(&format!("{own}/.redirects"))? {
             Manifest::Redirects(rows) => {
                 let (_, [path, _]) = rows.iter().find(|(name, _)| *name == Name::new(from.trim_matches('"')))?;
-                at(path)
+                // Nobody lists a file without the end of one in C or C++.
+                at(path).or_else(|| {
+                    self.sought.borrow_mut().push((path.clone(), "".into(), 0));
+                    None
+                })
             }
             _ => None,
         };
@@ -154,8 +160,12 @@ impl<'g> Resolver<'g> {
         let all: Vec<_> = self.reader.modules(self.reader.rules().key(""), name).take(MAX_NAMESAKES).collect();
         let is_it = |file: FileId| self.reader.path_of(file).strip_suffix(end).is_some_and(|rest| rest.ends_with('/'));
         let mut found = all.iter().map(|(file, ..)| *file).filter(|file| is_it(*file));
+        let is_for_headers = |file: FileId| {
+            let folder = directory_of(self.reader.path_of(file)).unwrap_or_default();
+            matches!(folder.rsplit('/').next(), Some("include" | "inc"))
+        };
         match (found.next(), found.next()) {
-            (Some(only), None) if all.len() < MAX_NAMESAKES => ImportTarget::File(only),
+            (Some(only), None) if all.len() < MAX_NAMESAKES && (!is_plain || is_for_headers(only)) => ImportTarget::File(only),
             (first, _) => told().unwrap_or_else(|| {
                 if is_quoted && first.is_none() {
                     // It can be a file without the end of one in C or C++, which nobody lists.
@@ -267,7 +277,11 @@ impl<'g> Resolver<'g> {
         if is_it(TAGS) {
             let mut known = self.reader.names(self.unit, Meaning::TYPE, ask.name);
             known.found.retain(|each| !each.flags.has(Flags::ALIAS));
-            return self.cpp_choice(ask, known, None, &[]);
+            return match self.cpp_choice(ask, known, None, &[]) {
+                // The class can stand in a namespace, and something nearer has the name that is no class.
+                Said::No if self.facts.language != Language::C => Said::Unread(Reason::UnknownReceiver),
+                said => said,
+            };
         }
         let own = self.cpp_level(ask, key, class, &[]);
         if own != Said::No {
@@ -559,6 +573,14 @@ impl<'g> Resolver<'g> {
         let is_shown = |each: &&Found| {
             !marks::internal(each.flags) && (is_function(each) || !is_source(self.reader.path_of(each.symbol.file)))
         };
+        // Only who imports a module knows its names. If several files declare the module, nothing says which one is meant.
+        let module_of = |each: &Found| self.reader.package_of(each.symbol.file);
+        let (of_modules, unseen): (Vec<_>, Vec<_>) = unseen.into_iter().partition(|each| module_of(each).is_some());
+        if seen.is_empty() && unseen.is_empty() && !of_modules.is_empty() {
+            let is_lost = |from: &str| of_modules.iter().any(|each| module_of(each) == Some(Name::new(from)));
+            let is_wanted = self.facts.imports.iter().any(|(_, import)| is_lost(&import.from));
+            return if is_wanted { Said::Missed(Reason::MissingModule) } else { Said::No };
+        }
         if seen.is_empty() {
             // A header can rely on what stands before it wherever it is included.
             let things = things(&unseen.iter().filter(is_shown).copied().collect::<Vec<_>>());
@@ -711,7 +733,8 @@ impl<'g> Resolver<'g> {
         }
         // Two of them cannot stand beside each other, so one is in a namespace that a macro opens.
         let is_apart = bodies.iter().any(|each| each.symbol.file != bodies[0].symbol.file);
-        if is_apart && !bodies.iter().any(|each| is_function(each)) {
+        let is_of_module = || bodies.iter().any(|each| self.reader.package_of(each.symbol.file).is_some());
+        if is_apart && (!bodies.iter().any(|each| is_function(each)) || is_of_module()) {
             let own = bodies.iter().find(|each| each.symbol.file == self.file);
             return Some(match own {
                 Some(own) => self.found(own),

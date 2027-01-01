@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use super::definition::data_behind;
 use super::{is_type, name_in, named_by, qualifier, Declared, Through};
 use crate::engine::facts::{
-    BaseKind, Builder, Decl, DeclId, DeclKind, FileFacts, Flags, Place, ScopeId, ScopeKind, Term, Typing, Unnamed,
+    BaseKind, Builder, Decl, DeclId, DeclKind, FileFacts, Flags, Meaning, Place, ScopeId, ScopeKind, Term, Typing, Unnamed,
     Usage, UseId, EXPORTS_PATH,
 };
 use crate::engine::generation::Generation;
@@ -131,12 +131,8 @@ impl<'g> FileGraph<'g> {
         let Some(results) = self.generation.results(self.file) else { return };
         self.memberships(facts, results);
         self.bases(facts, results);
-        if let Some(announcements) = facts.rules().announcements {
-            for decl in facts.decls.ids() {
-                let own = Declared { file: self.file, decl };
-                self.graph.joined.extend(announcements(self.generation, own).into_iter().map(|other| (other, own)));
-            }
-        }
+        let announcements = facts.rules().announcements;
+        self.graph.joined = announcements.map_or(Vec::new(), |announcements| announcements(self.generation, self.file));
         for (id, each) in facts.uses.iter() {
             // What looks like a call in a place that nobody read hardly is anything else.
             if each.tentative && !matches!(each.usage, Usage::Call(_)) { continue; }
@@ -154,7 +150,7 @@ impl<'g> FileGraph<'g> {
             let policy = facts.rules().member_edges;
             let attribute = matches!(policy, MemberEdges::Accesses | MemberEdges::InlineUnits | MemberEdges::Every)
                 && matches!(each.usage, Usage::Read | Usage::Write)
-                && matches!(each.place, Place::Member(_));
+                && (matches!(each.place, Place::Member(_)) || policy == MemberEdges::Every && matches!(each.place, Place::Key(_)));
             let chained = attribute
                 && matches!(each.place, Place::Member(receiver)
                 if matches!(facts.terms[receiver], Term::Name(base) if matches!(facts.uses[base].place, Place::Member(_))));
@@ -162,7 +158,15 @@ impl<'g> FileGraph<'g> {
             let is_call = matches!(each.usage, Usage::Call(_) | Usage::Construct(_) | Usage::Literal | Usage::Decorator);
             let is_type_here = policy == MemberEdges::InlineUnits && each.usage == Usage::Type;
             let is_every = policy == MemberEdges::Every;
-            let is_shown = is_every && matches!(resolved, Resolution::Target(_)) && !matches!(each.place, Place::Declaration(_) | Place::Hint(_));
+            // A macro can have the name of what looks like a declaration.
+            let is_own = |decl| targets().next() == Some(Declared { file: self.file, decl });
+            let is_shown = is_every
+                && matches!(resolved, Resolution::Target(_))
+                && match each.place {
+                    Place::Hint(_) => false,
+                    Place::Declaration(decl) => !is_own(decl),
+                    _ => true,
+                };
             if is_from_here && !is_type_here && !is_shown && !chained && !is_call && !targets().next().is_some_and(is_alias) {
                 continue;
             }
@@ -251,6 +255,11 @@ impl<'g> FileGraph<'g> {
             let Some(&(owner, decl)) = parts.get(before.saturating_sub(1)) else { continue };
             let Some(name) = name_in(facts, base.term) else { continue };
             let target = Declared::all(self.generation, self.file, results, name).next();
+            // `class Row : KIT_BASE {}`, where the macro stands for the type.
+            let can_be = |target: &Declared| {
+                facts.rules().type_names.is_none() || target.get(self.generation).is_some_and(|decl| decl.meaning.overlaps(Meaning::TYPE))
+            };
+            let target = target.filter(can_be);
             // What a block declares for the first time is all that its own name leads to.
             let is_itself = |target: &Declared| target.file == self.file && facts.decls[target.decl].path == decl.path;
             let Some(target) = target.filter(|target| !is_itself(target)) else { continue };

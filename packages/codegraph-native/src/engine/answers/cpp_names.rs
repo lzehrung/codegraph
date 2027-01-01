@@ -51,6 +51,8 @@ pub(crate) fn unproven(generation: &Generation, facts: &FileFacts, decl: &Decl) 
         _ if marks::picky(decl.flags) && decl.kind == DeclKind::Variable => Some(DoubtKind::Generated),
         _ if text.starts_with("operator") => Some(DoubtKind::Fixed),
         _ if is_local => None,
+        // Nobody looks for a value of the object itself: `row.size` with `int size;` is only what the code writes.
+        _ if decl.kind == DeclKind::Variable && !decl.flags.has(Flags::STATIC) && decl.flags.has(Flags::MEMBER) => None,
         _ if decl.flags.has(Flags::MEMBER) && is_one_of(OF_MEMBERS) => Some(DoubtKind::Framework),
         _ if !is_type(decl.kind) && !decl.flags.has(Flags::MEMBER) && is_one_of(FIXED) => Some(DoubtKind::Framework),
         // `typename Box<T>::held` is the member of whichever of these templates takes the type.

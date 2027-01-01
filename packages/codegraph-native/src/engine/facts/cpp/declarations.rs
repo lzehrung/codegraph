@@ -44,10 +44,12 @@ impl Cpp<'_, '_> {
     fn front(&mut self, node: Node) -> Properties {
         let mut flags = self.marks();
         let is_member = self.owner.is_some();
+        let has_body = node.kind() == "function_definition" || body_apart(node, self.b.source).is_some();
         for part in parts(node).filter(|part| matches!(part.kind(), "storage_class_specifier" | "type_qualifier")) {
             match self.b.text(part) {
                 "const" => flags |= marks::FIXED,
                 // In a class it says that the name belongs to the class, and nothing about who sees it.
+                "static" if is_member && has_body => flags |= Flags::STATIC,
                 "static" if is_member => flags |= Properties::from(marks::BODILESS) | Flags::STATIC,
                 "static" => flags |= marks::INTERNAL,
                 "extern" => flags |= marks::BODILESS,
@@ -93,6 +95,12 @@ impl Cpp<'_, '_> {
                 let usage = if at + 1 == names.len() { Usage::Type } else { Usage::Qualifier };
                 of = Some(self.b.name_term(*name, of.map_or(Place::Bare, Place::Member), usage));
             }
+            return;
+        }
+        // `unsigned : kWidth;`, which the grammar takes for a field of that name.
+        let is_colon = |part: Node| part.is_error() && self.b.text(part) == ":";
+        if let Some(width) = part(node, "declarator").filter(|_| node.kind() == "field_declaration" && parts(node).any(is_colon)) {
+            self.path(width, None, Usage::Read);
             return;
         }
         // `int Box::*size;` as a field, which the grammar reads as the bits of a field `Box`.
@@ -206,6 +214,15 @@ impl Cpp<'_, '_> {
         true
     }
 
+    /// Reads a part of the head of a function that stands before its name, and belongs to the function all the same.
+    pub(super) fn in_head<T>(&mut self, part: Node, read: impl FnOnce(&mut Self) -> T) -> T {
+        let head = self.b.enter(ScopeKind::Head, self.b.span(part));
+        let read = read(self);
+        self.b.leave();
+        self.heads.push(head);
+        read
+    }
+
     /// Reads a function with a body, which can stand apart from its head.
     fn function(&mut self, node: Node, body: Option<Node>) {
         // `Box() : size_(0) {}` outside of any class: the parser has lost the one around it, and what follows is in there too.
@@ -229,10 +246,12 @@ impl Cpp<'_, '_> {
         let is_loud = |head: Node| function_name(head).is_some_and(|name| is_loud(self.b.text(name)));
         let passed = passed.filter(|head| head.kind() == "function_declarator" && part(node, "declarator").is_some_and(is_loud));
         let around = (self.this, std::mem::take(&mut self.entered));
+        self.heads.clear();
         let mut ty = Builder::unknown();
         for (field, part) in fields(node) {
             match (field, part.kind()) {
-                ("type", _) => ty = self.ty(part),
+                ("type", _) if has_members(part) => ty = self.ty(part),
+                ("type", _) => ty = self.in_head(part, |cpp| cpp.ty(part)),
                 ("declarator", _) if passed.is_some() => self.macro_behind(part),
                 ("declarator", _) => {
                     self.declarator(part, Front { ty, flags, form: Form::Body, from: None, is_typed });
@@ -246,11 +265,11 @@ impl Cpp<'_, '_> {
                 (_, "field_initializer_list") => self.children(part),
                 // Its names stand beside the parameters.
                 ("body", "compound_statement") => self.children(part),
-                // `int add(first, second) int first; int second; {}` writes each name once more in the brackets.
+                // `int add(first, second) int first; int second; {}` writes each name in the brackets first.
                 (_, "declaration") => {
-                    let first = self.b.facts.decls.len();
+                    let (first, start) = (self.b.facts.decls.len(), self.b.span(node).start);
                     self.node(part);
-                    self.b.facts.decls.as_mut_slice()[first..].iter_mut().for_each(|own| own.flags |= Flags::OPEN_USES);
+                    self.b.facts.decls.as_mut_slice()[first..].iter_mut().for_each(|own| own.visible_from = start);
                 }
                 _ => drop(self.node(part)),
             }
