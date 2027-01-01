@@ -46,6 +46,11 @@ export const RUST_ENGINE_CELLS: Readonly<Record<string, Parameters<typeof useTyp
 };
 
 export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
+  "zig/unread-text": {
+    frequency: "rare",
+    reason: "A field read by name through @field is not an editable selector, so the list stays partial.",
+    failures: ["cautious: references fn: says partial"],
+  },
   "ts/override-rename": {
     frequency: "usual",
     reason:

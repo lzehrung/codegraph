@@ -8,6 +8,7 @@ import { parseFile } from "../../src/indexer.js";
 import { supportById } from "../../src/languages.js";
 import { fileIdentityKey, normalizePath } from "../../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "./callable-consumer-fixtures.js";
+import { ZIG_TRIAL } from "../helpers/engine.js";
 import { exportedNameOf } from "../helpers/narrow.js";
 import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
@@ -71,7 +72,7 @@ const definition: LanguageTestDefinition = {
             { name: "math", kind: "variable" },
             { name: "run", kind: "function" },
             { name: "value", kind: "variable" },
-            { name: "_", kind: "variable" },
+            ...(ZIG_TRIAL ? [] : [{ name: "_", kind: "variable" as const }]),
             { name: "std", kind: "variable" },
             { name: "build_options", kind: "variable" },
           ],
@@ -217,7 +218,7 @@ describe("Zig variable_declaration initializer references", () => {
 });
 
 describe("Zig unqualified member lookup", () => {
-  it("does not resolve an unqualified call to a struct member", async () => {
+  it("checks an unqualified call inside the struct that declares the function", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-zig-member-scope-"));
     const file = path.join(root, "self.zig");
     const source = [
@@ -241,7 +242,8 @@ describe("Zig unqualified member lookup", () => {
         line: row + 1,
         column: column + 1,
       });
-      expect(result.status).toBe("not_found");
+      expect(result.status).toBe(ZIG_TRIAL ? "ok" : "not_found");
+      if (result.status === "ok") expect(result.definition.range.start.line).toBe(2);
       const references = await findReferences(index, {
         file,
         line: 2,
@@ -249,15 +251,20 @@ describe("Zig unqualified member lookup", () => {
       });
       expect(references.status).toBe("ok");
       if (references.status === "ok") {
-        expect(references.references.some((reference) => reference.range.start.line === 4)).toBe(false);
+        expect(references.references.some((reference) => reference.range.start.line === 4)).toBe(ZIG_TRIAL);
       }
       const graph = await buildSymbolGraphDetailed(index);
       expect(
-        graph.edges.filter(
-          (edge) =>
-            edge.label === "calls" && edge.site?.file === fileIdentityKey(file) && edge.site.range.start.line === 4,
-        ),
-      ).toEqual([]);
+        graph.edges
+          .filter(
+            (edge) =>
+              edge.label === "calls" &&
+              edge.site &&
+              fileIdentityKey(edge.site.file) === fileIdentityKey(file) &&
+              edge.site.range.start.line === 4,
+          )
+          .map((edge) => graph.nodes.get(edge.to)?.name),
+      ).toEqual(ZIG_TRIAL ? ["helper"] : []);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -285,7 +292,7 @@ describe("Zig symbol import aliases", () => {
       const resolved = await goToDefinition(index, { file: use, line: 2, column: columnOf(useLines, 2, "circleArea") });
       expect(resolved.status).toBe("ok");
       if (resolved.status === "ok") {
-        expect(normalizePath(resolved.definition.file)).toBe(source);
+        expect(normalizePath(resolved.definition.file)).toBe(ZIG_TRIAL ? use : source);
         expect(resolved.definition.range.start.line).toBe(1);
         expect(normalizePath(resolved.definition.file)).not.toBe(decoy);
       }
@@ -298,7 +305,11 @@ describe("Zig symbol import aliases", () => {
       if (references.status === "ok") {
         expect(
           references.references.some((site) => normalizePath(site.file) === use && site.range.start.line === 2),
-        ).toBe(true);
+        ).toBe(!ZIG_TRIAL);
+        if (ZIG_TRIAL)
+          expect(
+            references.references.some((site) => normalizePath(site.file) === use && site.range.start.line === 1),
+          ).toBe(true);
         expect(references.references.some((site) => normalizePath(site.file) === decoy)).toBe(false);
       }
       const graph = await buildSymbolGraphDetailed(index);

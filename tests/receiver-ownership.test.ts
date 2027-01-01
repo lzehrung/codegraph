@@ -8,7 +8,7 @@ import { buildProjectIndex, buildProjectIndexIncremental, findReferences, goToDe
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { referenceDoubtSite } from "./helpers/coverage-witness.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { useTypeScriptEngine, ZIG_TRIAL } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { coldSnapshot, snapshotOf, writeFiles } from "./helpers/warm-builds.js";
 
@@ -189,8 +189,9 @@ fn run(things: &[Thing]) {
   },
   {
     name: "Zig same-spelled local",
+    target: ZIG_TRIAL,
     files: {
-      "main.zig": `const Thing = struct { name: *const fn () void };
+      "main.zig": `const Thing = struct { ${ZIG_TRIAL ? "@member@" : ""}name: *const fn () void };
 fn pick(t: Thing) Thing { return t; }
 fn run(t: Thing) void {
     const @decoy@name = pick(t);

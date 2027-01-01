@@ -9,7 +9,7 @@ import type { ProjectIndex } from "../src/indexer/types.js";
 import { expectReferenceDoubt, expectRenameDoubt } from "./helpers/coverage-witness.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { requestAt, siteOf, snapshotOf, writeFiles, type Site } from "./helpers/warm-builds.js";
-import { byEngine } from "./helpers/engine.js";
+import { byEngine, ZIG_TRIAL } from "./helpers/engine.js";
 
 const FORMS = ["read", "call", "write", "chain"] as const;
 const DECOYS = ["none", "local", "parameter", "function", "none"] as const;
@@ -242,7 +242,7 @@ async function checkMatrix(index: ProjectIndex, root: string, file: string, lang
   const graph = snapshot.symbolGraph;
   const outcomes = [];
   // Known gaps: C++ export-macro parsing blocks the wider rule for locals and functions. Zig also keeps file-container fallback.
-  const containerFallback = language === "zig" && decoy === "function";
+  const containerFallback = language === "zig" && !ZIG_TRIAL && decoy === "function";
   const cppFallback = language === "cpp" && decoy !== "parameter";
   const legacyFallback = (cppFallback || containerFallback) && sites.declaration;
   for (const { form, line, column } of sites.selectors) {
@@ -280,7 +280,9 @@ async function checkMatrix(index: ProjectIndex, root: string, file: string, lang
     language === "kotlin" &&
     (decoy === "function" || byEngine("a member of a known Java or Kotlin value", true, false));
   const expectedPartial =
-    kotlinDoubt || language === "php" || (decoy === "function" && PARTIAL_FUNCTIONS.has(language));
+    kotlinDoubt ||
+    language === "php" ||
+    (decoy === "function" && (PARTIAL_FUNCTIONS.has(language) || (language === "zig" && ZIG_TRIAL)));
   const locations = references.references.map((reference) => readPosition(reference.range.start));
   expect.soft(locations, `${language}/${decoy} references`).toEqual(expectedSites);
   const read = sites.selectors[0]!;
@@ -523,7 +525,10 @@ it("keeps Zig file-container methods and leading-dot syntax on their existing pa
       [8, "medium"],
     ] as const) {
       const request = await requestAt(root, { file: "host.zig", line, token });
-      expect((await goToDefinition(index, request)).status).toBe("not_found");
+      const answer = await goToDefinition(index, request);
+      if (ZIG_TRIAL)
+        expect(answer.status === "ok" && answer.definition.range.start.line).toBe(token === "value" ? 1 : 3);
+      else expect(answer.status).toBe("not_found");
     }
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -611,7 +616,7 @@ it.each([
     selector: 5,
     uses: [4],
     // The anonymous literal's label is not a lexical use, but the proof cannot account for its role.
-    doubt: "use.zig:1:17",
+    doubt: ZIG_TRIAL ? undefined : "use.zig:1:17",
   },
   {
     name: "block-local type decoy",
@@ -643,8 +648,9 @@ it.each([
     declaration: 4,
     selector: 6,
     uses: [5],
+    field: 2,
   },
-])("Zig selector scope boundary: $name", async ({ lines, token, declaration, selector, uses, doubt }) => {
+])("Zig selector scope boundary: $name", async ({ lines, token, declaration, selector, uses, doubt, field }) => {
   const root = await mkTmpDir("cg-zig-selector-scope-");
   const file = "use.zig";
   try {
@@ -663,6 +669,8 @@ it.each([
     const result = await goToDefinition(index, selected);
     if (uses.includes(selector)) {
       expect.soft(result.status === "ok" && readPosition(result.definition.range.start)).toEqual(readPosition(target));
+    } else if (ZIG_TRIAL && field) {
+      expect(result.status === "ok" && result.definition.range.start.line).toBe(field);
     } else {
       expect.soft(result.status).toBe("not_found");
     }

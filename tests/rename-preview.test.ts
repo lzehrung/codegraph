@@ -22,7 +22,7 @@ import * as navigationModule from "../src/indexer/navigation.js";
 import { buildProjectIndexFromFiles } from "../src/indexer/build-index.js";
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
 import { expectRenameDoubt } from "./helpers/coverage-witness.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine, ZIG_TRIAL } from "./helpers/engine.js";
 import { isSymlinkUnavailable, mkTmpDir } from "./helpers/filesystem.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { setAfterConfinedPathVerifiedForTests } from "../src/util/confined-file.js";
@@ -5202,6 +5202,7 @@ describe("names that are not plain identifiers", () => {
       form: "Zig quoted",
       file: "a.zig",
       name: '@"a b"',
+      handle: ZIG_TRIAL ? "a b" : undefined,
       newName: "other",
       lines: ["// quoted", 'const @"a b" = 1;', "const ab = 2;", 'pub fn f() u8 { return @"a b" + ab; }'],
     },
@@ -5246,9 +5247,9 @@ describe("names that are not plain identifiers", () => {
         "end",
       ],
     },
-  ])("keeps a $form name safe", async ({ file, name, newName, lines }) => {
+  ])("keeps a $form name safe", async ({ file, name, newName, lines, handle }) => {
     useTypeScriptEngine("the package of a Java or Kotlin file", /\bKotlin\b/);
-    const result = await preview({ [file]: lines.join("\n") }, { file, name, line: 2 }, newName);
+    const result = await preview({ [file]: lines.join("\n") }, { file, name: handle ?? name, line: 2 }, newName);
     expect(result).toMatchObject({ safe: true, unsafe: [], conflicts: [] });
     expect(result.edits).toHaveLength(2);
     for (const edit of result.edits) expect(edit.endsWith(` ${name}->${newName}`)).toBe(true);
