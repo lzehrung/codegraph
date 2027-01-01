@@ -10,7 +10,7 @@ Linux CI and `npm run check:fixtures` run `npm run docs:examples:check`, rejecti
 
 ## Engine conformance cases
 
-The engine finds definitions, references and graph edges. It moves from TypeScript to Rust, one language family at a time. Go, Python, C#, Java, Kotlin, Rust, Zig and the JavaScript family have moved, and Go, Python and the JavaScript family have no rules in TypeScript any more. The conformance cases show whether another engine gives the same answers.
+The engine finds definitions, references and graph edges. It moves from TypeScript to Rust, one language family at a time. Go, Python, C#, Java, Kotlin, Rust, Terraform, Zig and the JavaScript family have moved, and Go, Python and the JavaScript family have no rules in TypeScript any more. The conformance cases show whether another engine gives the same answers.
 
 A recording holds the projects that our language tests build, the edits that they make, and what the TypeScript engine answered, or the Rust engine where no other one is left. It has two layers of questions:
 
@@ -172,7 +172,7 @@ certain 164970 likely 9976 open 1171 guessed 0 lost 28 denied 0 wrong 0
 - While iterating, run the narrowest affected tests plus `npm run check:fixtures`.
 - Before merging source changes, run `npm run check:pr` once on the final rebased head. It runs static checks, builds, runs affected Vitest tests (based on the merge base with `origin/main`), and checks fixtures, snapshots and generated documentation examples.
 - Preview which tests run and why with `npm run test:affected -- --dry-run`. Changes to native packages, dependency fields in `package.json`, `package-lock.json`, Vitest config, or heavily shared helpers select the full Vitest suite. `npm run merge:pr` skips that full local run, because it merges only after CI has run every suite.
-- `npm test` and the coverage shards ask the Rust engine about its languages, as users do. `npm run test:engine:guard` runs the suites about C#, Java, Kotlin, Rust and Zig with the older rules of the TypeScript engine; CI has a job for it until those are deleted. `npm run test:engine:off` runs every suite with the TypeScript engine, except for those that ask no engine (`scripts/test-engine.mjs`). A test that checks TypeScript engine internals says so with `useTypeScriptEngine` (`tests/helpers/engine.ts`). Intentional differences have a program and reason in `tests/helpers/engine-differences.ts`.
+- `npm test` and the coverage shards ask the Rust engine about its languages, as users do. `npm run test:engine:guard` runs the suites about C#, Java, Kotlin, Rust, Terraform and Zig with the older rules of the TypeScript engine; CI has a job for it until those are deleted. `npm run test:engine:off` runs every suite with the TypeScript engine, except for those that ask no engine (`scripts/test-engine.mjs`). A test that checks TypeScript engine internals says so with `useTypeScriptEngine` (`tests/helpers/engine.ts`). Intentional differences have a program and reason in `tests/helpers/engine-differences.ts`.
 - Run `npm run check` before a release or for a wide change (includes Rust tests and JavaScript coverage).
 - Docs-only PRs check formatting and change records in CI and skip the Codegraph build and test lanes. The site workflow separately checks the published site.
 - CI runs Linux coverage in six shards of two workers each, one Linux job with the TypeScript engine, and Windows checks. Trigger the macOS source lane manually (`coverage_workers` overrides the shard worker count).

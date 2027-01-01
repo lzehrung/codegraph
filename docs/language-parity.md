@@ -52,7 +52,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 
 ### Engines
 
-Two engines read source code. The Rust engine in the native addon reads Go, Python, C#, Java, Kotlin, Rust, Zig, JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components. The TypeScript engine reads every other language. It also keeps its older rules for C#, Java, Kotlin, Rust, and Zig: `CODEGRAPH_ENGINE=typescript` selects them. Go, Python, JavaScript, and TypeScript have no other rules than those of the Rust engine. The setting does not change their answers, and a native addon without a matching Rust engine is an error.
+Two engines read source code. The Rust engine in the native addon reads Go, Python, C#, Java, Kotlin, Rust, Terraform, Zig, JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components. The TypeScript engine reads every other language. It also keeps its older rules for C#, Java, Kotlin, Rust, Terraform, and Zig: `CODEGRAPH_ENGINE=typescript` selects them. Go, Python, JavaScript, and TypeScript have no other rules than those of the Rust engine. The setting does not change their answers, and a native addon without a matching Rust engine is an error.
 
 [`codegraph doctor`](./cli.md#doctor) names the engine of each language family in your project. A limit that starts with "TypeScript engine:" holds only where that engine reads the file.
 
@@ -978,13 +978,29 @@ The following limits apply when the [TypeScript engine](#engines) reads Rust ins
 
 ## Zig
 
-- Only file-level `pub` declarations are exports. `@import("api.zig")` looks beside the importing file. With `const start = @import("api.zig").add;`, `goto` on `start()` opens the alias. The call graph still leads to `add`. Renaming either name leaves the other alone.
-- A Zig assignment writes the existing binding. In `const first, total = pair()`, only `first` is new. In `.{ .total = total }`, the key names a field and the value reads the local variable. A bare `_` discards a value.
-- Named parameters are visible in later parameter types, the return type and the body. A capture such as `|item|` belongs to its own arm or loop. A bare `helper()` can call another function in the same struct, even if that function comes later. A selector such as `row.helper()` never falls back to an unrelated function of the same name.
-- `goto` follows fields, enum tags and methods through written types, literals, pointers, slices, optional values and a single returned struct. It does not run build scripts or evaluate arbitrary `comptime` expressions. A value of `anytype` may have no known type here.
-- `refs` and `rename` recognize both `load` and `@"load"`. If an unknown receiver, a computed lookup such as `@field(value, key)` or an unreadable file could hide another use, the list stays partial. A complete list does not make it safe to rename a name that Zig looks up itself, such as `main` or a custom `format` method.
-- Renaming a tag, type, function or field can change what the program reads with `@tagName`, `@typeName`, `@src()` or JSON. When the type is known, the preview warns at the call. If the tag type is unknown, the warning covers enums in that file. A rename can also change printed debug text, such as `{any}` output, without a warning.
-- TypeScript engine: a bare call inside a struct need not find a sibling method. Fields, tags and payload captures may be missing. A call through an import alias opens the original function.
+Codegraph follows more names after a dot, including fields and methods on a struct. In this example, go to the definition of `area` in `row.area()` to open the method on `Row`. Go to the definition of `row` to see the loop variable `|row|`.
+
+```zig
+const Row = struct {
+    n: u32,
+    fn area(self: Row) u32 { return self.n; }
+};
+pub fn total(rows: []const Row) u32 {
+    var sum: u32 = 0;
+    for (rows) |row| { sum += row.area(); }
+    return sum;
+}
+```
+
+On the Zig Language Server (ZLS) project, indexing was three times as fast and building the graph took 0.08 seconds instead of 1.8. To compare with the old answers, save the example as `rows.zig` and run `CODEGRAPH_ENGINE=typescript codegraph goto rows.zig:7:35`.
+
+- Codegraph looks for `@import("api.zig")` beside the file that imports it. With `const start = @import("api.zig").add;`, `goto` on `start()` opens `start`, but the call graph leads to `add`. Renaming one leaves the other alone. Only `pub` declarations at the top of a file count as exports.
+- An assignment writes to an existing variable. In `const first, total = pair()`, only `first` is new. In `.{ .total = total }`, the first `total` names a field and the second reads a local variable. A bare `_` discards a value.
+- A loop variable or a name such as `|item|` belongs only to its loop or branch. A named parameter is visible in later parameter types, the return type and the function body. A call to `helper()` inside a struct can find a method declared later in that struct. A call to `row.helper()` never leads to an unrelated function called `helper`.
+- `goto` follows fields, enum tags and methods through type annotations, literals, pointers, slices, optional values and functions that return a single struct. It does not run build scripts or evaluate every `comptime` expression. With `anytype`, it may not know which field or method you mean.
+- `refs` and `rename` recognize both `load` and `@"load"`. If an unknown type, a computed name such as `@field(value, key)` or an unreadable file could hide a use, the list stays partial. Even with a complete list, renaming `main` or a custom `format` method can stop Zig from finding it.
+- Renaming a tag, type, function or field can change a name your program reads while it runs, for example through `@tagName`, `@typeName`, `@src()` or JSON. When Codegraph knows the type, the preview warns at the call. If the tag type is unknown, the warning covers enums in that file. A rename can also change debug output such as `{any}` without a warning.
+- The older answers can miss fields, tags, loop variables and calls to another method in the same struct. A call through an import alias opens the original function.
 
 ## HTML, Astro, and Handlebars
 

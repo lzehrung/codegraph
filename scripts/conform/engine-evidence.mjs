@@ -5,7 +5,16 @@ import { pathToFileURL } from "node:url";
 
 const RECEIPT = ".engine-build.json";
 /** The language families that the Rust engine reads, each with one of its languages. */
-const PORTED = { csharp: "csharp", go: "go", js: "js", jvm: "java", python: "python", rust: "rust", zig: "zig" };
+const PORTED = {
+  csharp: "csharp",
+  go: "go",
+  js: "js",
+  jvm: "java",
+  python: "python",
+  rust: "rust",
+  terraform: "terraform",
+  zig: "zig",
+};
 const JS_INPUTS = [
   "src",
   "package.json",
