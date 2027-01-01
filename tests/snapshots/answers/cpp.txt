@@ -4,7 +4,7 @@
 file advanced.hpp language=cpp identifiers=16 declarations=10 syntax=available
 file helpers.hpp language=cpp identifiers=1 declarations=1 syntax=available
 file main.cpp language=cpp identifiers=11 declarations=4 syntax=available
-file module-import.cpp language=cpp identifiers=3 declarations=1 syntax=available
+file module-import.cpp language=cpp identifiers=3 declarations=2 syntax=available
 file namespace-usage.cpp language=cpp identifiers=14 declarations=7 syntax=available
 file namespaces.hpp language=cpp identifiers=14 declarations=12 syntax=available
 file templates.hpp language=cpp identifiers=18 declarations=9 syntax=available
@@ -37,8 +37,8 @@ goto main.cpp:7:7 "other" -> ok main.cpp:7:7-7:12 variable "other" prov={"backen
 goto main.cpp:8:10 "utility" -> ok main.cpp:6:16-6:23 variable "utility" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto main.cpp:8:18 "value" -> ok utils.hpp:4:7-4:12 variable "value" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto main.cpp:8:26 "other" -> ok main.cpp:7:7-7:12 variable "other" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto module-import.cpp:1:15 "foo" -> ok module-import.cpp:1:1-1:1 module "module-import" prov={"backend":"native","confidence":"high","resolution":"import"}
-goto module-import.cpp:2:8 "foo" -> ok module-import.cpp:1:1-1:1 module "module-import" prov={"backend":"native","confidence":"high","resolution":"import"}
+goto module-import.cpp:1:15 "foo" -> ok module-import.cpp:1:15-1:18 class "foo" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto module-import.cpp:2:8 "foo" -> ok module-import.cpp:1:15-1:18 class "foo" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto module-import.cpp:4:5 "useModule" -> ok module-import.cpp:4:5-4:14 function "useModule" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespace-usage.cpp:10:10 "node" -> ok namespace-usage.cpp:9:24-9:28 variable "node" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespace-usage.cpp:10:15 "measure" -> ok namespaces.hpp:17:19-17:26 function "measure" prov={"backend":"native","confidence":"high","resolution":"member-access"}
@@ -91,7 +91,7 @@ goto utils.hpp:4:7 "value" -> ok utils.hpp:4:7-4:12 variable "value" prov={"back
 goto utils.hpp:7:24 "input" -> ok utils.hpp:7:24-7:29 variable "input" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto utils.hpp:7:5 "helperFunction" -> ok utils.hpp:7:5-7:19 function "helperFunction" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto utils.hpp:8:10 "input" -> ok utils.hpp:7:24-7:29 variable "input" prov={"backend":"native","confidence":"high","resolution":"exact"}
-project tests/samples/cpp files=8 goto=82 declarations=48 referenceTargets=51
+project tests/samples/cpp files=8 goto=82 declarations=49 referenceTargets=51
 ref advanced.hpp:11:7-11:13 class "Engine" -> advanced.hpp:11:7-11:13 order=0
 ref advanced.hpp:13:7-13:10 function "run" -> advanced.hpp:13:7-13:10 order=0
 ref advanced.hpp:16:20-16:21 type "T" -> advanced.hpp:16:20-16:21 order=0
@@ -117,8 +117,8 @@ ref main.cpp:6:16-6:23 variable "utility" -> main.cpp:6:16-6:23 order=0
 ref main.cpp:6:16-6:23 variable "utility" -> main.cpp:8:10-8:17 order=1
 ref main.cpp:7:7-7:12 variable "other" -> main.cpp:7:7-7:12 order=0
 ref main.cpp:7:7-7:12 variable "other" -> main.cpp:8:26-8:31 order=1
-ref module-import.cpp:1:1-1:1 module "module-import" -> module-import.cpp:1:15-1:18 order=0 prov={"backend":"native","confidence":"high","resolution":"import"}
-ref module-import.cpp:1:1-1:1 module "module-import" -> module-import.cpp:2:8-2:11 order=1 prov={"backend":"native","confidence":"high","resolution":"import"}
+ref module-import.cpp:1:15-1:18 class "foo" -> module-import.cpp:1:15-1:18 order=0
+ref module-import.cpp:1:15-1:18 class "foo" -> module-import.cpp:2:8-2:11 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref module-import.cpp:4:5-4:14 function "useModule" -> module-import.cpp:4:5-4:14 order=0
 ref namespace-usage.cpp:3:5-3:23 function "build_widget_value" -> namespace-usage.cpp:3:5-3:23 order=0
 ref namespace-usage.cpp:4:19-4:25 variable "widget" -> namespace-usage.cpp:4:19-4:25 order=0
@@ -194,7 +194,7 @@ refs main.cpp:4:5-4:9 function "main" -> ok main.cpp:4:5-4:9 function "main" cov
 refs main.cpp:5:7-5:12 variable "value" -> ok main.cpp:5:7-5:12 variable "value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs main.cpp:6:16-6:23 variable "utility" -> ok main.cpp:6:16-6:23 variable "utility" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs main.cpp:7:7-7:12 variable "other" -> ok main.cpp:7:7-7:12 variable "other" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs module-import.cpp:1:1-1:1 module "module-import" -> ok module-import.cpp:1:1-1:1 module "module-import" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs module-import.cpp:1:15-1:18 class "foo" -> ok module-import.cpp:1:15-1:18 class "foo" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs module-import.cpp:4:5-4:14 function "useModule" -> ok module-import.cpp:4:5-4:14 function "useModule" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs namespace-usage.cpp:3:5-3:23 function "build_widget_value" -> ok namespace-usage.cpp:3:5-3:23 function "build_widget_value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs namespace-usage.cpp:4:19-4:25 variable "widget" -> ok namespace-usage.cpp:4:19-4:25 variable "widget" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

@@ -33,11 +33,12 @@ symbol header-receivers/typedef/main.c::use@2:8 -[uses]-> header-receivers/typed
 symbol header-receivers/typedef/main.c::use@2:8 -[uses]-> header-receivers/typedef/a.h::next@1:36 site=3:12
 symbol header-receivers/typedef/main.c::use@2:8 -[uses]-> header-receivers/typedef/a.h::value@1:49 site=5:11
 symbol header-receivers/typedef/main.c::use@2:8 -[uses]-> header-receivers/typedef/a.h::value@1:49 site=6:16
+symbol receiver-guards/block-local-struct-shadows-header/main.c::run@2:5 -[uses]-> receiver-guards/block-local-struct-shadows-header/main.c::count@3:21 site=5:12
 symbol receiver-guards/func-ptr-field-vs-free-fn/a.h::Repo@2:8 -[uses]-> receiver-guards/func-ptr-field-vs-free-fn/a.h::CALLING_CONVENTION@1:9
 symbol receiver-guards/func-ptr-field-vs-free-fn/main.c::run@2:5 -[uses]-> receiver-guards/func-ptr-field-vs-free-fn/a.h::Repo@2:8
-symbol receiver-guards/func-ptr-field-vs-free-fn/main.c::run@2:5 -[uses]-> receiver-guards/func-ptr-field-vs-free-fn/a.h::save@3:9
+symbol receiver-guards/func-ptr-field-vs-free-fn/main.c::run@2:5 -[uses]-> receiver-guards/func-ptr-field-vs-free-fn/a.h::save@3:9 site=3:13
 symbol receiver-guards/func-ptr-field-vs-free-fn/main.c::run_prefixed@5:5 -[uses]-> receiver-guards/func-ptr-field-vs-free-fn/a.h::Repo@2:8
-symbol receiver-guards/func-ptr-field-vs-free-fn/main.c::run_prefixed@5:5 -[uses]-> receiver-guards/func-ptr-field-vs-free-fn/a.h::prefixed@4:28
+symbol receiver-guards/func-ptr-field-vs-free-fn/main.c::run_prefixed@5:5 -[uses]-> receiver-guards/func-ptr-field-vs-free-fn/a.h::prefixed@4:28 site=6:13
 symbol receiver-guards/func-ptr-field-vs-free-fn/main.c::save_callback@8:5 -[calls]-> receiver-guards/func-ptr-field-vs-free-fn/main.c::callback@9:12 site=10:10
 symbol receiver-guards/func-ptr-field-vs-free-fn/main.c::save_callback@8:5 -[uses]-> receiver-guards/func-ptr-field-vs-free-fn/a.h::Callback@8:34
 symbol receiver-guards/func-ptr-field-vs-free-fn/main.c::save_callback@8:5 -[uses]-> receiver-guards/func-ptr-field-vs-free-fn/a.h::Repo@2:8

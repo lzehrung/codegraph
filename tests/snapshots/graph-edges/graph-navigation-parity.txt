@@ -84,7 +84,7 @@ symbol arity-receiver/box.tsx::rejected@1:86 -[calls]-> arity-receiver/box.tsx::
 symbol arity-receiver/box.tsx::rejected@1:86 -[member_of]-> arity-receiver/box.tsx::BoxTsx@1:7
 symbol arity-receiver/box.tsx::target@1:16 -[member_of]-> arity-receiver/box.tsx::BoxTsx@1:7
 symbol cpp-function-pointer/ops.c::go@3:6 -[uses]-> cpp-function-pointer/ops.c::Ops@2:8
-symbol cpp-function-pointer/ops.c::go@3:6 -[uses]-> cpp-function-pointer/ops.c::run@2:21
+symbol cpp-function-pointer/ops.c::go@3:6 -[uses]-> cpp-function-pointer/ops.c::run@2:21 site=3:31
 symbol cpp-header-call-c/main.c::run@3:5 -[calls]-> cpp-header-call-c/add.c::add@2:5 site=3:24
 symbol cpp-header-call/wrapped.cpp::run@2:5 -[calls]-> cpp-header-call/tools.hpp::add@2:7 site=2:20
 symbol cpp-namespace-bare/probe.cpp::valid_qualified@3:5 -[calls]-> cpp-namespace-bare/probe.cpp::isolated@1:23 site=3:39
@@ -105,6 +105,7 @@ symbol cpp-namespaced-out-of-line/c.cpp::run@4:11 -[member_of]-> cpp-namespaced-
 symbol cpp-namespaced-out-of-line/c.cpp::run@4:11 -[uses]-> cpp-namespaced-out-of-line/c.cpp::C@2:22
 symbol cpp-namespaced-out-of-line/c.cpp::run@4:11 -[uses]-> cpp-namespaced-out-of-line/c.cpp::a@2:11
 symbol cpp-namespaced-out-of-line/c.cpp::run@5:11 -[member_of]-> cpp-namespaced-out-of-line/c.cpp::C@3:22
+symbol cpp-namespaced-out-of-line/c.cpp::run@5:11 -[uses]-> cpp-namespaced-out-of-line/c.cpp::C@3:22
 symbol cpp-namespaced-out-of-line/c.cpp::run@5:11 -[uses]-> cpp-namespaced-out-of-line/c.cpp::b@3:11
 symbol cpp-out-of-line-member-arity/c.cpp::helper@7:10 -[member_of]-> cpp-out-of-line-member-arity/c.cpp::Box@2:8
 symbol cpp-out-of-line-member-arity/c.cpp::helper@7:10 -[uses]-> cpp-out-of-line-member-arity/c.cpp::Box@2:8
@@ -176,8 +177,10 @@ symbol cpp-static-member-context/c.cpp::shared@8:8 -[member_of]-> cpp-static-mem
 symbol cpp-static-member-context/c.cpp::shared@8:8 -[uses]-> cpp-static-member-context/c.cpp::C@1:8
 symbol cpp-static-member-context/c.cpp::t@12:14 -[calls]-> cpp-static-member-context/c.cpp::helper@13:7 site=12:27
 symbol cpp-static-member-context/c.cpp::t@12:14 -[member_of]-> cpp-static-member-context/c.cpp::D@11:8
+symbol cpp-transitive-header-owner/source.cpp::run@3:10 -[calls]-> cpp-transitive-header-owner/source.cpp::helper@2:5 site=3:25
 symbol cpp-transitive-header-owner/source.cpp::run@3:10 -[member_of]-> cpp-transitive-header-owner/owner.hpp::Box@3:8
 symbol cpp-transitive-header-owner/source.cpp::run@3:10 -[uses]-> cpp-transitive-header-owner/owner.hpp::Box@3:8
+symbol cpp-transitive-header-owner/source.cpp::twice@4:10 -[calls]-> cpp-transitive-header-owner/source.cpp::helper@2:5 site=4:35
 symbol cpp-transitive-header-owner/source.cpp::twice@4:10 -[calls]-> cpp-transitive-header-owner/source.cpp::run@3:10 site=4:27
 symbol cpp-transitive-header-owner/source.cpp::twice@4:10 -[member_of]-> cpp-transitive-header-owner/owner.hpp::Box@3:8
 symbol cpp-transitive-header-owner/source.cpp::twice@4:10 -[uses]-> cpp-transitive-header-owner/owner.hpp::Box@3:8
