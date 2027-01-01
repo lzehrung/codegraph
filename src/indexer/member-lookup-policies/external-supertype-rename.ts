@@ -106,10 +106,14 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
   const marked = rules.marked?.(name);
   const acceptsUnmarked = rules.unmarked || undefined;
   const privateMember = isPrivateDeclaration(id, name);
-  const mayImplement = rules.unmarked !== false && !rules.hidden?.(name, owner) && !privateMember;
+  const hiddenMember = rules.hidden?.(name, owner);
+  const mayImplement = rules.unmarked !== false && !hiddenMember && !privateMember;
   const indexedMethods = rules.indexedMethods;
   const checksIndexedMethod =
-    !!indexedMethods && !privateMember && !property && (indexedMethods !== "swift" || !isSwiftStatic(name));
+    !!indexedMethods &&
+    !privateMember &&
+    !property &&
+    (indexedMethods === "php" ? !hiddenMember : !isSwiftStatic(name));
   if (!marked && !mayImplement && !rules.virtualMember && !checksIndexedMethod) return undefined;
   const isStatic = rules.staticMembers && deps.hasStaticModifier(target, context, container);
   if (isStatic) return undefined;
@@ -145,7 +149,11 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
       const token = deps.nameNodeForDef(context, candidate);
       if (match === "virtual") return !!token && !!(rules.marked?.(token) || rules.virtualMember?.(token));
       if (!token || isPrivateDeclaration(context.sup.id, token)) return false;
-      if (match !== "base" && match !== "override") return !rules.hidden?.(token, part);
+      const family = match === "base" || match === "override";
+      if (!family || indexedMethods === "php") {
+        if (rules.hidden?.(token, part)) return false;
+        if (!family) return true;
+      }
       if (args.includesDeclaration(candidate)) return false;
       if (indexedMethods === "swift") {
         if (isSwiftStatic(token)) return false;

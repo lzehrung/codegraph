@@ -4027,7 +4027,7 @@ describe("Find References", () => {
         const files = await writeFixtureFiles(root, PHP_ACCURACY_SOURCES);
         const index = await buildProjectIndex(root, { cache: "off" });
         for (const [line, token, sites, coverage] of [
-          [3, "Render", ["app.php:3", "client.php:4", "client.php:4", "client.php:5"], "complete"],
+          [3, "Render", ["app.php:3", "client.php:4", "client.php:4", "client.php:5"], "partial"],
           [4, "factory", ["app.php:4", "app.php:10"], "complete"],
           [6, "label", ["app.php:6", "app.php:10", "client.php:5"], "complete"],
           [9, "$name", ["app.php:6", "app.php:9"], "complete"],
@@ -4040,6 +4040,9 @@ describe("Find References", () => {
           expect(references.status, token).toBe("ok");
           if (references.status !== "ok") throw new Error("Expected PHP accuracy references");
           expect(references.referenceCoverage?.state).toBe(coverage);
+          if (coverage === "partial") {
+            expect(references.referenceCoverage.unaccountedOccurrence?.range.start.line).toBe(3);
+          }
           expect(
             references.references
               .map((reference) => `${path.basename(reference.file)}:${reference.range.start.line}`)
