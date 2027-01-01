@@ -202,7 +202,7 @@ Situations that once went wrong in one language, asked of every language. Each c
 | 2. Loop, catch and header variables              | right      | right   | right      | right   | WRONG   | right   | right   | right   | right   | right   | right\* | miss    | right   | right\* | right\* |
 | 3. Reassignment or redeclaration                 | right      | right   | right      | right   | WRONG   | right   | right   | right   | right   | right   | right\* | WRONG   | right   | right\* | right\* |
 | 4. A variable holding one of two types           | right      | right   | right      | right   | WRONG   | right   | right   | n/a     | right   | right   | right\* | right   | right   | right\* | right\* |
-| 5. One name for a type and a value               | right      | right   | n/a        | miss    | miss    | right   | right   | right   | WRONG   | WRONG   | right\* | WRONG   | right   | WRONG\* | n/a     |
+| 5. One name for a type and a value               | right      | right   | n/a        | miss    | miss    | right   | right   | right   | WRONG   | WRONG   | right\* | WRONG   | right   | right\* | n/a     |
 | 6. Call on a receiver of unknown type            | right      | right   | right      | right   | right   | right   | right\* | n/a     | WRONG   | right\* | right\* | right   | right\* | right\* | right\* |
 | 7. Renaming an override or a required method     | miss       | miss    | right      | right   | miss    | miss    | right   | n/a     | miss    | miss    | right\* | right   | right   | miss\*  | right\* |
 | 8. Member redeclared in another form             | miss       | miss    | right      | right   | WRONG   | miss    | right   | n/a     | miss    | miss    | right\* | right   | right   | miss\*  | n/a     |
@@ -238,9 +238,9 @@ Situations that once went wrong in one language, asked of every language. Each c
 | Kotlin     | 19    | 2    | 1     | 0   |
 | Ruby       | 9     | 8    | 4     | 1   |
 | Rust       | 18    | 1    | 1     | 2   |
-| Swift      | 11    | 10   | 1     | 0   |
+| Swift      | 12    | 10   | 0     | 0   |
 | Zig        | 13    | 1    | 0     | 8   |
-| Total      | 200   | 74   | 26    | 30  |
+| Total      | 201   | 74   | 25    | 30  |
 
 ### Why each situation matters
 
@@ -294,7 +294,6 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `kotlin/rename-target` (rare): The edits put a keyword or a name that starts with a digit between backticks, which Kotlin accepts.
 - `ruby/type-and-value` (rare): A method named like a class (`Money()`) is merged with it: renaming either rewrites both.
 - `ruby/neighbour-import` (rare): `Set` after `require "set"` opens a class in a file that nothing loads, and its rename is called safe.
-- `swift/type-and-value` (rare): An enum case named like a struct is merged with it: renaming the struct renames the case.
 
 ### Misses today
 

@@ -413,14 +413,16 @@ describe("package metadata", () => {
     }
   });
 
-  it("requires the native package at the root package boundary", () => {
+  it("requires exactly the native version that it was built with", () => {
     const rootPackage = readJson("package.json");
     const nativePackage = readJson("packages/codegraph-native/package.json");
     const dependencies = readStringRecord(rootPackage.dependencies);
     const optionalDependencies = readStringRecord(rootPackage.optionalDependencies);
-    const nativeVersion = typeof nativePackage.version === "string" ? nativePackage.version : "";
+    const coreDependencies = readStringRecord(readJson("packages/codegraph-core/package.json").dependencies);
 
-    expect(dependencies["@lzehrung/codegraph-native"]).toBe(`^${nativeVersion}`);
+    // A range lets npm install a later addon, which an older Codegraph refuses.
+    expect(dependencies["@lzehrung/codegraph-native"]).toBe(nativePackage.version);
+    expect(coreDependencies["@lzehrung/codegraph-native"]).toBe(nativePackage.version);
     expect(optionalDependencies["@lzehrung/codegraph-native"]).toBeUndefined();
   });
 
