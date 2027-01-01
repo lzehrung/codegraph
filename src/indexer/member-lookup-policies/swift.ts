@@ -2,7 +2,6 @@
  * Swift additions to member navigation, to the call edges of resolved member calls, and to reference collection. This
  * module imports no navigation module: those import the policy registry, so the helpers it needs arrive as `deps`.
  */
-import { realpath } from "node:fs/promises";
 import { readConfinedUtf8File } from "../../util/confined-file.js";
 import { listProjectFiles } from "../../util/project-files.js";
 import { isEngineModule } from "../../engine/modules.js";
@@ -26,7 +25,7 @@ import {
 } from "../../util/swift-tree.js";
 import { normalizeSwiftIdentifier } from "../../util/identifiers.js";
 import { MEMBER_ACCESS_ROWS } from "../../util/member-access-tables.js";
-import { fileIdentityKey } from "../../util/paths.js";
+import { fileIdentityKey, resolvePhysicalPath } from "../../util/paths.js";
 import { getCompilationUnitPeers } from "../compilation-units.js";
 import {
   isPrivateDeclaration,
@@ -779,7 +778,7 @@ const swiftResourceNames = perIndexCache(async (index) => {
   if (!root) return names;
   const files = await listProjectFiles(root, ["**/*.storyboard", "**/*.xib", "**/*.strings"]);
   if (!files.length) return names;
-  const realRoot = await realpath(root);
+  const realRoot = await resolvePhysicalPath(root);
   for (const file of files) {
     const text = await readConfinedUtf8File(realRoot, root, file);
     for (const [word] of text.matchAll(/[_\p{ID_Start}][_\p{ID_Continue}]*/gu)) names.set(word, file);
