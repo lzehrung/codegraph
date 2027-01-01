@@ -64,16 +64,17 @@ describe("the engine in codegraph doctor", () => {
   });
 
   it("is an error beside an older addon, except for a language with older rules", async () => {
-    const [mixed, java] = [await project(FILES), await project({ "Box.java": "class Box {}\n" })];
+    const [mixed, ruby] = [await project(FILES), await project({ "notes.rb": FILES["notes.rb"] })];
+    vi.stubEnv("CODEGRAPH_RUST_RUBY", "1");
     loadOtherAddon();
     for (const engine of ["", "rust", "typescript"]) {
       vi.stubEnv("CODEGRAPH_ENGINE", engine);
       expect(await section(mixed), engine).toEqual([expect.stringMatching(/^Error: .* does not match this version/)]);
     }
     vi.stubEnv("CODEGRAPH_ENGINE", "");
-    expect(await section(java)).toContain("TypeScript (the native addon has no matching Rust engine): jvm");
+    expect(await section(ruby)).toEqual(["TypeScript (the native addon has no matching Rust engine): ruby"]);
     vi.stubEnv("CODEGRAPH_ENGINE", "rust");
-    expect(await section(java)).toEqual([expect.stringMatching(/^Error: .* does not match this version/)]);
+    expect(await section(ruby)).toEqual([expect.stringMatching(/^Error: .* does not match this version/)]);
   });
 
   it("stands in the JSON output, and only for a project", async () => {
