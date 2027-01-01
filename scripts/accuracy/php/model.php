@@ -187,8 +187,16 @@ final class Model {
             if (isset($row['id'])) {
                 $target = $byId[$row['id']]['at'];
                 $site['targets'] = [$target];
-                if (!empty($row['nonSpelling']) || $query[0] === 'argument') {
+                if (!empty($row['nonSpelling']) || $site['role'] === 'argument') {
                     $records[$row['id']]['renameDropped'][] = $site['at'];
+                }
+                if ($query[0] === 'alias') {
+                    foreach ($row['alternates'] as $original) {
+                        // An alias reaches the original, but its spelling belongs to
+                        // the import binding even when a list follows the original.
+                        $records[$original]['optional'][] = $site['at'];
+                        $records[$original]['renameDropped'][] = $site['at'];
+                    }
                 }
             }
             if (!empty($row['alternates'])) {

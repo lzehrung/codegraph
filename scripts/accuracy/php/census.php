@@ -338,7 +338,9 @@ final class Census {
                 $this->query($id, [$type, [$to]]);
                 if ($use->alias) {
                     $alias = $this->declare($use->alias, $use->alias->name, 'alias');
-                    $s->aliases[$type . ':' . self::classKey($use->alias->name)] = [$alias, $type, $to];
+                    $binding = [$alias, $type, $to];
+                    $s->aliases[$type . ':' . self::classKey($use->alias->name)] = $binding;
+                    $this->query($alias, ['alias', ...$binding]);
                 }
             }
             return;

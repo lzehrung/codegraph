@@ -19,6 +19,7 @@ it.each(Object.entries(mutants(data)))("rejects %s", (_, mutant) => {
 it("counts the missing interface use and separates observed-only certainty", async () => {
   const correct = await proveLists(data, false);
   const incomplete = await proveLists(data, true);
+  expect(correct.wrong).toEqual([]);
   expect(correct.refCounts.falseComplete).toBe(0);
   expect(incomplete.falseComplete.map(({ name }) => name)).toEqual(["read"]);
   expect(incomplete.counts.certainByLuck).toBe(1);

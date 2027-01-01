@@ -30,12 +30,19 @@ export async function proveLists(data, omit) {
   const uses = usesByDeclaration(data.sites);
   const byAt = new Map(data.sites.map((site) => [positionKey(site.at), site]));
   const requirement = data.sites.find((site) => site.name === "read" && site.declares && site.at[1] === 5);
+  const original = data.sites.find((site) => site.name === "value" && site.declares);
+  const alias = data.sites.find((site) => site.name === "calculate" && site.declares);
   return scoreView(data, {
     async definition(at) {
+      if (positionKey(at) === positionKey(alias.at)) return original.at;
       return byAt.get(positionKey(at)).targets[0] ?? null;
     },
     async references(at) {
-      const refs = uses.get(positionKey(at)) ?? [];
+      const key = positionKey(at);
+      const refs = uses.get(key) ?? [];
+      if (key === positionKey(original.at)) {
+        return { target: at, complete: true, sites: [...refs, alias.at, ...uses.get(positionKey(alias.at))] };
+      }
       return {
         target: at,
         complete: true,
@@ -114,7 +121,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     assert.equal(verify(input, mutant).length, 1, name);
     console.log(`caught: ${name}`);
   }
-  assert.equal((await proveLists(data, false)).refCounts.falseComplete, 0);
+  const correct = await proveLists(data, false);
+  assert.equal(correct.counts.wrong, 0);
+  assert.equal(correct.refCounts.falseComplete, 0);
   const bad = await proveLists(data, true);
   assert.equal(bad.refCounts.falseComplete, 1);
   assert.equal(bad.counts.certainByLuck, 1);
