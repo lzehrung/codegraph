@@ -1,10 +1,8 @@
-import { zigFieldDeclarationName, zigImportExpression, zigSelectorObject } from "../../languages/definitions/zig.js";
 import { cReferenceHooks, cppReferenceHooks } from "./c-family-references.js";
 import { phpReferenceHooks } from "./php-references.js";
 import { rubyReferenceHooks } from "./ruby-references.js";
 import { scssReferenceHooks } from "./scss-references.js";
 import { swiftGraphImportHooks, swiftReferenceHooks } from "./swift-references.js";
-import { isExportedDeclaration } from "../declaration-visibility.js";
 import type { ImportNameHooks, ReferenceHooks } from "../name-resolution-types.js";
 
 const NO_REFERENCE_RULES: ReferenceHooks = {};
@@ -15,13 +13,6 @@ const REFERENCE_RULES: Readonly<Record<string, ReferenceHooks>> = {
   ruby: rubyReferenceHooks,
   scss: scssReferenceHooks,
   swift: swiftReferenceHooks,
-  zig: {
-    namespaceBindingScope: "lexical-alias",
-    graphImporterOccurrence: (node) => !!zigImportExpression(zigSelectorObject(node)),
-    verifyLexicalOccurrence: (node) => !!zigSelectorObject(node) || zigFieldDeclarationName(node),
-    occurrenceRole: (node) => (zigFieldDeclarationName(node) ? "other" : undefined),
-    occurrenceFileLocal: (node, { sup }) => sup.isDeclarationName(node) && !isExportedDeclaration(sup.id, node),
-  },
 };
 
 const NO_GRAPH_IMPORT_RULES: ImportNameHooks = {};

@@ -248,8 +248,6 @@ export type AccessTraversalRules = Readonly<{
   constantPaths?: true;
   /** Resolve a bare receiver in expression scope, including through the implicit receiver. */
   positionedReceiverNames?: true;
-  /** The innermost namespace import of a name binds it first, then a named or default import. */
-  innermostNamespaceImports?: true;
   /** A named import of a module (`use crate::util`) names that module's namespace. */
   moduleNamedImports?: true;
   /** A member of a named type resolves on the type, then among the type file's functions that its name reaches. */
@@ -380,8 +378,6 @@ export type GraphHookContext = {
 
 /** Language-specific graph facts at declaration, owner, and resolved-call events. */
 export type GraphHooks = Readonly<{
-  /** A nonidentifier expression that names the exports of an indexed file. */
-  literalNamespace?: (index: ProjectIndex, file: FileId, object: SyntaxNodeLike) => FileId | undefined;
   callableBindingGroups?: "canonical-name" | "equivalent-signature";
   callableNameForm?: "case-folded" | "normalized";
   aliasExportOptions?: ImportNameResolutionOptions;

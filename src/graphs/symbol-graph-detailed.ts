@@ -29,7 +29,6 @@ import { isModuleNameCandidate } from "../indexer/name-lookup-policies/imports.j
 import { languageHasDeclarationVisibility } from "../indexer/declaration-visibility.js";
 
 import {
-  innermostNamespaceImport,
   resolveMemberAccessDefinition,
   resolveWrittenReceiverOwner,
   sameParameterTypes,
@@ -761,10 +760,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   const memberPolicy = inputs.memberPoliciesByFile.get(fileKey)!;
   const lexicalBinding = memberPolicy.lexicalBinding;
   // The rules the module's walks read, selected once for its language.
-  const receiverRules = memberPolicy.receiverResolution;
-  const accessRules = receiverRules?.access;
-  // A namespace alias binds only through the innermost namespace import in scope at its use.
-  const scopedNamespaceImports = !!accessRules?.innermostNamespaceImports;
   const roleQualifiedImports = !!memberPolicy.roleQualifiedImports;
   const positionedAliasProof = !!graphRules.positionedAliasProof;
   const graphDeclarationParameters = getCallableArityProfile(sup.id)?.graphDeclarationParameters;
@@ -823,21 +818,14 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     }
   }
   debug?.lap("declarations");
-
-  const literalNamespace = graphRules.literalNamespace;
   const memberResolver = createMemberChainResolver({
     sup,
     source: src,
     aliasToTargetModule,
     aliasKey,
     resolveMemberPathFromModule: inputs.resolveMemberPathFromModule,
-    ...(literalNamespace && { resolveLiteralNamespace: (object) => literalNamespace(index, file, object) }),
     resolveNamespaceAlias: (alias: string, useNode: SyntaxNodeLike): string | undefined => {
-      const imported = scopedNamespaceImports
-        ? innermostNamespaceImport(moduleEntry.imports, alias, useNode, sup.normalizeIdentifier)
-        : undefined;
       if (!moduleAliasIsUnshadowed(bareNameUse(alias, useNode))) return undefined;
-      if (scopedNamespaceImports) return typeof imported?.resolved === "string" ? imported.resolved : undefined;
       return aliasToTargetModule.get(aliasKey(alias));
     },
   });

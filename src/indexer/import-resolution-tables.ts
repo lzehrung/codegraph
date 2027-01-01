@@ -219,12 +219,7 @@ export const IMPORT_RESOLUTION_ROWS: Record<string, ImportResolutionRow> = {
     resolvesImportsFromDeclarationsOmittedReason:
       "A module source names a directory, not a declaration in another file.",
     implicitCompilationUnit: "module",
-    // A module source names a directory, possibly through `..`, so an added `.tf` file anywhere
-    // can join a called module and re-resolves the calls.
-    externalSpecifierResolution: {
-      separator: "path",
-      reResolveAnyAddedExtensions: [".tf"],
-    },
+    externalSpecifierResolutionOmittedReason: READ_BY_THE_RUST_ENGINE,
   },
   "terraform-values": { omittedReason: "Terraform variable values; nothing parses them." },
   swift: {

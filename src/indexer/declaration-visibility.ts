@@ -17,11 +17,6 @@ export type DeclarationVisibilityRow = {
   declarationTypes: ReadonlySet<string>;
   /** Named nodes that spell visibility (`pub`, `private`, `internal`, ...). */
   modifierNodeTypes: ReadonlySet<string>;
-  /**
-   * When set, a declaration is exported only when one of these modifier texts is present.
-   * Unmarked items are module-local (Rust).
-   */
-  publicModifierTexts?: ReadonlySet<string>;
   /** Modifier tokens that hide a declaration from module exports at any scope. */
   hiddenModifierTexts: ReadonlySet<string>;
   /** Extra hidden tokens that apply only outside a type body (C# `internal` at namespace scope). */
@@ -62,30 +57,11 @@ const C_FAMILY_ROW: DeclarationVisibilityRow = {
   typeContainerTypes: new Set(["class_specifier", "struct_specifier", "union_specifier"]),
 };
 
-/**
- * Zig `pub` is an anonymous keyword child of the declaration (tree-sitter-zig 1.1.2),
- * not a named modifier node. Unmarked top-level items stay module-local, matching
- * `@import` visibility. `export` without `pub` is C ABI only and is not a Zig export.
- */
-const ZIG_ROW: DeclarationVisibilityRow = {
-  declarationTypes: new Set([
-    "function_declaration",
-    "variable_declaration",
-    "using_namespace_declaration",
-    "test_declaration",
-    "comptime_declaration",
-  ]),
-  modifierNodeTypes: new Set(["pub"]),
-  publicModifierTexts: new Set(["pub"]),
-  hiddenModifierTexts: new Set(),
-};
-
 /** The same for languages whose exports the Rust engine lists: what is missing there is hidden. */
 const LISTED_BY_THE_RUST_ENGINE: ReadonlySet<string> = new Set(["csharp", "java", "kotlin", "rust", "zig"]);
 
 const VISIBILITY_BY_LANGUAGE: Record<string, DeclarationVisibilityRow> = {
   swift: SWIFT_ROW,
-  zig: ZIG_ROW,
   c: C_FAMILY_ROW,
   cpp: C_FAMILY_ROW,
 };
@@ -142,26 +118,10 @@ function hasAnyToken(tokens: readonly string[], wanted: ReadonlySet<string>): bo
   return tokens.some((token) => wanted.has(token));
 }
 
-function compactedModifierTexts(texts: readonly string[]): string[] {
-  return texts.map((text) => text.replace(/\s+/g, ""));
-}
-
-function matchesPublicModifier(compacted: readonly string[], row: DeclarationVisibilityRow): boolean {
-  const publicTexts = row.publicModifierTexts;
-  if (!publicTexts) return false;
-  if (hasAnyToken(compacted, row.hiddenModifierTexts)) return false;
-  if (hasAnyToken(compacted, publicTexts)) return true;
-  return false;
-}
-
 function isExportedByRow(declaration: SyntaxNodeLike, row: DeclarationVisibilityRow): boolean {
   const target = declaration;
   const texts = collectModifierTexts(target, row);
-  const compacted = compactedModifierTexts(texts);
   const tokens = modifierTokens(texts);
-  if (row.publicModifierTexts) {
-    return matchesPublicModifier(compacted, row);
-  }
   if (hasAnyToken(tokens, row.hiddenModifierTexts)) return false;
   if (
     row.namespaceHiddenModifierTexts &&

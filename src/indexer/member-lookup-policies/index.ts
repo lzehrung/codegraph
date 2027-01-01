@@ -15,9 +15,6 @@ import { outsideSupertype } from "./typescript-supertypes.js";
 import { cppQualifiedOwner, cppValueMemberBody } from "./cpp-receiver.js";
 import { goCallableDeclarationPairs } from "./go-owner.js";
 import { graphRulesFor } from "./graph-rules.js";
-import { zigConstMemberBody } from "../../languages/definitions/zig.js";
-import { zigBindingReferencesUnproven, zigUnprovenReferenceFile } from "./zig-reference.js";
-import { resolveZigReceiverAccess } from "./zig-receiver.js";
 import { SymbolKind } from "../types.js";
 import type { MemberLookupPolicy } from "./types.js";
 
@@ -89,13 +86,6 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
   ruby: { ...rubyMemberLookupPolicy, renameCompanions: externalSupertypeRenames.ruby, graph: graphRulesFor("ruby") },
   rust: { engineFindsRelatives: true },
   swift: { ...swiftMemberLookupPolicy, graph: graphRulesFor("swift") },
-  zig: {
-    receiverResolution: { access: { innermostNamespaceImports: true }, resolveAccess: resolveZigReceiverAccess },
-    ownerResolution: { valueMemberBody: zigConstMemberBody },
-    referenceFamilyUnproven: zigBindingReferencesUnproven,
-    findUnprovenReferenceFile: zigUnprovenReferenceFile,
-    graph: graphRulesFor("zig"),
-  },
 };
 
 export function memberLookupPolicyFor(languageId: string): MemberLookupPolicy {

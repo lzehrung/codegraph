@@ -1,8 +1,7 @@
 import { resolveGoImportPath } from "./go.js";
 import { resolvePhpImportPath } from "./php.js";
 import { resolvePythonModuleDetails } from "./python.js";
-import { resolveTerraformModuleSourcePaths } from "./terraform.js";
-import type { ImportSpecifierOptions, SpecifierTargetPolicy } from "./language-policy-types.js";
+import type { SpecifierTargetPolicy } from "./language-policy-types.js";
 
 export const GO_SPECIFIER_POLICY: SpecifierTargetPolicy = {
   async resolveImport(root, file, spec, _options, deps) {
@@ -27,23 +26,6 @@ export const PHP_SPECIFIER_POLICY: SpecifierTargetPolicy = {
     deps.resolveLanguageImportTargets(file, spec, "php", metadata, policy),
 };
 
-export const ZIG_SPECIFIER_POLICY: SpecifierTargetPolicy = {
-  async resolveImport(root, file, spec, options: ImportSpecifierOptions, deps) {
-    const bareSibling =
-      spec.endsWith(".zig") && !spec.startsWith(".") && !spec.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(spec);
-    if (!bareSibling) return undefined;
-    const hit = await deps.resolveSpecifier(file, "./" + spec, root, options.matchPath, options.workspaceConfig, {
-      resolveNodeModules: !!options.resolveNodeModules,
-      ...(options.resolutionHints ? { resolutionHints: options.resolutionHints } : {}),
-      ...(options.resolutionKind ? { resolutionKind: options.resolutionKind } : {}),
-      ...(options.exportCondition ? { exportCondition: options.exportCondition } : {}),
-    });
-    return typeof hit === "string" ? hit : undefined;
-  },
-  resolve: (file, spec, metadata, deps, policy) =>
-    deps.resolveLanguageImportTargets(file, spec, "zig", metadata, policy),
-};
-
 export const PYTHON_SPECIFIER_POLICY: SpecifierTargetPolicy = {
   async resolve(file, specifier, metadata) {
     const match = specifier.match(/^(\.+)(.*)$/);
@@ -52,17 +34,5 @@ export const PYTHON_SPECIFIER_POLICY: SpecifierTargetPolicy = {
     const resolved = await resolvePythonModuleDetails(metadata.projectRoot, file, moduleName, relDots);
     if (typeof resolved === "string") return { files: [resolved], externalName: specifier };
     return { files: "file" in resolved ? [resolved.file] : [], externalName: specifier };
-  },
-};
-
-export const TERRAFORM_SPECIFIER_POLICY: SpecifierTargetPolicy = {
-  async resolve(file, specifier, metadata) {
-    const files = await resolveTerraformModuleSourcePaths(
-      metadata.projectRoot,
-      specifier,
-      file,
-      metadata.languageExtensions,
-    );
-    return { files, externalName: specifier };
   },
 };

@@ -7,7 +7,6 @@ import { phpModule } from "./php-preparation-index.js";
 import { rubyDeclarations } from "./ruby-export-index.js";
 import { sqlModule } from "./sql-index.js";
 import { swiftDeclarations } from "./swift-index.js";
-import { zigVariableDeclarationName } from "../../languages/definitions/zig.js";
 
 const NO_POLICY: IndexLanguagePolicy = {};
 const POLICIES: Readonly<Record<string, IndexLanguagePolicy>> = {
@@ -17,7 +16,6 @@ const POLICIES: Readonly<Record<string, IndexLanguagePolicy>> = {
   ruby: { declarations: rubyDeclarations },
   sql: { module: sqlModule },
   swift: { declarations: swiftDeclarations },
-  zig: { declarations: { acceptCandidateName: zigVariableDeclarationName } },
 };
 
 export function indexLanguagePolicyFor(languageId: string): IndexLanguagePolicy {

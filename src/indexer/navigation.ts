@@ -31,7 +31,6 @@ import { getReverseNeighbors, graphAdjacencyFor } from "../graphs/adjacency.js";
 import { MEMBER_ACCESS_ROWS, memberSyntaxNamesFreeFunction } from "../util/member-access-tables.js";
 import { receiverSyntaxDeps } from "../graphs/symbol-graph-detailed/receiver-calls.js";
 import {
-  innermostNamespaceImport,
   nameNodeForDef,
   memberLookupDeps,
   memberAcceptsCallAt,
@@ -173,7 +172,6 @@ import {
   scssScopedCallableDynamicUnproven,
   scssScopedCallableReferences,
 } from "../languages/scss/resolution.js";
-import { findTerraformReferences, goToTerraformDefinition } from "../languages/terraform/navigation.js";
 import {
   phpImportAtPosition,
   resolveBareName,
@@ -387,8 +385,6 @@ async function goToDefinitionInternal(
 
   const sqlResult = await goToSqlDefinition(index, req);
   if (sqlResult) return sqlResult;
-  const terraformResult = await goToTerraformDefinition(index, req);
-  if (terraformResult) return terraformResult;
   const scssResult = await goToScssDefinition(index, req);
   if (scssResult) return scssResult;
 
@@ -961,14 +957,6 @@ async function findReferencesInternal(
     ...(maxReferences === undefined ? {} : { maxReferences }),
   });
   if (sqlReferences) return sqlReferences;
-  const terraformReferences = await findTerraformReferences(index, def, {
-    includeDefinition: collectionMode === "all",
-    ...(maxReferences === undefined ? {} : { maxReferences }),
-  });
-  if (terraformReferences) {
-    if (terraformReferences.status === "ok") await attachReferenceContext(index, terraformReferences.references, opts);
-    return terraformReferences;
-  }
   const scssReferences = await findScssReferences(index, def, {
     includeDefinition: collectionMode === "all",
     ...(maxReferences === undefined ? {} : { maxReferences }),
@@ -1462,7 +1450,6 @@ async function findReferencesInternal(
       for (const importer of getReverseNeighbors(adjacency, candidate.file)) {
         const key = fileIdentityKey(importer);
         if (key === fileIdentityKey(definitionFile)) continue;
-        if (referenceRules.graphImporterOccurrence) unitPeerKeys.add(key);
         if (!candidateFileKeys.has(key)) additionalCandidates.set(key, importer);
       }
     }
@@ -1937,7 +1924,6 @@ async function findReferencesInternal(
       !hasReachedCollectionLimit()
     ) {
       scopedTypeScannedKeys?.add(fileKey);
-      const graphOccurrence = referenceRules.graphImporterOccurrence;
       const ranges = await collectVerifiedNamedNodeReferences(
         index,
         fileId,
@@ -1949,7 +1935,7 @@ async function findReferencesInternal(
         verifiedReferenceFilter(fileId),
         (unavailableFile) => receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
         equivalentDefinitions,
-        graphOccurrence ? { includes: graphOccurrence } : parameterFilter,
+        parameterFilter,
         parameterProbeName,
         parameterCallDigest,
         occurrenceScan,
@@ -2853,7 +2839,6 @@ export async function collectNamespaceMemberRefs(
   const normalizedNs = normalize(ns);
   const namespaceSegments = normalizedNs.includes(".") ? normalizedNs.split(".") : undefined;
   const normalizedMember = normalize(member);
-  const namespaceBindingScope = referenceRulesFor(sup.id).namespaceBindingScope;
   const walk = (node: SyntaxNodeLike): void => {
     if (isMemberAccessNode(sup, node)) {
       const { object: obj, property: prop } = getMemberAccessParts(sup, node);
@@ -2888,14 +2873,7 @@ export async function collectNamespaceMemberRefs(
               ? findClosestScopeBinding(scopeIndex, sliceText(receiver, source), receiver, sup)
               : null;
           const inFileScope = !scopeIndex || fileBindingIsUnshadowed(scopeIndex, closest);
-          const inAliasScope =
-            namespaceBindingScope !== "lexical-alias" ||
-            !importBinding ||
-            !imports ||
-            importBinding.kind !== "namespace" ||
-            !importBinding.localRange ||
-            innermostNamespaceImport(imports, objectName, obj, normalize) === importBinding;
-          if (inAliasScope && inFileScope) ranges.push(toRange(prop));
+          if (inFileScope) ranges.push(toRange(prop));
         }
       }
     }

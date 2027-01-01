@@ -441,75 +441,6 @@ export function nameNodeForDef(context: ParsedFileContext, def: SymbolDef): Synt
   return context.tree.rootNode.descendantForPosition(position, position);
 }
 
-function enclosingImportScope(declarationName: SyntaxNodeLike): SyntaxNodeLike | null {
-  let current: SyntaxNodeLike | null = declarationName;
-  while (current && current.type !== "variable_declaration") {
-    current = current.parent;
-  }
-  return current?.parent ?? null;
-}
-
-/** The scope of the import whose local name token starts at `start`, found by descending from `root`. */
-function importScopeAt(root: SyntaxNodeLike, start: number): SyntaxNodeLike | null {
-  let nameNode = root;
-  for (;;) {
-    const child = nameNode.namedChildren.find(
-      (candidate) => candidate.startIndex <= start && start < candidate.endIndex,
-    );
-    if (!child) break;
-    nameNode = child;
-  }
-  return enclosingImportScope(nameNode);
-}
-
-/**
- * Innermost in-scope namespace import bound to `alias`. `normalize` applies the language's
- * identifier equality (C# `@X` and `X` are one alias); the default compares exact spelling.
- */
-export function innermostNamespaceImport(
-  imports: readonly ImportBinding[],
-  alias: string,
-  useNode: SyntaxNodeLike,
-  normalize: (name: string) => string = (name) => name,
-): ImportBinding | undefined {
-  const normalizedAlias = normalize(alias);
-  const matches = imports.filter(
-    (candidate): candidate is Extract<ImportBinding, { kind: "namespace" }> =>
-      candidate.kind === "namespace" && normalize(candidate.localNS) === normalizedAlias,
-  );
-  if (!matches.length) return undefined;
-  let root: SyntaxNodeLike = useNode;
-  while (root.parent) root = root.parent;
-  let best: ImportBinding | undefined;
-  let bestScopeSpan = Number.POSITIVE_INFINITY;
-  let bestStart = -1;
-  for (const match of matches) {
-    const start = match.localRange?.start.index;
-    if (start === undefined) continue;
-    const scope = importScopeAt(root, start);
-    if (!scope) continue;
-    if (start > useNode.startIndex && scope.parent) continue;
-    if (scope.startIndex > useNode.startIndex || scope.endIndex < useNode.endIndex) continue;
-    const span = scope.endIndex - scope.startIndex;
-    if (span < bestScopeSpan || (span === bestScopeSpan && start >= bestStart)) {
-      bestScopeSpan = span;
-      bestStart = start;
-      best = match;
-    }
-  }
-  if (best) return best;
-  const unlocated = matches.filter((match) => match.localRange?.start.index === undefined);
-  if (unlocated.length === 1) return unlocated[0];
-  const files = new Map<string, ImportBinding>();
-  for (const match of unlocated) {
-    if (typeof match.resolved !== "string") continue;
-    const key = fileIdentityKey(match.resolved);
-    if (!files.has(key)) files.set(key, match);
-  }
-  if (files.size === 1) return [...files.values()][0];
-  return undefined;
-}
-
 /** Whether `node` is the property of a member access on the keyword `self` where `self` is the class, not an instance. */
 function isClassSelfMember(sup: LanguageSupport, node: SyntaxNodeLike): boolean {
   if (sup.selfIsInstanceAt?.(node) ?? true) return false;
@@ -923,7 +854,6 @@ export async function resolveMemberAccessDefinition(
       : undefined;
   const namespaceClassNames = !!lookupPolicy?.namespaceClassNames;
   const positionedReceiverNames = !!traversal?.positionedReceiverNames;
-  const innermostNamespaceImports = !!traversal?.innermostNamespaceImports;
   const typeFileMembers = !!traversal?.typeFileMembers;
 
   // A chain that reaches an expression whose resolution is still under way would recurse without end.
@@ -958,13 +888,6 @@ export async function resolveMemberAccessDefinition(
       let lookupModule = mod;
       if (namespaceClassNames) {
         imp = findPhpImportAlias(mod.imports, exprName, "class") ?? undefined;
-      } else if (innermostNamespaceImports) {
-        imp = innermostNamespaceImport(mod.imports, exprName, expr);
-        if (!imp) {
-          imp = mod.imports.find(
-            (candidate) => (candidate.kind === "named" || candidate.kind === "default") && candidate.local === exprName,
-          );
-        }
       } else {
         imp = effectiveExplicitBinding(
           lookupModule.imports,
@@ -1018,9 +941,6 @@ export async function resolveMemberAccessDefinition(
       if (starNamespaceDecision.status === "ambiguous") return null;
       return null;
     }
-
-    const literalNamespace = lookupPolicy?.graph?.literalNamespace?.(index, mod.file, expr);
-    if (literalNamespace) return { kind: "namespace", file: literalNamespace };
 
     if (optionalMemberTypes.has(expr.type)) {
       const parts = getMemberAccessParts(sup, expr);
@@ -1624,9 +1544,7 @@ function peelTypeWrappers(node: SyntaxNodeLike): SyntaxNodeLike {
       current.type === "named_type" ||
       current.type === "user_type" ||
       current.type === "type" ||
-      current.type === "pointer_type" ||
-      current.type === "optional_type" ||
-      current.type === "nullable_type"
+      current.type === "optional_type"
     ) {
       current = current.childForFieldName("type") ?? current.namedChildren[0] ?? null;
       continue;

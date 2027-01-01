@@ -182,21 +182,6 @@ function appendSwiftImplicitBinding(
   }
 }
 
-function appendZigImplicitBinding(
-  context: LanguageSpecificImportContext,
-  { from, resolved, typeOnly, alias, localRange }: ImplicitImportBindingArgs,
-): void {
-  if (!alias) return;
-  context.pushBinding({
-    kind: "namespace",
-    localNS: alias,
-    from,
-    resolved,
-    typeOnly,
-    ...(localRange ? { localRange } : {}),
-  });
-}
-
 function appendIncludeStarImplicitBinding(
   context: LanguageSpecificImportContext,
   { from, resolved, typeOnly, includeForm }: ImplicitImportBindingArgs,
@@ -271,9 +256,7 @@ export const IMPORT_BINDING_ROWS: Record<string, ImportBindingRow> = {
     fallbackBindingsFromSpecifiers: true,
   },
   sql: { omittedReason: "Data language; no import-statement or implicit-binding dispatch." },
-  terraform: {
-    omittedReason: "A module call binds no local names; `module.<name>` resolves in src/languages/terraform/.",
-  },
+  terraform: { omittedReason: RUST_ENGINE },
   svelte: { omittedReason: "Svelte component format; script blocks parse as js/ts and templates as html." },
   swift: {
     appendImplicit: appendSwiftImplicitBinding,
@@ -283,9 +266,5 @@ export const IMPORT_BINDING_ROWS: Record<string, ImportBindingRow> = {
   ts: { omittedReason: RUST_ENGINE },
   tsx: { omittedReason: RUST_ENGINE },
   vue: { omittedReason: "Vue component format; script blocks parse as js/ts and templates as html." },
-  zig: {
-    appendImplicit: appendZigImplicitBinding,
-    statementOmittedReason:
-      "Zig @import bindings are implicit namespace mappings from the captured alias; there is no statement parser override.",
-  },
+  zig: { omittedReason: RUST_ENGINE },
 };

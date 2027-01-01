@@ -1,16 +1,6 @@
 import type { BlockDefinition, LanguageDefinition } from "../types.js";
 import { registerLanguage } from "../registry.js";
-import {
-  classifyTerraformDefinition,
-  terraformDeclarationForNameNode,
-  TERRAFORM_IDENTIFIER_PATTERN,
-} from "../terraform/syntax.js";
-
-/** A quoted block label with no interpolation, capturing its text as `capture`. */
-function literalLabel(capture?: string): string {
-  const name = capture ? ` @${capture}` : "";
-  return `(string_lit . (quoted_template_start) . (template_literal)${name} . (quoted_template_end) .)`;
-}
+import { terraformDeclarationForNameNode, TERRAFORM_IDENTIFIER_PATTERN } from "../terraform/syntax.js";
 
 /** An anchored step between adjacent named nodes, such as block header parts; a comment may sit between them. */
 const COMMENT_GAP = ". (comment)* .";
@@ -38,10 +28,6 @@ function unlabeledChunkBlock(keywords: readonly string[], captureId: string): Bl
   };
 }
 
-const ONE_LABEL_DECLARATION = `(config_file (body (block . (identifier) @kind (#any-of? @kind "variable" "output" "module") ${COMMENT_GAP} ${literalLabel("name")} ${COMMENT_GAP} (block_start))))`;
-const TWO_LABEL_DECLARATION = `(config_file (body (block . (identifier) @kind (#any-of? @kind "resource" "data") ${COMMENT_GAP} ${literalLabel()} ${COMMENT_GAP} ${literalLabel("name")} ${COMMENT_GAP} (block_start))))`;
-const LOCALS_DECLARATION = `(config_file (body (block . (identifier) @kind (#eq? @kind "locals") ${COMMENT_GAP} (block_start) (body (attribute . (identifier) @name)))))`;
-
 /**
  * Terraform (HCL) configuration. Symbols are top-level `variable`, `output`, `module`, `resource`,
  * and `data` blocks and `locals` attributes, named by their quoted label or attribute name. Inputs
@@ -55,7 +41,6 @@ export const TERRAFORM_DEF: LanguageDefinition = {
   extensions: [".tf"],
   referenceBlockPriorities: { block: 2 },
   identifierValidation: { pattern: TERRAFORM_IDENTIFIER_PATTERN },
-  usesQueryDrivenLocals: true,
   structure: {
     blocks: [
       labeledChunkBlock(["resource"], 2, "resource"),
@@ -71,30 +56,12 @@ export const TERRAFORM_DEF: LanguageDefinition = {
     splitPoints: [],
     comments: ["comment"],
   },
-  graph: {
-    // A module call depends on its local `source` directory; remote sources stay external.
-    imports: `
-      (config_file (body (block . (identifier) @kw (#eq? @kw "module")
-        (body (attribute . (identifier) @attr (#eq? @attr "source")
-          ${COMMENT_GAP} (expression . (literal_value . ${literalLabel("from")} .) .)))) @stmt))
-    `,
-    exports: `
-      (config_file (body (block . (identifier) @kind (#any-of? @kind "variable" "output") ${COMMENT_GAP} ${literalLabel("name")} ${COMMENT_GAP} (block_start))))
-    `,
-    locals: `
-      ${ONE_LABEL_DECLARATION}
-      ${TWO_LABEL_DECLARATION}
-      ${LOCALS_DECLARATION}
-    `,
-    // Module calls bind no local names; `module.<name>` resolves in src/languages/terraform/.
-    importBindings: "",
-  },
+  graph: { imports: "", exports: "", locals: "", importBindings: "" },
   nodeTypes: {
     identifier: ["identifier"],
   },
   // Terraform references resolve in src/languages/terraform/, so generic cross-module and member passes skip it.
   supportsCrossModuleSymbols: false,
-  classifyDefinition: classifyTerraformDefinition,
   isDeclarationName: (node) => terraformDeclarationForNameNode(node) !== null,
 };
 

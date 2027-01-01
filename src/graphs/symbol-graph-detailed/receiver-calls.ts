@@ -406,7 +406,6 @@ const LANGUAGE_CONSTRUCTION_FORMS: Record<
   swift: { capitalizedCall: true },
   ts: { newExpression: true },
   tsx: { newExpression: true },
-  zig: { compositeLiteral: true },
 };
 
 export type ReceiverCallAccess = {
@@ -668,9 +667,7 @@ export function unwrapNamedType(node: SyntaxNodeLike, sup: LanguageSupport): Syn
       current.type === "named_type" ||
       current.type === "user_type" ||
       current.type === "type" ||
-      current.type === "pointer_type" ||
-      current.type === "optional_type" ||
-      current.type === "nullable_type"
+      current.type === "optional_type"
     ) {
       current = current.childForFieldName("type") ?? current.namedChildren[0] ?? null;
       continue;
@@ -724,22 +721,7 @@ function compositeLiteralTypeName(expr: SyntaxNodeLike, source: string, sup: Lan
   }
   // tree-sitter-go composite_literal, tree-sitter-zig struct_initializer, tree-sitter-rust
   // struct_expression: `Type { field: value }` / `Type{ .field = value }`.
-  if (current.type !== "struct_initializer") {
-    return null;
-  }
-  const typeNode =
-    current.childForFieldName("type") ??
-    current.namedChildren.find(
-      (child) =>
-        child.type === "type_identifier" ||
-        child.type === "identifier" ||
-        child.type === sup.nodeTypes.memberExpression,
-    ) ??
-    null;
-  // A qualified literal type (Zig `ns.Struct{...}`) has no dedicated `type` field and is not a
-  // simple named type either; `unwrapNamedType` rejects it, so the member-access node itself is
-  // kept so the caller can resolve it the same way as any other qualified expression.
-  return typeNode ? (unwrapNamedType(typeNode, sup) ?? typeNode) : null;
+  return null;
 }
 
 /**

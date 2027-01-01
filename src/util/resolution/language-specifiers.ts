@@ -1,13 +1,7 @@
 import type { SpecifierTargetPolicy } from "./language-policy-types.js";
 import { C_SPECIFIER_POLICY, CPP_SPECIFIER_POLICY } from "./c-family-specifiers.js";
 import { RUBY_SPECIFIER_POLICY } from "./namespace-specifiers.js";
-import {
-  GO_SPECIFIER_POLICY,
-  PHP_SPECIFIER_POLICY,
-  PYTHON_SPECIFIER_POLICY,
-  TERRAFORM_SPECIFIER_POLICY,
-  ZIG_SPECIFIER_POLICY,
-} from "./package-specifiers.js";
+import { GO_SPECIFIER_POLICY, PHP_SPECIFIER_POLICY, PYTHON_SPECIFIER_POLICY } from "./package-specifiers.js";
 
 const NO_POLICY: SpecifierTargetPolicy = {};
 const POLICIES: Readonly<Record<string, SpecifierTargetPolicy>> = {
@@ -18,8 +12,6 @@ const POLICIES: Readonly<Record<string, SpecifierTargetPolicy>> = {
   python: PYTHON_SPECIFIER_POLICY,
   ruby: RUBY_SPECIFIER_POLICY,
   scss: { allowPartialResolution: true },
-  terraform: TERRAFORM_SPECIFIER_POLICY,
-  zig: ZIG_SPECIFIER_POLICY,
 };
 
 export function specifierTargetPolicyFor(languageId: string): SpecifierTargetPolicy {

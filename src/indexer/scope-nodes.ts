@@ -16,7 +16,6 @@
 
 import type { SyntaxNodeLike } from "../languages/types.js";
 import { cFieldSelector } from "../languages/definitions/c.js";
-import { zigInitializerFieldKey, zigNonLexicalParameterName } from "../languages/definitions/zig.js";
 import {
   CPP_RANGE_BINDING_PARENTS,
   cppMemberInitializerName,
@@ -429,8 +428,6 @@ const STYLE_SCOPE_NODES: ScopeNodeRow = {
   childSkipNameTypes: new Set(["identifier"]),
 };
 
-const ZIG_MEMBER_CONTAINERS = new Set(["struct_declaration", "enum_declaration", "union_declaration"]);
-
 export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
   php: {
     bindingRules: {
@@ -641,31 +638,6 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     memberSelectorFields: { call: "method" },
     memberSelectorReceiverFields: { call: "receiver" },
   },
-  zig: {
-    acceptLocalCapture: (name) => name.text !== "_",
-    nonLexicalUse: (name) => name.text === "_" || zigInitializerFieldKey(name),
-    parameterParents: new Set(["parameter"]),
-    functionNameTypes: new Set(["function_declaration"]),
-    typeNameTypes: new Set(["enum_declaration"]),
-    variableDeclarationTypes: new Set(["variable_declaration"]),
-    variableDeclarationNameChildren: { variable_declaration: true },
-    // Zig has no implicit member scope: inside a container, a sibling member is reachable only
-    // through `Self.`, `@This()`, or an instance, so a member function's name must not land in the
-    // file scope.
-    memberContainerTypes: ZIG_MEMBER_CONTAINERS,
-    memberSelectorFields: { field_expression: "member" },
-    memberSelectorReceiverFields: { field_expression: "object" },
-    namespaceHidesBinding: (_row, binding, use) => binding.kind === "param" && zigNonLexicalParameterName(use),
-    // A file is a container too. Only declarations in a lexical block are definitely not members.
-    memberSelectorRejectsBinding({ node }) {
-      for (let parent = node?.parent; parent; parent = parent.parent) {
-        if (parent.type === "block") return true;
-        if (ZIG_MEMBER_CONTAINERS.has(parent.type) || parent.type === "opaque_declaration") return false;
-      }
-      return false;
-    },
-    wholeScopeKinds: WHOLE_FILE_SCOPE,
-  },
   sql: {
     parameterParents: new Set(["parameter"]),
     functionNameTypes: new Set(["function_declaration"]),
@@ -674,11 +646,6 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     assignmentIdentifierTypes: new Set(["identifier"]),
     childSkipNameTypes: new Set(["identifier"]),
     moduleRootTypes: new Set(["program"]),
-  },
-  // Terraform declarations are order-independent across the module; references resolve in
-  // src/languages/terraform/, so the scope walker registers no Terraform node shapes.
-  terraform: {
-    wholeScopeKinds: WHOLE_FILE_SCOPE,
   },
   scss: {
     parameterParents: new Set(["parameter"]),

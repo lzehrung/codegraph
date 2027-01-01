@@ -128,7 +128,6 @@ import {
   cppOutOfLineOwnerPath,
   cppOutOfLineMemberDeclarationNode,
 } from "../../indexer/member-lookup-policies/cpp-receiver.js";
-import { zigReceiverFallbackOwner } from "../../indexer/member-lookup-policies/zig-receiver.js";
 import type { ReceiverBinding, ReceiverMemberScope } from "./receiver-types.js";
 
 type EdgePassContext = ReceiverSyntaxContext & {
@@ -569,11 +568,7 @@ async function memberOwner(
     return def ? { def, container: null, cppOutOfLine: true } : null;
   }
   if (ownerSyntax !== "assigned-struct") return null;
-  const container = nearestMemberContainer(fn.node);
-  if (container?.type !== "struct_declaration") return null;
-  const name = container.parent?.namedChildren.find(context.sup.isDeclarationName);
-  const def = name ? resolveNamedType(context, sliceText(name, context.source), name) : null;
-  return def ? { def, container, cppOutOfLine: false } : null;
+  return null;
 }
 
 type MemberDeclarationSource = { node: SyntaxNodeLike; nameNode: SyntaxNodeLike; source: string };
@@ -622,38 +617,6 @@ function resolveNamedType(context: EdgePassContext, name: string, node: SyntaxNo
   const imported = context.aliasToTargetDef.get(context.aliasKey(name));
   if (imported && context.aliasTableAnswers(name, node) && declaresMembers(imported)) return imported;
   return null;
-}
-
-/**
- * Zig's static-receiver call form (`module.Type.member()`): the receiver is itself a qualified
- * member-access node naming a type through another file's export (`counter.Counter` in
- * `counter.Counter.zero()`). `classifyReceiver` only proves an identifier or keyword receiver,
- * so this resolves the receiver's own chain directly and defers the member lookup through the
- * same cross-file receiver-call pipeline every other member call uses.
- */
-function recordZigQualifiedTypeReceiverCall(
-  context: EdgePassContext,
-  node: SyntaxNodeLike,
-  access: ReceiverCallAccess,
-  fromId: string,
-): boolean {
-  const typeDef = context.resolveMemberChainTarget(access.receiver);
-  if (!typeDef || !declaresMembers(typeDef)) return false;
-  const memberName = sliceText(access.property, context.source);
-  if (!memberName) return false;
-  const argumentCount = supportsReceiverMemberOverloads(context.sup.id)
-    ? getCallArgumentCount({ languageId: context.sup.id, source: context.source, call: node })
-    : null;
-  context.unit.addReceiverCall({
-    callerId: fromId,
-    ownerId: ensureNode(context, typeDef),
-    viaSupertypes: false,
-    memberName,
-    argumentCount,
-    site: { file: context.moduleEntry.file, range: toRange(access.property) },
-    memberScope: "any",
-  });
-  return true;
 }
 
 /** The edge a resolved dotted member call records, or null when its target cannot be the callee. */
@@ -929,28 +892,6 @@ export const SPECIALIZED_EDGE_PASSES: Readonly<Record<string, SpecializedEdgePas
       // A subscript read (`items[key]`) is not a call; the nodes inside it are still walked.
       if (isSwiftSubscriptAccess(node)) return true;
       return recordSwiftCapitalizedConstruction(context, node, fromId) ? true : undefined;
-    },
-  },
-  zig: {
-    additionalCallerScope: (node) => (node.type === "test_declaration" ? "block" : undefined),
-    onReceiverCall(context, access, fromId, _hasLexicalBinding, call) {
-      if (
-        context.optionalMemberTypes.has(access.receiver.type) &&
-        recordZigQualifiedTypeReceiverCall(context, call, access, fromId)
-      )
-        return true;
-      if (
-        !zigReceiverFallbackOwner(access.receiver, {
-          source: context.source,
-          sup: context.sup,
-          scope: context.scopeIndex,
-        })
-      )
-        return false;
-      return async () => {
-        const member = await context.resolveMemberAccessTarget(access.property);
-        if (member) recordDefEdge(context, fromId, member, "calls", access.property);
-      };
     },
   },
 };

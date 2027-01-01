@@ -136,9 +136,6 @@ export type ReferenceHooks = Readonly<{
   ) => (node: SyntaxNodeLike) => void;
   /** A namespace-wide spelling scan and its candidate-file partition. */
   globalNameStrategy?: "php_qualified_name";
-  namespaceBindingScope?: "lexical-alias";
-  /** A written import expression may reach a member even where the file creates no import binding for it. */
-  graphImporterOccurrence?: (node: SyntaxNodeLike) => boolean;
   exportedNameSeparator?: string;
   unprobeableNameScan?: "always" | "non-token";
   parseErrorCoverage?: "ignore";
