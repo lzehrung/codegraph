@@ -41,7 +41,7 @@ const OF_MEMBERS: &str = "allocate await_ready await_resume await_suspend back b
     try_lock_until type unhandled_exception unlock unlock_shared value value_compare value_type wait what yield_value";
 
 /// What the language or somebody outside needs by its name.
-pub(crate) fn unproven(_: &Generation, facts: &FileFacts, decl: &Decl) -> Option<DoubtKind> {
+pub(crate) fn unproven(generation: &Generation, facts: &FileFacts, decl: &Decl) -> Option<DoubtKind> {
     let text = facts.text(decl.name);
     let is_one_of = |names: &str| names.split_whitespace().any(|name| name == text);
     let is_local = decl.flags.has(Flags::LOCAL);
@@ -53,10 +53,21 @@ pub(crate) fn unproven(_: &Generation, facts: &FileFacts, decl: &Decl) -> Option
         _ if is_local => None,
         _ if decl.flags.has(Flags::MEMBER) && is_one_of(OF_MEMBERS) => Some(DoubtKind::Framework),
         _ if !is_type(decl.kind) && !decl.flags.has(Flags::MEMBER) && is_one_of(FIXED) => Some(DoubtKind::Framework),
+        // `typename Box<T>::held` is the member of whichever of these templates takes the type.
+        _ if decl.flags.has(Flags::MEMBER) && has_special(generation, facts, decl) => Some(DoubtKind::Linked),
         // The arms of an `#if` can each have one, and a build that nobody reads another one still.
         _ if marks::chosen(decl.flags) => Some(DoubtKind::OpenUse(crate::engine::resolve::Reason::BuildVariants)),
         _ => None,
     }
+}
+
+/// Whether the class around a member is one of several templates of a name: `template <class T> struct Box<T *> {}`.
+fn has_special(generation: &Generation, facts: &FileFacts, member: &Decl) -> bool {
+    let Some(class) = facts.scopes[member.scope].decl.map(|class| facts.name(facts.decls[class].name)) else { return false };
+    let files = generation.mentions().of([About::Name(class)]);
+    files.into_iter().filter_map(|file| generation.facts(file)).any(|facts| {
+        facts.decls.iter().any(|(_, decl)| is_type(decl.kind) && marks::special(decl.flags) && facts.name(decl.name) == class)
+    })
 }
 
 /// The declarations that take a new name together with these.

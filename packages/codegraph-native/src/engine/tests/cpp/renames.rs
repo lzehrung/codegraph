@@ -98,3 +98,14 @@ int wide(long by);
     assert!(found.contains("Alike"), "{found}");
     assert_eq!(renamed(&[("main.cpp", main)], "main.cpp", "|deep", "other"), "");
 }
+
+#[test]
+fn a_member_of_one_of_several_templates_keeps_its_name() {
+    let kit = "template <class T> struct Box { typedef T held; }; template <class T> struct Box<const T> { typedef T held; };
+template <class T> struct Row { typedef T held; }; template <class T> typename Box<T>::held open(T by);
+";
+    let files = [("kit.h", kit)];
+    assert!(renamed(&files, "kit.h", "struct Box { typedef T |held", "other").contains("Linked"));
+    assert!(renamed(&files, "kit.h", "Box<const T> { typedef T |held", "other").contains("Linked"));
+    assert!(!renamed(&files, "kit.h", "struct Row { typedef T |held", "other").contains("Linked"));
+}
