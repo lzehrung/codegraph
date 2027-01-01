@@ -50,7 +50,7 @@ impl<'s> Ruby<'_, 's, '_> {
         let is_class = self.around.itself == Itself::Class;
         let is_known = match word {
             // Other rules read these in the body of a class.
-            "alias_method" | "define_method" if is_in_class && !is_sent => name.is_some(),
+            "alias_method" | "define_method" | "define_singleton_method" if is_in_class && !is_sent => name.is_some(),
             "class_eval" | "class_exec" | "module_eval" | "module_exec" | "extend" if is_in_class && !is_sent => true,
             "remove_const" => {
                 if let Some(name) = name {

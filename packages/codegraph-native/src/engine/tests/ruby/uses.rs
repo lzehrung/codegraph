@@ -353,3 +353,29 @@ fn a_prefix_keeps_the_name_of_the_object_in_the_methods() {
     assert!(!is_safe(&user(", prefix: true"), "fresh"));
     assert!(is_safe(&user(", prefix: :own"), "fresh"));
 }
+
+#[test]
+fn a_symbol_can_name_a_constant_for_whoever_gets_it() {
+    assert!(is_open(&listed("class |Missing; end\n", "Object.const_missing(:Missing)\n")));
+    assert!(!is_open(&listed("class |Missing; end\n", "Object.const_missing(:missing)\n")));
+}
+
+#[test]
+fn undef_uses_the_method_that_it_removes() {
+    let found = listed("class Tools\n  def |size = 1\n  alias copy size\n  undef size\nend\n", "");
+    assert!(is_open(&found), "{found:?}");
+}
+
+#[test]
+fn a_pattern_writes_a_variable_that_it_names() {
+    assert!(is_open(&listed("|size = 1\n/(?<size>\\d+)/ =~ 'a'\nputs size\n", "")));
+    assert!(!is_open(&listed("|size = 1\n/(?<wide>\\d+)/ =~ 'a'\nputs size\n", "")));
+}
+
+#[test]
+fn a_method_of_one_object_or_of_all_has_users_that_nobody_lists() {
+    assert!(is_open(&listed("class Kit; end\nrow = Kit\ndef row.|size = 1\n", "Kit.size\n")));
+    let kit = "module Kit; def |size = 1; end\nclass Box; include Kit; end\n";
+    assert!(is_open(&listed(kit, "include Kit\nputs size\n")));
+    assert!(!is_open(&listed(kit, "Box.new.size\n")));
+}

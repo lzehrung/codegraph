@@ -68,6 +68,7 @@ pub(super) fn by_word(word: &str) -> Option<Makes> {
         "alias_method" | "define_method" | "let" | "let!" | "subject" | "given" | "given!" | "def_node_matcher" | "def_node_search" => {
             made(Names::First, true, false, Gives::Unknown)
         }
+        "define_singleton_method" => Some(Makes { is_of_class: true, ..made(Names::First, true, false, Gives::Unknown)? }),
         "delegate" => made(Names::Each, true, false, Gives::Unknown),
         "def_delegators" | "def_instance_delegators" => made(Names::Others, true, false, Gives::Unknown),
         "def_delegator" | "def_instance_delegator" => made(Names::Last, true, false, Gives::Unknown),

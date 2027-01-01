@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use super::references::roles;
 use super::{is_type, Declared, Doubt, DoubtKind, Site};
 use crate::engine::facts::ruby::{sent_to, ANY_KEY};
-use crate::engine::facts::{flags::ruby as marks, Decl, DeclId, FileFacts, Flags, Meaning, Place, ScopeId, Usage, UseId, ROOT_PATH};
+use crate::engine::facts::{flags::ruby as marks, is_own_file, Decl, DeclId, FileFacts, Flags, Meaning, Place, ScopeId, Usage, UseId, ROOT_PATH};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
@@ -86,6 +86,10 @@ pub(crate) fn unlisted(generation: &Generation, target: Declared) -> Option<Doub
     if is_filled(target.file, facts, generation.reader(), decl) {
         return at(generation, DoubtKind::Outside, target);
     }
+    // `/(?<size>\d+)/ =~ text` writes it, and no token spells that.
+    if marks::captured(decl.flags) {
+        return at(generation, DoubtKind::OpenUse(Reason::Unsupported), target);
+    }
     if decl.flags.has(Flags::PARAMETER) {
         let method = &facts.decls[facts.scopes[decl.scope].decl?];
         let file = handing_keys(generation, facts.text(method.name))?;
@@ -99,7 +103,10 @@ pub(crate) fn unlisted(generation: &Generation, target: Declared) -> Option<Doub
     if let Some(text) = Some(()).filter(|_| decl.flags.has(Flags::METHOD)).and_then(|_| quoted(generation, facts.name(decl.name), sends)) {
         return Some(text);
     }
-    let kin = Kin::of(target.file, facts, generation.reader(), decl)?;
+    let Some(kin) = Kin::of(target.file, facts, generation.reader(), decl) else {
+        // `def row.size`: nobody knows who else has the object.
+        return at(generation, DoubtKind::Outside, target).filter(|_| decl.flags.has(Flags::METHOD) && is_own_file(decl.container));
+    };
     if kin.is_for_others() {
         return at(generation, DoubtKind::Outside, target);
     }

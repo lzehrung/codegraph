@@ -338,3 +338,19 @@ fn a_module_leads_to_its_part_in_the_file_first() {
     let elsewhere = first(&all, "Kit.go\n");
     assert!(elsewhere.find("b.rb") < elsewhere.find("a.rb"), "{elsewhere}");
 }
+
+#[test]
+fn a_variable_before_a_bracket_or_a_sign_is_no_call() {
+    let main = "def size(at = 0) = at\ndef go(size, at)\n  [size [at], size -at, size *at, size(at), size, (size !at)]\nend\ndef far(at) = [size([at]), size [at]]\n";
+    let (method, variable) = ("main.rb:1:5 size", "main.rb:2:8 size");
+    check(&[], main, &[
+        ("  [|size [at]", variable),
+        ("|size -at", variable),
+        ("|size *at", variable),
+        ("|size(at)", method),
+        ("size(at), |size", variable),
+        ("(|size !at)", method),
+        ("= [|size([at])", method),
+        ("]), |size [at]", method),
+    ]);
+}

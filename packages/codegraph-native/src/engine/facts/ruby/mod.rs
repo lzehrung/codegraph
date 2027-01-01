@@ -416,7 +416,7 @@ impl<'s> Lowering<'s> for Ruby<'_, 's, '_> {
             "alias" => self.alias(node),
             "undef" => {
                 for name in parts(node) {
-                    self.unknown(name);
+                    self.names_method(name, self.around.is_meta);
                     self.change_module(self.around.class, Some(self.b.text(name).trim_start_matches(':')));
                 }
             }
@@ -494,6 +494,8 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         let class = around.class;
         match around.itself {
             Itself::Main => self.b.term(Term::Inline(self.main)),
+            // `class << self; run; end` asks the object that holds the methods of the class, and not the class.
+            Itself::Class if around.is_meta && around.is_body => Builder::unknown(),
             Itself::Class => self.b.term(Term::This { class, instance: false }),
             Itself::Instance => self.b.term(Term::This { class, instance: true }),
             Itself::Either => {
@@ -676,6 +678,9 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             (None, Some(arguments)) if self.is_includer(receiver) => self.changes_includer(name, arguments, definitions::is_plain(node)),
             (None, Some(arguments)) => {
                 let given = self.arguments(name, arguments, callee.filter(|_| called.is_some()), of, is_in_class);
+                if name == "include" && receiver.is_none() && self.around.itself == Itself::Main {
+                    parts(arguments).for_each(|module| self.adds_to_all(module));
+                }
                 self.filled_by(name, receiver, given);
             }
         }
@@ -872,6 +877,15 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         }
     }
 
+    /// Says that every object has the methods of a module: `include Kit` outside of every class.
+    fn adds_to_all(&mut self, module: Node) {
+        let name = if module.kind() == "scope_resolution" { module.child_by_field_name("name") } else { Some(module) };
+        let Some(name) = name.filter(|name| name.kind() == "constant") else { return };
+        let text = Name::new(self.b.text(name));
+        let anybody = self.b.term(Term::Dispatch(Builder::unknown(), Builder::unknown()));
+        self.b.base(below(text), BaseKind::Embeds, anybody, None);
+    }
+
     /// Says what stands above a class, and to whoever asks for that one what stands below it.
     fn base(&mut self, class: TypePath, kind: BaseKind, written: Option<Node>, term: TermId) {
         // A group of tests has no name that a relation could start from.
@@ -917,13 +931,14 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         self.block(block, Around { class: path, home, ..self.around }, None);
     }
 
-    /// The grammar takes `size -1` and `list *2` for calls. With a variable of the name, they are sums and products.
+    /// The grammar takes `size -1`, `list *2` and `list [0]` for calls. With a variable of the name, they are none.
     fn is_operand(&self, name: Node, arguments: Node) -> bool {
         if name.kind() != "identifier" || self.b.source[arguments.byte_range()].starts_with('(') {
             return false;
         }
         let is_sign = first_part(arguments).is_some_and(|first| match first.kind() {
-            "unary" | "splat_argument" | "block_argument" => true,
+            "unary" => !self.b.text(first).starts_with(['!', '~']),
+            "splat_argument" | "hash_splat_argument" | "block_argument" | "array" => true,
             "integer" | "float" => self.b.text(first).starts_with(['+', '-']),
             _ => false,
         });
@@ -1067,9 +1082,12 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         self.b.add_use(key, Place::Key(Builder::unknown()), Usage::Read);
     }
 
-    /// What a symbol names depends on who gets it.
+    /// What a symbol names depends on who gets it. `:Box` can be a constant.
     fn symbol(&mut self, node: Node) {
-        if symbol(node, self.b.source).is_some() {
+        if let Some(range) = symbol(node, self.b.source) {
+            if self.b.source[range].starts_with(char::is_uppercase) {
+                self.name_term(node, Place::Member(Builder::unknown()), Usage::Type);
+            }
             self.unknown(node);
         } else {
             self.children(node);

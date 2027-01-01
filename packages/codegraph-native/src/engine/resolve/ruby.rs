@@ -43,13 +43,23 @@ pub(crate) struct Memory {
     /// What the name of a module with many parts means here.
     spaces: RefCell<HashedMap<(ThingKey, Name), Resolution>>,
     /// Whether a name is declared in another module than the text says.
-    elsewhere: RefCell<HashMap<Name, bool>>,
+    elsewhere: RefCell<HashMap<Name, Rc<[Misnamed]>>>,
     /// What writes a variable, and whether more does than anybody follows.
     pub(super) writes: RefCell<HashMap<(ThingKey, Name, bool), (Rc<[Symbol]>, bool)>>,
     /// How many more calls are followed for the value in question.
     pub(super) steps: Cell<usize>,
     orders: RefCell<HashedMap<ThingKey, Rc<Order>>>,
     below: RefCell<HashedMap<ThingKey, Rc<Below>>>,
+}
+
+/// A definition such as `class Kit::Box` whose text does not say where it belongs: `Kit` is another name of a module, or one
+/// that stands further out.
+#[derive(Clone, Copy, Debug)]
+struct Misnamed {
+    /// The module that the text says. Without it, the name can be gone from every module: `remove_const(:Box)`.
+    written: Option<ThingKey>,
+    /// The module that has it, with its path, if anybody can tell.
+    real: Option<(ThingKey, TypePath)>,
 }
 
 /// What the classes below one bring, which its objects can have as well. Each module stands here once.
@@ -63,6 +73,8 @@ pub(super) struct Below {
     heirs: Vec<(ThingKey, Symbol)>,
     /// Whether there is more than anybody follows.
     pub is_cut: bool,
+    /// Whether every object can have the module: `include Kit` outside of every class.
+    is_for_all: bool,
 }
 
 /// How many classes that include a module say what its `super` runs.
@@ -198,7 +210,7 @@ impl<'g> Resolver<'g> {
             }
             _ => {}
         }
-        let Some((key, _)) = of.clone().value().thing() else { return Said::No };
+        let Some((key, symbol)) = of.clone().value().thing() else { return Said::No };
         if !is_constant {
             // A class has names of its own, which its values do not have.
             let key = if matches!(of, Ty::TypeName(_)) { key.of_name() } else { key };
@@ -211,6 +223,9 @@ impl<'g> Resolver<'g> {
             };
         }
         if ask.scope.is_some() {
+            let item = symbol.and_then(|symbol| self.item_of(symbol));
+            let real = item.map_or(Some(key), |item| self.ruby_real(key, item.symbol.file, item.container, item.name));
+            let Some(key) = real else { return Said::Unread(Reason::Unsupported) };
             return match self.ruby_own(ask, key) {
                 // Of a name in another file, nobody here knows which module is the innermost.
                 Said::No if ask.id.is_none() => match self.ruby_above(ask, key, &mut vec![key]) {
@@ -566,6 +581,11 @@ impl<'g> Resolver<'g> {
             all
         };
         let mut all = named(ask.name);
+        // `module_function` has made one of the same name, and only a run says which of the two comes last.
+        if key == key.of_name() && !all.found.is_empty() {
+            let copies = self.reader.members(ThingKey(key.0 & !1), Meaning::VALUE, ask.name).found.into_iter();
+            all.found.extend(copies.filter(|each| marks::function(each.flags) && counts(each)));
+        }
         all.found.retain(|each| !marks::only_writes(each.flags));
         // `self.size = 1` calls `size=`, and `attr_accessor :size` makes that one too.
         if let Some(plain) = plain.filter(|plain| all.found.is_empty() && *plain != ask.name) {
@@ -747,6 +767,10 @@ impl<'g> Resolver<'g> {
             let Some(rows) = self.type_key(symbol.file, path) else { continue };
             for base in self.bases(rows) {
                 let Term::Dispatch(above, heir) = base.written.term() else { continue };
+                if base.written.at(heir).term() == Term::Unknown {
+                    below.is_for_all = true;
+                    continue;
+                }
                 // Another module can have the same last name.
                 let above = self.eval_value(base.written.at(above));
                 if above.thing().is_none_or(|(above, _)| above.of_name() != key.of_name()) {
@@ -813,7 +837,10 @@ impl<'g> Resolver<'g> {
             all.found.truncate(telling.clamp(2, MAX_PARTS));
         }
         let said = self.said(&all);
-        if meaning == Meaning::TYPE && self.ruby_is_elsewhere(ask.name) {
+        let is_doubtful = |each: &Misnamed| {
+            each.written.is_none_or(|written| written == key) || each.real.is_none_or(|(real, _)| real == key)
+        };
+        if meaning == Meaning::TYPE && self.ruby_misnamed(ask.name).iter().any(is_doubtful) {
             return match said {
                 Said::Here(found) if self.reader.is_trusting => Said::Perhaps(found),
                 // It can be any other constant of the name.
@@ -828,27 +855,40 @@ impl<'g> Resolver<'g> {
         said
     }
 
-    /// Whether a definition such as `class Kit::Box` declares the name in another module than its text says: `Kit` is another
-    /// name of one, or stands further out.
-    fn ruby_is_elsewhere(&self, name: Name) -> bool {
+    /// The definitions of a name that stand in another module than their text says.
+    fn ruby_misnamed(&self, name: Name) -> Rc<[Misnamed]> {
         if let Some(known) = self.memory.ruby.elsewhere.borrow().get(&name) {
-            return *known;
+            return known.clone();
         }
         // Whoever comes back here only wants to know which module that is.
-        self.memory.ruby.elsewhere.borrow_mut().insert(name, false);
+        self.memory.ruby.elsewhere.borrow_mut().insert(name, Rc::default());
         let heads = self.type_key(self.file, headed(name)).map(|key| self.bases(key)).unwrap_or_default();
-        let is_elsewhere = heads.iter().any(|head| {
-            // `remove_const(:Box)`
-            let Term::Dispatch(written, here) = head.written.term() else { return true };
-            let Term::Space(path) = head.written.at(here).term() else { return false };
-            match self.eval_value(head.written.at(written)) {
-                // A gem has it, and the text says under which name.
-                Ty::Outside(_) => false,
-                real => real.thing().map(|(key, _)| key) != self.type_key(head.written.file(), path),
+        let misnamed = heads.iter().filter_map(|head| {
+            let Term::Dispatch(written, here) = head.written.term() else { return Some(Misnamed { written: None, real: None }) };
+            let Term::Space(path) = head.written.at(here).term() else { return None };
+            let text = self.type_key(head.written.file(), path);
+            let real = self.eval_value(head.written.at(written));
+            // A gem has it, and the text says under which name.
+            if matches!(real, Ty::Outside(_)) {
+                return None;
             }
+            let thing = real.thing();
+            let path = |symbol: Option<Symbol>| self.item_of(symbol?).map(|item| item.path);
+            let is_other = thing.map(|(key, _)| key) != text;
+            is_other.then(|| Misnamed { written: text, real: thing.and_then(|(key, symbol)| Some((key, path(symbol)?))) })
         });
-        self.memory.ruby.elsewhere.borrow_mut().insert(name, is_elsewhere);
-        is_elsewhere
+        let misnamed: Rc<[_]> = misnamed.collect();
+        self.memory.ruby.elsewhere.borrow_mut().insert(name, misnamed.clone());
+        misnamed
+    }
+
+    /// The module that the code of a definition stands in, whatever its text says. Nothing if nobody can tell.
+    fn ruby_real(&self, key: ThingKey, file: FileId, container: TypePath, name: Name) -> Option<ThingKey> {
+        let around = self.type_key(file, of_values(container));
+        match self.ruby_misnamed(name).iter().find(|each| each.written.is_some() && each.written == around) {
+            Some(Misnamed { real, .. }) => self.type_key(file, path_of(of_values((*real)?.1), name)),
+            None => Some(key),
+        }
     }
 
     /// Where `require` leads. The directories of the load path are not written anywhere, and those named `lib` are in it, as are
@@ -949,8 +989,14 @@ impl<'g> Resolver<'g> {
         let Some(id) = ask.id.filter(|_| ask.usage.meaning(self.rules) == Meaning::TYPE) else { return Said::No };
         let mut around = self.facts.scopes_from(self.facts.uses[id].scope);
         let module = around.find(|(_, scope)| scope.opening.is_some());
-        let Some(key) = module.and_then(|(_, scope)| self.type_key(self.file, scope.container)) else { return Said::No };
-        self.ruby_above(ask, key, &mut vec![key])
+        let Some((key, decl)) = module.and_then(|(_, scope)| Some((self.type_key(self.file, scope.container)?, scope.decl))) else {
+            return Said::No;
+        };
+        let decl = decl.map(|decl| &self.facts.decls[decl]);
+        match decl.map_or(Some(key), |decl| self.ruby_real(key, self.file, decl.container, self.facts.name(decl.name))) {
+            Some(key) => self.ruby_above(ask, key, &mut vec![key]),
+            None => Said::Unread(Reason::Unsupported),
+        }
     }
 
     /// What stands outside of every module. A constant that nobody declares comes from a gem or from Ruby, and so does `$name`.
@@ -1128,10 +1174,11 @@ impl<'g> Kin<'g> {
         })
     }
 
-    /// Whether it is a module that nobody in the project includes, so that somebody else must.
+    /// Whether it is a module that nobody in the project includes, so that somebody else must, or one that everybody has.
     pub(crate) fn is_for_others(&self) -> bool {
         let is_its_own = || self.resolver.ruby_order(self.own.of_name()).modules.contains(&self.own);
-        self.is_mixin && self.own != self.own.of_name() && self.below.before.is_empty() && self.below.after.is_empty() && !is_its_own()
+        let has_no_user = || self.below.before.is_empty() && self.below.after.is_empty() && !is_its_own();
+        self.is_mixin && self.own != self.own.of_name() && (self.below.is_for_all || has_no_user())
     }
 
     /// Whether something from outside the project is among them.

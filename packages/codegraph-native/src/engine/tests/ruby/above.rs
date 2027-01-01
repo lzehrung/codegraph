@@ -261,6 +261,16 @@ fn what_others_do_to_a_class_leaves_its_methods_only_likely() {
 }
 
 #[test]
+fn a_name_below_a_module_from_further_out_is_looked_up_there() {
+    let real = "module Root; module Inner; module Lib; SIZE = 1; end; end; end\n";
+    let decoy = "module Outer; module Lib; SIZE = 2; end; end\n";
+    let main = "module Outer\n  module Root::Inner\n    Lib::SIZE\n  end\n  module Inner; HERE = 3; end\n  Inner::HERE\nend\n";
+    let files = [("real.rb", real), ("decoy.rb", decoy)];
+    // `Outer` has no `Root`, so the code stands in the module of the other file. The `Inner` beside it is another one.
+    check(&files, main, &[("|Lib::SIZE", "real.rb:1:35 Lib"), ("Lib::|SIZE", "real.rb:1:40 SIZE"), ("Inner::|HERE", "main.rb:5:17 HERE")]);
+}
+
+#[test]
 fn a_protected_method_answers_objects_of_its_class_only() {
     let class = "class Box; def size = 1; protected :size\n  def same?(other) = Box.new.size; end\n";
     let low = "class Low < Box; def go = Box.new.size; end\nclass Lid; def go = Box.new.size; end\nBox.new.size\n";
@@ -279,4 +289,18 @@ fn a_constant_of_self_can_be_that_of_a_class_below() {
     check(&[], main, &[("self::|SIZE", "one of main.rb:1:13 SIZE"), ("class::|SIZE", "one of main.rb:1:13 SIZE")]);
     let alone = main.replace("; SIZE = 3", "");
     check(&[], &alone, &[("self::|SIZE", "main.rb:1:13 SIZE"), ("class::|SIZE", "main.rb:1:13 SIZE")]);
+}
+
+#[test]
+fn the_methods_of_a_class_can_come_from_two_places() {
+    let kit = "module Kit; module_function; def size = 1; end\n";
+    let main = "module Kit; def self.size = 2; end\nKit.size\n";
+    let now = Fixture::new(&[("kit.rb", kit), ("main.rb", main)]).now();
+    let found = ask(&now, "main.rb", main, "\nKit.|size").join(" ");
+    assert!(found.starts_with("one of ") && found.contains("kit.rb:1:34 size") && found.contains("main.rb:1:22 size"), "{found}");
+    // What the class has is no method of the object that holds its methods.
+    let main = "def size = 1\nclass Box\n  def self.size = 2\n  class << self\n    size\n    def go = size\n  end\n  define_singleton_method(:new) { nil }\n  def run = 1\nend\nBox.new.run\n";
+    check(&[], main, &[("go = |size", "main.rb:3:12 size"), ("new.|run", "Unresolved(UnknownReceiver)")]);
+    let found = ask(&Fixture::new(&[("main.rb", main)]).now(), "main.rb", main, "self\n    |size").join(" ");
+    assert!(!found.contains("main.rb:3:12"), "{found}");
 }
