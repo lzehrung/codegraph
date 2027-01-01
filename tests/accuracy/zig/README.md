@@ -31,7 +31,7 @@ The table gives the full view first and the hidden-file view second. A false-saf
 | ------- | ------------: | ----------: | ------------: | -------------: | --------------------------: |
 | clap    |   1,908/1,870 |     238/237 |   1,275/1,220 |          38/38 |       95 of 462 / 94 of 457 |
 | Zigup   |   2,038/2,006 |     255/251 |   1,122/1,110 |          49/45 |       81 of 587 / 77 of 578 |
-| ZLS     | 35,853/30,807 | 2,683/2,038 | 23,428/22,081 |        302/276 | 471 of 2,951 / 445 of 2,924 |
+| ZLS     | 35,853/30,807 | 2,683/2,038 | 23,786/22,438 |        302/276 | 471 of 2,951 / 445 of 2,924 |
 
 The scorer accepted 2,281 alias destinations across all full and hidden views, including generated and small projects. ZLS still had 2,480 undecided safe previews in the full view because the compiler cannot check the complete project without its dependencies. All 40 sampled ZLS unsafe findings were confirmed independently; see [the audit](audit.md#rename-audit).
 
