@@ -167,7 +167,14 @@ type DifferenceAfterEdit =
   /** The grammar reads a file with only carriage returns in another way. */
   | "a Python file with old line ends"
   /** The engine keeps the documentation of a Python name, so a name without one can be reported. */
-  | "the documentation of a Python name";
+  | "the documentation of a Python name"
+  /** An include does not introduce a named alias for every declaration in a C or C++ header. */
+  | "a synthetic C-family import symbol"
+  /** The C parser does not mistake a parenthesized local pointer or field for an imported function. */
+  | "a C declarator wrapped in a macro"
+  | "the openings of a C++ namespace"
+  | "a C++ class-scope using declaration"
+  | "a C++ namespace from a block using directive";
 
 /** What a test expects of the engine that answers in this run, for a language that both engines read. */
 export function byEngine<T, R = T>(_difference: EngineDifference | DifferenceAfterEdit, typescript: T, rust: R): T | R {

@@ -20,6 +20,7 @@ import { collectLocalsAndExportsFromSource } from "../../src/indexer.js";
 import { ProjectedSyntaxTree } from "../../src/native/projected-tree.js";
 import { getNativeQueryExecution, getNativeSyntaxTreeExecution } from "../../src/native/tree-sitter-native.js";
 import type { LanguageSupport } from "../../src/languages.js";
+import { byEngine } from "../helpers/engine.js";
 import {
   eachIndexMode,
   expectGoto,
@@ -2131,7 +2132,8 @@ describe("C++ header include identity", () => {
       for (const cache of ["off", "disk", "disk"] as const) {
         const index = await buildProjectIndexIncremental(root, { cache });
         const expectedNames = new Set(["widgets::Widget", "run", "Point"]);
-        const expectedImportIds = [...expectedNames].map((name) => `${consumer}::${name}::import`).sort();
+        const oldIds = [...expectedNames].map((name) => `${consumer}::${name}::import`).sort();
+        const expectedImportIds = byEngine("a synthetic C-family import symbol", oldIds, []);
         expect(
           listSymbols(index, { file: consumer, includeImports: true })
             .filter((symbol) => symbol.kind === "import" && expectedNames.has(symbol.name))
@@ -2149,17 +2151,33 @@ describe("C++ header include identity", () => {
           ["run", 8],
           ["Point", 10],
         ] as const) {
-          expect(goToDefinitionById(index, `${consumer}::${name}::import`)).toMatchObject({
-            status: "ok",
-            definition: { file: header, range: { start: { line } } },
-          });
+          expect(goToDefinitionById(index, `${consumer}::${name}::import`)).toMatchObject(
+            byEngine(
+              "a synthetic C-family import symbol",
+              { status: "ok", definition: { file: header, range: { start: { line } } } },
+              { status: "not_found" },
+            ),
+          );
         }
 
         const workspaceImportIds = (await queryWorkspaceSymbols(index, { query: "run", includeImports: true })).symbols
           .filter((symbol) => symbol.imported)
           .map((symbol) => symbol.id);
-        expect(workspaceImportIds).toHaveLength(1);
-        expect(workspaceImportIds[0]!.endsWith("::run::import")).toBe(true);
+        expect(workspaceImportIds).toEqual(
+          byEngine("a synthetic C-family import symbol", ["main.cpp::run::import"], []),
+        );
+
+        for (const [line, token, declarationLine] of [
+          [3, "Widget", 2],
+          [4, "Point", 10],
+        ] as const) {
+          const column = lines[line - 1]!.indexOf(token) + 1;
+          const result = await goToDefinition(index, { file: consumer, line, column });
+          expect(result).toMatchObject({
+            status: "ok",
+            definition: { file: header, localName: token, range: { start: { line: declarationLine } } },
+          });
+        }
 
         const call = await goToDefinition(index, { file: consumer, line: 5, column: callColumn });
         expect(call.status).toBe("ok");

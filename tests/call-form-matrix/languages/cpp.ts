@@ -24,6 +24,26 @@ auto take() { int add(int, int); return &add; }
 
 const moduleUse = "import shapes;\nint probe() { return area(); }\nint unused() { int area; return 0; }\n";
 
+const fixedGaps = new Set([
+  "cpp/header-declared-member-owner",
+  "cpp/trailing-member-macro-receiver",
+  "cpp/untyped-shadow",
+]);
+
+/** Keep the fixture programs importable by the compiler judge without loading Vitest. */
+export function cppCellsForEngine(rust: boolean): readonly MatrixCell[] {
+  if (!rust) return cppCells;
+  return cppCells.map((cell) => {
+    if (fixedGaps.has(cell.id)) {
+      const { knownGap: _gap, ...proved } = cell;
+      return proved;
+    }
+    if (cell.id !== "cpp/class-type-alias-qualified-call") return cell;
+    // The C++ base alias names the inherited declaration, not the derived namesake.
+    return { ...cell, expected: { file: "base.hpp", line: 1, token: "check" }, decoyAmbiguous: false };
+  });
+}
+
 export const cppCells: MatrixCell[] = [
   ...written.cells,
   {
@@ -157,11 +177,10 @@ export const cppCells: MatrixCell[] = [
       ].join("\n"),
     },
     use: { file: "node.hpp", line: 5, token: "check" },
-    // The alias's written type is not followed, so the call stays unresolved and never names the class's own `check`.
     expected: "not_found",
+    decoyAmbiguous: true,
     decoy: { file: "node.hpp", line: 4, token: "check" },
     decoyKind: "callable",
-    decoyAmbiguous: true,
     edge: { label: "calls", fromFile: "node.hpp", fromName: "inspect" },
     renameRequiresUpdatedImports: true,
   },

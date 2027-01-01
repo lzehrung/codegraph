@@ -6,6 +6,7 @@ import { buildProjectIndexIncremental, findReferences, goToDefinition } from "..
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import type { BuildOptions } from "../src/indexer/types.js";
 import { UNDOUBTED, coverageAt, unaccountedAt } from "./helpers/cpp-ambiguous-module.js";
+import { byEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import {
   WARM_BUILDS,
@@ -892,7 +893,7 @@ describe("the files that make a C++ type qualifier unproven", () => {
 });
 
 describe("C-family qualifiers with same-named decoys", () => {
-  it("does not call a namespace opening complete when other openings are visible", async () => {
+  it("accounts for the other visible openings when renaming a namespace", async () => {
     const root = await roots.create("cg-cpp-namespace-definition-only-");
     await writeFiles(root, {
       "a.hpp": "namespace api { struct A; }\n",
@@ -901,15 +902,18 @@ describe("C-family qualifiers with same-named decoys", () => {
     });
     const snapshot = await coldSnapshot(root);
     const target = { file: "main.hpp", line: 3, token: "api" };
-    expect(await coverageAt(root, snapshot, target)).toEqual({
-      state: "partial",
-      reasons: ["strategy_unavailable"],
-      affected: ["a.hpp"],
-    });
-    expect(await answersOf(root, snapshot, [target])).toEqual({
-      references: [partial("main.hpp:3:11")],
-      renames: [unsafe("main.hpp:3:11")],
-    });
+    const reason = "the openings of a C++ namespace";
+    const sites = ["a.hpp:1:11", "b.hpp:1:11", "main.hpp:3:11"];
+    expect(await coverageAt(root, snapshot, target)).toEqual(
+      byEngine(reason, { state: "partial", reasons: ["strategy_unavailable"], affected: ["a.hpp"] }, UNDOUBTED),
+    );
+    expect(await answersOf(root, snapshot, [target])).toEqual(
+      byEngine(
+        reason,
+        { references: [partial("main.hpp:3:11")], renames: [unsafe("main.hpp:3:11")] },
+        { references: [complete(...sites)], renames: [unsafe(...sites)] },
+      ),
+    );
   });
 
   it("proves namespace segments in longer qualifiers without editing a same-named decoy", async () => {
@@ -1069,17 +1073,31 @@ describe("C-family qualifiers with same-named decoys", () => {
     const snapshot = await coldSnapshot(root);
     const target = { file: "types.hpp", line: 4, token: "f" };
     const decoy = { file: "decoy.hpp", line: 2, token: "f" };
-    expect(await coverageAt(root, snapshot, target)).toEqual({
-      state: "partial",
-      reasons: ["strategy_unavailable"],
-      affected: ["types.hpp"],
-    });
+    const reason = "a C++ class-scope using declaration";
+    expect(await coverageAt(root, snapshot, target)).toEqual(
+      byEngine(reason, { state: "partial", reasons: ["strategy_unavailable"], affected: ["types.hpp"] }, UNDOUBTED),
+    );
     const usingSite = "types.hpp:5:55";
-    expect(await coverageAt(root, snapshot, decoy)).toEqual(unaccountedAt(usingSite));
-    expect(await answersOf(root, snapshot, [target, decoy])).toEqual({
-      references: [partial("types.hpp:4:33", "use.cpp:3:14"), occurrence(usingSite, "decoy.hpp:2:38", "use.cpp:3:36")],
-      renames: [unsafe("types.hpp:4:33", "use.cpp:3:14"), unsafe("decoy.hpp:2:38", "use.cpp:3:36")],
-    });
+    expect(await coverageAt(root, snapshot, decoy)).toEqual(byEngine(reason, unaccountedAt(usingSite), UNDOUBTED));
+    expect(await answersOf(root, snapshot, [target, decoy])).toEqual(
+      byEngine(
+        reason,
+        {
+          references: [
+            partial("types.hpp:4:33", "use.cpp:3:14"),
+            occurrence(usingSite, "decoy.hpp:2:38", "use.cpp:3:36"),
+          ],
+          renames: [unsafe("types.hpp:4:33", "use.cpp:3:14"), unsafe("decoy.hpp:2:38", "use.cpp:3:36")],
+        },
+        {
+          references: [
+            complete("types.hpp:4:33", usingSite, "use.cpp:3:14"),
+            complete("decoy.hpp:2:38", "use.cpp:3:36"),
+          ],
+          renames: [safe("types.hpp:4:33", usingSite, "use.cpp:3:14"), safe("decoy.hpp:2:38", "use.cpp:3:36")],
+        },
+      ),
+    );
   });
 
   it.each(["same file", "included header"])(
@@ -1231,7 +1249,7 @@ describe("C-family qualifiers with same-named decoys", () => {
     expect(answers.renames).toEqual([safe("use.cpp:3:44", "use.cpp:4:24")]);
   });
 
-  it("keeps a scoped enum unsafe when only a block using-directive can supply its namespace prefix", async () => {
+  it("keeps scoped enum renames separate with a block using-directive and a namesake in another namespace", async () => {
     const root = await roots.create("cg-cpp-enum-using-qualifier-");
     await writeFiles(root, {
       "types.hpp": [
@@ -1249,12 +1267,24 @@ describe("C-family qualifiers with same-named decoys", () => {
       declarations: [1, 2].map((line) => ({ file: "types.hpp", line, token: "Weight" })),
       rename: true,
     });
-    expect(answers.gotos).toEqual(["not_found", "types.hpp:2:49"]);
-    expect(answers.references).toEqual([
-      partial("types.hpp:1:51"),
-      occurrence("use.cpp:2:71", "types.hpp:2:49", "use.cpp:3:29"),
-    ]);
-    expect(answers.renames).toEqual([unsafe("types.hpp:1:51"), unsafe("types.hpp:2:49", "use.cpp:3:29")]);
+    const reason = "a C++ namespace from a block using directive";
+    expect(answers.gotos).toEqual(
+      byEngine(reason, ["not_found", "types.hpp:2:49"], ["types.hpp:1:51", "types.hpp:2:49"]),
+    );
+    expect(answers.references).toEqual(
+      byEngine(
+        reason,
+        [partial("types.hpp:1:51"), occurrence("use.cpp:2:71", "types.hpp:2:49", "use.cpp:3:29")],
+        [complete("types.hpp:1:51", "use.cpp:2:71"), complete("types.hpp:2:49", "use.cpp:3:29")],
+      ),
+    );
+    expect(answers.renames).toEqual(
+      byEngine(
+        reason,
+        [unsafe("types.hpp:1:51"), unsafe("types.hpp:2:49", "use.cpp:3:29")],
+        [safe("types.hpp:1:51", "use.cpp:2:71"), safe("types.hpp:2:49", "use.cpp:3:29")],
+      ),
+    );
   });
 
   it("keeps a type rename unsafe when an opaque macro replacement lists its name", async () => {

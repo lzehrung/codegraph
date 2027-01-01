@@ -16,6 +16,7 @@ import {
   renameDoubtAt,
   unaccountedAt,
 } from "./helpers/cpp-ambiguous-module.js";
+import { PREFERS_RUST } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import {
   WARM_BUILDS,
@@ -322,7 +323,8 @@ describe("what the first references query of a twice-declared C++ module reads",
       ]),
     );
 
-  it("attributes ambiguous importers without reading them for the occurrence proof", async () => {
+  // The surrounding tests ask both readers for public importer coverage; only the older reader reparses at query time.
+  it.runIf(!PREFERS_RUST)("attributes ambiguous importers without reading them for the occurrence proof", async () => {
     const ambiguous = await roots.create("cg-cpp-module-reads-ambiguous-");
     await writeFiles(ambiguous, { ...DECLARERS, ...importers("shared") });
     const control = await roots.create("cg-cpp-module-reads-control-");
@@ -398,7 +400,8 @@ describe("which imports a reopened disk cache keeps", () => {
     }
   });
 
-  it.each([
+  // cppFilesWithUnboundModuleImport belongs to the older reader; the stale-index test above checks both readers.
+  it.runIf(!PREFERS_RUST).each([
     { kind: "source file", declarers: DECLARERS, file: "alpha.cppm" },
     { kind: "`.h` header", declarers: HEADER_DECLARERS, file: "alpha.h" },
   ])("keeps a declaration doubtful when its own $kind vanished before anything read it", async (declarer) => {
