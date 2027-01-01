@@ -1,0 +1,1 @@
+A selector on a local value does not fall back to a file declaration, and unproven selector owners leave coverage partial.

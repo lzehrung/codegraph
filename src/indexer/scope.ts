@@ -236,7 +236,10 @@ export function buildScopeIndexFromSource(
   };
   /** Imports written in a module body or a block, by the start of that node. */
   const innerImports = new Map<number, ImportBinding[]>();
+  const importNameStarts = row.variableDeclarationNameChildren && new Set<number>();
   for (const imp of imports) {
+    const start = imp.kind !== "star" ? imp.localRange?.start.index : undefined;
+    if (start !== undefined) importNameStarts?.add(start);
     const owner = modules ? modules.importOwner(imp, tree.rootNode) : tree.rootNode;
     if (!owner) continue;
     const written = innerImports.get(owner.startIndex);
@@ -665,14 +668,6 @@ export function buildScopeIndexFromSource(
     if (defaultNode && kind === "param") walk(defaultNode);
   };
 
-  const hasImportBinding = (nameNode: SyntaxNodeLike): boolean => {
-    const name = normalizeIdentifier(sliceText(nameNode, source));
-    const binding = rootScope.map.get(name);
-    return (
-      !!binding && (binding.kind === "importDefault" || binding.kind === "importNamed" || binding.kind === "namespace")
-    );
-  };
-
   const isScopedEnumeratorName = (node: SyntaxNodeLike): boolean => {
     const scopedEnum = row.scopedEnum;
     if (!scopedEnum || !node.parent || !row.enumMemberTypes?.has(node.parent.type)) return false;
@@ -695,15 +690,12 @@ export function buildScopeIndexFromSource(
       if (pattern) addPatternDecls(pattern, "local", addBindingToScope);
       return;
     }
-    const nameless = row.namelessVariableDeclaration;
-    if (nameless?.declarationTypes.has(node.type)) {
-      // Zig's grammar has no name field. The first identifier is the declaration;
-      // later identifiers belong to the initializer. Keep an @import declaration's
-      // existing namespace binding because it carries the resolved target.
-      const name = node.namedChildren.find((child) => idSet.has(child.type));
-      const isImportDeclaration =
-        name !== undefined && hasImportBinding(name) && nameless.importCallPattern.test(sliceText(node, source));
-      if (name && !isImportDeclaration) addBindingToScope(name, "local");
+    if (row.variableDeclarationNameChildren?.[node.type]) {
+      for (const child of node.namedChildren) {
+        if (idSet.has(child.type) && support.isDeclarationName(child) && !importNameStarts?.has(child.startIndex)) {
+          addBindingToScope(child, "local");
+        }
+      }
       return;
     }
     for (const child of node.namedChildren) {

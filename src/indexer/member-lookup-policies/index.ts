@@ -31,7 +31,8 @@ import { rustStructFieldOwner } from "../scope-binding-policies/rust-pattern-syn
 import { rustConditionalCallableFamily, rustFieldReadSelector } from "../scope-binding-policies/rust-binding.js";
 import { graphRulesFor } from "./graph-rules.js";
 import { zigConstMemberBody } from "../../languages/definitions/zig.js";
-import { zigParameterReferencesUnproven } from "./zig-reference.js";
+import { zigBindingReferencesUnproven, zigUnprovenReferenceFile } from "./zig-reference.js";
+import { resolveZigReceiverAccess } from "./zig-receiver.js";
 import { javaUnprovenReferenceCandidate } from "../../util/java-designators.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { getCompilationUnitPeers } from "../compilation-units.js";
@@ -207,9 +208,10 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
   },
   swift: { ...swiftMemberLookupPolicy, graph: graphRulesFor("swift") },
   zig: {
-    receiverResolution: { access: { innermostNamespaceImports: true } },
+    receiverResolution: { access: { innermostNamespaceImports: true }, resolveAccess: resolveZigReceiverAccess },
     ownerResolution: { valueMemberBody: zigConstMemberBody },
-    referenceFamilyUnproven: zigParameterReferencesUnproven,
+    referenceFamilyUnproven: zigBindingReferencesUnproven,
+    findUnprovenReferenceFile: zigUnprovenReferenceFile,
     graph: graphRulesFor("zig"),
   },
 };

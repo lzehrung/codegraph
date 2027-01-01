@@ -64,5 +64,12 @@
     "url": "https://github.com/svenstaro/miniserve.git",
     "commit": "5a3544d0b4c6d69ba0c41254a555517aff96ebbb",
     "include": ["src/**/*.rs"]
+  },
+  {
+    "id": "zls",
+    "family": "zig",
+    "url": "https://github.com/zigtools/zls.git",
+    "commit": "e0911cd1ca5a48060c209c242ea3775dcd2a74e2",
+    "include": ["src/**/*.zig"]
   }
 ]
