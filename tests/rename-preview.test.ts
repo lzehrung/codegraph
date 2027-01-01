@@ -4188,7 +4188,8 @@ describe("rename preview", () => {
           "func alone(size: Int) -> Int { size }",
           "print(area(size: size))",
         ].join("\n"),
-        "peer.swift": "import let main.size\nfunc labelOnly(size s: Int) -> Int { s }\nfunc useValue() -> Int { size }\n",
+        "peer.swift":
+          "import let main.size\nfunc labelOnly(size s: Int) -> Int { s }\nfunc useValue() -> Int { size }\n",
       });
       const labels = [at(2), at(3), at(4), at(5), at(6), at(7), at(9), at(2, 1, "peer.swift")];
       const uses = [at(2, 2), at(9, 2), at(3, 1, "peer.swift")];
