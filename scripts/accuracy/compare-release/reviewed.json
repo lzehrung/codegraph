@@ -138,5 +138,195 @@
     "cause": "answer changed",
     "digest": "4bf2816a5daf66ba39f1080f6ebc82c7244fa163756b7688e87ff3d85d12aa39",
     "reason": "The edits are the same, but the rename is no longer safe: the project loads the class by the name of its file, or a place such as `private_constant :X` keeps the old name."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites lost while list claims complete",
+    "digest": "a423fd3fd527c9e5f327eec136b9f6994345098e92790d2a6ceaecca0e23dabf",
+    "reason": "The removed sites are initializer field keys, not uses of the lexical variable. The ordinary lexical references remain complete."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "definition moved",
+    "digest": "80d7f1b0160923fc2766a825b79964156c7c5c26f5825501ea9f2f760ad4e494",
+    "reason": "The position now opens the binding declared by const or var instead of an intervening assignment. The Zig checker compares these destinations against the pinned source."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "answer no longer returned",
+    "digest": "63abaa00c0afd7b260e75ba8a1f55d60659a8cb091d6b7e588ce1a452882fb67",
+    "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.node",
+    "cause": "answer no longer returned",
+    "digest": "fedba7e261bab143c613ce94422f2abf13d21a0b1a4303d62392032ea4a952f4",
+    "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "symbolList",
+    "cause": "answer no longer returned",
+    "digest": "78bbbd760299968cff538c470c128c765baf4e432e59935a0cd6b4c1cdfb2880",
+    "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto no longer resolves: A selector or argument label does not name a lexical value",
+    "digest": "a4a95820196980efe7cf318d8afb6f5b5b172b7cd201633b6512a9108f70a871",
+    "reason": "A struct initializer field key does not name a local of the same spelling. Its owner is not proven."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites lost",
+    "digest": "b3693dc83c8e1029c07145631382b1dea0c2c4a1aab9228f711b96b6384391e2",
+    "reason": "The removed sites are initializer field keys or belong to the inner name_loc in analysis.zig rather than the outer destructured name_loc."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "outline",
+    "cause": "answer no longer returned",
+    "digest": "1b9c29a0126c3b643927eb676b96c75bb58708a7f4880eb22c59c2d865904649",
+    "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto no longer resolves: Zig discard does not bind a name",
+    "digest": "5ceb2354de8de26ae74f2b5e2602cec252f3024979b8b2be914b16190567b274",
+    "reason": "A bare underscore discards a value and is not a declaration or a reference."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto no longer resolves: No matching local or imported definition",
+    "digest": "ab986b843cbdef5d4f367b6ed63f65c4463e9f7bf682f3b7e0fb84b9e46531c5",
+    "reason": "These sites previously opened phantom declarations. Payloads and unproven selectors are not replaced with guesses."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "callees",
+    "cause": "answer no longer returned",
+    "digest": "6bd1f512069301bc54f41250769f414b32b0e8b5d2cd4f6570d93058b8158178",
+    "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "callers",
+    "cause": "answer no longer returned",
+    "digest": "6bd1f512069301bc54f41250769f414b32b0e8b5d2cd4f6570d93058b8158178",
+    "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "implementations",
+    "cause": "answer no longer returned",
+    "digest": "0bb16e67dab4ecc68b24cc284b03add45b070a9a1bad2d50c832253887a3d805",
+    "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "rename",
+    "cause": "answer no longer returned",
+    "digest": "6f35327d41598738253fa2588ffd04c6ed4e3f5e1752bd0be8a1dfe0248dc4f1",
+    "reason": "An assignment target or discard no longer appears as a declaration. Its separate symbol, reference list, and declaration-based queries disappear."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto miss explanation changed",
+    "digest": "32df33bc40e2656902eddf2f99d9af91e755ac9d781b1e8a48b83ae577211434",
+    "reason": "The answer is still not found. The reason now distinguishes discards and initializer field keys from an ordinary missing name."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites added",
+    "digest": "1503d92e2967143a56035c777c0fd89b00facb100135efc42507eaf26e1bba0d",
+    "reason": "The original declarations now collect writes and following reads that used to be attached to phantom assignment declarations."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference coverage complete -> partial",
+    "digest": "5caf09ee84b20f75f783e5963cb441a4db74a08a9fcbaaccd37f7f68ec1947a5",
+    "reason": "Aliases can have unlisted uses, and a listed selector or label can name a different binding. The list no longer claims completeness without that evidence."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "rename",
+    "cause": "answer changed",
+    "digest": "12761f0ddd4cc54f391299e6a419a8f69614b0f4846c276c32d2e98864149f4a",
+    "reason": "Renames include writes of the original binding, omit nonlexical field keys, and refuse previews when an import or a selector leaves the binding uncertain."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "symbols.report",
+    "cause": "answer changed",
+    "digest": "0582fa73108a08bb1e83ef1226172793ec2ee6f6e080234d3421e08b12c89dea",
+    "reason": "Counts reflect removal of phantom assignment declarations and indexing of the const or var names in destructuring."
   }
 ]

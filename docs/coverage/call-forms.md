@@ -200,7 +200,7 @@ Situations that once went wrong in one language, asked of every language. Each c
 | ------------------------------------------------ | ---------- | ------- | ---------- | ------- | ------- | ------- | ------- | ------- | ------- | ------- | ------- | ------- | ------- | ------- | ------- |
 | 1. New local built from the outer name           | right      | right   | right      | right   | right   | right   | right   | right   | right   | right   | right\* | right   | right   | right\* | n/a     |
 | 2. Loop, catch and header variables              | right      | right   | right      | right   | WRONG   | right   | right   | right   | right   | right   | right\* | miss    | right   | right\* | miss\*  |
-| 3. Reassignment or redeclaration                 | right      | right   | right      | right   | WRONG   | right   | right   | right   | right   | right   | right\* | WRONG   | right   | right\* | WRONG\* |
+| 3. Reassignment or redeclaration                 | right      | right   | right      | right   | WRONG   | right   | right   | right   | right   | right   | right\* | WRONG   | right   | right\* | right\* |
 | 4. A variable holding one of two types           | right      | right   | right      | right   | WRONG   | right   | right   | n/a     | right   | right   | right\* | right   | right   | right\* | right\* |
 | 5. One name for a type and a value               | right      | right   | n/a        | miss    | miss    | right   | right   | right   | WRONG   | WRONG   | right\* | WRONG   | right   | WRONG\* | n/a     |
 | 6. Call on a receiver of unknown type            | right      | right   | right      | right   | right   | right   | right\* | n/a     | WRONG   | right\* | right\* | right   | right\* | right\* | right\* |
@@ -239,8 +239,8 @@ Situations that once went wrong in one language, asked of every language. Each c
 | Ruby       | 9     | 8    | 4     | 1   |
 | Rust       | 18    | 1    | 1     | 2   |
 | Swift      | 11    | 10   | 1     | 0   |
-| Zig        | 7     | 4    | 3     | 8   |
-| Total      | 194   | 76   | 30    | 30  |
+| Zig        | 8     | 4    | 2     | 8   |
+| Total      | 195   | 76   | 29    | 30  |
 
 ### Why each situation matters
 
@@ -280,7 +280,6 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `cpp/unread-text` (everyday): A call in a macro body is not read, yet the list is called complete and the rename safe.
 - `csharp/type-and-value` (everyday): In the `Color Color` form, `Color.Red` opens the property: renaming the type or the property rewrites the wrong one.
 - `ruby/reassignment` (everyday): A second assignment is taken for a new variable.
-- `zig/reassignment` (everyday): Each assignment is taken for a new variable: the global's list misses uses and is called complete.
 - `php/build-variants` (usual): Renaming one of two conditional definitions is called safe.
 - `php/gained-member` (usual): The new name of a method is not compared with the methods of another trait that the same class uses.
 - `cpp/type-and-value` (usual): `struct stats s` is taken for a new declaration: the call of the function `stats` opens it, and the rename that misses that call is called safe.
