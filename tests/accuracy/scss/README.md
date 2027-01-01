@@ -11,6 +11,19 @@ The checker asks Dart Sass which declaration a written name reaches and PostCSS 
 
 Dart Sass 1.97.3's deprecated `red()`, `green()`, and `blue()` rounded RGB channels. Dart Sass 2.3.0 removes these entry points, and `color.channel()` preserves fractions (for example, `red(rgb(207.6,0,0))` gave `208`; `color.channel()` gives `207.6`). The generated Bootstrap entrypoints provide those three legacy functions with the old rounding. They do not rewrite the pinned sources. Minima's generated entrypoints select each skin without running Jekyll. Sass's `@import` is deprecated but still evaluated; it is not a synonym for the isolated `@use` namespace.
 
+## Codegraph 3.19.0 baseline
+
+Full view first, then the view with some sources hidden from Codegraph. Unknown compiler bindings are not counted as wrong or missing.
+
+| Project    |       Right |  Wrong |     Missing | False complete |
+| ---------- | ----------: | -----: | ----------: | -------------: |
+| Bootstrap  |   4,312/992 | 162/45 |   2,476/764 |          47/24 |
+| Bulma      | 3,564/1,490 |  80/13 | 6,195/4,370 |            9/1 |
+| Docusaurus |         0/0 |    0/0 |         9/7 |            0/0 |
+| Minima     |     675/361 |  47/26 |     155/133 |            0/0 |
+
+CSS Modules are a separate surface: 3.19.0 answered none of the nine Docusaurus export questions. In the generated SCSS Module program, it answered two of five questions, called one incomplete list complete, and offered a class rename that changed the meaning of a literal bracket read. The generated plain CSS Module program had no answers to its five questions. Results for ordinary selector names do not establish that other files or markup have no uses.
+
 ## Corpus and reproduction
 
 The [pins](../../../scripts/accuracy/scss/corpus.json) cover Bootstrap's legacy imports, Bulma's forwarded modules, Minima's skins, and the Docusaurus TSX starter's CSS Modules. The checked-in projects also include the edge and sample trees, an annotated fixture, and 62 generated programs. The [audit](audit.md) records source checks and mutation controls.
