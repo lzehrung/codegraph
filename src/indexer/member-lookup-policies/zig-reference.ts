@@ -31,7 +31,7 @@ export const zigParameterReferencesUnproven: NonNullable<MemberLookupPolicy["ref
 };
 
 /** A lexical occurrence does not prove a selector, label, or capture; import aliases can also miss lexical uses. */
-export const zigUnprovenReferenceFile: NonNullable<MemberLookupPolicy["findUnprovenReferenceFile"]> = async (
+export const zigUnprovenReferenceFile: NonNullable<MemberLookupPolicy["findUnprovenReferenceFile"]> = (
   index,
   definition,
   declaration,

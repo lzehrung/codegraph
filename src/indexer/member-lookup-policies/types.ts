@@ -642,7 +642,11 @@ export type MemberLookupPolicy = {
     deps: MemberLookupDeps,
     isRename: boolean,
     findSameFileName: (test: (node: SyntaxNodeLike) => boolean) => SyntaxNodeLike | undefined,
-  ): Promise<FileId | Pick<Reference, "file" | "range"> | undefined>;
+  ):
+    | FileId
+    | Pick<Reference, "file" | "range">
+    | Promise<FileId | Pick<Reference, "file" | "range"> | undefined>
+    | undefined;
   /** An import token excluded from the ordinary occurrence walk may itself name the member. */
   unprovenMemberImport?(index: ProjectIndex, file: FileId, definition: SymbolDef, name: SyntaxNodeLike): boolean;
   /** A bounded receiver scan, including extra sites of a declaration that is otherwise lexical. */
