@@ -1,0 +1,3 @@
+.card { color: red; } /* @def card */
+:global(.external) { color: blue; }
+.button { composes: card; color: green; } /* @def button @use card */
