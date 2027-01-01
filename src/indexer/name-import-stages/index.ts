@@ -6,12 +6,10 @@ import type { NamedImportStage } from "../name-import-stage-types.js";
 import { genericNamedImportStage, namedImportStage } from "../navigation-named-core.js";
 import { scopeNodesFor } from "../scope-nodes.js";
 import { cNamedImportStage, cppNamedImportStage } from "./c-family.js";
-import { kotlinNamedImportStage } from "./kotlin.js";
 
 const STAGES: Readonly<Record<string, NamedImportStage>> = {
   c: cNamedImportStage,
   cpp: cppNamedImportStage,
-  kotlin: kotlinNamedImportStage,
   swift: namedImportStage({ scopeRow: scopeNodesFor("swift"), typeOnlyUses: true }),
 };
 

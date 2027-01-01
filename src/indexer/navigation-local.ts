@@ -1,5 +1,4 @@
 import { scopesOfText } from "../engine/text.js";
-import { withCsharpGlobalUsings } from "./csharp-global-usings.js";
 import type { LanguageSupport } from "../languages.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { FileId } from "../types.js";
@@ -16,48 +15,9 @@ import {
   type ScopeNodeRow,
 } from "./scope-nodes.js";
 import { buildScopeIndexFromSource, type Binding, type ScopeIndex } from "./scope.js";
-import { csharpQualifiedNameNode, findClosestScopeBinding } from "./scope-lookup.js";
+import { findClosestScopeBinding } from "./scope-lookup.js";
 import { cachedParsedContextForIndexSync, cachedScopeIndexForIndex, retainScopeIndexForIndex } from "./parsed-cache.js";
 import { SymbolKind, type ModuleIndex, type ProjectIndex, type SymbolDef } from "./types.js";
-
-/**
- * Whether a C# qualified name is qualified through a generic type (`N.Outer<int>.Inner`). Its last name
- * belongs to that constructed type, but the lookup name drops type arguments and would read it as a
- * member of the namespace `N.Outer`.
- */
-export function csharpQualifiedThroughGenericOwner(chain: SyntaxNodeLike): boolean {
-  let qualifier = chain.childForFieldName("qualifier");
-  while (qualifier) {
-    if (qualifier.type !== "qualified_name") return false;
-    if (qualifier.childForFieldName("name")?.type === "generic_name") return true;
-    qualifier = qualifier.childForFieldName("qualifier");
-  }
-  return false;
-}
-
-/** Preserve the full C# namespace or alias path, excluding generic type arguments. */
-export function csharpLookupName(node: SyntaxNodeLike, source: string, fallback: string): string {
-  const qualified = csharpQualifiedNameNode(node);
-  if (!qualified) return fallback;
-  const text = source.slice(qualified.startIndex, qualified.endIndex);
-  if (!text.includes("<")) return text.replace(/\s+/gu, "");
-  const argumentsNodes: SyntaxNodeLike[] = [];
-  const collect = (current: SyntaxNodeLike): void => {
-    for (const child of current.namedChildren ?? []) {
-      if (child.type === "qualified_name") {
-        collect(child);
-      }
-    }
-  };
-  collect(qualified);
-  let result = "";
-  let from = qualified.startIndex;
-  for (const argumentsNode of argumentsNodes) {
-    result += source.slice(from, argumentsNode.startIndex);
-    from = argumentsNode.endIndex;
-  }
-  return (result + source.slice(from, qualified.endIndex)).replace(/\s+/gu, "");
-}
 
 const FALLBACK_DECLARATION_TYPES = new Set([
   "function_declaration",
@@ -132,7 +92,6 @@ export function getOrBuildScopeIndex(
   mod: ModuleIndex,
   tree: SyntaxTreeLike,
 ): ScopeIndex {
-  mod = withCsharpGlobalUsings(index, mod);
   let scopeIndex = cachedScopeIndexForIndex(index, file);
   if (scopeIndex) return scopeIndex;
   const shared = cachedParsedContextForIndexSync(index, file);

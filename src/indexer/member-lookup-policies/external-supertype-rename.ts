@@ -18,7 +18,6 @@ import type { MemberLookupPolicy, MemberOwnerRef } from "./types.js";
 type RenameHook = NonNullable<MemberLookupPolicy["renameCompanions"]>;
 type Rules = {
   properties?: true;
-  implicitBase?: string;
   constructorName?: string;
   methodsWithoutMemberFlag?: true;
   classOnly?: true;
@@ -96,7 +95,7 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
   if (!owner) return undefined;
   const { context, container } = owner;
   const name = deps.nameNodeForDef(context, target);
-  if (!name || name.parent?.type === "constructor_declaration") return undefined;
+  if (!name) return undefined;
   const { id, normalizeIdentifier } = context.sup;
   const member = normalizeIdentifier(target.localName);
   if ((rules.indexedMethods === "php" ? foldPhpIdentifierCase(member) : member) === rules.constructorName)
@@ -256,7 +255,7 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
   if (!marked) return undefined;
   if (indexedMatch) return rules.indexedOverrideRequiresFamilyRename ? PROJECT_OVERRIDE : undefined;
   if (possibleProjectType) return projectContract(possibleProjectType);
-  const spelling = outside ?? rules.implicitBase;
+  const spelling = outside;
   return spelling ? outsideContract(spelling) : "The override has no matching member in an indexed supertype.";
 }
 
@@ -269,8 +268,6 @@ function withOutsideSupertype(rules: Rules, existing?: RenameHook): RenameHook {
   };
 }
 
-const javaEmpty = ["Object", "Cloneable", "java.lang.Object", "java.io.Serializable", "java.lang.Cloneable"];
-const javaMarkers = ["Override", "java.lang.Override"];
 const phpMarker = (node: SyntaxNodeLike) =>
   ["override", "\\override"].includes(foldPhpIdentifierCase(node.namedChildren[0]?.text ?? ""));
 const swift: Rules = {
@@ -308,15 +305,6 @@ export const externalSupertypeRenames = {
     }
     return cppOutsideSupertype({ ...args, target: args.declaration ?? args.target });
   },
-  java: withOutsideSupertype({
-    implicitBase: "Object",
-    staticMembers: "exclude",
-    marked: (name) =>
-      childrenOf(name.parent, "modifiers")?.some((n) => javaMarkers.includes(n.childForFieldName("name")?.text ?? "")),
-    unmarked: (base, owner) =>
-      !javaEmpty.includes(owner.module.imports.find((imp) => imp.kind === "named" && imp.local === base)?.from ?? base),
-  }),
-  kotlin: withOutsideSupertype({ properties: true, unmarked: false, marked: overrideModifier, implicitBase: "Any" }),
   php: withOutsideSupertype({
     constructorName: "__construct",
     indexedMethods: "php",

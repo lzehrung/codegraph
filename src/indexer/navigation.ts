@@ -1,9 +1,8 @@
 import { isGeneratedMember } from "../languages/generated-members.js";
-import { withCsharpGlobalUsings } from "./csharp-global-usings.js";
 import { MEMBER_LOOKUP_POLICIES, memberLookupPolicyFor } from "./member-lookup-policies/index.js";
 import type { AccessTraversalRules } from "./member-lookup-policies/types.js";
 import { referenceRulesFor } from "./name-lookup-policies/reference-rules.js";
-import type { CppIncludeOffsetMemo, ReferenceHooks, SameFileParameterLabelLookup } from "./name-resolution-types.js";
+import type { CppIncludeOffsetMemo, ReferenceHooks } from "./name-resolution-types.js";
 import { supportForFileWithoutHeaderSample, type LanguageExtensionMap, type LanguageSupport } from "../languages.js";
 import { isUnsupportedParserInputError } from "../languages/file-prep.js";
 import { engineDefinition, engineReferences, type NewNameOptions } from "../engine/navigation.js";
@@ -28,18 +27,12 @@ import {
 import { getCompilationUnitPeers, IMPLICIT_UNIT_LANGUAGES } from "./compilation-units.js";
 import { candidateFilesImportingTarget } from "./reference-candidates.js";
 import { BloomFilter, isBloomIdentifierToken } from "../util/bloom-filter.js";
-import { normalizeKotlinIdentifier } from "../util/identifiers.js";
 import { getReverseNeighbors, graphAdjacencyFor } from "../graphs/adjacency.js";
 import { MEMBER_ACCESS_ROWS, memberSyntaxNamesFreeFunction } from "../util/member-access-tables.js";
-import {
-  nearestMemberContainer,
-  receiverConstructorExpression,
-  receiverSyntaxDeps,
-} from "../graphs/symbol-graph-detailed/receiver-calls.js";
+import { receiverSyntaxDeps } from "../graphs/symbol-graph-detailed/receiver-calls.js";
 import {
   innermostNamespaceImport,
   nameNodeForDef,
-  isCsharpAliasQualifier,
   memberLookupDeps,
   memberAcceptsCallAt,
   resolveMemberAccessDefinition,
@@ -53,7 +46,7 @@ import { findClosestBinding, findDeclarationNameNode, getOrBuildScopeIndex } fro
 import { toModuleRef } from "./navigation-named-core.js";
 import { findClosestScopeBinding } from "./scope-lookup.js";
 import { headerParameterOwner, isExplicitMethodCall, scopeNodesFor } from "./scope-nodes.js";
-import { NON_LEXICAL_SELECTOR_REASON, UNPLACED_NAME_REASON } from "./ambiguous-resolution.js";
+import { UNPLACED_NAME_REASON } from "./ambiguous-resolution.js";
 import {
   findRubyReopenedConstantParts,
   isExpandedStarBinding,
@@ -77,7 +70,6 @@ import {
   markNameEquivalenceGap,
   cppCanonicalStructuralExport,
   describeReferenceStrategies,
-  collectSameFileParameterLabels,
   collectVerifiedNamedNodeReferences,
   findUnprovenNamedOccurrenceFile,
   isMemberAccessPropertyRange,
@@ -94,8 +86,6 @@ import {
   visitNamedNodeSpellings,
 } from "./navigation-references.js";
 import {
-  csharpShadowedImports,
-  javaStaticNamedImportIncludes,
   resolveExport,
   resolveImported,
   resolveModuleExports,
@@ -118,7 +108,6 @@ import {
 } from "./reference-context.js";
 import { DEFAULT_REF_CONTEXT_LINES } from "./shared.js";
 import { inheritedContractImplementationFiles } from "./inherited-contract-implementations.js";
-import { unlinkedInheritedMethodFile } from "./inherited-method-coverage.js";
 import { fileBindingIsUnshadowed, type ScopeIndex } from "./scope.js";
 import { type FileId, type Range } from "../types.js";
 import { resolveImportSpecifier } from "../util/resolution.js";
@@ -188,16 +177,13 @@ import { findTerraformReferences, goToTerraformDefinition } from "../languages/t
 import {
   phpImportAtPosition,
   resolveBareName,
-  resolveJvmTypeName,
   resolvePositionedName,
   settleNameResolution,
   type BareNameUse,
 } from "./name-resolution.js";
 import { resolveCppQualifiedName } from "./name-lookup-policies/c-family.js";
-import { kotlinCalleeUnderImplicitReceiver, kotlinThisMemberResult } from "./kotlin-lambda-receiver.js";
 import { createUnionFind, pushAll, replaceContents } from "../util/collections.js";
 import { compareStrings } from "../util/strings.js";
-import { isJvmLanguage } from "../util/syntax-tree.js";
 import { toTreeSitterPosition } from "./shared.js";
 
 export { resolveExport, resolveImported } from "./navigation-resolve.js";
@@ -224,7 +210,7 @@ function shouldPreserveImportAlias(binding: ImportBinding, definitionName: strin
 
 function importScanTarget(index: ProjectIndex, imp: ImportBinding): string | undefined {
   // A C# directive that an enclosing namespace shadows resolves nothing, so it is verified like an unresolved import.
-  return typeof imp.resolved === "string" && !csharpShadowedImports(index).has(imp) ? imp.resolved : undefined;
+  return typeof imp.resolved === "string" ? imp.resolved : undefined;
 }
 
 export async function goToDefinition(
@@ -395,9 +381,8 @@ async function goToDefinitionInternal(
   useDeclaredReturn = true,
 ): Promise<GoToResult> {
   const { file, line, column } = req;
-  const indexed = index.byFile.get(fileIdentityKey(file));
-  if (!indexed) return { status: "not_found", reason: "File not indexed" };
-  const mod = withCsharpGlobalUsings(index, indexed);
+  const mod = index.byFile.get(fileIdentityKey(file));
+  if (!mod) return { status: "not_found", reason: "File not indexed" };
   assertQuerySourceForIndex(index, file);
 
   const sqlResult = await goToSqlDefinition(index, req);
@@ -428,18 +413,6 @@ async function goToDefinitionInternal(
 
   const pos = toTreeSitterPosition({ line, column });
   let node: SyntaxNodeLike | null = tree.rootNode.descendantForPosition(pos, pos);
-
-  if (node && node.type === "variable_declarator") {
-    const value = node.childForFieldName("value");
-    if (value && value.type === "call_expression") {
-      let callee = value.childForFieldName("function");
-      if (!callee) callee = value.childForFieldName("callee");
-      if (!callee) callee = value.child(0);
-      if (callee && sup.nodeTypes.identifier.includes(callee.type)) {
-        node = callee;
-      }
-    }
-  }
 
   while (node && (node.type === "," || node.type === ".")) node = node.parent;
   if (!node) return { status: "not_found", reason: "No node at position" };
@@ -480,16 +453,6 @@ async function goToDefinitionInternal(
     const resolved = await goToDefinition(index, { file, line: calleeLine, column: calleeColumn }, context);
     return resolved.status === "ok" ? resolved.definition : null;
   };
-  const labelPolicy = referenceRulesFor(sup.id).sameFileParameterLabels;
-  if (labelPolicy && scopeNodesFor(sup.id).nonLexicalUse?.(node)) {
-    const call = labelPolicy.callAt(node, context);
-    const parameter = call && (await call.select(parameterLabelLookup(index, mod, context)));
-    if (parameter) {
-      const at = toRange(parameter).start;
-      return goToDefinitionInternal(index, { file, line: at.line, column: at.column }, context);
-    }
-    return { status: "not_found", reason: NON_LEXICAL_SELECTOR_REASON };
-  }
 
   if (sup.supportsCrossModuleSymbols) {
     let memberAccessNode: SyntaxNodeLike | null = null;
@@ -513,20 +476,6 @@ async function goToDefinitionInternal(
     // it is a bare name, so the shared lookup (implicit members, imports, package) decides it.
     const receiverless = !!memberAccessNode && isReceiverlessMemberCall(sup, memberAccessNode);
     const scopeIndex = memberAccessNode ? getOrBuildScopeIndex(index, file, source, sup, mod, tree) : null;
-    if (receiverRules?.lambdaReceiverThis && scopeIndex && !receiverless) {
-      // `this` inside a lambda that has a receiver, and `this@label`, name a receiver the lookup of `this` would miss.
-      const viaThis = await kotlinThisMemberResult(
-        {
-          index,
-          site: { mod, parsed: context, scopeIndex },
-          resolveCallee: resolveLambdaCallee,
-          resolveTypeName: resolveJvmTypeName,
-          classified: new Map(),
-        },
-        node,
-      );
-      if (viaThis) return viaThis;
-    }
     const memberAccessResult =
       !receiverless &&
       !isExplicitMethodCall(scopeNodesFor(sup.id), node) &&
@@ -537,7 +486,6 @@ async function goToDefinitionInternal(
         source,
         tree,
         sup,
-        resolveJvmTypeName,
         resolvePositionedName,
         resolveCallee: resolveLambdaCallee,
         ...(scopeIndex
@@ -658,48 +606,8 @@ async function goToDefinitionInternal(
   };
 }
 
-/** Reuse positioned lookup to name the same-file declaration that a label policy can check. */
-function parameterLabelLookup(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  parsed: ParsedFileContext,
-  resolveSite: (params: GoToRequest, parsed: ParsedFileContext) => Promise<GoToResult> = (params, parsed) =>
-    goToDefinitionInternal(index, params, parsed),
-): SameFileParameterLabelLookup {
-  const { file } = mod;
-  const { source, tree, sup } = parsed;
-  const scope = () => getOrBuildScopeIndex(index, file, source, sup, mod, tree);
-  return {
-    async owner(name) {
-      const { line, column } = toRange(name).start;
-      const result = await resolveSite({ file, line, column }, parsed);
-      if (result.status !== "ok") return null;
-      const { definition } = result;
-      if (definition.kind === SymbolKind.Function && !memberAcceptsCallAt(index, definition, name, source, sup.id)) {
-        return null;
-      }
-      if (fileIdentityKey(definition.file) !== fileIdentityKey(file)) return undefined;
-      const { start, end } = definition.range;
-      if (start.index === undefined || end.index === undefined) return null;
-      return tree.rootNode.descendantForIndex(start.index, end.index).parent;
-    },
-    enclosingMemberOwner: nearestMemberContainer,
-    receiverTypeNode(node) {
-      const syntax = { policy: memberLookupPolicyFor(sup.id), access: MEMBER_ACCESS_ROWS[sup.id] };
-      return receiverConstructorExpression(node, source, sup, syntax, scope);
-    },
-    hasBinding: (name) => !!findClosestScopeBinding(scope(), sliceText(name, source), name, sup),
-    hasClassNamed(name) {
-      const candidates = scope().bindings.get(name);
-      return !!candidates?.some((binding) => binding.kind === "class");
-    },
-  };
-}
-
 /** Whether a member-access node has no receiver distinct from its member name. */
 function isReceiverlessMemberCall(sup: LanguageSupport, access: SyntaxNodeLike): boolean {
-  // Java `<T>hit()` has no `object` field; the generic parts fall back to the type arguments.
-  if (access.type === "method_invocation") return !access.childForFieldName("object");
   const { object, property } = getMemberAccessParts(sup, access);
   return !!property && (!object || object.startIndex === property.startIndex);
 }
@@ -728,8 +636,6 @@ function isUnresolvedReceiverMemberProperty(sup: LanguageSupport, node: SyntaxNo
   if (
     parent.type === "qualified_name" ||
     parent.type === "qualified_identifier" ||
-    parent.type === "scoped_identifier" ||
-    parent.type === "scoped_type_identifier" ||
     parent.type === "scope_resolution" ||
     parent.type === "namespace_name"
   ) {
@@ -746,11 +652,7 @@ function isUnresolvedReceiverMemberProperty(sup: LanguageSupport, node: SyntaxNo
   // Go `o.Name` and C `obj.field` are member-access nodes but not method calls.
   if (parent.type === "selector_expression" || parent.type === "field_expression") {
     const grandparent = parent.parent;
-    const called =
-      grandparent !== null &&
-      (grandparent.type === "call_expression" ||
-        grandparent.type === "call" ||
-        grandparent.type === "method_invocation");
+    const called = grandparent !== null && (grandparent.type === "call_expression" || grandparent.type === "call");
     if (!called) return false;
   }
   return true;
@@ -1123,9 +1025,8 @@ async function findReferencesInternal(
   if (referenceRules.separateTagNamespace) cNamespace = def.cTag ? "tag" : "ordinary";
   const exportOptions = cNamespace ? { cNamespace } : undefined;
 
-  const indexed = index.byFile.get(fileIdentityKey(definitionFile));
-  if (!indexed) return { status: "not_found", reason: "Module not found" };
-  const mod = withCsharpGlobalUsings(index, indexed);
+  const mod = index.byFile.get(fileIdentityKey(definitionFile));
+  if (!mod) return { status: "not_found", reason: "Module not found" };
   // The definition language's member rules, selected once for the query.
   const memberPolicy = memberLookupPolicyFor(parsedContext.sup.id);
   const receiverRules = memberPolicy.receiverResolution;
@@ -1302,10 +1203,6 @@ async function findReferencesInternal(
     scansNamedArgumentReferences ||
     !!additionalReceiverSites ||
     shouldScanVerifiedReferences(definition, parsedContext, receiverMemberDefinition, referenceRules);
-  const extensionShape = referenceRules.extensionDeclaration;
-  const extensionNeedsReceiverProof =
-    !!extensionShape &&
-    isExtensionDeclaration(parsedContext, definition, extensionShape.receiverType, extensionShape.wrapperType);
   // A same-scope property can own all lexical occurrences of a callable's name. Goto selects by callability and
   // arity instead, so references of the hidden function need the same verified scan as extension declarations.
   const bindingCollisionCallable =
@@ -1333,7 +1230,7 @@ async function findReferencesInternal(
   // A language that reports unresolved lexical ownership keeps the baseline's known sites; a broader
   // rescan cannot choose among the candidates and can misread a competing declaration as a use.
   const bindingNeedsVerifiedScan = requiresHeaderParameterVerifiedScan || (unprovenBinding && !partialScopeBinding);
-  const receiverProofNeedsVerifiedScan = extensionNeedsReceiverProof || callableBindingCollision;
+  const receiverProofNeedsVerifiedScan = callableBindingCollision;
   const requiresSameFileVerifiedScan =
     alwaysVerifyFreeCallable || policyVerifiedCallable || bindingNeedsVerifiedScan || receiverProofNeedsVerifiedScan;
   const verifiesScopedNamespace = !!scopedMemberType && cppIsNamespaceDeclarationName(referenceDefinitionName);
@@ -1352,7 +1249,6 @@ async function findReferencesInternal(
   let memberCallOccurrencesNeedVerification = false;
   if (localBinding && !requiresSameFileVerifiedScan && (!scansReceiverReferences || additionalReceiverSites)) {
     const verifyMemberCalls = memberSyntaxNamesFreeFunction(parsedContext.sup.id);
-    const implicitReceiverCalls = !!receiverRules?.lambdaReceiverThis;
     const verifyLexicalOccurrence = referenceRules.verifyLexicalOccurrence;
     let qualifiedTypeFiles: LoadingParsedFileProvider | undefined;
     for (const occurrence of localBinding.occurrences) {
@@ -1400,11 +1296,6 @@ async function findReferencesInternal(
             if (hit?.status !== "ok" || !matchesReferenceDefinition(hit.definition)) continue;
           }
         }
-      }
-      // A bare call under a lambda or extension body may bind to that implicit receiver instead of this scope.
-      if (implicitReceiverCalls && isKotlinReceiverClaimableCall(parsedContext, occurrence)) {
-        memberCallOccurrencesNeedVerification = true;
-        continue;
       }
       // A scope occurrence is not proof of a member call. Languages that invoke a free
       // function that way verify the site; an unresolvable receiver stays unavailable.
@@ -1501,7 +1392,7 @@ async function findReferencesInternal(
   // them as bare-name reference sources in addition to the import-derived branches.
   const unitPeerKeys = new Set<string>();
   for (const candidate of [referenceDef, ...equivalentDefinitions]) {
-    for (const unitPeer of getCompilationUnitPeers(index, candidate.file, undefined).files) {
+    for (const unitPeer of getCompilationUnitPeers(index, candidate.file).files) {
       unitPeerKeys.add(fileIdentityKey(unitPeer));
     }
   }
@@ -1605,7 +1496,6 @@ async function findReferencesInternal(
     }
     if (additionalCandidates.size) candidateFiles.sort((left, right) => compareStrings(left, right));
   }
-  const jvmDefinition = isJvmLanguage(parsedContext.sup.id);
   for (const fileId of candidateFiles) {
     if (hasReachedCollectionLimit()) break;
     const fileKey = fileIdentityKey(fileId);
@@ -1614,7 +1504,7 @@ async function findReferencesInternal(
     // The Rust engine reads whole language families, so its files name what this engine has read only through an
     // import of such a file, as a script does with a CSS module.
     if (engineFileOf(index, fileId) && !importsOlderFile(index, indexedCandidate)) continue;
-    const module = withCsharpGlobalUsings(index, indexedCandidate);
+    const module = indexedCandidate;
     if (indexedCandidate.syntaxTreeUnavailableReason) {
       assertIndexedOversizedSourceCurrent(index, fileId);
       continue;
@@ -1914,12 +1804,9 @@ async function findReferencesInternal(
         } else {
           const exported = imp.kind === "named" ? imp.imported : "default";
           const importedLocalName = imp.local;
-          const staticNamedImport = imp.kind === "named" && !!imp.jvmStaticWildcardName;
-          if (staticNamedImport && !javaStaticNamedImportIncludes(index, imp, definition)) continue;
-          const jvmTarget = isJvmLanguage(supportForFileWithoutHeaderSample(targetFile, index.languageExtensions)?.id);
-          const lookupName = jvmTarget ? normalizeKotlinIdentifier(exported) : exported;
-          const hit = staticNamedImport ? null : resolveExport(index, targetFile, lookupName, exportOptions);
-          let matchesDef = staticNamedImport || (hit?.kind === "resolved" && matchesReferenceDefinition(hit.def));
+          const lookupName = exported;
+          const hit = resolveExport(index, targetFile, lookupName, exportOptions);
+          let matchesDef = hit?.kind === "resolved" && matchesReferenceDefinition(hit.def);
           let attributedByProof = matchesDef;
           if (!matchesDef && bindingSites.length) {
             matchesDef = await bindingMatchesDefinition();
@@ -2046,7 +1933,7 @@ async function findReferencesInternal(
     if (
       !definition.isMember &&
       fileKey !== fileIdentityKey(definitionFile) &&
-      (unitPeerKeys.has(fileKey) || jvmDefinition) &&
+      unitPeerKeys.has(fileKey) &&
       !hasReachedCollectionLimit()
     ) {
       scopedTypeScannedKeys?.add(fileKey);
@@ -2175,22 +2062,6 @@ async function findReferencesInternal(
     }
   }
 
-  const parameterLabels = referenceRules.sameFileParameterLabels;
-  const localParameterLabelUnproven =
-    !!parameterLabels &&
-    definition.kind === SymbolKind.Variable &&
-    !hasReachedCollectionLimit() &&
-    (await collectSameFileParameterLabels(
-      index,
-      definitionFile,
-      parsedContext,
-      referenceDefinitionName,
-      parameterLabels,
-      parameterLabelLookup(index, mod, parsedContext, resolveUnrestrictedSite),
-      (range) => pushRef({ file: definitionFile, range }),
-      hasReachedCollectionLimit,
-    ));
-
   // A scoped mixin or function is not a module member. The scope walker misses function calls
   // (`function_name` is not an identifier) and treats `-` and `_` as different spellings, and a
   // later include outside the block can attach to the nested mixin. Bare same-kind calls and
@@ -2278,11 +2149,11 @@ async function findReferencesInternal(
   await attachReferenceContext(index, refs, opts);
 
   const scannedFiles = [definitionFile, ...candidateFiles, ...(boundedReceiverScannedFiles ?? [])];
-  // Top-level implicit-unit names and C# partial / Swift shared-owner members are both bounded
+  // Top-level implicit-unit names and Swift shared-owner members are both bounded
   // by the source-unit relation; an unproven boundary leaves their reference set partial.
   const implicitUnitComplete =
     !definition.isMember && IMPLICIT_UNIT_LANGUAGES[parsedContext.sup.id]
-      ? getCompilationUnitPeers(index, definitionFile, undefined).complete
+      ? getCompilationUnitPeers(index, definitionFile).complete
       : await sharedOwnerMemberUnitComplete(index, definition);
   const strategyUnavailableFiles = [
     ...receiverProofUnavailableFiles.values(),
@@ -2290,7 +2161,6 @@ async function findReferencesInternal(
     ...(rubyReopen?.incomplete ? [definition.file] : []),
     // A compact opening's declaration range includes its qualifier, not just the name a rename would replace.
     ...(collectionMode === "rename" && referenceName !== referenceDef.localName ? [definition.file] : []),
-    ...(localParameterLabelUnproven ? [definition.file] : []),
     ...(partialScopeBinding ? [definition.file] : []),
   ];
   if (scopedTypeScannedKeys && scopedTypeName !== undefined) {
@@ -2326,17 +2196,6 @@ async function findReferencesInternal(
   const ownerRules = memberPolicy.ownerResolution;
   if (ownerRules?.contractOwners) {
     strategyUnavailableFiles.push(...(await inheritedContractImplementationFiles(index, definition, ownerRules)));
-  }
-  if (ownerRules?.inheritedMethodFamily) {
-    const file = unlinkedInheritedMethodFile(
-      index,
-      definition,
-      mod.inheritedMethodOwners,
-      ownerRules.inheritedMethodFamily,
-      parsedContext.sup.normalizeIdentifier,
-      collectionMode === "rename" ? opts?.includesInheritedDeclaration : undefined,
-    );
-    if (file) strategyUnavailableFiles.push(file);
   }
   const unboundImportFiles = await referenceRules.unboundImportFiles?.(
     index,
@@ -2471,27 +2330,6 @@ function generatedPeerDefinitions(mod: ModuleIndex, def: SymbolDef, sup: Languag
 function syntaxNodeForDefinition(parsedContext: ParsedFileContext, def: SymbolDef): SyntaxNodeLike {
   const position = toTreeSitterPosition(def.range.start);
   return parsedContext.tree.rootNode.descendantForPosition(position, position);
-}
-
-/** An extension declaration whose bare name needs a matching implicit receiver. */
-function isExtensionDeclaration(
-  parsedContext: ParsedFileContext,
-  def: SymbolDef,
-  receiverType: (node: SyntaxNodeLike) => SyntaxNodeLike | null,
-  wrapperType: string,
-): boolean {
-  let declaration = syntaxNodeForDefinition(parsedContext, def).parent;
-  if (declaration?.type === wrapperType) declaration = declaration.parent;
-  return !!declaration && !!receiverType(declaration);
-}
-
-/** A scope occurrence that is a bare Kotlin call under a lambda or extension body, which an implicit receiver may claim. */
-function isKotlinReceiverClaimableCall(parsedContext: ParsedFileContext, occurrence: Range): boolean {
-  const start = occurrence.start.index;
-  if (start === undefined) return false;
-  return kotlinCalleeUnderImplicitReceiver(
-    parsedContext.tree.rootNode.descendantForIndex(start, occurrence.end.index ?? start),
-  );
 }
 
 /**
@@ -3008,7 +2846,6 @@ export async function collectNamespaceMemberRefs(
   const sup = parsed.sup;
   const source = parsed.source;
   const tree = parsed.tree;
-  const memberAccess = MEMBER_ACCESS_ROWS[sup.id];
   const ranges: Range[] = [];
 
   // Identifier equality follows the language rule, so C# `@X::@Target` matches alias `X` member `Target`.
@@ -3050,8 +2887,7 @@ export async function collectNamespaceMemberRefs(
             scopeIndex && isMemberObjectIdentifier(receiver.type)
               ? findClosestScopeBinding(scopeIndex, sliceText(receiver, source), receiver, sup)
               : null;
-          const aliasQualified = isCsharpAliasQualifier(receiver, memberAccess);
-          const inFileScope = aliasQualified || !scopeIndex || fileBindingIsUnshadowed(scopeIndex, closest);
+          const inFileScope = !scopeIndex || fileBindingIsUnshadowed(scopeIndex, closest);
           const inAliasScope =
             namespaceBindingScope !== "lexical-alias" ||
             !importBinding ||

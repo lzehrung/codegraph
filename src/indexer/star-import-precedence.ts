@@ -1,7 +1,7 @@
 import { supportForFileWithoutHeaderSample } from "../languages.js";
 import { fileIdentityKey } from "../util/paths.js";
 import type { ImportBinding } from "./import-types.js";
-import { csharpShadowedStarsMayHold, resolveImported } from "./navigation-resolve.js";
+import { resolveImported } from "./navigation-resolve.js";
 import { localExportsByName } from "./reference-query-index.js";
 import { sameDef } from "./reference-context.js";
 import type { ModuleIndex, ProjectIndex, SymbolDef } from "./types.js";
@@ -36,8 +36,6 @@ export type StarImportPrecedence = "last-wins" | "explicit-beats-star" | "ambigu
 
 export const STAR_IMPORT_PRECEDENCE: Readonly<Record<string, StarImportPrecedence>> = {
   python: "last-wins",
-  java: "explicit-beats-star",
-  kotlin: "explicit-beats-star",
   ruby: "ambiguous",
   c: "ambiguous",
   cpp: "ambiguous",
@@ -168,7 +166,7 @@ export function effectiveExplicitBinding(
   const candidates = starImportPrecedence(languageId) === "last-wins" ? [...imports].reverse() : imports;
   return candidates.find((binding) => {
     if (isExpandedStarBinding(binding, imports) || !matches(binding)) return false;
-    if (referenceIndex === undefined || binding.csharpGlobal) return true;
+    if (referenceIndex === undefined) return true;
     const startIndex = explicitBindingStartIndex(binding);
     return startIndex !== undefined && startIndex <= referenceIndex;
   });
@@ -213,7 +211,7 @@ export function resolveStarImportedDefinition(
   isCallableUse = argumentCount !== undefined,
   typeOnly = false,
 ): SymbolDef | null {
-  if (imp.kind !== "star" || imp.staticMembersOf) return null;
+  if (imp.kind !== "star") return null;
   const rules = importNamePolicyFor(languageId).star;
   const result = resolveImported(index, imp, name, {
     ...(cNamespace ? { cNamespace } : {}),
@@ -300,13 +298,10 @@ export function decideStarImportCandidates(
   languageId: string,
   candidates: readonly StarImportCandidate[],
   useFile?: string,
-  blocked = false,
   isCallableUse = false,
 ): StarImportDecision {
   if (!candidates.length) return { status: "none" };
   const rules = importNamePolicyFor(languageId).star;
-  const incompleteWildcard = rules?.blocksCandidates?.(index, candidates, isCallableUse, useFile);
-  if (blocked || incompleteWildcard) return { status: "ambiguous" };
   const groups = groupStarDefinitions(
     index,
     rules,
@@ -347,9 +342,7 @@ export function resolveStarImportedName(
     const last = candidates.at(-1);
     return last ? { status: "resolved", imp: last.imp, definition: last.def } : { status: "none" };
   }
-  const namespaceLookup = importNamePolicyFor(languageId).namespaceLookup;
-  const blocked = !!namespaceLookup && csharpShadowedStarsMayHold(index, mod, name);
-  return decideStarImportCandidates(index, languageId, candidates, mod.file, blocked);
+  return decideStarImportCandidates(index, languageId, candidates, mod.file);
 }
 
 /**
@@ -365,7 +358,7 @@ export function resolveStarImportedNamespace(
 ): StarImportNamespaceDecision {
   const candidates: StarImportNamespaceCandidate[] = [];
   for (const imp of mod.imports) {
-    if (imp.kind !== "star" || imp.staticMembersOf) continue;
+    if (imp.kind !== "star") continue;
     const result = resolveImported(index, imp, name);
     if (!result || !("namespace" in result)) continue;
     candidates.push({ imp, namespace: result.namespace });

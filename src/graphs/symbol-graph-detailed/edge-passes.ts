@@ -51,11 +51,8 @@ import {
 } from "../../indexer/navigation-php.js";
 import { phpOwnerComposesUnprovenTrait, resolvePhpExplicitImport } from "../../indexer/php-namespace-symbols.js";
 import type { MemberCallEdge } from "../../indexer/member-lookup-policies/index.js";
-import type { GraphHooks, MemberLookupPolicy, OwnerHooks } from "../../indexer/member-lookup-policies/types.js";
-import { kotlinThisNeedsScopeProof } from "../../indexer/kotlin-lambda-receiver.js";
-import { kotlinHasTrailingLambda } from "../../indexer/kotlin-call-compatibility.js";
+import type { GraphHooks, MemberLookupPolicy } from "../../indexer/member-lookup-policies/types.js";
 import { isSwiftExtensionContainer } from "../../indexer/member-lookup-policies/swift-owner.js";
-import { kotlinMayNameClassBare } from "../../indexer/member-lookup-policies/kotlin-owner.js";
 import { supportForFileWithoutHeaderSample, type LanguageSupport } from "../../languages.js";
 import { isModuleNameCandidate } from "../../indexer/name-lookup-policies/imports.js";
 import {
@@ -67,13 +64,11 @@ import type { SyntaxNodeLike, SyntaxTreeLike } from "../../languages/types.js";
 import { appendToArrayMap } from "../../util/collections.js";
 import { isCommentNode, sliceText, toRange } from "../../util/ast.js";
 import {
-  collectMemberAccessChain,
   getMemberAccessParts,
   invokedMemberName,
   isMemberAccessNode,
   isReceiverNameNode,
   isQualifiedTypeSuffix,
-  kotlinQualifiedExpression,
 } from "../../util/member-access.js";
 import {
   rubyBareCallReaches,
@@ -90,7 +85,6 @@ import {
 } from "../../util/ruby-tree.js";
 import { foldPhpIdentifierCase } from "../../util/identifiers.js";
 import { isSwiftQualifiedTypeSuffix, isSwiftSubscriptAccess } from "../../util/swift-tree.js";
-import { isJvmLanguage } from "../../util/syntax-tree.js";
 import {
   MEMBER_ACCESS_ROWS,
   type ReceiverAncestorClause,
@@ -121,7 +115,6 @@ import {
   isAnonymousMemberContainer,
   isNonBaseHeritageArgument,
   isUnprovenHeritageExpression,
-  kotlinExtensionReceiverTypeNode,
   memberContainerDef,
   nearestMemberContainer,
   receiverSyntaxDeps,
@@ -575,19 +568,6 @@ async function memberOwner(
       : null;
     return def ? { def, container: null, cppOutOfLine: true } : null;
   }
-  if (ownerSyntax === "extension-receiver") {
-    // `fun Widget.describe()` is a top-level declaration outside Widget's own body, so it is
-    // never one of `owners` above; its receiver-type prefix is the only proof of ownership.
-    const receiverTypeNode = kotlinExtensionReceiverTypeNode(fn.node, context.sup);
-    if (!receiverTypeNode) return null;
-    const def = resolveNamedType(context, sliceText(receiverTypeNode, context.source), receiverTypeNode);
-    return def ? { def, container: null, cppOutOfLine: false } : null;
-  }
-  if (ownerSyntax === "impl-self-type") {
-    // A Rust impl method sits beside its self type, not inside it;
-    // the `impl` block's self type is the owner, and only direct impl members count.
-    return null;
-  }
   if (ownerSyntax !== "assigned-struct") return null;
   const container = nearestMemberContainer(fn.node);
   if (container?.type !== "struct_declaration") return null;
@@ -987,10 +967,6 @@ export async function emitFunctionBodyEdges(
   const dottedCallsUseMemberLookup = context.dottedCallsUseMemberLookup;
   // The rules the walk reads, selected once for the module's language.
   const receiverRules = context.policy?.receiverResolution;
-  const accessRules = receiverRules?.access;
-  const trailingLambdaCalls = !!receiverRules?.trailingLambdaCalls;
-  const invokableProperties = !!receiverRules?.callablePropertyArity;
-  const lambdaReceiverThis = !!receiverRules?.lambdaReceiverThis;
   const roleQualifiedImports = !!context.policy?.roleQualifiedImports;
   const phpAliasNames = roleQualifiedImports ? new Set<string>() : undefined;
   if (phpAliasNames) {
@@ -1000,12 +976,6 @@ export async function emitFunctionBodyEdges(
       }
     }
   }
-  // A qualified type that the JVM type-name lookup decides is a receiver only member access lookup proves, and that
-  // lookup or the namespace-aware lookup decides the qualified types a construction names.
-  const qualifiedConstructionReceivers = !!accessRules?.qualifiedTypeNames;
-  const qualifiedConstructionLookup = qualifiedConstructionReceivers;
-  const qualifiedExpressionType = context.access?.qualifiedAccess?.expressionType;
-  const jvmQualifiedTypes = isJvmLanguage(context.sup.id);
   const positionedAliasProof = context.positionedAliasProof;
   const typeScopedCalls = !!context.scopePathType;
   let deferredSpecializedCalls: Array<() => Promise<void>> | undefined;
@@ -1129,33 +1099,7 @@ export async function emitFunctionBodyEdges(
       const tableDef = context.aliasToTargetDef.get(nameKey);
       let qualifiedExpression = false;
       let valueReceiver = false;
-      if (qualifiedExpressionType && node.parent?.type === qualifiedExpressionType) {
-        const first = name[0];
-        const capitalized = !!first && first === first.toUpperCase() && first !== first.toLowerCase();
-        const importedName = !!tableDef || context.aliasToTargetModule.has(nameKey);
-        const expression =
-          importedName || capitalized ? kotlinQualifiedExpression(context.sup, context.access, node) : null;
-        if (expression) {
-          const chain = collectMemberAccessChain({ sup: context.sup, source: context.source, chainNode: expression });
-          if (chain) {
-            const base = chain.base;
-            if (!isReceiverNameNode(context.sup, base.type) || sliceText(base, context.source) === "this") {
-              valueReceiver = true;
-            } else {
-              const binding = findClosestScopeBinding(
-                context.scopeIndex,
-                sliceText(base, context.source),
-                base,
-                context.sup,
-              );
-              valueReceiver = binding?.kind === "local" || binding?.kind === "param" || binding?.kind === "function";
-            }
-          }
-          valueReceiver &&= tableDef?.kind === SymbolKind.Function;
-          qualifiedExpression = !valueReceiver;
-        }
-      }
-      const resolvableQualifiedType = qualifiedType && (jvmQualifiedTypes || !!tableDef);
+      const resolvableQualifiedType = qualifiedType && !!tableDef;
       if (resolvableQualifiedType || qualifiedExpression) {
         // The shared lookup may prove the qualified target, but the bare alias cannot.
         const qualified = context.resolveIdentifier(name, node);
@@ -1285,7 +1229,6 @@ export async function emitFunctionBodyEdges(
           memberName,
           argumentCount,
           site,
-          ...(trailingLambdaCalls && kotlinHasTrailingLambda(access.property) ? { kotlinTrailingLambda: true } : {}),
           memberScope: forcedMemberScope ?? binding.memberScope,
           caseInsensitiveMemberName: caseInsensitiveCallableNames,
         });
@@ -1316,17 +1259,7 @@ export async function emitFunctionBodyEdges(
           (candidate) => candidate.def,
           (candidate) => !declarationNodeIsStatic(candidate.node, context.source),
         );
-        const hasPropertyCollision =
-          invokableProperties &&
-          !!container &&
-          context.moduleEntry.locals.some((local) => {
-            if (local.kind !== SymbolKind.Variable || local.localName !== memberName) return false;
-            const start = local.range.start.index;
-            if (start === undefined || start < container.startIndex || start >= container.endIndex) return false;
-            const nameNode = context.tree.rootNode.descendantForIndex(start, start);
-            return isDirectKeywordMemberDeclaration(nameNode, container, context.sup.id);
-          });
-        if (declared.length === 1 && !hasPropertyCollision) {
+        if (declared.length === 1) {
           const unique = declared[0]!;
           recordDefEdge(context, fromId, unique.def, "calls", access.property);
           // File-hidden Swift members stay off cross-file shared owners. Skipping the
@@ -1350,7 +1283,6 @@ export async function emitFunctionBodyEdges(
         memberName,
         argumentCount,
         site,
-        ...(trailingLambdaCalls && kotlinHasTrailingLambda(access.property) ? { kotlinTrailingLambda: true } : {}),
         memberScope: binding.memberScope,
         ...(hideGenerated ? { hideGeneratedMembers: true } : {}),
         caseInsensitiveMemberName: caseInsensitiveCallableNames,
@@ -1437,12 +1369,6 @@ export async function emitFunctionBodyEdges(
           dottedReceiverCalls.push({ fromId, access });
           return;
         }
-        // A `this` inside a lambda that may have a receiver, or `this@label`, names a receiver or type that only the
-        // shared member lookup can prove, as navigation does.
-        if (lambdaReceiverThis && kotlinThisNeedsScopeProof(access.receiver)) {
-          dottedReceiverCalls.push({ fromId, access });
-          return;
-        }
         if (receiverProof.kind === "own-type" || receiverProof.kind === "supertype") {
           if (receiverOwnerIsUnnamed(access.accessNode)) {
             dottedReceiverCalls.push({ fromId, access });
@@ -1477,13 +1403,11 @@ export async function emitFunctionBodyEdges(
                 recordReceiverCall(fromId, node, access, undefined, {
                   kind: "exact-owner",
                   definition: owner,
-                  memberScope: rules?.valueMemberScope?.(owner, "call") ?? "instance",
+                  memberScope: "instance",
                 });
               }
             } else if (owner === undefined) {
-              if (qualifiedExpressionType && !context.resolveIdentifier(access.receiver.text, access.receiver)) {
-                dottedReceiverCalls.push({ fromId, access });
-              } else recordReceiverCall(fromId, node, access, undefined, receiverProof);
+              recordReceiverCall(fromId, node, access, undefined, receiverProof);
             }
           });
           return;
@@ -1492,24 +1416,6 @@ export async function emitFunctionBodyEdges(
         const specializedCall = specialized?.onReceiverCall?.(context, access, fromId, hasLexicalBinding, node);
         if (specializedCall) {
           if (typeof specializedCall !== "boolean") (deferredSpecializedCalls ??= []).push(specializedCall);
-          return;
-        }
-        const qualifiedConstructionType =
-          qualifiedConstructionReceivers && access.receiver.type === "object_creation_expression"
-            ? constructionTypeName(access.receiver, context.source, context.sup, context)
-            : null;
-        if (qualifiedConstructionType && isMemberAccessNode(context.sup, qualifiedConstructionType)) {
-          dottedReceiverCalls.push({ fromId, access });
-          return;
-        }
-        // A receiver name or qualified expression that no lexical binding resolves may spell a package or type path
-        // (`a.b.C.m()`) that only the shared member lookup proves.
-        if (
-          qualifiedExpressionType &&
-          (isIdentifierType(context.sup, access.receiver.type) || access.receiver.type === qualifiedExpressionType) &&
-          !context.resolveIdentifier(sliceText(access.receiver, context.source), access.receiver)
-        ) {
-          dottedReceiverCalls.push({ fromId, access });
           return;
         }
         recordReceiverCall(fromId, node, access, undefined, receiverProof);
@@ -1590,14 +1496,7 @@ export async function emitFunctionBodyEdges(
         } else {
           const target = constructionTypeName(node, context.source, context.sup, context) ?? getNewTarget(node);
           if (target) {
-            const property = isMemberAccessNode(context.sup, target)
-              ? getMemberAccessParts(context.sup, target).property
-              : null;
-            if (qualifiedConstructionLookup && property) {
-              qualifiedConstructionTargets.push({ fromId, member: property, target });
-            } else {
-              tryResolveNode(context, target, fromId, "instantiates");
-            }
+            tryResolveNode(context, target, fromId, "instantiates");
           }
         }
       }
@@ -1795,22 +1694,6 @@ function narrowBaseSpecifierNode(node: SyntaxNodeLike): SyntaxNodeLike {
     const qualifierField = QUALIFIER_NAME_FIELD[current.type];
     if (qualifierField) {
       const named = current.childForFieldName(qualifierField);
-      if (!named || named === current) return current;
-      current = named;
-      continue;
-    }
-    if (current.type === "scoped_type_identifier") {
-      let named = current.childForFieldName("name");
-      if (!named) {
-        const parts = current.namedChildren ?? [];
-        for (let index = parts.length - 1; index >= 0; index -= 1) {
-          const part = parts[index]!;
-          if (part.type !== "annotation" && part.type !== "marker_annotation") {
-            named = part;
-            break;
-          }
-        }
-      }
       if (!named || named === current) return current;
       current = named;
       continue;
@@ -2054,18 +1937,6 @@ function collectDirectCallsExcludingNestedScopes(node: SyntaxNodeLike, out: Synt
 type InheritanceRelation = ReceiverAncestryRelation;
 
 /**
- * The syntax node that declares `def`, read from the current file's tree or, for a definition in another file, from
- * that file's loaded tree. A definition whose file or declaration cannot be read has none.
- */
-async function declarationNodeOf(context: EdgePassContext, def: SymbolDef): Promise<SyntaxNodeLike | null> {
-  const inCurrentFile = fileIdentityKey(def.file) === fileIdentityKey(context.moduleEntry.file);
-  const tree = inCurrentFile ? context.tree : (await context.loadParsedFile(def.file))?.tree;
-  const start = def.range.start.index;
-  if (!tree || start === undefined) return null;
-  return nearestMemberContainer(tree.rootNode.descendantForIndex(start, def.range.end.index ?? start));
-}
-
-/**
  * The clause nodes of `rule` that `declaration` itself owns: its children and their children, the depth receiver
  * lookup reads. A nested declaration's own base clause sits deeper and is never the enclosing type's.
  */
@@ -2084,33 +1955,6 @@ function ownClauseNodes(declaration: SyntaxNodeLike, rule: ReceiverAncestorClaus
 type DeclaringType = { node: SyntaxNodeLike; isInterface: boolean };
 
 /**
- * `extends` or `implements` for one Kotlin base-list entry, or `null` when the entry proves neither. A constructor call
- * (`Base(args)`) is a class by its syntax. Kotlin requires every other class to initialize its base class that way, so
- * a bare entry is an interface, except in a class that declares only secondary constructors: there the bare entry is a
- * class when the declaration it resolves to is one, and an entry whose kind is not proven records no edge.
- * Go-to-definition reads the same declaration to pick the class that `super` addresses.
- */
-async function kotlinBaseRelation(
-  context: EdgePassContext,
-  declaring: DeclaringType,
-  target: SymbolDef,
-  identifier: SyntaxNodeLike,
-  supertypeEntry: NonNullable<OwnerHooks["supertypeEntry"]>,
-): Promise<InheritanceRelation | null> {
-  const entry = supertypeEntry(identifier);
-  if (entry === "invoked") return "extends";
-  if (!kotlinMayNameClassBare(declaring.node)) return "implements";
-  if (!entry) return null;
-  // A Java interface is an interface symbol; Kotlin interfaces and classes are both class symbols.
-  if (target.kind === SymbolKind.Interface) return "implements";
-  if (target.kind !== SymbolKind.Class) return null;
-  const declaration = await declarationNodeOf(context, target);
-  const declared = declaration ? declaredSupertypeKind(declaration) : null;
-  if (declared === "interface") return "implements";
-  return declared === "class" ? "extends" : null;
-}
-
-/**
  * `extends` or `implements` for one entry of a base list that mixes classes and interfaces, or `null` when the entry
  * proves neither. An interface only refines other interfaces, so every entry of its list extends. A class-like type
  * extends at most one class and implements the rest: C# lists the class first, and Kotlin names it by a constructor
@@ -2126,8 +1970,6 @@ async function baseClauseRelation(
 ): Promise<InheritanceRelation | null> {
   if (label !== "superclass-first") return label;
   if (declaring.isInterface) return "extends";
-  const supertypeEntry = context.policy?.ownerResolution?.supertypeEntry;
-  if (supertypeEntry) return await kotlinBaseRelation(context, declaring, target, identifier, supertypeEntry);
   if (target.kind === SymbolKind.Interface || index > 0) return "implements";
   return "extends";
 }

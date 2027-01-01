@@ -190,12 +190,6 @@ export function collectDetailedDeclarations(
     );
 
   const declarationShapes = graphRulesFor(sup.id).declarationShapes;
-  const propertyAccessors = declarationShapes?.propertyAccessors;
-  const accessorDeclarationType = propertyAccessors?.declarationType;
-  const accessorReceiverType = propertyAccessors?.receiverType;
-  const accessorVariableType = propertyAccessors?.variableType;
-  const accessorNameType = propertyAccessors?.nameType;
-  const accessorTypes = propertyAccessors?.accessorTypes;
   const factoryAssignmentType = declarationShapes?.assignedFactoryType?.assignmentType;
   const factoryTargetType = declarationShapes?.assignedFactoryType?.targetType;
   const factoryCallType = declarationShapes?.assignedFactoryType?.callType;
@@ -228,18 +222,6 @@ export function collectDetailedDeclarations(
         if (def) {
           const fn: DetailedFunctionNode = { name, node, def };
           addFunction(fn);
-        }
-      }
-    } else if (accessorDeclarationType && type === accessorDeclarationType && accessorReceiverType?.(node)) {
-      const variable = node.namedChildren.find((child) => child.type === accessorVariableType);
-      const nameNode = variable?.namedChildren.find((child) => child.type === accessorNameType);
-      const name = nameNode ? sliceText(nameNode, source) : undefined;
-      const def = name && nameNode ? findDefinitionAt(name, nameNode) : undefined;
-      if (def && name) {
-        for (const accessor of node.namedChildren) {
-          if (accessorTypes?.[accessor.type]) {
-            addFunction({ name, node: accessor, def });
-          }
         }
       }
     } else if (typeNodeTypes.has(type)) {

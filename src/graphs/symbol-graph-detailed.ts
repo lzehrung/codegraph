@@ -1,17 +1,15 @@
-import { withCsharpGlobalUsings } from "../indexer/csharp-global-usings.js";
 import {
   moduleAliasIsUnshadowed,
   nameResolutionPreloadFiles,
   phpImportAtPosition,
   resolveBareName,
-  resolveJvmTypeName,
   resolvePositionedName,
   settleNameResolution,
   type BareNameUse,
   type NameResolution,
 } from "../indexer/name-resolution.js";
 import { definitionWithoutDeferredSteps } from "../indexer/name-resolution-types.js";
-import { kotlinThisMemberResult, type LambdaReceiverCache } from "../indexer/kotlin-lambda-receiver.js";
+import { type LambdaReceiverCache } from "../indexer/kotlin-lambda-receiver.js";
 import {
   createDeclaredReturnResolver,
   recoverIncludedCallableStar,
@@ -28,12 +26,10 @@ import { assertNativeRequiredAvailable, isNativeRequiredUnavailableError } from 
 import { cppEquivalentCallableBindings } from "../indexer/cpp-callables.js";
 import { resolveExport } from "../indexer/navigation-resolve.js";
 import { isModuleNameCandidate } from "../indexer/name-lookup-policies/imports.js";
-import { isExportedDeclaration, languageHasDeclarationVisibility } from "../indexer/declaration-visibility.js";
-import { getPackageDeclarationName } from "../indexer/compilation-units.js";
+import { languageHasDeclarationVisibility } from "../indexer/declaration-visibility.js";
 
 import {
   innermostNamespaceImport,
-  isDirectKeywordMemberDeclaration,
   resolveMemberAccessDefinition,
   resolveWrittenReceiverOwner,
   sameParameterTypes,
@@ -47,7 +43,6 @@ import { MEMBER_ACCESS_ROWS } from "../util/member-access-tables.js";
 import { graphRulesFor } from "../indexer/member-lookup-policies/graph-rules.js";
 import type { GraphHooks } from "../indexer/member-lookup-policies/types.js";
 import { type ParsedFileContext } from "../indexer/parse-context.js";
-import { kotlinCallableAcceptsTrailingLambda } from "../indexer/kotlin-call-compatibility.js";
 import {
   assertQuerySourceForIndex,
   ensureParsedContextForIndex,
@@ -62,7 +57,6 @@ import type { FileId } from "../types.js";
 import { fileIdentityKey, normalizePath } from "../util/paths.js";
 import { foldPhpIdentifierCase } from "../util/identifiers.js";
 import { isQualifiedTypeSuffix } from "../util/member-access.js";
-import { isJvmLanguage } from "../util/syntax-tree.js";
 import { assembleBaseGraph, defNodeId, type SymbolEdge, type SymbolGraph } from "./symbol-graph.js";
 import { collectDetailedDeclarations, type CallerContextSyntaxRules } from "./symbol-graph-detailed/ast.js";
 import {
@@ -484,51 +478,8 @@ async function buildDetailedGraph(
     replacedByGeneratedMemberIds,
     recordEdge,
   } = assembly;
-  debug?.enterStage("kotlinProperties");
-  // Kotlin proves callable properties from their syntax for names that its receiver calls use.
-  const kotlinCallNames = new Set<string>();
-  for (const candidate of receiverCalls) {
-    const policy = memberPoliciesByFile.get(fileIdentityKey(candidate.site.file));
-    if (policy?.receiverResolution?.callablePropertyArity) kotlinCallNames.add(candidate.memberName);
-  }
-  if (kotlinCallNames.size) {
-    for (const module of index.byFile.values()) {
-      const propertyArity = memberPoliciesByFile.get(fileIdentityKey(module.file))?.receiverResolution
-        ?.callablePropertyArity;
-      if (!propertyArity) continue;
-      for (const def of module.locals) {
-        if (def.kind !== SymbolKind.Variable || !kotlinCallNames.has(def.localName)) continue;
-        const parsed = await loadParsedFile(def.file);
-        const start = def.range.start.index;
-        if (!parsed || start === undefined) continue;
-        const nameNode = parsed.tree.rootNode.descendantForIndex(start, start);
-        const invocationArity = propertyArity(nameNode);
-        if (invocationArity === undefined) continue;
-        const container = nearestMemberContainer(nameNode);
-        if (!container || !isDirectKeywordMemberDeclaration(nameNode, container, parsed.sup.id)) continue;
-        const ownerName =
-          container.childForFieldName("name") ?? container.namedChildren.find((child) => child.type === "identifier");
-        const owner = module.locals.find(
-          (local) => local.kind === SymbolKind.Class && local.range.start.index === ownerName?.startIndex,
-        );
-        if (!owner) continue;
-        const id = defNodeId(def);
-        receiverProperties.set(id, { ownerId: defNodeId(owner), invocationArity });
-        if (!isExportedDeclaration(parsed.sup.id, nameNode)) fileHiddenMemberIds.add(id);
-        callableNames.note(def.localName);
-      }
-    }
-  }
   const callableReceiverCalls = receiverCalls.filter(hasCallableNamed);
   debug?.enterStage("memberIdentities");
-  const trailingLambdaCalls = new Set<ReceiverCallCandidate>();
-  const trailingLambdaNames = new Set<string>();
-  for (const candidate of callableReceiverCalls) {
-    if (!candidate.kotlinTrailingLambda) continue;
-    trailingLambdaCalls.add(candidate);
-    trailingLambdaNames.add(candidate.memberName);
-  }
-  const lambdaRejectedTargets = new Set<string>();
   const memberIdentities = new Map<string, CallableIdentity>();
   const hasHierarchyReceiver = callableReceiverCalls.some(
     (candidate) => !!memberPoliciesByFile.get(fileIdentityKey(candidate.site.file))?.selection?.inheritOverloads,
@@ -563,12 +514,6 @@ async function buildDetailedGraph(
         }
         const id = defNodeId(def);
         memberIdentities.set(id, def.callable);
-        const targetChecksTrailingLambdas =
-          trailingLambdaNames.has(def.localName) &&
-          !!memberPoliciesByFile.get(fileIdentityKey(def.file))?.receiverResolution?.trailingLambdaCalls;
-        if (targetChecksTrailingLambdas) {
-          if (!(await kotlinCallableAcceptsTrailingLambda(index, def))) lambdaRejectedTargets.add(id);
-        }
         receiverMemberDefinitions?.set(id, def);
       }
     }
@@ -616,25 +561,14 @@ async function buildDetailedGraph(
     },
     memberIdentities,
     overridingSignatures,
-    receiverMemberDefinitions || generatedMemberIds || replacedByGeneratedMemberIds
-      ? (memberId, useFile, candidate) => {
+    generatedMemberIds || replacedByGeneratedMemberIds
+      ? (memberId, _useFile, candidate) => {
           if (replacedByGeneratedMemberIds?.has(memberId)) return false;
           if (candidate.hideGeneratedMembers && generatedMemberIds?.has(memberId)) return false;
-          const member = receiverMemberDefinitions?.get(memberId);
-          if (!member?.javaPackagePrivate || member.javaProtectedMember) return true;
-          const useLanguage = supportForFileWithoutHeaderSample(useFile, index.languageExtensions)?.id;
-          const memberPackage = getPackageDeclarationName(index, member.file, "java");
-          const usePackage = getPackageDeclarationName(
-            index,
-            useFile,
-            isJvmLanguage(useLanguage) ? useLanguage : "java",
-          );
-          return memberPackage === usePackage;
+          return true;
         }
       : undefined,
-    trailingLambdaCalls.size
-      ? (targetId, candidate) => !trailingLambdaCalls.has(candidate) || !lambdaRejectedTargets.has(targetId)
-      : undefined,
+    undefined,
     phpAbstractTraitMembers,
     phpAdaptedTraitMembers,
     phpUnprovenTraitOwners,
@@ -784,11 +718,10 @@ function isInGraphScope({ scopeMode, importedByOthers }: FileUnitInputs, module:
  */
 async function buildFileUnit(
   inputs: FileUnitInputs,
-  indexedModule: ModuleIndex,
+  moduleEntry: ModuleIndex,
   assembly: DetailedGraphAssembly,
 ): Promise<FileUnit | undefined> {
   const { index } = inputs;
-  const moduleEntry = withCsharpGlobalUsings(index, indexedModule);
   const file = moduleEntry.file;
   if (inputs.optionFileKeys && !inputs.optionFileKeys.has(fileIdentityKey(file))) return undefined;
   assertQuerySourceForIndex(index, file);
@@ -832,7 +765,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   const accessRules = receiverRules?.access;
   // A namespace alias binds only through the innermost namespace import in scope at its use.
   const scopedNamespaceImports = !!accessRules?.innermostNamespaceImports;
-  const lambdaReceiverThis = !!receiverRules?.lambdaReceiverThis;
   const roleQualifiedImports = !!memberPolicy.roleQualifiedImports;
   const positionedAliasProof = !!graphRules.positionedAliasProof;
   const graphDeclarationParameters = getCallableArityProfile(sup.id)?.graphDeclarationParameters;
@@ -985,16 +917,9 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     });
     return indexedOrNull(settled?.status === "ok" ? settled.definition : null);
   };
-  const hasIncompleteJvmPackage =
-    positionedAliasProof &&
-    moduleEntry.imports.some((imp) => imp.kind === "star" && imp.jvmPackageFiles && imp.jvmPackageIncomplete);
-  // A type or member an enclosing type receives from another partial part or a base class binds a root name before
-  // any import, so the file-wide import tables must not answer for it.
-  const boundByOuterOwner = (): boolean => false;
   const unshadowedModuleAlias = (name: string, node: SyntaxNodeLike): boolean =>
-    !boundByOuterOwner() && moduleAliasIsUnshadowed(bareNameUse(name, node));
-  // Kotlin values shadow aliases only in expressions. Deferred member lookup must settle
-  // before its import fallback can prove a use; a type-position alias keeps its type namespace,
+    moduleAliasIsUnshadowed(bareNameUse(name, node));
+  // Deferred member lookup must settle before its import fallback can prove a use; a type-position alias keeps its type namespace,
   // so only a type binding (a type parameter or a same-named type) can hide it there.
   const aliasTableAnswers = (
     name: string,
@@ -1004,7 +929,7 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     if (isQualifiedTypeSuffix(access?.qualifiedAccess, node)) return false;
     if (!positionedAliasProof) return true;
     const target = aliasToTargetDef.get(aliasKey(name));
-    if (!target) return !hasIncompleteJvmPackage;
+    if (!target) return true;
     const resolved = positionedResolution === undefined ? resolveName(name, node) : positionedResolution;
     const resolvesToTarget = resolved?.status === "ok" && defNodeId(target) === defNodeId(resolved.definition);
     if (node.parent?.type === "user_type") return resolved?.status !== "ok" || resolvesToTarget;
@@ -1070,7 +995,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
           sup,
           scopeIndex,
           node,
-          resolveJvmTypeName,
           resolvePositionedName,
           loadParsedFile,
           resolveCallee: resolveLambdaCallee,
@@ -1084,20 +1008,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
       onBoundExtension?: () => void,
     ): Promise<SymbolDef | null> => {
       const useNode = tree.rootNode.descendantForIndex(node.startIndex, node.endIndex);
-      if (lambdaReceiverThis) {
-        // `this` inside a lambda with a receiver, and `this@label`, name a receiver the lookup of `this` would miss.
-        const viaThis = await kotlinThisMemberResult(
-          {
-            index,
-            site: { mod: moduleEntry, parsed: moduleParsed, scopeIndex },
-            resolveCallee: resolveLambdaCallee,
-            resolveTypeName: resolveJvmTypeName,
-            classified: lambdaReceivers,
-          },
-          useNode,
-        );
-        if (viaThis) return viaThis.status === "ok" ? viaThis.definition : null;
-      }
       const resolved = await resolveMemberAccessDefinition({
         index,
         mod: moduleEntry,
@@ -1106,7 +1016,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
         tree,
         sup,
         scopeIndex,
-        resolveJvmTypeName,
         resolvePositionedName,
         resolveCallee: resolveLambdaCallee,
         ...(onBoundExtension ? { onBoundExtension } : {}),

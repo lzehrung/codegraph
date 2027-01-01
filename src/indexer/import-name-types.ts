@@ -12,7 +12,6 @@ export type ImportNameResolutionOptions = Readonly<{
   preferredKind?: SymbolDef["kind"];
   allowLocalFallback?: boolean;
   cNamespace?: "tag" | "ordinary";
-  referenceIndex?: number;
   csharpGenericArity?: number;
   argumentCount?: number;
   isCallableUse?: boolean;
@@ -22,8 +21,6 @@ export type ImportNameResolutionOptions = Readonly<{
 
 export type ImportNameResult = SymbolDef | { namespace: FileId } | null;
 export type ReopenedImportParts = { parts: SymbolDef[]; incomplete: boolean };
-export type ImportStarCandidate = { imp: Extract<ImportBinding, { kind: "star" }>; def: SymbolDef };
-
 /** Exact views of the existing export/import operations; never a second resolver. */
 export type ImportNameDeps = Readonly<{
   resolveExport: (
@@ -32,7 +29,6 @@ export type ImportNameDeps = Readonly<{
     name: string,
     options?: ImportNameResolutionOptions,
   ) => ResolvedExport | null;
-  csharpShadowedImports: (index: ProjectIndex) => WeakSet<ImportBinding>;
   resolveCsharpNamespaceImport: (
     index: ProjectIndex,
     binding: ImportBinding,
@@ -66,12 +62,6 @@ export type StarImportRules = Readonly<{
   excludeMembers?: true;
   sameIdentity?: (index: ProjectIndex, left: SymbolDef, right: SymbolDef) => boolean;
   representative?: (index: ProjectIndex, group: readonly SymbolDef[], useFile: string) => SymbolDef | undefined;
-  blocksCandidates?: (
-    index: ProjectIndex,
-    candidates: readonly ImportStarCandidate[],
-    isCallableUse: boolean,
-    useFile: string | undefined,
-  ) => boolean;
   reopenedParts?: (index: ProjectIndex, definition: SymbolDef, table: LocalExportTable) => ReopenedImportParts;
 }>;
 
@@ -99,9 +89,8 @@ export type ImportNameRules = Readonly<{
   namespaceLookup?: Readonly<{
     separator: string;
     globalPrefix: string;
-    normalizeQualifier: (name: string) => string;
-    qualifiedUnitOptions: { csharpQualifiedName: boolean };
-    coalesce: (index: ProjectIndex, candidates: SymbolDef[]) => SymbolDef[];
+    /** Leaves one declaration of each type that several parts declare. */
+    coalesce: (index: ProjectIndex, candidates: readonly SymbolDef[]) => SymbolDef[];
   }>;
   includedAmbiguity?: "continue";
   /** A representative package file cannot select one of several type declarations in that package. */

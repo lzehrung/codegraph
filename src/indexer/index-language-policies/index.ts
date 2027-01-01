@@ -2,9 +2,6 @@ import type { IndexLanguagePolicy, ScopeManifestGroup } from "../language-hook-t
 import { cDeclarations, cFamilyModule } from "./c-family-index.js";
 import { cppDeclarations } from "./cpp-export-index.js";
 import { cppModule, cppPublicSurface } from "./cpp-index.js";
-import { javaDeclarations, kotlinDeclarations } from "./jvm-declaration-index.js";
-import { javaModule, kotlinModule } from "./jvm-index.js";
-import { kotlinPublicSurface } from "./kotlin-index.js";
 import { phpDeclarations, phpPublicSurface } from "./php-index.js";
 import { phpModule } from "./php-preparation-index.js";
 import { rubyDeclarations } from "./ruby-export-index.js";
@@ -16,12 +13,6 @@ const NO_POLICY: IndexLanguagePolicy = {};
 const POLICIES: Readonly<Record<string, IndexLanguagePolicy>> = {
   c: { module: cFamilyModule, declarations: cDeclarations },
   cpp: { module: cppModule, declarations: cppDeclarations, publicSurface: cppPublicSurface },
-  java: { module: javaModule, declarations: javaDeclarations },
-  kotlin: {
-    module: kotlinModule,
-    declarations: kotlinDeclarations,
-    publicSurface: kotlinPublicSurface,
-  },
   php: { module: phpModule, declarations: phpDeclarations, publicSurface: phpPublicSurface },
   ruby: { declarations: rubyDeclarations },
   sql: { module: sqlModule },

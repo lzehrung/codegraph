@@ -36,8 +36,6 @@ export type NamedImportRules = Readonly<{
    * The generic stage reads no scope facts, so a language whose scope row declares one needs its own stage.
    */
   scopeRow?: ScopeNodeRow;
-  /** A callable reference whose last named child is the use (Kotlin `::Name`) names a callable, not a type receiver. */
-  callableReferenceType?: string;
   /** A type position, classified by the scope row's type-only names, reads only type declarations. */
   typeOnlyUses?: true;
   /**

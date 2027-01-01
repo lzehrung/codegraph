@@ -29,19 +29,13 @@ import {
 } from "../util/project-files.js";
 import { isGitRepo, getGitBlobHashes, listChangedFiles } from "../util/git.js";
 import { clearResolutionCaches, resolveImportSpecifier, type MatchPathFn } from "../util/resolution.js";
-import { collectJvmFileFacts } from "../util/jvm-tree.js";
-import { projectFactsSlot } from "../util/project-file-facts.js";
-import { isJvmLanguage, readsSyntaxTree } from "../util/syntax-tree.js";
 import { indexLanguagePolicyFor } from "./index-language-policies/index.js";
-import { primeCsharpNamespaceFacts, setCsharpNamespaceFactsReader } from "../util/resolution/csharp.js";
-import { primeJvmFileFacts, resolveJvmPackageImportPaths, setJvmFileFactsReader } from "../util/resolution/jvm.js";
 import { primePhpModuleImportNames, setPhpModuleImportNamesReader } from "../util/resolution/php-module-facts-cache.js";
 import { runWithProjectScanDiscovery } from "../util/resolution/project-symbols.js";
 import { isCppNamedModuleSpecifier } from "../util/resolution/cpp.js";
 import { resolveModuleSpecifierEdges } from "../graphs/edge-resolution.js";
 import { resolveSpecifierTargets } from "../util/resolution/specifier-targets.js";
 import { specifierTargetPolicyFor } from "../util/resolution/language-specifiers.js";
-import type { SpecifierTargetPolicy } from "../util/resolution/language-policy-types.js";
 import {
   createRootPathMapper,
   fileIdentityKey,
@@ -209,8 +203,6 @@ import {
   shouldEnableNativeWorkers,
   teardownWorkerPool,
   type WorkerPoolSetupResult,
-  preparedProjectFileFacts,
-  readProjectFileFactsWithWorker,
 } from "./build-workers.js";
 import type { PreparedFileContextWithWorkerBloomFilter } from "./build-file-types.js";
 import {
@@ -251,7 +243,6 @@ import {
 } from "./incremental-plan.js";
 import {
   declarationImportRecheck,
-  declarationLanguageGroup,
   declarationNameChanges,
   deletedDeclarationNameChanges,
   graphDeclarationSpecifiersChanged,
@@ -292,15 +283,6 @@ type IndexedFileBuildArgs = {
   trustedSource?: string | undefined;
   preparedFile?: PreparedFileContextWithWorkerBloomFilter;
 };
-
-type ProjectFileExtraction = { prepared: PreparedFileContextWithWorkerBloomFilter } | { error: unknown };
-
-function earlyModuleFactFiles(files: readonly string[], extensions: BuildOptions["languageExtensions"]): string[] {
-  return files.filter((file) => {
-    const language = supportForFileWithoutHeaderSample(file, extensions);
-    return !!language && readsSyntaxTree(language.id);
-  });
-}
 
 /** PHP proof and module construction share one extraction without a project-wide preparation barrier. */
 function installPhpProjectFileReader(args: {
@@ -358,73 +340,6 @@ function installPhpProjectFileReader(args: {
     pending.delete(fileIdentityKey(file));
     return result.prepared;
   };
-}
-
-/**
- * C#/JVM extraction finishes before any import lookup can scan the project. No capped task waits for an unstarted
- * file: workers return each file's own facts with its extraction, then the normal build consumes that extraction once.
- */
-async function extractProjectFilesBeforeResolution(args: {
-  files: string[];
-  opts: BuildOptions | undefined;
-  report: BuildReport | undefined;
-  workerSetup: WorkerPoolSetupResult;
-  concurrency: number;
-  projectRoot: string;
-  confinedRoot?: string;
-  trustedSources?: ReadonlyMap<string, string> | undefined;
-}): Promise<Map<string, ProjectFileExtraction>> {
-  const extracted = await mapLimit(args.files, args.concurrency, async (file) => {
-    const support = supportForFileWithoutHeaderSample(file, args.opts?.languageExtensions)!;
-    const policy = indexLanguagePolicyFor(support.id).module!;
-    try {
-      const prepared = await prepareFileContextForBuild(
-        file,
-        support,
-        args.opts,
-        args.workerSetup,
-        args.report,
-        args.confinedRoot,
-        args.projectRoot,
-        args.trustedSources?.get(file),
-        args.opts?.useBloomFilters ?? true,
-      );
-      if (policy.projectFacts) {
-        const facts = preparedProjectFileFacts(prepared);
-        policy.projectFacts.prime(
-          file,
-          facts,
-          args.opts?.languageExtensions,
-          primeCsharpNamespaceFacts,
-          primeJvmFileFacts,
-        );
-      }
-      return [file, { prepared }] as const;
-    } catch (error) {
-      if (isNativeRequiredUnavailableError(error) || isNodeSqliteUnavailableError(error)) throw error;
-      if (isConfinedFileReadError(error)) throw error;
-      policy.projectFacts?.prime(
-        file,
-        undefined,
-        args.opts?.languageExtensions,
-        primeCsharpNamespaceFacts,
-        primeJvmFileFacts,
-      );
-      return [file, { error }] as const;
-    }
-  });
-  return new Map<string, ProjectFileExtraction>(extracted);
-}
-
-/** Unindexed project-scan candidates use facts-only tasks; indexed files have already primed their facts. */
-function installProjectFileFactsReaders(workerSetup: WorkerPoolSetupResult, report: BuildReport | undefined): void {
-  if (!workerSetup.pool) return;
-  setJvmFileFactsReader(
-    async (file, languageId) => (await readProjectFileFactsWithWorker(file, languageId, workerSetup))?.jvmFacts ?? null,
-  );
-  setCsharpNamespaceFactsReader(
-    async (file) => (await readProjectFileFactsWithWorker(file, "csharp", workerSetup))?.csharpNamespaceFacts ?? null,
-  );
 }
 
 /** The Go files that the TypeScript engine owns. */
@@ -670,24 +585,8 @@ type FileListRecheck = {
   languageExtensions: BuildOptions["languageExtensions"];
 };
 
-/**
- * Gives the C# namespace scan and the JVM package scan the facts a reused module holds, so they parse nothing for
- * that file. They come from the file's own tree and depend on no other file, so the module's matching signature
- * keeps them valid.
- */
-function primeReusedFileFacts(file: string, mod: ModuleIndex, opts: BuildOptions | undefined): void {
-  const slot = mod.syntaxTreeUnavailableReason
-    ? projectFactsSlot(supportForFileWithoutHeaderSample(file, opts?.languageExtensions)?.id)
-    : undefined;
-  if (mod.csharpNamespaceFacts) {
-    primeCsharpNamespaceFacts(file, mod.csharpNamespaceFacts, opts?.languageExtensions);
-  }
-  if (mod.jvmFacts) {
-    primeJvmFileFacts(file, mod.jvmFacts);
-  } else if (slot === "jvm" && mod.syntaxTreeUnavailableReason) {
-    // No bounded package head was stored. A package scan must not read the unprojectable file again.
-    primeJvmFileFacts(file, null);
-  }
+/** Gives PHP import lookups the names that a reused module declares, so they do not parse its file again. */
+function primeReusedFileFacts(file: string, mod: ModuleIndex): void {
   if (mod.phpDeclarationNames) {
     primePhpModuleImportNames(file, phpModuleImportNamesFromDeclarations(mod.phpDeclarationNames, mod));
   }
@@ -792,7 +691,7 @@ async function collectNoManifestDeletedFiles(args: {
   for (const candidate of candidates) {
     // path-identity: spelling -- The set holds the spellings of the candidates that were probed.
     if (missing.has(candidate.file)) result.deleted.push(withRow(candidate));
-    else if (candidate.languageId) omittedLiveGroups.add(declarationLanguageGroup(candidate.languageId));
+    else if (candidate.languageId) omittedLiveGroups.add(candidate.languageId);
   }
   return result;
 }
@@ -813,10 +712,7 @@ async function fileListRowsToRetire(
     if (!row) continue;
     seen.add(key);
     const languageId = supportForFileWithoutHeaderSample(file, languageExtensions)?.id;
-    const group =
-      languageId && DECLARATION_RESOLVED_IMPORT_LANGUAGES.has(languageId)
-        ? declarationLanguageGroup(languageId)
-        : undefined;
+    const group = languageId && DECLARATION_RESOLVED_IMPORT_LANGUAGES.has(languageId) ? languageId : undefined;
     if (group && state.omittedLiveGroups.has(group)) continue;
     const unneeded = group === "cpp" ? (cppRows ??= []) : retired;
     if (typeof row === "string") unneeded.push(row);
@@ -891,7 +787,7 @@ function bloomFilterFromWorker(payload: NativeBloomFilterPayload): BloomFilter {
 
 /** Reuse the failed extraction for graph edges without losing independently parsed embedded blocks. */
 function unprojectableEdgeSource(sup: LanguageSupport): FileEdgeSource {
-  return readsSyntaxTree(sup.id) ? { sup, specifiers: [] } : { sup, nativeQueries: null };
+  return { sup, nativeQueries: null };
 }
 
 async function buildIndexedModuleForFile(args: IndexedFileBuildArgs): Promise<IndexedFileModuleResult> {
@@ -916,8 +812,6 @@ async function buildIndexedModuleForFile(args: IndexedFileBuildArgs): Promise<In
   // or of one of its embedded blocks. A later build that reuses the module from a cache has no report of this one, and
   // still counts the file.
   let parserDegraded = false;
-  // Set when a lookup over other files, not this file's own extraction, left part of its imports unresolved.
-  let importLookupIncomplete = false;
   const recordTreeUnavailable = (entry: Parameters<typeof recordParserBackendDegradation>[1]): void => {
     parserDegraded = true;
     recordParserBackendDegradation(args.report, entry);
@@ -983,14 +877,6 @@ async function buildIndexedModuleForFile(args: IndexedFileBuildArgs): Promise<In
     });
   }
 
-  const jvmLanguageId = isJvmLanguage(sup.id) ? sup.id : undefined;
-  // A projected tree supplies full facts. An unprojectable file still keeps the bounded package head
-  // `collectProjectFileFacts` already parsed, so a warm build primes the same package as a cold one.
-  const preparedJvmFacts = jvmLanguageId ? prepared.projectFacts?.jvmFacts : undefined;
-  const jvmFacts =
-    jvmLanguageId && tree ? (preparedJvmFacts ?? collectJvmFileFacts(tree, jvmLanguageId)) : preparedJvmFacts;
-  if (jvmFacts) primeJvmFileFacts(args.file, jvmFacts);
-
   const lacksParserContext = !graphOnlyLanguage && !nativeQueries;
 
   if (args.bloomFilterCache && !nativeSourceLimitSkip) {
@@ -1001,9 +887,8 @@ async function buildIndexedModuleForFile(args: IndexedFileBuildArgs): Promise<In
   }
 
   // A failed extraction leaves this file's imports incomplete, so it marks the module like a missing syntax tree.
-  const onDegraded: ImportDegradedHook = (cause) => {
+  const onDegraded: ImportDegradedHook = () => {
     parserDegraded = true;
-    if (cause === "lookup") importLookupIncomplete = true;
   };
   // Single builder so an option added here always reaches both the primary source and
   // every embedded (SFC) block, instead of one path silently missing a future option.
@@ -1023,7 +908,6 @@ async function buildIndexedModuleForFile(args: IndexedFileBuildArgs): Promise<In
       : await collectImportsForFile(args.file, args.projectRoot, {
           source,
           sup,
-          ...(readsSyntaxTree(sup.id) ? { tree: tree ?? null } : {}),
           ...(nativeQueries !== undefined ? { nativeQueries } : {}),
           ...sharedImportOptions,
         });
@@ -1066,36 +950,27 @@ async function buildIndexedModuleForFile(args: IndexedFileBuildArgs): Promise<In
     mod.syntaxTreeUnavailableReason = projectionLimit;
     mod.syntaxTreeUnavailableFingerprint = sourceContentFingerprint(prepared.originalSource ?? source);
   }
-  if (importLookupIncomplete) mod.importLookupIncomplete = true;
   const collectDeclaredContainers = modulePolicy?.declaredContainers;
   if (collectDeclaredContainers) {
     const declaredContainers = collectDeclaredContainers(source);
     if (declaredContainers.length) mod.declaredContainers = declaredContainers;
   }
-  if (jvmFacts) mod.jvmFacts = jvmFacts;
   modulePolicy?.collectFacts?.(args.file, source, tree, sup, nativeQueries, mod);
   const cacheSignature =
     projectionLimit || (!prepared.nativeFallbackReason && !lacksParserContext) ? moduleCacheSignature(args) : undefined;
   const cacheWrite: PendingModuleCacheWrite | undefined = cacheSignature
     ? { file: args.file, sig: await cacheSignature(), mod }
     : undefined;
-
-  // Languages that read directives from the syntax tree have none once projection fails, and collecting edges
-  // must not project the file again. SQL and single-file components still contribute edges from their source
-  // and embedded blocks, on a cold build and on a warm one.
-  const projectionAlreadyFailed = projectionLimit !== undefined && !tree && readsSyntaxTree(sup.id);
   return {
     module: mod,
     ...(cacheWrite !== undefined ? { cacheWrite } : {}),
-    graphContext: projectionAlreadyFailed
-      ? unprojectableEdgeSource(sup)
-      : {
-          source,
-          sup,
-          ...(nativeQueries !== undefined ? { nativeQueries } : {}),
-          ...(tree ? { tree } : {}),
-          ...(embeddedBlocks ? { embeddedBlocks } : {}),
-        },
+    graphContext: {
+      source,
+      sup,
+      ...(nativeQueries !== undefined ? { nativeQueries } : {}),
+      ...(tree ? { tree } : {}),
+      ...(embeddedBlocks ? { embeddedBlocks } : {}),
+    },
   };
 }
 
@@ -1748,9 +1623,6 @@ async function collectStaleCachedModules(args: {
     // path-identity: spelling -- The row files keep their stored spelling; the caller compares them by file identity.
     for (const file of deletedFiles) provenMissing.add(file);
   }
-  for (const [file, { mod }] of cachedModules) {
-    if (mod.importLookupIncomplete) stale.add(file);
-  }
   // A deletion can leave a target that no existence probe finds missing: a file that an ignore rule or a symlink no
   // longer reaches still exists.
   const markImportersOfDeletedTargets = (deleted: Iterable<string>): void => {
@@ -1952,7 +1824,7 @@ async function collectStaleCachedModules(args: {
       if (canCollectDeclarations && deleted.mod?.declaredContainers) {
         mergeDeclaredContainers(cppPrevious, deleted.file, deleted.mod.declaredContainers);
       } else if (deleted.languageId && DECLARATION_RESOLVED_IMPORT_LANGUAGES.has(deleted.languageId)) {
-        unknownDeclarationLanguages.add(declarationLanguageGroup(deleted.languageId));
+        unknownDeclarationLanguages.add(deleted.languageId);
       }
     }
     // Some previous declarations are unknown when a payload was evicted,
@@ -1962,21 +1834,21 @@ async function collectStaleCachedModules(args: {
     const unknownDeclarationHistory = new Set<string>();
     if ((args.opts?.cache ?? "off") === "memory" && memoryCacheLostPayloads(args.projectRoot)) {
       for (const languageId of DECLARATION_RESOLVED_IMPORT_LANGUAGES) {
-        unknownDeclarationHistory.add(declarationLanguageGroup(languageId));
+        unknownDeclarationHistory.add(languageId);
       }
     }
     // An unmapped `.h` file is C or C++ by its content, so classify with `supportForFile`.
     for (const file of args.previousUnavailable) {
       const languageId = supportForFile(file, args.opts?.languageExtensions)?.id;
       if (languageId && DECLARATION_RESOLVED_IMPORT_LANGUAGES.has(languageId)) {
-        unknownDeclarationHistory.add(declarationLanguageGroup(languageId));
+        unknownDeclarationHistory.add(languageId);
       }
     }
     if (unknownDeclarationHistory.size) {
       for (const [file, { mod }] of cachedModules) {
         if (stale.has(file) || !mod.imports.length) continue;
         const languageId = supportForFile(file, args.opts?.languageExtensions)?.id ?? "";
-        if (unknownDeclarationHistory.has(declarationLanguageGroup(languageId))) stale.add(file);
+        if (unknownDeclarationHistory.has(languageId)) stale.add(file);
       }
     }
     const declarationAdded = added.filter((file) => {
@@ -2005,7 +1877,7 @@ async function collectStaleCachedModules(args: {
         }
         if (unknownDeclarationLanguages.size) {
           const languageId = supportForFile(file, args.opts?.languageExtensions)?.id ?? "default";
-          const group = declarationLanguageGroup(languageId);
+          const group = languageId;
           if (unknownDeclarationLanguages.has(group) && cachedModuleHasExternalImport(mod)) stale.add(file);
         }
       }
@@ -2032,38 +1904,6 @@ async function collectStaleCachedModules(args: {
       }
     }
   }
-  // A package star depends on every package file, not just its representative edge. A type
-  // wildcard (`import p.C.*` naming class `p.C`) turns into a package star once package `p.C` exists.
-  const isJvmFile = (file: string): boolean => {
-    const languageId = supportForFileWithoutHeaderSample(file, args.opts?.languageExtensions)?.id;
-    return isJvmLanguage(languageId);
-  };
-  const dependsOnJvmPackage = (imp: ImportBinding): boolean =>
-    imp.kind === "star" && (!!imp.jvmPackageFiles || !!imp.jvmTypeWildcardName || typeof imp.resolved !== "string");
-  if (args.cacheMisses.added.some(isJvmFile) || args.cacheMisses.changed.some(isJvmFile)) {
-    const packageImporters: Array<readonly [string, ModuleIndex]> = [];
-    for (const [file, cached] of cachedModules) {
-      if (stale.has(file) || !isJvmFile(file)) continue;
-      if (cached.mod.imports.some(dependsOnJvmPackage)) packageImporters.push([file, cached.mod]);
-    }
-    const changed = await mapLimit(packageImporters, args.concurrency, async ([file, mod]) => {
-      for (const imp of mod.imports) {
-        if (imp.kind !== "star" || !dependsOnJvmPackage(imp)) continue;
-        const current = await resolveJvmPackageImportPaths(args.projectRoot, imp.from, file);
-        const previous = imp.jvmPackageFiles ?? [];
-        if (
-          current.length !== previous.length ||
-          current.some((target, index) => fileIdentityKey(target) !== fileIdentityKey(previous[index]!))
-        ) {
-          return true;
-        }
-      }
-      return false;
-    });
-    packageImporters.forEach(([file], index) => {
-      if (changed[index]) stale.add(file);
-    });
-  }
   let rowsToRetire: string[] = [];
   if (provenMissing.size) {
     rowsToRetire = deletedState
@@ -2073,7 +1913,7 @@ async function collectStaleCachedModules(args: {
   return { stale, deletedFiles, provenMissing: rowsToRetire };
 }
 
-/** Files a cached module depends on, including every JVM wildcard package file. */
+/** Files a cached module depends on. */
 function cachedModuleTargets(
   mod: ModuleIndex,
   recoverRelativeJson = false,
@@ -2083,27 +1923,13 @@ function cachedModuleTargets(
   // The JSON recovery loop records its own final results below.
   const recheck = !recoverRelativeJson && !mod.syntaxTreeUnavailableReason ? fileListRecheck : undefined;
   let unresolved: Set<string> | undefined;
-  let rawForImportMember: SpecifierTargetPolicy["rawForImportMember"] | null;
   for (const binding of mod.imports) {
     if (typeof binding.resolved === "string") {
       const recoverJsonTarget =
         recoverRelativeJson && binding.from.startsWith(".") && binding.resolved.toLowerCase().endsWith(".json");
       if (!recoverJsonTarget) targets.push(binding.resolved);
     } else if (recheck) {
-      const specifiers = (unresolved ??= new Set());
-      specifiers.add(binding.from);
-      if (binding.kind === "named") {
-        if (rawForImportMember === undefined) {
-          const support = supportForFileWithoutHeaderSample(mod.file, recheck.languageExtensions);
-          rawForImportMember = (support && specifierTargetPolicyFor(support.id).rawForImportMember) ?? null;
-        }
-        const raw = rawForImportMember?.(binding);
-        if (raw !== undefined) specifiers.add(raw);
-      }
-    }
-    if (binding.kind !== "star" || !binding.jvmPackageFiles) continue;
-    for (const file of binding.jvmPackageFiles) {
-      if (file !== binding.resolved) targets.push(file);
+      (unresolved ??= new Set()).add(binding.from);
     }
   }
   for (const entry of mod.exports) {
@@ -2983,35 +2809,8 @@ async function buildIndexFromFileListInProbeCache(
   engineBuild?.reportFiles(report);
   let workerSetup = emptyWorkerPoolSetup();
   try {
-    const initialCacheMisses = Array.from(cacheProbes, ([file, probe]) =>
-      !("error" in probe) && !probe.mod ? file : null,
-    ).filter((file): file is string => file !== null);
     for (const [file, probe] of cacheProbes) {
-      if (!("error" in probe) && probe.mod) primeReusedFileFacts(file, probe.mod, opts);
-    }
-    const earlyFiles = earlyModuleFactFiles(initialCacheMisses, opts?.languageExtensions);
-    let projectFileExtractions = new Map<string, ProjectFileExtraction>();
-    const lateProjectFactMisses: string[] = [];
-    let projectExtractionMs = 0;
-    let projectExtractionStartedAt: number | undefined;
-    if (earlyFiles.length) {
-      workerSetup = await setupWorkerPool(
-        opts,
-        nativeWorkerWork(initialCacheMisses, opts?.languageExtensions, fileSignatures),
-      );
-      installProjectFileFactsReaders(workerSetup, report);
-      projectExtractionStartedAt = performance.now();
-      ensureBuildProgressStarted();
-      projectFileExtractions = await extractProjectFilesBeforeResolution({
-        files: earlyFiles,
-        opts,
-        report,
-        workerSetup,
-        concurrency: conc,
-        projectRoot,
-        ...(confinedRoot ? { confinedRoot, trustedSources } : {}),
-      });
-      projectExtractionMs = performance.now() - projectExtractionStartedAt;
+      if (!("error" in probe) && probe.mod) primeReusedFileFacts(file, probe.mod);
     }
     const preparePhpFile = installPhpProjectFileReader({
       files: normalizedFiles,
@@ -3188,9 +2987,6 @@ async function buildIndexFromFileListInProbeCache(
       for (const file of staleCachedModules) {
         const probe = cacheProbes.get(file);
         if (probe && !("error" in probe) && probe.mod) {
-          if (readsSyntaxTree(supportForFileWithoutHeaderSample(file, opts?.languageExtensions)?.id)) {
-            lateProjectFactMisses.push(file);
-          }
           cacheProbes.set(file, { ...probe, mod: null });
         }
         cachedGraphEntries?.delete(file);
@@ -3204,25 +3000,6 @@ async function buildIndexFromFileListInProbeCache(
         opts,
         nativeWorkerWork(cacheMisses, opts?.languageExtensions, fileSignatures),
       );
-    }
-    installProjectFileFactsReaders(workerSetup, report);
-    if (lateProjectFactMisses.length) {
-      const lateExtractionStart = performance.now();
-      if (projectExtractionStartedAt === undefined) {
-        projectExtractionStartedAt = lateExtractionStart;
-        ensureBuildProgressStarted();
-      }
-      const lateExtractions = await extractProjectFilesBeforeResolution({
-        files: lateProjectFactMisses,
-        opts,
-        report,
-        workerSetup,
-        concurrency: conc,
-        projectRoot,
-        ...(confinedRoot ? { confinedRoot, trustedSources } : {}),
-      });
-      for (const [file, extraction] of lateExtractions) projectFileExtractions.set(file, extraction);
-      projectExtractionMs += performance.now() - lateExtractionStart;
     }
     // Twice the pool's ceiling in flight keeps workers busy while the main thread finishes other files,
     // even when the pool is still sizing itself. An explicit `threads` keeps its own limit.
@@ -3371,11 +3148,7 @@ async function buildIndexFromFileListInProbeCache(
           }
         }
         if (!mod) {
-          const extraction = projectFileExtractions.get(file);
-          projectFileExtractions.delete(file);
-          if (extraction && "error" in extraction) throw extraction.error;
-          let preparedFile = extraction && "prepared" in extraction ? extraction.prepared : undefined;
-          if (modulePolicy?.prepare) preparedFile = await preparePhpFile(file);
+          const preparedFile = modulePolicy?.prepare ? await preparePhpFile(file) : undefined;
           const built = await buildIndexedModuleForFile({
             file,
             support,
@@ -3435,7 +3208,7 @@ async function buildIndexFromFileListInProbeCache(
         }
       }
     });
-    if (timings) timings.parseMs = Math.round(projectExtractionMs + performance.now() - parseStart);
+    if (timings) timings.parseMs = Math.round(performance.now() - parseStart);
     const graphStart = performance.now();
     const seenGraphEdges = new Set<string>();
     const appendUniqueGraphEdges = (edges: readonly Edge[]) => {
@@ -3788,8 +3561,6 @@ async function buildIndexFromFileListInProbeCache(
     engineBuild?.publish(index);
     return index;
   } finally {
-    setJvmFileFactsReader(undefined);
-    setCsharpNamespaceFactsReader(undefined);
     setPhpModuleImportNamesReader(undefined);
     await teardownWorkerPool(workerSetup, report);
   }
@@ -5218,33 +4989,6 @@ async function buildProjectIndexIncrementalInProbeCache(
       const publishedFiles = manifest.publicationId ? manifest.files : undefined;
       for (const file of allFiles) {
         if (changedFiles.has(file)) {
-          const dependentLanguage = dependentsToPrime.has(file)
-            ? supportForFileWithoutHeaderSample(file, opts?.languageExtensions)?.id
-            : undefined;
-          if (readsSyntaxTree(dependentLanguage)) {
-            const key = fileIdentityKey(file);
-            const sigInfo = fileSignatures.get(file)!;
-            const reusable =
-              snapshotModules?.modules.get(key) ??
-              (cacheEnabled
-                ? loadModuleFromCache(
-                    projectRoot,
-                    file,
-                    await moduleCacheSignatureForFile(
-                      file,
-                      sigInfo,
-                      opts,
-                      resolverEnvironmentFingerprint,
-                      scopeManifests,
-                    ),
-                    opts,
-                    undefined,
-                    true,
-                    publishedFiles?.[file]?.rowOwner ?? null,
-                  ).mod
-                : null);
-            if (reusable) primeReusedFileFacts(file, reusable, opts);
-          }
           continue;
         }
         const sigInfo = fileSignatures.get(file)!;
@@ -5272,15 +5016,11 @@ async function buildProjectIndexIncrementalInProbeCache(
           cached = lookup.mod;
           if (cached) rowKey = lookup.rowSig ?? undefined;
         }
-        if (cached?.importLookupIncomplete) {
-          // Its own facts still match the source. Bindings without proof must be collected again.
-          primeReusedFileFacts(file, cached, opts);
-          changedFiles.add(file);
-        } else if (cached) {
+        if (cached) {
           if (fileReport) fileReport.cached = (fileReport.cached ?? 0) + 1;
           modules.set(key, cached);
           if (rowKey !== undefined) rowKeys.set(key, rowKey);
-          primeReusedFileFacts(file, cached, opts);
+          primeReusedFileFacts(file, cached);
           if (bloomFilterCache) {
             const persistedFilter = persistedBloomFilters?.get(file, sigInfo);
             if (persistedFilter) {
@@ -5295,12 +5035,9 @@ async function buildProjectIndexIncrementalInProbeCache(
         }
       }
       invalidateCachedDependents();
-      let projectFileExtractions = new Map<string, ProjectFileExtraction>();
-      let projectExtractionMs = 0;
       let updateStartedAt: number | undefined;
-      const initialChangedFiles = Array.from(changedFiles);
       // Preserve changed declarers before their fresh rows replace the cached name surface.
-      for (const file of initialChangedFiles) {
+      for (const file of changedFiles) {
         if (!trackedEntries[file]) continue;
         const support = supportForFileWithoutHeaderSample(file, opts?.languageExtensions);
         if (!support || !DECLARATION_RESOLVED_IMPORT_LANGUAGES.has(support.id)) continue;
@@ -5323,25 +5060,6 @@ async function buildProjectIndexIncrementalInProbeCache(
           support,
           deletedDeclarationNameChanges(previous?.mod, support),
         );
-      }
-      const earlyFiles = earlyModuleFactFiles(initialChangedFiles, opts?.languageExtensions);
-      if (earlyFiles.length) {
-        workerSetup = await setupWorkerPool(
-          opts,
-          nativeWorkerWork(initialChangedFiles, opts?.languageExtensions, fileSignatures),
-        );
-        installProjectFileFactsReaders(workerSetup, report);
-        updateStartedAt = performance.now();
-        emitIndexLifecycleProgress(opts, "start", "update", initialChangedFiles.length);
-        projectFileExtractions = await extractProjectFilesBeforeResolution({
-          files: earlyFiles,
-          opts,
-          report,
-          workerSetup,
-          concurrency: conc,
-          projectRoot,
-        });
-        projectExtractionMs = performance.now() - updateStartedAt;
       }
       const preparePhpFile = installPhpProjectFileReader({
         files: allFiles,
@@ -5438,7 +5156,7 @@ async function buildProjectIndexIncrementalInProbeCache(
             ? cppSupport
             : supportForFileWithoutHeaderSample(candidate, opts?.languageExtensions);
           if (!support) return false;
-          const changes = changesByLanguage.get(declarationLanguageGroup(support.id));
+          const changes = changesByLanguage.get(support.id);
           if (!changes) return false;
           const declarationSpecifiers = entry.declarationSpecifiers;
           if (declarationSpecifiers && graphDeclarationSpecifiersChanged(declarationSpecifiers, support, changes)) {
@@ -5451,7 +5169,6 @@ async function buildProjectIndexIncrementalInProbeCache(
             const recheck = declarationImportRecheck(binding, support, changes);
             if (recheck === "none") continue;
             if (recheck === "reextract") return true;
-            const packageWildcard = binding.kind === "star" && !!binding.jvmTypeWildcardName;
             const targets = await resolveSpecifierTargets(
               candidate,
               binding.from,
@@ -5461,7 +5178,6 @@ async function buildProjectIndexIncrementalInProbeCache(
                 resolveNodeModules: !!graphOptions.resolveNodeModules,
                 ...(graphOptions.resolutionHints ? { resolutionHints: graphOptions.resolutionHints } : {}),
                 ...(opts?.languageExtensions ? { languageExtensions: opts.languageExtensions } : {}),
-                ...(packageWildcard ? { jvmPackageWildcard: true } : {}),
                 ...(binding.kind === "named" && binding.phpImportType ? { phpImportType: binding.phpImportType } : {}),
               },
               targetPolicy,
@@ -5481,7 +5197,6 @@ async function buildProjectIndexIncrementalInProbeCache(
           nativeWorkerWork(changedList, opts?.languageExtensions, fileSignatures),
         );
       }
-      installProjectFileFactsReaders(workerSetup, report);
       if (updateStartedAt === undefined && (changedList.length || deletedTrackedFiles.size)) {
         updateStartedAt = performance.now();
         emitIndexLifecycleProgress(opts, "start", "update", changedList.length);
@@ -5492,7 +5207,7 @@ async function buildProjectIndexIncrementalInProbeCache(
       const freshSurfaces = new Map<string, string>();
       let processedFiles = 0;
       let plannedFiles = changedList.length;
-      let parseMs = projectExtractionMs;
+      let parseMs = 0;
       // Importers that must extract again because a file in `extractedFiles` changed what an importer can cache from it:
       // its public surface differs from the one the previous build recorded in the manifest (a dropped loaded module
       // supplies it when the manifest has none), or neither is known. A file that re-exports from such a file exposes
@@ -5522,31 +5237,13 @@ async function buildProjectIndexIncrementalInProbeCache(
       let moduleRowsWritten = true;
       while (wave.length || pendingNameChanges.size) {
         const parseStart = performance.now();
-        const unpreparedProjectFiles = wave.filter(
-          (file) =>
-            !projectFileExtractions.has(file) &&
-            readsSyntaxTree(supportForFileWithoutHeaderSample(file, opts?.languageExtensions)?.id),
-        );
-        const nextExtractions = await extractProjectFilesBeforeResolution({
-          files: unpreparedProjectFiles,
-          opts,
-          report,
-          workerSetup,
-          concurrency: conc,
-          projectRoot,
-        });
-        for (const [file, extraction] of nextExtractions) projectFileExtractions.set(file, extraction);
         const fileResults = await mapLimit(wave, conc, async (file) => {
           try {
             if (fileReport) fileReport.parsed = (fileReport.parsed ?? 0) + 1;
             const support = supportForFile(file, opts?.languageExtensions);
             if (!support) return [file, unparsedModuleIndex(file)] as const;
             const modulePolicy = indexLanguagePolicyFor(support.id).module;
-            const extraction = projectFileExtractions.get(file);
-            projectFileExtractions.delete(file);
-            if (extraction && "error" in extraction) throw extraction.error;
-            let preparedFile = extraction && "prepared" in extraction ? extraction.prepared : undefined;
-            if (modulePolicy?.prepare) preparedFile = await preparePhpFile(file);
+            const preparedFile = modulePolicy?.prepare ? await preparePhpFile(file) : undefined;
             const built = await buildIndexedModuleForFile({
               file,
               support,
@@ -5908,8 +5605,6 @@ async function buildProjectIndexIncrementalInProbeCache(
       }
       return index;
     } finally {
-      setJvmFileFactsReader(undefined);
-      setCsharpNamespaceFactsReader(undefined);
       setPhpModuleImportNamesReader(undefined);
       await teardownWorkerPool(workerSetup, report);
     }

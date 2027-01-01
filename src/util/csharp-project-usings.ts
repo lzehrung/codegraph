@@ -1,6 +1,5 @@
-import fsp from "node:fs/promises";
 import path from "node:path";
-import { HTML_SUPPORT, type LanguageExtensionMap } from "../languages.js";
+import { HTML_SUPPORT, supportForFileWithoutHeaderSample, type LanguageExtensionMap } from "../languages.js";
 import type { SyntaxNodeLike } from "../languages/types.js";
 import { fileIdentityKey, isFilePathWithinRoot, isPhysicalPathWithinRoot, normalizePath } from "./paths.js";
 import {
@@ -48,8 +47,10 @@ export async function csharpProjectUsingFiles(
   directoryListings?: ManifestDirectoryListings,
 ): Promise<string[]> {
   const directories = new Map<string, string>();
-  for (const {} of files) {
-    continue;
+  for (const file of files) {
+    if (supportForFileWithoutHeaderSample(file, languageExtensions)?.id !== "csharp") continue;
+    const directory = path.dirname(file);
+    directories.set(fileIdentityKey(directory), directory);
   }
   const probes = currentProbeCache();
   let cached = probes && manifestDiscoveries.get(probes);
@@ -377,69 +378,4 @@ export async function readCsharpManifests(
     });
     return { path: normalizePath(path.join(directory, ".csproj")), text: lines.join("\n") };
   });
-}
-
-export async function readCsharpProjectUsingFacts(
-  projectRoot: string,
-  files: readonly string[],
-  languageExtensions?: LanguageExtensionMap,
-  previousFacts: readonly CsharpProjectUsingFacts[] = [],
-): Promise<CsharpProjectUsingFacts[]> {
-  const previousByFile = new Map<string, CsharpProjectUsingFacts>();
-  for (const fact of previousFacts) previousByFile.set(fact.file, fact);
-  // The TypeScript engine retains its project-and-props lookup.
-  const manifests = (await csharpProjectUsingFiles(projectRoot, files, languageExtensions)).filter(
-    (file) => path.basename(file) !== BUILD_TARGETS,
-  );
-  return await mapLimit(manifests, 16, async (file) => {
-    const relative = normalizePath(path.relative(projectRoot, file));
-    const stat = await fsp.stat(file);
-    const signature = `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.dev}:${stat.ino}`;
-    const previous = previousByFile.get(relative);
-    if (previous?.signature === signature) return previous;
-    const source = await fsp.readFile(file, "utf8");
-    return { file: relative, directives: collectCsharpProjectUsings(source), signature };
-  });
-}
-
-/** Stat signatures validate own-file freshness, but do not change semantic snapshot identity. */
-export function csharpProjectUsingFactsIdentity(facts: readonly CsharpProjectUsingFacts[] = []): string {
-  return JSON.stringify(facts.map((fact) => ({ file: fact.file, directives: fact.directives })));
-}
-
-export function sameCsharpProjectUsingFacts(
-  current: readonly CsharpProjectUsingFacts[],
-  previous: readonly CsharpProjectUsingFacts[],
-): boolean {
-  if (current.length !== previous.length) return false;
-  for (let at = 0; at < current.length; at += 1) {
-    const fact = current[at]!;
-    const before = previous[at]!;
-    if (fact === before) continue;
-    if (fact.file !== before.file) return false;
-    if (JSON.stringify(fact.directives) !== JSON.stringify(before.directives)) return false;
-  }
-  return true;
-}
-
-export function isCsharpProjectUsing(value: unknown): value is CsharpProjectUsing {
-  if (!value || typeof value !== "object") return false;
-  const item = value as Partial<CsharpProjectUsing>;
-  return (
-    typeof item.from === "string" &&
-    typeof item.isStatic === "boolean" &&
-    (item.remove === undefined || typeof item.remove === "boolean") &&
-    (item.alias === undefined || typeof item.alias === "string")
-  );
-}
-
-export function isCsharpProjectUsingFacts(value: unknown): value is CsharpProjectUsingFacts {
-  if (!value || typeof value !== "object") return false;
-  const facts = value as Partial<CsharpProjectUsingFacts>;
-  return (
-    typeof facts.file === "string" &&
-    Array.isArray(facts.directives) &&
-    facts.directives.every(isCsharpProjectUsing) &&
-    (facts.signature === undefined || typeof facts.signature === "string")
-  );
 }

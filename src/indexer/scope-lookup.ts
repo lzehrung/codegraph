@@ -16,20 +16,6 @@ import {
 } from "./scope-nodes.js";
 import type { Binding, ScopeIndex } from "./scope-types.js";
 
-/** Follow a C# name token through generic arguments and qualified-name segments. */
-export function csharpQualifiedNameNode(node: SyntaxNodeLike): SyntaxNodeLike | null {
-  let qualified = node;
-  while (qualified.parent) {
-    const parent = qualified.parent;
-    if (parent.type === "qualified_name" && parent.endIndex === qualified.endIndex) {
-      qualified = parent;
-      continue;
-    }
-    break;
-  }
-  return qualified.type === "qualified_name" ? qualified : null;
-}
-
 export function findClosestScopeBinding(
   scopeIndex: ScopeIndex,
   bindingName: string,

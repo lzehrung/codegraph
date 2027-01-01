@@ -120,7 +120,7 @@ export const CSHARP_DEF: LanguageDefinition = {
   },
   supportsCrossModuleSymbols: true,
   isDeclarationName: (node) =>
-    !isCsharpPointerExpression() &&
+    !isCsharpPointerExpression(node) &&
     (node.type === "implicit_parameter" ||
       isCsharpIterationOrDeconstructionName(node) ||
       isCsharpQueryVariable(node) ||

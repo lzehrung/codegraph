@@ -15,9 +15,7 @@ import {
   resolveWorkspacePackage,
   type WorkspaceConfig,
 } from "./workspace.js";
-import { clearJvmResolutionCaches } from "./resolution/jvm.js";
 import { keptFamilies } from "./resolution/kept-families.js";
-import { clearCsharpResolutionCaches } from "./resolution/csharp.js";
 import { clearCppResolutionCaches } from "./resolution/cpp.js";
 import { findFirstExistingResolutionCandidate } from "./resolution/find-first-existing.js";
 import { isDirectory } from "./resolution/files.js";
@@ -43,7 +41,6 @@ import type {
   SpecifierTargetPolicy,
 } from "./resolution/language-policy-types.js";
 export { resolveGoImportPath } from "./resolution/go.js";
-export { resolveJvmPackageImportPaths } from "./resolution/jvm.js";
 export { getPhpComposerImplicitFiles } from "./resolution/php.js";
 export { resolvePythonModule } from "./resolution/python.js";
 export { loadNearestTsconfigFor, type MatchPathFn } from "./resolution/tsconfig.js";
@@ -177,17 +174,6 @@ export async function resolveImportSpecifier(
   opts?: ImportSpecifierOptions,
   policy: SpecifierTargetPolicy = specifierTargetPolicyFor(languageId),
 ): Promise<FileId | { external: string }> {
-  const declarationImport = policy.declarationImport;
-  if (declarationImport) {
-    const lookup = await declarationImport.lookup(projectRoot, spec, {
-      languageId: declarationImport.languageId,
-      fromFile,
-    });
-    const hit = await confineLanguageHit(projectRoot, lookup.file, spec);
-    if (hit) return hit;
-    // Known packages and unread declarations never permit a filename guess.
-    if (lookup.incomplete || lookup.packageKnown) return { external: spec };
-  }
   const resolveLanguageImport = policy.resolveImport;
   if (resolveLanguageImport) {
     const resolved = await resolveLanguageImport(
@@ -381,8 +367,6 @@ export function clearImportResolutionCaches(): void {
   keptFamilies.clear();
   clearPythonResolutionCache();
   clearFileExistsCache();
-  clearJvmResolutionCaches();
-  clearCsharpResolutionCaches();
   clearPhpResolutionCaches();
   clearCppResolutionCaches();
 }

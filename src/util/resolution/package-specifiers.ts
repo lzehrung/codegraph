@@ -1,25 +1,8 @@
-import { lookupJvmImport, resolveJvmPackageImportPaths } from "./jvm.js";
 import { resolveGoImportPath } from "./go.js";
 import { resolvePhpImportPath } from "./php.js";
 import { resolvePythonModuleDetails } from "./python.js";
 import { resolveTerraformModuleSourcePaths } from "./terraform.js";
 import type { ImportSpecifierOptions, SpecifierTargetPolicy } from "./language-policy-types.js";
-
-export const JAVA_SPECIFIER_POLICY: SpecifierTargetPolicy = {
-  representativeBindingTarget: true,
-  declarationImport: { languageId: "java", lookup: lookupJvmImport },
-  packageImportFiles: resolveJvmPackageImportPaths,
-  rawForImportMember: ({ from, imported, jvmStaticWildcardName }) =>
-    jvmStaticWildcardName && from ? `${from}.${imported}` : undefined,
-  resolve: "import",
-};
-
-export const KOTLIN_SPECIFIER_POLICY: SpecifierTargetPolicy = {
-  representativeBindingTarget: true,
-  declarationImport: { languageId: "kotlin", lookup: lookupJvmImport },
-  packageImportFiles: resolveJvmPackageImportPaths,
-  resolve: "import",
-};
 
 export const GO_SPECIFIER_POLICY: SpecifierTargetPolicy = {
   async resolveImport(root, file, spec, _options, deps) {

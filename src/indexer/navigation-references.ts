@@ -1,4 +1,3 @@
-import { withCsharpGlobalUsings } from "./csharp-global-usings.js";
 import path from "node:path";
 import { JS_SUPPORT, supportForFileWithoutHeaderSample, type LanguageSupport } from "../languages.js";
 import { detectSFCFramework } from "../languages/sfc.js";
@@ -6,8 +5,7 @@ import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { FileId, Range } from "../types.js";
 import { fileIdentityKey } from "../util/paths.js";
 import { sliceText, toRange } from "../util/ast.js";
-import { bloomFilterMayContainName, isBloomIdentifierToken } from "../util/bloom-filter.js";
-import { normalizeKotlinIdentifier } from "../util/identifiers.js";
+import { bloomFilterMayContainName } from "../util/bloom-filter.js";
 import { getMemberAccessParts, isMemberAccessNode, isReceiverNameNode } from "../util/member-access.js";
 import { MEMBER_ACCESS_ROWS } from "../util/member-access-tables.js";
 import { MEMBER_LOOKUP_POLICIES, memberLookupPolicyFor } from "./member-lookup-policies/index.js";
@@ -25,7 +23,7 @@ import {
   phpTraitPropertyMayUseDefinition,
   provenClassifiedReceiverOmitsMember,
 } from "./navigation-goto.js";
-import { resolveJvmTypeName, resolvePositionedName } from "./name-resolution.js";
+import { resolvePositionedName } from "./name-resolution.js";
 import type { ParsedFileContext } from "./parse-context.js";
 import {
   cppBlockUsingMayName,
@@ -69,15 +67,13 @@ import {
   selectFirstExistingPhpCanonicalName,
 } from "./navigation-php.js";
 import { isKeywordReceiver, memberSyntaxNamesFreeFunction } from "../util/member-access-tables.js";
-import { getCompilationUnitPeers, getPackageDeclarationName } from "./compilation-units.js";
-import { isJvmPackageSymbolVisible } from "./declaration-visibility.js";
+import { getCompilationUnitPeers } from "./compilation-units.js";
 import { getOrBuildScopeIndex } from "./navigation-local.js";
 import { findClosestScopeBinding } from "./scope-lookup.js";
 import { candidateFilesImportingTarget } from "./reference-candidates.js";
 import {
   coverageFacts,
   inModuleOrder,
-  jvmModuleEntries,
   parserReportFactsFor,
   referenceModuleTable,
   reverseReachableModules,
@@ -85,16 +81,8 @@ import {
 } from "./reference-query-index.js";
 import type { Binding, ScopeIndex } from "./scope.js";
 import { bindingKindToSymbolKind } from "./declarations.js";
+import { hasNamespaceReexport, resolveExport, resolveImported } from "./navigation-resolve.js";
 import {
-  hasNamespaceReexport,
-  javaKotlinFunctionOverloadIncludes,
-  javaStaticNamedImportIncludes,
-  resolveExport,
-  resolveImported,
-} from "./navigation-resolve.js";
-import {
-  AMBIGUOUS_CSHARP_ALIAS_MEMBER_REASON,
-  CSHARP_NAMESPACE_NAME_REASON,
   EXTERNAL_PACKAGE_SELECTOR_REASON,
   isAmbiguousResolutionReason,
   UNINDEXED_PHP_TRAIT_REASON,
@@ -117,18 +105,9 @@ import {
 } from "./types.js";
 import type { ImportBinding } from "./import-types.js";
 import { foldPhpIdentifierCase } from "../util/identifiers.js";
-import { JAVA_UNICODE_ESCAPE_BLOOM_TOKEN } from "../util/bloom-filter.js";
 import { compareStrings } from "../util/strings.js";
-import { isJvmLanguage } from "../util/syntax-tree.js";
 import { referenceRulesFor } from "./name-lookup-policies/reference-rules.js";
-import type {
-  NamedNodeReferenceCollection,
-  ReferenceHooks,
-  SameFileParameterLabel,
-  SameFileParameterLabelLookup,
-  SameFileParameterLabels,
-} from "./name-resolution-types.js";
-import { scopeNodesFor } from "./scope-nodes.js";
+import type { NamedNodeReferenceCollection, ReferenceHooks } from "./name-resolution-types.js";
 import { dependencyFamilyOfLanguage } from "../languages/families.js";
 import { findUnreadScriptUse, unreadScriptCoverage } from "./unread-script.js";
 
@@ -148,7 +127,7 @@ function importClosure(index: ProjectIndex, file: FileId): ReadonlySet<string> {
   const startModule = index.byFile.get(startKey);
   const pending: ModuleIndex[] = startModule ? [startModule] : [];
   while (pending.length) {
-    const mod = withCsharpGlobalUsings(index, pending.pop()!);
+    const mod = pending.pop()!;
     for (const imp of mod.imports) {
       if (typeof imp.resolved !== "string") continue;
       const key = fileIdentityKey(imp.resolved);
@@ -441,41 +420,6 @@ function matchesPhpFallbackDefinition(
 
 const NO_IDENTIFIER_NODES: readonly SyntaxNodeLike[] = [];
 
-/** Check only the existing identifier candidates for this parameter's name, never the caller's lexical binding. */
-export async function collectSameFileParameterLabels(
-  index: ProjectIndex,
-  file: FileId,
-  parsed: ParsedFileContext,
-  definitionName: SyntaxNodeLike,
-  policy: SameFileParameterLabels,
-  lookup: SameFileParameterLabelLookup,
-  addReference: (range: Range) => void,
-  limitReached: () => boolean,
-): Promise<boolean> {
-  const parameter = definitionName;
-  const owner = policy.ownerOfParameter(parameter);
-  if (!owner) return false;
-  const isLabel = scopeNodesFor(parsed.sup.id).nonLexicalUse;
-  const name = parsed.sup.normalizeIdentifier(parameter.text);
-  let pending: Array<{ label: SyntaxNodeLike; call: SameFileParameterLabel }> | undefined;
-  visitNamedNodeSpellings(index, file, parsed, name, undefined, (label) => {
-    if (!isLabel?.(label)) return;
-    const call = policy.callAt(label, parsed);
-    if (call?.couldName(owner)) (pending ??= []).push({ label, call });
-  });
-  // A merged rebinding exposes a rename through the later declaration. This same-file search cannot
-  // prove all callers' keyword arguments, so even a proven recursive label does not make it safe.
-  let unproven = false;
-  for (const { label, call } of pending ?? []) {
-    if (limitReached()) break;
-    const target = await call.select(lookup);
-    if (target === null) unproven = true;
-    if (target?.startIndex !== parameter.startIndex) continue;
-    addReference(toRange(label));
-  }
-  return unproven;
-}
-
 /** Build a repeated lookup's table during its candidate walk, without another pass over the requested bucket. */
 export function visitNamedNodeSpellings(
   index: ProjectIndex,
@@ -597,12 +541,9 @@ async function collectNamedNodeReferences(
     }
     const parsed = await ensureParsedContextForIndex(index, fileId);
     const referenceRules = referenceRulesFor(parsed.sup.id);
-    const candidateName = referenceRules.candidateName;
     const createVisitor = referenceRules.namedNodeVisitor;
     let canonicalSymbolName = parsed.sup.normalizeIdentifier(symbolName);
-    if (candidateName) {
-      canonicalSymbolName = parsed.sup.normalizeIdentifier(candidateName(symbolName));
-    } else if (parsed.sup.useSiteMemberName) {
+    if (parsed.sup.useSiteMemberName) {
       canonicalSymbolName = parsed.sup.useSiteMemberName(canonicalSymbolName);
     }
     const probeName = parsed.sup.referenceSpelling?.(canonicalSymbolName) ?? canonicalSymbolName;
@@ -765,7 +706,6 @@ export async function findUnprovenNamedOccurrenceFile(
           result.provenance?.confidence !== "low" &&
           !inFamily(result.definition);
         if (!otherRole && otherDeclaration) continue;
-        if (!otherRole && result.reason === CSHARP_NAMESPACE_NAME_REASON) continue;
         return unaccountedAt(file, range);
       }
       const literal = literals?.firstUnlisted(parsed, (range) => hasReference(file, range));
@@ -912,7 +852,6 @@ async function receiverProofUnavailable(
           sliceText(property, parsed.source),
           expectedDef,
           expectedNameNode,
-          resolveJvmTypeName,
           resolvePositionedName,
         ))
       ) {
@@ -959,8 +898,6 @@ export async function collectVerifiedNamedNodeReferences(
   const referenceRules = referenceRulesFor(parsed.sup.id);
   const policy = memberLookupPolicyFor(parsed.sup.id);
   let unprovenContext: UnprovenReferenceContext | undefined;
-  // The language's rule for a use an import binds to another declaration, read only when the caller wants the results.
-  const useBoundByOtherImport = occurrences ? referenceRulesFor(parsed.sup.id).useBoundByOtherImport : undefined;
   if (await policy.hidesMemberFromFile?.(index, fileId, expectedDef, equivalentDefinitions.length > 0)) return [];
   if (
     onReceiverProofUnavailable &&
@@ -1299,13 +1236,13 @@ export async function collectVerifiedNamedNodeReferences(
       onReceiverProofUnavailable?.(fileId);
       continue;
     }
-    if (resolved.reason === CSHARP_NAMESPACE_NAME_REASON || resolved.reason === EXTERNAL_PACKAGE_SELECTOR_REASON) {
+    if (resolved.reason === EXTERNAL_PACKAGE_SELECTOR_REASON) {
       continue;
     }
     if (policy.unprovenReferenceCandidate && !policy.unprovenReferenceCandidate(node, expectedNameNode)) {
       continue;
     }
-    if (!useBoundByOtherImport?.(index, fileId, expectedDef, resolved.reason)) unresolved = true;
+    unresolved = true;
     let recoveredByLanguageFallback = false;
     if (phpCanonicalNames && expectedDef.isMember) {
       const memberMatch = await phpCaseInsensitiveReceiverMemberMatch(index, fileId, node, parsed, expectedDef);
@@ -1394,8 +1331,6 @@ export async function collectVerifiedNamedNodeReferences(
           ownerMemberTypeUse ||
           unprovenWithoutReceiverProof ||
           resolved.reason === UNRESOLVED_QUALIFIED_TYPE_REASON ||
-          // Qualified C# bases are reachable without an import-closure edge.
-          resolved.reason === AMBIGUOUS_CSHARP_ALIAS_MEMBER_REASON ||
           (isAmbiguousResolutionReason(resolved.reason) && definitionVisibleHere()) ||
           (!!cppNamespaceFunction &&
             !!candidateModule &&
@@ -1505,13 +1440,10 @@ function importTargetCanReferenceDefinition(
   const exportOptions = cNamespace ? { cNamespace } : undefined;
   if (cNamespace && imp.kind === "named" && (imp.cNamespace ?? "ordinary") !== cNamespace) return false;
 
-  const targetLanguageId = supportForFileWithoutHeaderSample(targetFile, index.languageExtensions)?.id;
-  const jvmTarget = isJvmLanguage(targetLanguageId);
   const resolvesToDefinition = (exportedName: string): boolean => {
-    const lookupName = jvmTarget ? normalizeKotlinIdentifier(exportedName) : exportedName;
+    const lookupName = exportedName;
     const hit = resolveExport(index, targetFile, lookupName, exportOptions);
     if (hit?.kind === "resolved") return sameDef(hit.def, def, index.languageExtensions);
-    if (javaKotlinFunctionOverloadIncludes(index, targetFile, lookupName, def)) return true;
     if (cppCanonicalStructuralExport(index, targetFile, lookupName, def, rules)) {
       return true;
     }
@@ -1519,7 +1451,6 @@ function importTargetCanReferenceDefinition(
   };
 
   if (imp.kind === "named") {
-    if (imp.jvmStaticWildcardName) return javaStaticNamedImportIncludes(index, imp, def);
     if (resolvesToDefinition(imp.imported)) return true;
     // A python `from pkg import name` binds `name` from the package's own namespace; when the
     // package has no such export, Python's own import system falls back to treating `name` as
@@ -1732,13 +1663,6 @@ function importersReachingDefinition(search: ImporterSearch): Map<string, string
   return found;
 }
 
-/** Whether the definition's own module publishes it as a local export. */
-function definitionIsExported(index: ProjectIndex, def: SymbolDef, definitionKey: string): boolean {
-  return !!index.byFile
-    .get(definitionKey)
-    ?.exports.some((entry) => entry.type === "local" && sameDef(entry.target, def, index.languageExtensions));
-}
-
 /** Same language, or both in the JavaScript/TypeScript family (`.js`, `.ts`, `.tsx`). */
 function sharesReferenceLanguage(definitionLanguage: string, candidateLanguage: string | undefined): boolean {
   if (!candidateLanguage) return false;
@@ -1786,12 +1710,9 @@ export function getCachedReferenceCandidateFiles(
   const definitionKey = fileIdentityKey(def.file);
   const candidates = new Map<string, string>();
   if (def.isMember) candidates.set(definitionKey, def.file);
-  // Files sharing the definition's compilation unit can name it without any import edge (Go and
-  // JVM packages, C# namespaces, Swift modules), so they bypass the import filter below. C#
-  // also includes same-directory files that can reach the type only through a qualified name,
-  // so dotted and `global::` uses are candidates even when the consumer declares unrelated
-  // namespaces. Bare-name resolution still uses the related-namespace peer set.
-  for (const unitPeer of getCompilationUnitPeers(index, def.file, undefined).files) {
+  // Files sharing the definition's compilation unit (a Swift module) can name it without any import edge, so they
+  // bypass the import filter below.
+  for (const unitPeer of getCompilationUnitPeers(index, def.file).files) {
     if (fileIdentityKey(unitPeer) !== definitionKey) {
       candidates.set(fileIdentityKey(unitPeer), unitPeer);
     }
@@ -1817,38 +1738,6 @@ export function getCachedReferenceCandidateFiles(
     reachKeys,
   });
   for (const [importerKey, importer] of importers) candidates.set(importerKey, importer);
-
-  // A fully package-qualified use needs no import, even from another compilation unit.
-  // Probe both its package root and member name; a Unicode escape, which a language that records source markers in
-  // its filter (Java) marks, can hide either spelling.
-  if (isJvmLanguage(languageId)) {
-    const packageName = getPackageDeclarationName(index, def.file, languageId);
-    const rootName = packageName?.split(".")[0];
-    if (rootName) {
-      const exported = def.isMember || definitionIsExported(index, def, definitionKey);
-      if (exported) {
-        for (const jvmModule of jvmModuleEntries(index)) {
-          const samePackage = getPackageDeclarationName(index, jvmModule.file, jvmModule.languageId) === packageName;
-          if (!isJvmPackageSymbolVisible(def, languageId, jvmModule.languageId, samePackage)) continue;
-          if (candidates.has(jvmModule.key)) continue;
-          const filter = index.bloomFilters?.get(jvmModule.key);
-          const rootProbe = jvmModule.support.normalizeIdentifier(rootName);
-          const nameProbe = jvmModule.support.normalizeIdentifier(def.localName);
-          const canProbeRoot = isBloomIdentifierToken(rootProbe);
-          const canProbeName = isBloomIdentifierToken(nameProbe);
-          if (
-            !filter ||
-            !canProbeRoot ||
-            !canProbeName ||
-            (filter.mightContain(rootProbe) && filter.mightContain(nameProbe)) ||
-            (!!jvmModule.support.bloomSourceTokens && filter.mightContain(JAVA_UNICODE_ESCAPE_BLOOM_TOKEN))
-          ) {
-            candidates.set(jvmModule.key, jvmModule.file);
-          }
-        }
-      }
-    }
-  }
   const unprojectable = coverageFacts(index).unprojectable;
   if (unprojectable.length) {
     const names = new Set([def.localName, ...exportedNames]);
@@ -2263,7 +2152,7 @@ export function buildIndexedCandidateCoverage(args: {
   for (const fileId of candidateFiles) {
     const indexedModule = index.byFile.get(fileIdentityKey(fileId));
     if (!indexedModule) continue;
-    const moduleIndex = withCsharpGlobalUsings(index, indexedModule);
+    const moduleIndex = indexedModule;
     if (moduleIndex.imports.some((imp) => isUnresolvedIndexedImport(index, imp, def, exportedNames, referenceRules))) {
       unresolvedFiles.push(fileId);
     }

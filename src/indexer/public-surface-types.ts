@@ -9,10 +9,6 @@ export type DeclarationNameChanges = {
   added: Set<string>;
   /** Names declared before and not now. */
   removed: Set<string>;
-  /** JVM packages whose declaration completeness changed. */
-  uncertainPackages: Set<string>;
-  /** A JVM file with an unknown package changed completeness. */
-  uncertainAnyPackage: boolean;
   /** A deleted or replaced file had no proved previous declarations. */
   unknownRemoval: boolean;
 };
@@ -21,8 +17,6 @@ export function emptyDeclarationNameChanges(): DeclarationNameChanges {
   return {
     added: new Set<string>(),
     removed: new Set<string>(),
-    uncertainPackages: new Set<string>(),
-    uncertainAnyPackage: false,
     unknownRemoval: false,
   };
 }

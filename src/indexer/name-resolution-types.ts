@@ -20,31 +20,6 @@ export type DeferredNameRequest =
   | { kind: "cpp-implicit-member" }
   /** A member of the enclosing type, found through `this`/`self`. */
   | { kind: "implicit-self-member"; lookupName: string }
-  /**
-   * Kotlin lambda and extension-body receivers between the call and its enclosing type, innermost first.
-   */
-  | { kind: "kotlin-lambda-receiver-member"; lookupName: string; receivers: readonly SyntaxNodeLike[]; value: boolean }
-  /** A C# attribute name `Marker` names the type `Marker` or `MarkerAttribute`; both lookups settle together. */
-  | { kind: "csharp-attribute-suffix" }
-  /** An enclosing C# member (only a nested type in type positions) binds before a using alias of that name. */
-  | { kind: "csharp-alias-member"; lookupName: string }
-  /** A C# named argument selects a parameter of its uniquely resolved callable. */
-  | { kind: "csharp-named-argument"; call: SyntaxNodeLike }
-  /** A Java switch subject proves an enum owner, or leaves a potentially colliding constant unproven. */
-  | { kind: "java-switch-case"; subject: SyntaxNodeLike | null; declaredType: SyntaxNodeLike | null }
-  /** A C# initializer/pattern or Java annotation element names a member of an explicit type. */
-  | {
-      kind: "contextual-member";
-      owner: SyntaxNodeLike;
-      expectedKind: SymbolDef["kind"];
-      jvmTypeOnly: boolean;
-    }
-  /**
-   * A C# header parameter (a record's positional parameter or a primary-constructor parameter) read in a member body
-   * binds after a member of another `partial` part or a project base class of the same name. `owner` is the declaration
-   * whose header declares it.
-   */
-  | { kind: "csharp-header-parameter-member"; lookupName: string; owner: SyntaxNodeLike }
   /** A later segment of a dotted Swift type (`Base` in `Other.Base`) names a type nested in the segments before it. */
   | { kind: "swift-nested-type"; root: SyntaxNodeLike; names: readonly string[] }
   /**
@@ -65,15 +40,6 @@ export type NameResolution =
       /** The answer when the lookup proves a hiding member that is not a valid target. */
       hidden?: GoToResult;
     };
-
-/** Resolve a JVM type with the parsed files required by the shared name lookup. */
-export type JvmTypeNameResolver = (
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  parsed: ParsedFileContext,
-  scopeIndex: ScopeIndex,
-  node: SyntaxNodeLike,
-) => Promise<NameResolution | null>;
 
 /** Positioned lookup used for both halves of a receiver proof, with deferred member steps settled. */
 export type PositionedNameResolver = (
@@ -156,30 +122,6 @@ export type NamedNodeReferenceCollection = {
  */
 export type OccurrenceScanResults = ReadonlyMap<string, "bound" | "unresolved">;
 
-export type SameFileParameterLabelLookup = {
-  /** Positioned declaration lookup: null if unproven, undefined if it identifies another file. */
-  owner(name: SyntaxNodeLike): Promise<SyntaxNodeLike | null | undefined>;
-  enclosingMemberOwner(node: SyntaxNodeLike): SyntaxNodeLike | null;
-  receiverTypeNode(node: SyntaxNodeLike): SyntaxNodeLike | null;
-  hasBinding(name: SyntaxNodeLike): boolean;
-  hasClassNamed(name: string): boolean;
-};
-
-type ParameterLabelTarget = SyntaxNodeLike | null | undefined;
-
-/** A nonlexical label that could name a parameter declared in this file. */
-export type SameFileParameterLabel = {
-  couldName(owner: SyntaxNodeLike): boolean;
-  /** Return the parameter token, null for an unproven candidate, or undefined for an unrelated label. */
-  select(lookup: SameFileParameterLabelLookup): ParameterLabelTarget | Promise<ParameterLabelTarget>;
-};
-
-/** The syntax of a language's same-file label candidates and the declarations they can name. */
-export type SameFileParameterLabels = {
-  ownerOfParameter(name: SyntaxNodeLike): SyntaxNodeLike | undefined;
-  callAt(label: SyntaxNodeLike, parsed: ParsedFileContext): SameFileParameterLabel | undefined;
-};
-
 /** Additional equivalents, candidates, and coverage for a references query. */
 export type ReferenceHooks = Readonly<{
   /** Select the complete specialized visitor once, rather than dispatching on every identifier. */
@@ -192,11 +134,8 @@ export type ReferenceHooks = Readonly<{
     collection: NamedNodeReferenceCollection,
     rangeKey: (range: Range) => string,
   ) => (node: SyntaxNodeLike) => void;
-  sameFileParameterLabels?: SameFileParameterLabels;
   /** A namespace-wide spelling scan and its candidate-file partition. */
   globalNameStrategy?: "php_qualified_name";
-  /** Imported candidate names may use another language's quoted identifier syntax. */
-  candidateName?: (name: string) => string;
   namespaceBindingScope?: "lexical-alias";
   /** A written import expression may reach a member even where the file creates no import binding for it. */
   graphImporterOccurrence?: (node: SyntaxNodeLike) => boolean;
@@ -239,10 +178,6 @@ export type ReferenceHooks = Readonly<{
     links: "includes" | "qualified-owners";
   }>;
   includedCallableMissReason?: string;
-  extensionDeclaration?: Readonly<{
-    receiverType: (node: SyntaxNodeLike) => SyntaxNodeLike | null;
-    wrapperType: string;
-  }>;
   memberDefinition?: Readonly<{
     functionType: string;
     containerTypes: Readonly<Record<string, true>>;
@@ -282,18 +217,6 @@ export type ReferenceHooks = Readonly<{
     equivalentDefinitions: readonly SymbolDef[],
     occurrences: OccurrenceScanResults,
   ) => readonly FileId[] | Promise<readonly FileId[]>;
-  /**
-   * Whether an import binds the definition's name in `file` to another declaration, so a use of the name that no lookup
-   * step placed (`reason`) is that import's and never the definition's: Java and Kotlin let an explicit single-type import
-   * shadow the names of the file's own package, even when the index holds nothing the import names. The scan then leaves
-   * that use out of the unresolved files `occurrences` reports.
-   */
-  useBoundByOtherImport?: (
-    index: ProjectIndex,
-    file: FileId,
-    definition: SymbolDef,
-    reason: string | undefined,
-  ) => boolean;
   equivalentDefinitions?: (context: ReferencePlanContext) => Promise<readonly SymbolDef[] | undefined>;
   candidateFiles?: (context: ReferencePlanContext) => Promise<readonly FileId[] | undefined>;
   coverage?: (context: ReferencePlanContext, current: ReferenceCoverage) => ReferenceCoverage | undefined;

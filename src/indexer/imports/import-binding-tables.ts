@@ -1,9 +1,4 @@
 import { parsePhpImportStatement } from "../../languages/import-statement-parsers.js";
-import type { SyntaxTreeLike } from "../../languages/types.js";
-import { collectJvmImportDirectives, type JvmImportDirective } from "../../util/jvm-tree.js";
-import { isJvmLanguage } from "../../util/syntax-tree.js";
-import { toRange } from "../../util/ast.js";
-import { lookupJvmImport } from "../../util/resolution/jvm.js";
 import { collectLineStartOffsets } from "../../util/lines.js";
 import { attributeNamedBindingRanges, maskImportBindingTrivia, sourceRangeFromOffsets } from "./binding-ranges.js";
 import type { Range } from "../../types.js";
@@ -61,7 +56,6 @@ export type ImportBindingRow = {
   applyStatement?: ApplyStatementImportOverride;
   appendImplicit?: AppendImplicitImportBinding;
   appendImplicitFiles?: (context: LanguageSpecificImportContext) => Promise<void>;
-  treeBindings?: (context: LanguageSpecificImportContext, tree: SyntaxTreeLike) => Promise<void>;
   fallbackBindingsFromSpecifiers?: true;
   /** Present only with `applyStatement`. */
   maskTrivia?: StatementTriviaMask;
@@ -70,67 +64,6 @@ export type ImportBindingRow = {
   /** Why the language declares no implicit mapper. */
   implicitOmittedReason?: string;
 };
-
-/**
- * Binds one Java or Kotlin `import`. The directive comes from `collectJvmImportDirectives`, so its ranges are its
- * nodes' own and it is never found again by its text or offset. Neither language has type-only imports. Every form
- * resolves `directive.from`, the name its dependency edge resolves too: the type, the owner of a static member, or the
- * package or type of a wildcard.
- */
-export async function applyJvmImportDirective(
-  context: LanguageSpecificImportContext,
-  { from, leaf, isStatic, wildcard, alias }: JvmImportDirective,
-): Promise<void> {
-  const packageWildcard = wildcard && !isStatic;
-  const resolved = await context.resolveFrom(
-    from,
-    undefined,
-    packageWildcard ? { jvmPackageWildcard: true } : undefined,
-  );
-  let jvmPackageIncomplete: boolean | undefined;
-  // A file that was not read in full may declare what an import names, and a file whose package could not be read may
-  // be one of a package's files. The module records that, so a later build resolves the import again once every file
-  // reads. A resolved import names a file that proves it, except a package wildcard, which names every file of its
-  // package.
-  if (isJvmLanguage(context.languageId)) {
-    const lookupOptions = { languageId: context.languageId, fromFile: context.file };
-    let incomplete = false;
-    if (packageWildcard) {
-      const lookup = await lookupJvmImport(context.projectRoot, `${from}.*`, lookupOptions);
-      incomplete = lookup.incomplete;
-      if (lookup.packageKnown) jvmPackageIncomplete = incomplete;
-    }
-    if (!incomplete && typeof resolved !== "string") {
-      incomplete = (await lookupJvmImport(context.projectRoot, from, lookupOptions)).incomplete;
-    }
-    if (incomplete) context.onDegraded?.("lookup");
-  }
-  const owner = from.slice(from.lastIndexOf(".") + 1);
-  if (wildcard) {
-    context.pushBinding({
-      kind: "star",
-      from,
-      resolved,
-      ...(isStatic ? { jvmStaticWildcardName: owner } : { jvmTypeWildcardName: owner }),
-      ...(jvmPackageIncomplete !== undefined ? { jvmPackageIncomplete } : {}),
-      typeOnly: false,
-    });
-    return;
-  }
-  const importedRange = toRange(leaf);
-  context.pushBinding({
-    kind: "named",
-    local: alias?.text ?? leaf.text,
-    imported: leaf.text,
-    from,
-    ...(isStatic ? { jvmStaticWildcardName: owner } : {}),
-    ...(alias ? { explicitAlias: true } : {}),
-    importedRange,
-    localRange: alias ? toRange(alias) : importedRange,
-    resolved,
-    typeOnly: false,
-  });
-}
 
 async function applyPhpStatementOverride(
   context: LanguageSpecificImportContext,
@@ -277,16 +210,6 @@ function appendIncludeStarImplicitBinding(
   });
 }
 
-async function appendJvmTreeBindings(context: LanguageSpecificImportContext, tree: SyntaxTreeLike): Promise<void> {
-  if (!isJvmLanguage(context.languageId)) return;
-  const bound = new Set<string>();
-  for (const directive of collectJvmImportDirectives(tree, context.languageId)) {
-    if (bound.has(directive.statement.text)) continue;
-    bound.add(directive.statement.text);
-    await applyJvmImportDirective(context, directive);
-  }
-}
-
 const RUST_ENGINE = "The Rust engine reads this language; `engine/text.ts` gives the imports of a single file.";
 const STYLESHEET_OMITTED = "Style language; import bindings are graph-only stylesheet specifiers, not this registry.";
 const INCLUDE_STATEMENT_OMITTED =
@@ -318,19 +241,9 @@ export const IMPORT_BINDING_ROWS: Record<string, ImportBindingRow> = {
     implicitOmittedReason: "Document imports come from graph specifiers, not native binding captures.",
     fallbackBindingsFromSpecifiers: true,
   },
-  java: {
-    treeBindings: appendJvmTreeBindings,
-    statementOmittedReason:
-      "Java imports are bound from syntax-tree nodes by applyJvmImportDirective, not from statement text.",
-    implicitOmittedReason: "Java imports are bound from syntax-tree nodes; no native capture is mapped.",
-  },
+  java: { omittedReason: RUST_ENGINE },
   js: { omittedReason: RUST_ENGINE },
-  kotlin: {
-    treeBindings: appendJvmTreeBindings,
-    statementOmittedReason:
-      "Kotlin imports are bound from syntax-tree nodes by applyJvmImportDirective, not from statement text.",
-    implicitOmittedReason: "Kotlin imports are bound from syntax-tree nodes; no native capture is mapped.",
-  },
+  kotlin: { omittedReason: RUST_ENGINE },
   less: {
     statementOmittedReason: STYLESHEET_OMITTED,
     implicitOmittedReason: STYLESHEET_OMITTED,

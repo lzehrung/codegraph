@@ -17,7 +17,6 @@ import {
   isValueNamespaceBinding,
   bindingCoversUse,
   bindingHiddenFromUse,
-  headerParameterNamedLikeType,
   isDeclaredNameNode,
   isExplicitMethodCall,
   rejectsLexicalBindingAtSelector,
@@ -307,7 +306,6 @@ export function buildScopeIndexFromSource(
       if (memberTypes?.has(current.type) && current.parent && row.memberContainerTypes?.has(current.parent.type)) {
         return true;
       }
-      if (current.type === "variable_declarator" && current.parent && types?.has(current.parent.type)) return true;
       // A local inside a function is not the function's own declaration.
       if (functionScope || support.createsBlockScope(current)) break;
       current = current.parent;
@@ -880,14 +878,8 @@ export function buildScopeIndexFromSource(
     if (!header?.declarationTypes.has(declaration.type)) return;
     const list = declaration.namedChildren.find((child) => header.listTypes.has(child.type));
     for (const parameter of list?.namedChildren ?? []) {
-      // A Java varargs component (`int... values`) keeps its name in a declarator.
-      const name =
-        parameter.childForFieldName("name") ??
-        parameter.namedChildren.find((child) => child.type === "variable_declarator")?.childForFieldName("name");
+      const name = parameter.childForFieldName("name");
       if (!name || !idSet.has(name.type)) continue;
-      if (header.leavesTypeNamedUnbound && headerParameterNamedLikeType(parameter, name, support.normalizeIdentifier)) {
-        continue;
-      }
       addDecl(name, "param");
       preRegisteredNameSpans.add(nameSpanKey(name));
     }

@@ -1,8 +1,5 @@
 import { type LanguageSupport } from "../languages.js";
-import { collectCsharpImportDirectives, csharpUsingDirective } from "../util/csharp-tree.js";
-import { collectJvmImportDirectives } from "../util/jvm-tree.js";
-import { isJvmLanguage, parseSyntaxTree, readsSyntaxTree } from "../util/syntax-tree.js";
-import { recordNativeExecutionOutcome, recordParserBackendDegradation } from "../native/native-backend-report.js";
+import { recordNativeExecutionOutcome } from "../native/native-backend-report.js";
 import { errorMessage } from "../util/errors.js";
 import { DEFAULT_NATIVE_SOURCE_MAX_BYTES } from "../native/source-limits.js";
 import {
@@ -97,46 +94,6 @@ export function collectModuleSpecifiersFromSource(
       fallbackReason: "sourceTooLarge",
     });
     return [];
-  }
-
-  const jvmLanguageId = isJvmLanguage(support.id) ? support.id : undefined;
-  if (readsSyntaxTree(support.id)) {
-    let tree = opts?.tree;
-    if (!tree) {
-      const parsed = parseSyntaxTree(source, support);
-      if (!parsed.tree) {
-        if (opts?.file) {
-          recordParserBackendDegradation(opts.report, {
-            file: opts.file,
-            languageId: support.id,
-            ...(parsed.fallbackReason ? { nativeFallbackReason: parsed.fallbackReason } : {}),
-            ...(parsed.error ? { nativeError: parsed.error } : {}),
-          });
-        }
-        return [];
-      }
-      tree = parsed.tree;
-    }
-    if (jvmLanguageId) {
-      for (const directive of collectJvmImportDirectives(tree, jvmLanguageId)) {
-        // The edge resolves what the binding resolves, so a static member import names the file of its owner type. The
-        // import as written stays in `raw`, which names the edge when no file is proven.
-        const spec = directive.from || directive.name;
-        const jvmPackageWildcard = directive.wildcard && !directive.isStatic;
-        out.push({
-          spec,
-          ...(spec !== directive.name ? { raw: directive.name } : {}),
-          typeOnly: false,
-          ...(jvmPackageWildcard ? { jvmPackageWildcard } : {}),
-        });
-      }
-    } else {
-      for (const directive of collectCsharpImportDirectives(tree)) {
-        const parsed = csharpUsingDirective(directive);
-        if (parsed) out.push({ spec: parsed.value, typeOnly: false });
-      }
-    }
-    return normalizeModuleSpecifiers(out);
   }
   const nativeImportsArray = resolveNativeImportMatches(support, source, opts).matches;
   if (!nativeImportsArray) return [];

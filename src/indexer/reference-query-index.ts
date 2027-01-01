@@ -3,7 +3,6 @@ import { supportForFileWithoutHeaderSample, type LanguageSupport } from "../lang
 import type { FileId } from "../types.js";
 import { fileIdentityKey } from "../util/paths.js";
 import { placeRubyOpenings } from "./name-lookup-policies/ruby-constant-paths.js";
-import { isJvmLanguage } from "../util/syntax-tree.js";
 import { IMPLICIT_UNIT_LANGUAGES } from "./compilation-units.js";
 import { candidateFilesImportingTarget } from "./reference-candidates.js";
 import type { ModuleIndex, ProjectIndex } from "./types.js";
@@ -95,24 +94,6 @@ export const referenceModuleTable = perIndexCache((index): ReferenceModuleTable 
     if (canName) pushDistinct(unreadScripts, unreadFamily, entry);
   }
   return { entries, rankByKey, globalNameFiles, unreadScripts };
-});
-
-export type JvmModuleEntry = {
-  readonly file: FileId;
-  readonly key: string;
-  readonly languageId: "java" | "kotlin";
-  readonly support: LanguageSupport;
-};
-
-/** The Java and Kotlin modules, in module order. */
-export const jvmModuleEntries = perIndexCache((index): readonly JvmModuleEntry[] => {
-  const entries: JvmModuleEntry[] = [];
-  for (const module of index.byFile.values()) {
-    const support = supportForFileWithoutHeaderSample(module.file, index.languageExtensions);
-    if (!support || !isJvmLanguage(support.id)) continue;
-    entries.push({ file: module.file, key: fileIdentityKey(module.file), languageId: support.id, support });
-  }
-  return entries;
 });
 
 type NamespaceOwner = { readonly ordinal: number; readonly module: ModuleIndex };

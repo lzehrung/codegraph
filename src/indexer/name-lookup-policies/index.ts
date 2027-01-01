@@ -16,19 +16,17 @@ import { resolveImported } from "../navigation-resolve.js";
 import { findClosestScopeBinding } from "../scope-lookup.js";
 import type { NameLookupPolicy } from "../name-resolution-types.js";
 import { cLookupPolicy, cppLookupPolicy } from "./c-family.js";
-import { javaLookupPolicy, kotlinLookupPolicy, swiftLookupPolicy } from "./implicit-self.js";
+import { swiftLookupPolicy } from "./implicit-self.js";
 import { phpLookupPolicy } from "./php.js";
 import { rubyLookupPolicy } from "./ruby.js";
 import { importNamePolicyFor } from "./imports.js";
 import { cReferenceHooks, cppReferenceHooks } from "./c-family-references.js";
-import { javaReferenceHooks, kotlinGraphImportHooks, kotlinReferenceHooks } from "./jvm-references.js";
 import { phpReferenceHooks } from "./php-references.js";
 import { rubyReferenceHooks } from "./ruby-references.js";
 import { scssReferenceHooks } from "./scss-references.js";
 import { swiftGraphImportHooks, swiftReferenceHooks } from "./swift-references.js";
 import { cNamedImportStage } from "../name-import-stages/c-family.js";
 import { namedImportStageFor } from "../name-import-stages/index.js";
-import { kotlinNamedImportStage } from "../name-import-stages/kotlin.js";
 
 /** A Zig declaration initialized from an imported member names the source symbol. */
 const zigLookupPolicy: NameLookupPolicy = {
@@ -91,13 +89,6 @@ const POLICIES: Readonly<Record<string, NameLookupPolicy>> = {
   css: { imports: importNamePolicyFor("css") },
   less: { imports: importNamePolicyFor("less") },
   scss: { imports: importNamePolicyFor("scss"), references: scssReferenceHooks },
-  java: { ...javaLookupPolicy, imports: importNamePolicyFor("java"), references: javaReferenceHooks },
-  kotlin: {
-    ...kotlinLookupPolicy,
-    imports: { ...importNamePolicyFor("kotlin"), ...kotlinGraphImportHooks },
-    namedImports: kotlinNamedImportStage,
-    references: kotlinReferenceHooks,
-  },
   php: { ...phpLookupPolicy, references: phpReferenceHooks },
   ruby: { ...rubyLookupPolicy, imports: importNamePolicyFor("ruby"), references: rubyReferenceHooks },
   swift: {

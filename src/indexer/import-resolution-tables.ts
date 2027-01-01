@@ -1,4 +1,4 @@
-import { GO_IDENTIFIER_SOURCE, normalizeKotlinIdentifier, normalizeKotlinQualifiedName } from "../util/identifiers.js";
+import { GO_IDENTIFIER_SOURCE, normalizeKotlinQualifiedName } from "../util/identifiers.js";
 import { pythonChangedModuleMatcher } from "../util/resolution/python.js";
 import { scssPartialSpecifierStems } from "../util/resolution/scss-partials.js";
 
@@ -57,19 +57,11 @@ export type ImplicitCompilationUnitKind = "package" | "namespace" | "module";
 export type PackageSyntax = Readonly<{
   packageNodeType?: string;
   packageNameField?: string;
-  importNodeType?: string;
   normalizeQualifiedName?: (name: string) => string;
-  normalizeImportName?: (name: string) => string;
   /** A source-read package clause; absent package syntax reads the module's indexed facts. */
   sourcePattern?: RegExp;
-  /** Top-level declaration node types and the fields that spell their importable names. */
-  topLevelNames?: Readonly<Record<string, string>>;
-  /** Declarations that another language's type imports can name. */
-  peerTypeDeclarations?: Readonly<Record<string, true>>;
   /** A package import names only types, or any top-level declaration. */
   importKind?: "type" | "declaration";
-  /** The other language sharing this package identity. */
-  peerLanguageId?: "java" | "kotlin";
 }>;
 
 export type ImportResolutionRow = {
@@ -123,8 +115,6 @@ const ECMASCRIPT_ROW: ImportResolutionRow = {
   externalSpecifierResolutionOmittedReason: ECMASCRIPT_SPECIFIER_OMITTED,
 };
 
-const JVM_DECLARATION_EXTENSIONS = [".java", ".kt", ".kts", ".ktm"];
-
 export const IMPORT_RESOLUTION_ROWS: Record<string, ImportResolutionRow> = {
   adoc: { omittedReason: "AsciiDoc document format; embedded code blocks parse as their own language." },
   astro: { omittedReason: "Astro document format; scripts parse as js/ts and templates as html." },
@@ -165,51 +155,23 @@ export const IMPORT_RESOLUTION_ROWS: Record<string, ImportResolutionRow> = {
   hbs: { omittedReason: "Handlebars document format; embedded scripts parse as their own language." },
   html: { omittedReason: "Document format; embedded scripts parse as their own language." },
   java: {
-    resolvesImportsFromDeclarations: true,
+    resolvesImportsFromDeclarationsOmittedReason: READ_BY_THE_RUST_ENGINE,
     implicitCompilationUnit: "package",
     implicitCompilationUnitGroup: "jvm",
-    packageSyntax: {
-      packageNodeType: "package_declaration",
-      importNodeType: "import_declaration",
-      topLevelNames: {
-        class_declaration: "name",
-        interface_declaration: "name",
-        enum_declaration: "name",
-        record_declaration: "name",
-        annotation_type_declaration: "name",
-      },
-      importKind: "type",
-      peerLanguageId: "kotlin",
-    },
-    externalSpecifierResolution: {
-      separator: "dot",
-      reResolveAnyAddedExtensions: JVM_DECLARATION_EXTENSIONS,
-    },
+    packageSyntax: { packageNodeType: "package_declaration", importKind: "type" },
+    externalSpecifierResolutionOmittedReason: READ_BY_THE_RUST_ENGINE,
   },
   js: ECMASCRIPT_ROW,
   kotlin: {
-    resolvesImportsFromDeclarations: true,
+    resolvesImportsFromDeclarationsOmittedReason: READ_BY_THE_RUST_ENGINE,
     implicitCompilationUnit: "package",
     implicitCompilationUnitGroup: "jvm",
     packageSyntax: {
       packageNodeType: "package_header",
-      importNodeType: "import",
       normalizeQualifiedName: normalizeKotlinQualifiedName,
-      normalizeImportName: normalizeKotlinIdentifier,
-      topLevelNames: {
-        class_declaration: "name",
-        object_declaration: "name",
-        type_alias: "type",
-        function_declaration: "name",
-      },
-      peerTypeDeclarations: { class_declaration: true, object_declaration: true },
       importKind: "declaration",
-      peerLanguageId: "java",
     },
-    externalSpecifierResolution: {
-      separator: "dot",
-      reResolveAnyAddedExtensions: JVM_DECLARATION_EXTENSIONS,
-    },
+    externalSpecifierResolutionOmittedReason: READ_BY_THE_RUST_ENGINE,
   },
   less: { omittedReason: STYLESHEET_OMITTED },
   markdown: { omittedReason: "Document format; fenced code blocks parse as their own language." },

@@ -8,7 +8,6 @@ import type { SyntaxNodeLike } from "../languages/types.js";
 import type { FileId } from "../types.js";
 import { fileIdentityKey, normalizePath } from "../util/paths.js";
 import { AMBIGUOUS_STAR_IMPORT_REASON } from "./ambiguous-resolution.js";
-import { withCsharpGlobalUsings } from "./csharp-global-usings.js";
 import { phpNamedImportRole } from "./import-types.js";
 import type { NamedImportRules, NamedImportStage } from "./name-import-stage-types.js";
 import { okGoToResult } from "./navigation-provenance.js";
@@ -119,19 +118,10 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
   const scopeRow = rules.scopeRow;
   const typeOnlyUseRow = rules.typeOnlyUses ? scopeRow : undefined;
   return (index, mod, file, support, name, cNamespace, referenceIndex, callSite) => {
-    mod = withCsharpGlobalUsings(index, mod);
     const callArgumentCount = callSite
       ? explicitCallArgumentCount(support.id, callSite.source, callSite.node)
       : undefined;
-    const callableReferenceType = rules.callableReferenceType;
-    const callableReference =
-      callableReferenceType && callArgumentCount === undefined ? callSite?.node.parent : undefined;
-    // `::Name` may name a constructor or factory; the type receiver in `Name::member` is not that target.
-    const referencesCallable =
-      !!callableReference &&
-      callableReference.type === callableReferenceType &&
-      callableReference.namedChildren.at(-1)?.id === callSite?.node.id;
-    const isCallableUse = callArgumentCount !== undefined || referencesCallable;
+    const isCallableUse = callArgumentCount !== undefined;
     const argumentCount = callArgumentCount ?? undefined;
     const typeUse =
       !!typeOnlyUseRow && !!callSite && (callSite.typeOnly || typeOnlyName(typeOnlyUseRow, callSite.node));
@@ -367,7 +357,7 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
       }
     }
     if (!starCandidates.length) return null;
-    const decision = decideStarImportCandidates(index, support.id, starCandidates, file, false, isCallableUse);
+    const decision = decideStarImportCandidates(index, support.id, starCandidates, file, isCallableUse);
     if (decision.status === "ambiguous") {
       return { status: "not_found", reason: AMBIGUOUS_STAR_IMPORT_REASON };
     }

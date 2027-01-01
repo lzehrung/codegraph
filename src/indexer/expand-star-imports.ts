@@ -5,7 +5,6 @@ import { SymbolKind, type BuildOptions, type ModuleIndex, type SymbolDef } from 
 import type { ImportBinding } from "./import-types.js";
 import { importNamePolicyFor } from "./name-lookup-policies/imports.js";
 import { IMPORT_RESOLUTION_ROWS } from "./import-resolution-tables.js";
-import { isJvmLanguage } from "../util/syntax-tree.js";
 import type { StarExpansionRules } from "./import-name-types.js";
 
 type StarImportSymbol = {
@@ -141,7 +140,6 @@ function expandedImportKey(binding: ImportBinding): string | null {
       binding.cNamespace,
       binding.jvmTypeOwnerStartIndex,
       binding.jvmStaticWildcardName,
-      binding.jvmPackageIncomplete,
     ]);
   }
   if (binding.kind === "namespace") {
@@ -218,8 +216,6 @@ function starImportExpansion(
   let boundKeys: Set<string> | undefined;
   for (const imp of mod.imports) {
     if (imp.kind !== "star" || imp.isExpanded || typeof imp.resolved !== "string") continue;
-    // A C# `using static` imports one type's static members, not the file's exports.
-    if (imp.staticMembersOf) continue;
     const packageFiles = imp.jvmPackageFiles;
     const targetCount = packageFiles?.length ?? 1;
     for (let packageIndex = 0; packageIndex < targetCount; packageIndex += 1) {
@@ -231,16 +227,13 @@ function starImportExpansion(
       const targetSupport = supportForFileWithoutHeaderSample(targetFile, opts?.languageExtensions);
       const targetRules = importNamePolicyFor(targetSupport?.id).starExpansion;
       const targetPackageSyntax = targetSupport ? IMPORT_RESOLUTION_ROWS[targetSupport.id]?.packageSyntax : undefined;
-      const typeOnDemand = !packageFiles && !!imp.jvmTypeWildcardName && isJvmLanguage(targetSupport?.id);
       const staticOnDemand = !packageFiles && !!imp.jvmStaticWildcardName && targetPackageSyntax?.importKind === "type";
-      const ownerName = imp.jvmTypeWildcardName ?? imp.jvmStaticWildcardName;
+      const ownerName = imp.jvmStaticWildcardName;
       const typeOwner =
-        (typeOnDemand || staticOnDemand) && ownerName
-          ? jvmWildcardTypeOwner(target, ownerName, targetSupport?.id)
-          : undefined;
+        staticOnDemand && ownerName ? jvmWildcardTypeOwner(target, ownerName, targetSupport?.id) : undefined;
       const typeOwnerStartIndex = typeOwner?.range.start.index;
       if (
-        (typeOnDemand || staticOnDemand) &&
+        staticOnDemand &&
         (typeOwnerStartIndex === undefined || (typeOwner?.javaPackagePrivate && !imp.jvmSamePackage))
       )
         continue;
@@ -251,20 +244,12 @@ function starImportExpansion(
         typeOwnerStartIndex,
         staticOnDemand,
       );
-      const importerPackageSyntax = imp.jvmPackageLanguageId
-        ? IMPORT_RESOLUTION_ROWS[imp.jvmPackageLanguageId]?.packageSyntax
-        : undefined;
-      const importsPeerTypesOnly =
-        importerPackageSyntax?.importKind === "type" && targetPackageSyntax?.importKind === "declaration";
       // Header files default to C in filename-only lookup. Only extracted C tags prove the namespace split.
       const hasCTagExports = exportedSymbols.some(({ symbol }) => Boolean(symbol.cTag));
       const seen = new Set<string>();
       for (const { name, symbol } of exportedSymbols) {
-        if (importsPeerTypesOnly && symbol.kind !== SymbolKind.Class && symbol.kind !== SymbolKind.Interface) {
-          continue;
-        }
         if (packageFiles && symbol.javaPackagePrivate && !imp.jvmSamePackage) continue;
-        if ((typeOnDemand || staticOnDemand) && symbol.javaPackagePrivate && !imp.jvmSamePackage) continue;
+        if (staticOnDemand && symbol.javaPackagePrivate && !imp.jvmSamePackage) continue;
         let namespace: "tag" | "ordinary" | undefined;
         if (symbol.cTag) namespace = "tag";
         else if (hasCTagExports) namespace = "ordinary";
@@ -289,19 +274,13 @@ function starImportExpansion(
               resolved: targetFile,
               ...(namespace ? { cNamespace: namespace } : {}),
               ...(imp.typeOnly !== undefined ? { typeOnly: imp.typeOnly } : {}),
-              ...((typeOnDemand || staticOnDemand) && typeOwnerStartIndex !== undefined
+              ...(staticOnDemand && typeOwnerStartIndex !== undefined
                 ? { jvmTypeOwnerStartIndex: typeOwnerStartIndex }
                 : {}),
               ...(staticOnDemand && imp.jvmStaticWildcardName
                 ? { jvmStaticWildcardName: imp.jvmStaticWildcardName }
                 : {}),
               ...(imp.jvmSamePackage !== undefined ? { jvmSamePackage: imp.jvmSamePackage } : {}),
-              ...(packageFiles
-                ? {
-                    jvmPackageLanguageId: imp.jvmPackageLanguageId,
-                    jvmPackageIncomplete: imp.jvmPackageIncomplete,
-                  }
-                : {}),
               ...(imp.includeForm ? { includeForm: imp.includeForm } : {}),
             };
         const expandedImportKeyValue = expandedImportKey(expandedImport);

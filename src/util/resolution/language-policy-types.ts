@@ -146,23 +146,8 @@ export type SpecifierTargetDeps = Readonly<{
 
 /** Language-specific import targets; undefined continues the existing generic resolver. */
 export type SpecifierTargetPolicy = Readonly<{
-  /** Imports naming several files retain the first representative in a binding. */
-  representativeBindingTarget?: true;
-  /** A declaration lookup whose known or incomplete package misses are authoritative. */
-  declarationImport?: Readonly<{
-    languageId: "java" | "kotlin";
-    lookup: (
-      projectRoot: string,
-      specifier: string,
-      options: { languageId: "java" | "kotlin"; fromFile: string },
-    ) => Promise<{ file: string | null; incomplete: boolean; packageKnown: boolean }>;
-  }>;
-  /** Existing package-wildcard lookup used before the selected import stage. */
-  packageImportFiles?: (projectRoot: string, specifier: string, fromFile: string) => Promise<string[]>;
   /** Partial filenames participate in non-document resolution. */
   allowPartialResolution?: true;
-  /** The edge spelling of a named import when it includes a member that the binding's module path omits. */
-  rawForImportMember?: (binding: Extract<ImportBinding, { kind: "named" }>) => string | undefined;
   resolve?:
     | "import"
     | ((

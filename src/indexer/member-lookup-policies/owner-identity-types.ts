@@ -7,10 +7,7 @@ import type { SyntaxNodeLike } from "../../languages/types.js";
 export type SharedOwnerIdentity = {
   languageId: string;
   fullPath: string;
-  declarationKind?: string;
-  genericArity?: number;
   swiftConstraint?: string;
-  fileLocalTo?: string;
 };
 
 export type SharedOwnerRules = Readonly<{

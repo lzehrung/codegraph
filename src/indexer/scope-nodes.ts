@@ -24,7 +24,6 @@ import {
 } from "../languages/definitions/cpp.js";
 
 import type { Range } from "../types.js";
-import { kotlinArgumentLabel, kotlinBindingVisibleAt } from "../languages/kotlin-graph.js";
 import { fieldIncludesNode } from "../util/ast.js";
 import {
   isSwiftCallArgumentLabel,
@@ -34,7 +33,6 @@ import {
   isSwiftQualifiedExtensionSuffix,
   isSwiftTypeName,
 } from "../util/swift-tree.js";
-import { isJavaAnnotationElementName, isJavaSwitchLabelName } from "../util/java-designators.js";
 import {
   rubyCallMayReadLocal,
   rubyCallReadsLocal,
@@ -42,9 +40,6 @@ import {
   rubyNamesLocalVariable,
   rubyMethodNameLiteral,
 } from "../util/ruby-tree.js";
-import { isCsharpPointerExpression } from "../util/csharp-bindings.js";
-import { javaPatternBindingVisibleAt, javaPatternVariableName } from "../util/java-patterns.js";
-import { blocksCsharpJavaSelectorBinding } from "./name-lookup-policies/csharp-java-selectors.js";
 import { SymbolKind, type ImportBinding, type ParseErrorRange } from "./types.js";
 import type {
   Binding,
@@ -116,12 +111,6 @@ export type ScopeNodeRow = {
   headerParameters?: {
     declarationTypes: ReadonlySet<string>;
     listTypes: ReadonlySet<string>;
-    /**
-     * A parameter named like its own type (C# `Widget Widget`, Color Color; Java `Money Money`) stays unbound: a receiver
-     * spelled that way may name the type for its static and nested members, which only the type lookup answers, and a
-     * type position never names a parameter.
-     */
-    leavesTypeNamedUnbound?: true;
   };
   /** Node types whose member names become module-level extra bindings instead of lexical bindings. */
   enumMemberTypes?: ReadonlySet<string>;
@@ -299,33 +288,6 @@ export type ScopeNodeRow = {
 
 const WHOLE_FILE_SCOPE: ReadonlySet<Scope["kind"]> = new Set(["module"]);
 const CPP_MEMBER_SCOPE: ReadonlySet<Scope["kind"]> = new Set(["member"]);
-/**
- * C# type syntax does not bind a same-named value. The grammar parses a bare `is A` operand as a constant pattern;
- * alias lookup can prove that spelling is a type, while ordinary constant patterns must remain value reads.
- */
-export function csharpTypeOnlyName(node: SyntaxNodeLike, typeAliasPattern = false): boolean {
-  for (let current = node, parent = node.parent; parent; current = parent, parent = current.parent) {
-    const parentType = parent.type;
-    if (parentType === "pointer_type" && isCsharpPointerExpression()) return false;
-    if (parent.childForFieldName("type")?.id === current.id) return true;
-    if (parent.childForFieldName("returns")?.id === current.id) return true;
-    const typeOperand = parentType === "as_expression" || parentType === "is_expression";
-    if (typeOperand && parent.childForFieldName("right")?.id === current.id) return true;
-    if (typeAliasPattern && parentType === "constant_pattern") {
-      return false;
-    }
-    if (parentType === "type_argument_list" || parentType === "attribute") return true;
-    const nameWrapper =
-      parentType === "qualified_name" ||
-      parentType === "alias_qualified_name" ||
-      parentType === "generic_name" ||
-      parentType === "nullable_type" ||
-      parentType === "array_type";
-    if (!nameWrapper) return false;
-  }
-  return false;
-}
-
 /**
  * Kotlin user_type names occupy the type namespace, including qualified and nested type arguments. A Swift
  * extension header names the type it extends, so a same-named function or variable cannot bind it. A row's
@@ -507,58 +469,6 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
       "enum_declaration",
     ]),
   },
-  java: {
-    functionNameTypes: new Set(["method_declaration"]),
-    unnamedFunctionScopeTypes: new Set(["constructor_declaration", "lambda_expression"]),
-    classNameTypes: new Set(["class_declaration"]),
-    typeNameTypes: new Set(["interface_declaration", "enum_declaration"]),
-    // A record's components are bound in the record's own scope, which the header and the body share.
-    typeScopeTypes: new Set(["record_declaration"]),
-    headerParameters: {
-      declarationTypes: new Set(["record_declaration"]),
-      listTypes: new Set(["formal_parameters"]),
-      leavesTypeNamedUnbound: true,
-    },
-    enumMemberTypes: new Set(["enum_constant"]),
-    // Enhanced-`for`, `catch`, and try-with-resources variables bind in their statement's own scope, like a pattern
-    // variable in its statement; `patternBindingVisibleAt` limits each to the code the language puts in its scope.
-    declarationPatternTypes: new Set([
-      "instanceof_expression",
-      "type_pattern",
-      "record_pattern_component",
-      "enhanced_for_statement",
-      "catch_formal_parameter",
-      "resource",
-    ]),
-    declarationPatternName: javaPatternVariableName,
-    declarationPatternScopeTypes: new Set([
-      "if_statement",
-      "switch_rule",
-      "enhanced_for_statement",
-      "catch_clause",
-      "try_with_resources_statement",
-    ]),
-    patternBindingVisibleAt: javaPatternBindingVisibleAt,
-    variableDeclarationTypes: new Set(["field_declaration", "local_variable_declaration"]),
-    destructuringTypeFieldTypes: new Set(["formal_parameter"]),
-    variableDeclaratorTypes: new Set(["variable_declarator"]),
-    memberFunctionTypes: new Set(["method_declaration"]),
-    memberContainerTypes: new Set(["class_body", "class_declaration"]),
-    childSkipNameTypes: new Set(["identifier", "type_identifier"]),
-    moduleRootTypes: new Set(["program"]),
-    memberSelectorFields: { field_access: "field", method_invocation: "name" },
-    memberSelectorReceiverFields: { method_invocation: "object" },
-    memberSelectorRejectsBinding: blocksCsharpJavaSelectorBinding,
-    nonLexicalUse: isJavaAnnotationElementName,
-    referenceNeedsVerification: isJavaSwitchLabelName,
-    wholeScopeKinds: WHOLE_FILE_SCOPE,
-    wholeScopeDeclarationTypes: new Set([
-      "method_declaration",
-      "constructor_declaration",
-      "class_declaration",
-      "field_declaration",
-    ]),
-  },
   c: {
     ...C_SCOPE_NODES,
     bindingRules: { functionRedeclarations: "shared-occurrences", usesTagNamespace: true },
@@ -627,30 +537,6 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
       enumDeclarationTypes: new Set(["enum_specifier"]),
       scopedKeywordPattern: /^\s*enum\s+(?:class|struct)\b/,
     },
-  },
-  kotlin: {
-    acceptLocalCapture: (name) => name.text !== "_",
-    nonLexicalUse: (node) => {
-      const label = node.parent && kotlinArgumentLabel(node.parent);
-      return !!label && label.startIndex === node.startIndex;
-    },
-    typeOnlyParentTypes: new Set(["user_type"]),
-    parameterParents: new Set(["parameter", "class_parameter", "lambda_parameters"]),
-    typeScopeParameterParents: new Set(["class_parameter"]),
-    patternBindingVisibleAt: kotlinBindingVisibleAt,
-    declaredAfterTypes: new Set(["variable_declaration", "multi_variable_declaration", "property_declaration"]),
-    functionNameTypes: new Set(["function_declaration"]),
-    classNameTypes: new Set(["class_declaration"]),
-    enumMemberTypes: new Set(["enum_entry"]),
-    typeScopeTypes: new Set(["class_declaration", "type_alias"]),
-    typeParameterTypes: new Set(["type_parameter"]),
-    unnamedFunctionScopeTypes: new Set(["lambda_literal"]),
-    variableDeclarationTypes: new Set(["variable_declaration"]),
-    memberContainerTypes: new Set(["class_body", "class_declaration"]),
-    childSkipNameTypes: new Set(["identifier"]),
-    wholeScopeKinds: WHOLE_FILE_SCOPE,
-    wholeScopeDeclarationTypes: new Set(["function_declaration", "class_declaration"]),
-    wholeScopeMemberDeclarationTypes: new Set(["property_declaration"]),
   },
   swift: {
     bindingRules: {
@@ -847,21 +733,6 @@ export function headerParameterOwner(languageId: string, name: SyntaxNodeLike): 
   return owner && header.declarationTypes.has(owner.type) ? owner : null;
 }
 
-/** Whether a header parameter's declared type is spelled like its own name (`Widget Widget`, `Lib.Widget? Widget`). */
-export function headerParameterNamedLikeType(
-  parameter: SyntaxNodeLike,
-  name: SyntaxNodeLike,
-  normalizeIdentifier: (value: string) => string,
-): boolean {
-  const type = parameter.childForFieldName("type");
-  if (!type) return false;
-  const text = type.text.replace(/\?$/u, "");
-  // A generic or array type is not the simple name the parameter spells.
-  if (/[<[(]/u.test(text)) return false;
-  const simple = text.split(/\.|::/u).at(-1)!.trim();
-  return normalizeIdentifier(simple) === normalizeIdentifier(name.text);
-}
-
 /** Preserve sigils on variable nodes so they cannot collide with import, type, or function names. */
 export function scopeIdentifierKey(
   row: ScopeNodeRow,
@@ -957,13 +828,10 @@ export function scopeAllowsUse(row: ScopeNodeRow, scope: Scope, use: SyntaxNodeL
     const parameters = scope.node.childForFieldName("parameters");
     const inParameters = parameters && use.startIndex >= parameters.startIndex && use.endIndex <= parameters.endIndex;
     if (inParameters) {
-      const parameter = use.parent?.type === "parameter" || use.parent?.type === "formal_parameter";
+      const parameter = use.parent?.type === "parameter";
       const parameterName = parameter && use.parent?.childForFieldName("name")?.id === use.id;
-      const inferred = use.parent?.type === "inferred_parameters" || parameters?.id === use.id;
-      const spreadDeclarator =
-        use.parent?.type === "variable_declarator" && use.parent.parent?.type === "spread_parameter";
-      const spreadName = spreadDeclarator && use.parent?.childForFieldName("name")?.id === use.id;
-      const declaresParameter = parameterName || inferred || spreadName;
+      const inferred = parameters?.id === use.id;
+      const declaresParameter = parameterName || inferred;
       if (!declaresParameter) return false;
     }
   }

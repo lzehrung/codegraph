@@ -1,12 +1,10 @@
 import type { LanguageSupport } from "../languages.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { NativeQueryResults } from "../native/contracts.js";
-import type { ProjectFactsPolicy } from "../util/project-file-facts-types.js";
 import type { Edge, FileId } from "../types.js";
 import type { PreparedFileContextWithWorkerBloomFilter } from "./build-file-types.js";
 import type { PublicSurfaceHooks } from "./public-surface-types.js";
 import type { BuildOptions, ExportEntry, ImportBinding, ModuleIndex, SymbolDef } from "./types.js";
-import type { InheritedMethodSyntax } from "./inherited-method-facts.js";
 
 /**
  * One nearest-manifest lookup that a language's import resolution makes from each file's directory: the nearest
@@ -26,7 +24,6 @@ export type ScopeManifestGroup = Readonly<{
 /** Optional file preparation and module-fact operations. */
 export type ModuleIndexHooks = Readonly<{
   /** Facts needed to resolve declarations across files of this compilation unit. */
-  projectFacts?: ProjectFactsPolicy;
   /**
    * The manifests that decide how a file resolves its imports. A module's cache signature records the manifests that
    * govern it, and a warm build extracts the files below a manifest again when it is edited, added, or deleted.
@@ -100,14 +97,6 @@ export type DeclarationHooks = Readonly<{
   ) => void;
   tagRole?: (name: SyntaxNodeLike) => SymbolDef["cTag"];
   extensionOwner?: (name: SyntaxNodeLike) => SyntaxNodeLike | null;
-  inheritedMethods?: InheritedMethodSyntax;
-  /** Declaration kinds and owner syntax whose membership is stored on indexed definitions. */
-  ownerFacts?: {
-    ownerTypes: ReadonlySet<string>;
-    declarationKinds: ReadonlySet<SymbolDef["kind"]>;
-    includeMembers?: true;
-    complete?: (node: SyntaxNodeLike, definition: SymbolDef, owner: SyntaxNodeLike | undefined) => void;
-  };
   promotedProperties?: {
     parameter?: (node: SyntaxNodeLike) => SyntaxNodeLike | null;
     variable: (node: SyntaxNodeLike, source?: string) => SyntaxNodeLike | null;

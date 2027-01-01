@@ -4,7 +4,7 @@ import { resolveSpecifierTargets } from "../util/resolution/specifier-targets.js
 import { loadWorkspaceConfig, type WorkspaceConfig } from "../util/workspace.js";
 import type { LogLevel } from "../logging.js";
 import { errorMessage } from "../util/errors.js";
-import { recordNativeExecutionOutcome, recordParserBackendDegradation } from "../native/native-backend-report.js";
+import { recordNativeExecutionOutcome } from "../native/native-backend-report.js";
 import type { BuildReport } from "./types.js";
 import type { ParsedFileContext } from "./parse-context.js";
 import { collectModuleSpecifiersFromSource } from "../graphs/specifiers.js";
@@ -13,21 +13,11 @@ import type { LanguageExtensionMap } from "../languages.js";
 import { isGraphOnlyLanguage } from "../document-links.js";
 import {
   assertNativeRequiredAvailable,
-  getNativeExtractionExecution,
   getNativeQueryExecution,
   isNativeRequiredUnavailableError,
 } from "../native/tree-sitter-native.js";
 import type { NativeQueryExecution, NativeQueryResults } from "../native/tree-sitter-native.js";
 import type { SyntaxTreeLike } from "../languages/types.js";
-import { jvmPackageName } from "../util/jvm-tree.js";
-import { normalizeKotlinQualifiedName } from "../util/identifiers.js";
-import {
-  isJvmLanguage,
-  parseSyntaxTree,
-  readsSyntaxTree,
-  syntaxTreeFromNativeExecution,
-  type SyntaxTreeResult,
-} from "../util/syntax-tree.js";
 import { IMPORT_BINDING_ROWS } from "./imports/import-binding-tables.js";
 import type {
   ImportDegradedHook,
@@ -94,7 +84,6 @@ export async function createFileImportResolver(
   const resolvedImportCache = new Map<string, Promise<ResolvedImportTarget>>();
   const jvmPackageFiles = new Map<string, string[]>();
   const targetPolicy = specifierTargetPolicyFor(languageId);
-  const representativeTarget = targetPolicy.representativeBindingTarget;
   const resolve: ImportResolver = async (from, phpImportType, resolverOpts) => {
     const resolutionKind = resolverOpts?.resolutionKind;
     const includeForm = resolverOpts?.includeForm;
@@ -129,16 +118,6 @@ export async function createFileImportResolver(
         },
         targetPolicy,
       );
-      if (result.jvmPackageMatched) {
-        jvmPackageFiles.set(
-          from,
-          result.files.map((target) => target.replace(/\\/g, "/")),
-        );
-      }
-      // JVM package files remain on the star binding; C# namespaces retain a representative.
-      if (result.files.length > 1 && representativeTarget) {
-        return result.files[0]!.replace(/\\/g, "/");
-      }
       const resolvedFile = result.files[0];
       if (result.files.length === 1 && resolvedFile) return resolvedFile.replace(/\\/g, "/");
       return { external: result.externalName };
@@ -208,37 +187,11 @@ export async function collectImportsForFile(
   assertNativeRequiredAvailable();
   const bindingRow = IMPORT_BINDING_ROWS[resolvedSup.id];
   const packageSyntax = IMPORT_RESOLUTION_ROWS[resolvedSup.id]?.packageSyntax;
-  // C# and the JVM languages read their imports from one syntax tree, so none of them has an import query.
-  const jvmLanguageId = isJvmLanguage(resolvedSup.id) ? resolvedSup.id : undefined;
-  const readsTree = readsSyntaxTree(resolvedSup.id);
   let nativeExecution: NativeQueryExecution | null = null;
   let resolvedNativeQueries: NativeQueryResults | null = opts?.nativeQueries ?? null;
-  let directiveTree: SyntaxTreeLike | null | undefined = readsTree ? opts?.tree : undefined;
-  let extractionTree: SyntaxTreeResult | undefined;
-  if (opts?.nativeQueries === undefined && !jvmLanguageId) {
-    if (readsTree) {
-      const extraction = getNativeExtractionExecution(resolvedSource, resolvedSup);
-      nativeExecution = extraction;
-      resolvedNativeQueries = extraction.results;
-      // The extraction has parsed the file already, so a tree that is still needed comes from that parse.
-      if (directiveTree === undefined) extractionTree = syntaxTreeFromNativeExecution(resolvedSource, extraction);
-    } else {
-      nativeExecution = getNativeQueryExecution(resolvedSource, resolvedSup);
-      resolvedNativeQueries = nativeExecution.results;
-    }
-  }
-  if (readsTree && directiveTree === undefined) {
-    const parsed = extractionTree ?? parseSyntaxTree(resolvedSource, resolvedSup);
-    directiveTree = parsed.tree;
-    if (!parsed.tree) {
-      recordParserBackendDegradation(opts?.report, {
-        file: file.replace(/\\/g, "/"),
-        languageId: resolvedSup.id,
-        ...(parsed.fallbackReason ? { nativeFallbackReason: parsed.fallbackReason } : {}),
-        ...(parsed.error ? { nativeError: parsed.error } : {}),
-      });
-      opts?.onDegraded?.();
-    }
+  if (opts?.nativeQueries === undefined) {
+    nativeExecution = getNativeQueryExecution(resolvedSource, resolvedSup);
+    resolvedNativeQueries = nativeExecution.results;
   }
   if (nativeExecution?.fallbackReason) {
     recordNativeExecutionOutcome(opts?.report, {
@@ -250,15 +203,10 @@ export async function collectImportsForFile(
     });
     opts?.onDegraded?.();
   }
-  if (!resolvedNativeQueries && !readsTree) return imports;
+  if (!resolvedNativeQueries) return imports;
 
   const resolver = await createFileImportResolver(file, projectRoot, resolvedSup.id, opts);
   const resolveFrom = resolver.resolve;
-  const jvmPackageFiles = resolver.jvmPackageFiles;
-  const declaredPackage = jvmLanguageId && directiveTree ? jvmPackageName(directiveTree, jvmLanguageId) : null;
-  const jvmDeclaredPackage = declaredPackage
-    ? (packageSyntax?.normalizeQualifiedName?.(declaredPackage) ?? declaredPackage)
-    : declaredPackage;
 
   const resolutionKind = specifierExtractionPolicyFor(resolvedSup.id).collect?.resolutionKind;
   const languageContext = {
@@ -283,32 +231,8 @@ export async function collectImportsForFile(
   const finalizeImports = async (): Promise<void> => {
     await finalizeLanguageSpecificImports(languageContext);
     for (const binding of imports) {
-      if (
-        binding.kind === "named" &&
-        typeof binding.resolved === "string" &&
-        jvmLanguageId &&
-        jvmDeclaredPackage === normalizeKotlinQualifiedName(binding.from.slice(0, binding.from.lastIndexOf(".")))
-      ) {
-        binding.jvmSamePackage = true;
-      }
       if (binding.kind !== "star" || typeof binding.resolved !== "string") continue;
-      const files = jvmPackageFiles.get(binding.from);
-      // A static class wildcard can spell the same name as a package wildcard.
-      if (binding.jvmTypeWildcardName && files?.includes(binding.resolved) && jvmLanguageId) {
-        binding.jvmPackageFiles = files;
-        binding.jvmPackageLanguageId = jvmLanguageId;
-        if (jvmDeclaredPackage !== null && jvmDeclaredPackage === normalizeKotlinQualifiedName(binding.from))
-          binding.jvmSamePackage = true;
-      }
-      if (binding.jvmTypeWildcardName && !binding.jvmPackageFiles && jvmLanguageId) {
-        const typePackage = binding.from.slice(0, -(binding.jvmTypeWildcardName.length + 1));
-        if (jvmDeclaredPackage !== null && jvmDeclaredPackage === normalizeKotlinQualifiedName(typePackage))
-          binding.jvmSamePackage = true;
-      }
       if (binding.jvmStaticWildcardName && packageSyntax?.importKind === "type") {
-        const typePackage = binding.from.slice(0, -(binding.jvmStaticWildcardName.length + 1));
-        if (jvmDeclaredPackage !== null && jvmDeclaredPackage === normalizeKotlinQualifiedName(typePackage))
-          binding.jvmSamePackage = true;
       }
     }
   };
@@ -338,11 +262,9 @@ export async function collectImportsForFile(
     return handled;
   };
 
-  if (resolvedNativeQueries || (readsTree && directiveTree)) {
+  if (resolvedNativeQueries) {
     try {
-      if (directiveTree && bindingRow?.treeBindings) {
-        await bindingRow.treeBindings(languageContext, directiveTree);
-      } else if (resolvedNativeQueries) {
+      if (resolvedNativeQueries) {
         await collectNativeCaptureImportBindings(
           {
             source: resolvedSource,

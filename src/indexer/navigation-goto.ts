@@ -1,26 +1,14 @@
 import { isEngineModule } from "../engine/modules.js";
 import { filterEarlierReplacedMembers, isGeneratedMember } from "../languages/generated-members.js";
-import { csharpImportNamespace, csharpImportsForName, withCsharpGlobalUsings } from "./csharp-global-usings.js";
-import {
-  CSHARP_SUPPORT,
-  JAVA_SUPPORT,
-  KOTLIN_SUPPORT,
-  supportForFileWithoutHeaderSample,
-  type LanguageSupport,
-} from "../languages.js";
-import { isJvmLanguage } from "../util/syntax-tree.js";
-import type { MemberUseSyntax, ReceiverCallShape } from "./member-lookup-policies/receiver-syntax-types.js";
+import { supportForFileWithoutHeaderSample, type LanguageSupport } from "../languages.js";
+import type { ReceiverCallShape } from "./member-lookup-policies/receiver-syntax-types.js";
 import type { RubyConstantReference } from "./member-lookup-policies/ruby-owner-types.js";
 import {
   readRubyConstantReference,
   resolveRubyConstantReference,
   rubyConstantResult,
 } from "./name-lookup-policies/ruby-constants.js";
-import {
-  KOTLIN_ANY_MEMBER_ARITY,
-  kotlinMayNameClassBare,
-  type KotlinSupertypeEntry,
-} from "./member-lookup-policies/kotlin-owner.js";
+import { KOTLIN_ANY_MEMBER_ARITY } from "./member-lookup-policies/kotlin-owner.js";
 import type { PhpObjectCreationKeyword } from "./member-lookup-policies/receiver-operation-types.js";
 import type {
   ExternalBaseOmits,
@@ -30,15 +18,8 @@ import type {
   ReceiverTypeMember,
 } from "./member-lookup-policies/types.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
-import { isCommentNode, sliceText, toRange } from "../util/ast.js";
+import { isCommentNode, sliceText } from "../util/ast.js";
 import { foldPhpIdentifierCase, normalizeKotlinIdentifier, normalizeSwiftIdentifier } from "../util/identifiers.js";
-import {
-  csharpNamespaceAtIndex,
-  csharpNamespaceRegionAtIndex,
-  csharpTypeArgumentArity,
-  csharpTypeNameWithArity,
-  type CsharpNamespaceRegion,
-} from "../util/csharp-tree.js";
 import { indexLanguagePolicyFor } from "./index-language-policies/index.js";
 import { callableFactsDiffer } from "./callable-identity.js";
 import {
@@ -56,23 +37,18 @@ import {
   getNavigationExpressionProperty,
   invokedMemberName,
   isMemberAccessNode,
-  isQualifiedTypeSuffix,
   isReceiverNameNode,
   memberAccessTraversalTypes,
 } from "../util/member-access.js";
 import { definitionIdentityKey } from "./reference-context.js";
 import { RECEIVER_HIERARCHY_DEPTH, toTreeSitterPosition } from "./shared.js";
 import {
-  anonymousOwnerForm,
   isKeywordReceiver,
   MEMBER_ACCESS_ROWS,
   supportsReceiverMemberNavigation,
 } from "../util/member-access-tables.js";
 import {
   effectiveExplicitBinding,
-  isExpandedStarBinding,
-  decideStarImportCandidates,
-  type StarImportCandidate,
   resolveStarImportedName,
   resolveStarImportedNamespace,
 } from "./star-import-precedence.js";
@@ -85,14 +61,12 @@ import {
   declarationNodeIsStatic,
   declaredTypeNameNode,
   declaresMembers,
-  declaredSupertypeKind,
   hasStaticMemberDistinction,
   isAnonymousMemberContainer,
   memberContainerDef,
   nearestMemberContainer,
   isNonBaseHeritageArgument,
   isUnprovenHeritageExpression,
-  nodeInStaticMemberContext,
   supportsStaticMemberScope,
   TRANSPARENT_MEMBER_CONTAINER_TYPES,
   unwrapNamedType,
@@ -105,50 +79,26 @@ import type {
   ReceiverBinding,
   ReceiverMemberScope,
 } from "../graphs/symbol-graph-detailed/receiver-types.js";
-import { getCallArgumentCount, memberLookupBinding, type CallableArity } from "../languages/callable-arity.js";
-import {
-  csharpNamespaceAt,
-  csharpNamespaceChainDeclares,
-  csharpNamespaceMemberKind,
-  csharpProjectDeclarationsUnknown,
-  csharpUsingTargetShadowed,
-  getCompilationUnitPeers,
-  getPackageDeclarationName,
-} from "./compilation-units.js";
-import { isJvmPackageSymbolVisible, isPrivateDeclaration } from "./declaration-visibility.js";
-import { isJvmTypeWildcardMember } from "./expand-star-imports.js";
+import { getCallArgumentCount, memberLookupBinding } from "../languages/callable-arity.js";
+import { getCompilationUnitPeers } from "./compilation-units.js";
+import { isPrivateDeclaration } from "./declaration-visibility.js";
 import type { ParsedFileContext } from "./parse-context.js";
-import {
-  createLoadingParsedFileProvider,
-  ensureParsedContextForIndex,
-  ignoreQueryParseFailure,
-  rethrowStaleQuerySource,
-  withParsedFiles,
-  type ParsedFileProvider,
-} from "./parsed-cache.js";
-import { csharpLookupName, csharpQualifiedThroughGenericOwner, getOrBuildScopeIndex } from "./navigation-local.js";
+import { ensureParsedContextForIndex, ignoreQueryParseFailure, rethrowStaleQuerySource } from "./parsed-cache.js";
+import { getOrBuildScopeIndex } from "./navigation-local.js";
 import { namedImportStageFor } from "./name-import-stages/index.js";
 import type { NamedImportStage } from "./name-import-stage-types.js";
-import { csharpQualifiedNameNode, findClosestScopeBinding } from "./scope-lookup.js";
-import {
-  definitionWithoutDeferredSteps,
-  type JvmTypeNameResolver,
-  type PositionedNameResolver,
-} from "./name-resolution-types.js";
+import { findClosestScopeBinding } from "./scope-lookup.js";
+import { type PositionedNameResolver } from "./name-resolution-types.js";
 import { swiftUnprovenPatternScope } from "./scope-binding-policies/swift-binding.js";
-import { csharpUsingStaticTypeCandidates } from "./name-lookup-policies/csharp-using-static.js";
-import { csharpTypeOnlyName } from "./scope-nodes.js";
 import { bindsTypeParameter, typeParameterNamesInScope } from "./type-parameters.js";
-import { kotlinCallableAcceptsTrailingLambda, kotlinHasTrailingLambda } from "./kotlin-call-compatibility.js";
 import {
-  isAmbiguousResolutionReason,
   AMBIGUOUS_RECEIVER_MEMBER_REASON,
   UNINDEXED_PHP_TRAIT_REASON,
   INAPPLICABLE_RECEIVER_MEMBER_REASON,
   RECEIVER_CYCLE_REASON,
   UNRESOLVED_QUALIFIED_TYPE_REASON,
 } from "./ambiguous-resolution.js";
-import { fileBindingIsUnshadowed, type ScopeIndex } from "./scope.js";
+import { type ScopeIndex } from "./scope.js";
 import { scopeNodesFor } from "./scope-nodes.js";
 import {
   cppCompleteClass,
@@ -182,11 +132,8 @@ import {
   resolvePhpTraitUse,
 } from "./php-namespace-symbols.js";
 import {
-  csharpShadowedImports,
-  csharpShadowedStarsMayHold,
   memberContainerForDefinition,
   moduleLocalDefinitionsNamed,
-  resolveCsharpQualifiedName,
   resolveExport,
   resolveImported,
   resolvePhpExportByImportType,
@@ -348,7 +295,7 @@ async function collectSharedOwnerParts(
   const ownerIdentity = ownerFacts.identity;
   if (!ownerIdentity) return [];
   // A C# `file` owner has only same-file parts, so no other file is a candidate peer.
-  const files = ownerIdentity.fileLocalTo ? [ownerFile] : getCompilationUnitPeers(index, ownerFile).files;
+  const files = getCompilationUnitPeers(index, ownerFile).files;
   const out: SharedOwnerContainer[] = [];
   const seen = new Set<string>();
   const ownerKey = fileIdentityKey(ownerFile);
@@ -416,11 +363,7 @@ export async function sharedOwnerMemberUnitComplete(index: ProjectIndex, def: Sy
   const container = nameNode ? nearestMemberContainer(nameNode) : null;
   const identity = container ? getSharedOwnerIdentity(container, context.source, languageId, def.file) : null;
   if (!container || !identity) return null;
-  // File-local owners have no parts in other files, so the reference set is complete.
-  if (identity.fileLocalTo) return true;
-  // A C# member is reachable through a qualified owner (`P.Box`) from any namespace, so use the
-  // same qualified peer relation as reference candidate discovery.
-  return getCompilationUnitPeers(index, def.file, undefined).complete;
+  return getCompilationUnitPeers(index, def.file).complete;
 }
 
 /** Reusable shared-owner member lookup for keyword navigation and receiver graphs. */
@@ -467,7 +410,6 @@ export const memberLookupDeps: MemberLookupDeps = {
   declarationReaches,
   findReceiverTypeMember,
   resolveQualifiedCppOwner: resolveCppQualifiedMemberContainer,
-  resolveJvmQualifiedPath,
   getScopeIndex: (index, mod, source, sup, tree) => getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree),
   nameNodeForDef: (context, def) => nameNodeForDef(context, def),
   sameParameterTypes: (index, left, right) => sameParameterTypes(index, left, right),
@@ -482,9 +424,6 @@ export const memberLookupDeps: MemberLookupDeps = {
     options
       ? baseRefsFromContainer(index, owner, options.classOnly, options.unresolved)
       : keywordBaseRefs(index, owner, false),
-  headerParameterMayBeInherited: async (index, owner, name) =>
-    (await csharpHeaderParameterOverride(index, owner.module, owner.container, name, true)).status !== "none",
-  sharedOwnerParts: (index, owner) => csharpTypeParts(index, owner),
   resolveSharedOwnerContainers: (params) => resolveSharedOwnerContainers(params),
   findDirectLocalsWithinNode: (locals, name, container, context, normalize) =>
     findDirectLocalsWithinNode(locals, name, container, context, normalize),
@@ -521,384 +460,6 @@ function importScopeAt(root: SyntaxNodeLike, start: number): SyntaxNodeLike | nu
     nameNode = child;
   }
   return enclosingImportScope(nameNode);
-}
-
-const CSHARP_SHADOWED_ALIAS_REASON = "C# alias is shadowed by an enclosing namespace member";
-const CSHARP_SHADOWED_TARGET_REASON = "C# alias target is shadowed by a member of an enclosing namespace";
-const CSHARP_INCOMPLETE_ALIAS_REASON = "C# namespace alias may name a type in a project file that could not be read";
-
-export function isCsharpAliasQualifier(node: SyntaxNodeLike, access: ReceiverSyntaxContext["access"]): boolean {
-  return false;
-}
-
-/** The leading name `X` of a C# dotted or alias-qualified name (`X.Y.Z`, `X::Y`) and the names it qualifies. */
-export function csharpChainQualifier(
-  chainNode: SyntaxNodeLike,
-  source: string,
-): { qualifier: SyntaxNodeLike; names: string[] } | null {
-  const chain = collectMemberAccessChain({ sup: CSHARP_SUPPORT, source, chainNode });
-  if (!chain || !isReceiverNameNode(CSHARP_SUPPORT, chain.base.type)) return null;
-  return { qualifier: chain.base, names: chain.names };
-}
-
-/**
- * Whether a nearer namespace shadows the namespace alias that `qualifier` (the `X` of `X.Type`) names. C# searches
- * each enclosing namespace together with its own aliases before the next one out, so a namespace or type `X` in a
- * namespace deeper than the alias's own comes before the alias. The answer comes from the index's own C# declarations
- * when the lookup runs, never from the alias binding a cached module holds. An alias under `#if`, `#elif`, or
- * `#else` belongs to the namespace that contains the conditional block. `X::Type` binds only aliases.
- */
-function csharpAliasShadowedAt(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  qualifier: SyntaxNodeLike,
-  source: string,
-): boolean {
-  const name = sliceText(qualifier, source);
-  const alias = innermostNamespaceImport(mod.imports, name, qualifier, CSHARP_SUPPORT.normalizeIdentifier);
-  const aliasStart = alias?.kind === "namespace" ? alias.localRange?.start.index : undefined;
-  const regions = mod.csharpNamespaceFacts?.regions;
-  if (aliasStart === undefined || !regions) return false;
-  const enclosing = csharpNamespaceAtIndex(regions, qualifier.startIndex);
-  return (
-    !!enclosing &&
-    csharpNamespaceChainDeclares(
-      index,
-      mod,
-      enclosing,
-      CSHARP_SUPPORT.normalizeIdentifier(name),
-      csharpNamespaceAtIndex(regions, aliasStart),
-    )
-  );
-}
-
-/**
- * Why a use led by the namespace alias `qualifier` names (`X.Type`, `X::Type`) is unproven, or `null` when the alias
- * stands. A nearer namespace can shadow the alias, and an enclosing namespace of the alias's own directive can shadow
- * the first segment of its target. A project file whose declarations are unknown (no syntax tree) may declare the
- * same type name as one the alias reaches, so no type found through a namespace alias is proven to be the only one.
- * All three answers come from the index's own C# declarations when the lookup runs, never from a flag a cached
- * module holds.
- */
-export function csharpAliasUnprovenReason(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  qualifier: SyntaxNodeLike,
-  source: string,
-): string | null {
-  mod = withCsharpGlobalUsings(index, mod);
-  if (csharpAliasShadowedAt(index, mod, qualifier, source)) return CSHARP_SHADOWED_ALIAS_REASON;
-  const alias = innermostNamespaceImport(
-    mod.imports,
-    sliceText(qualifier, source),
-    qualifier,
-    CSHARP_SUPPORT.normalizeIdentifier,
-  );
-  if (alias?.kind !== "namespace") return null;
-  // An incomplete scan is the reason when it is the only one, and a declaration that was read names the shadowing one.
-  if (csharpProjectDeclarationsUnknown(index, mod)) return CSHARP_INCOMPLETE_ALIAS_REASON;
-  return csharpUsingTargetShadowed(index, mod, alias.localRange?.start.index, alias.from)
-    ? CSHARP_SHADOWED_TARGET_REASON
-    : null;
-}
-
-export type CsharpNameRoot =
-  | { kind: "none" | "ambiguous" | "unavailable" }
-  | { kind: "namespace"; name: string }
-  | { kind: "resolved"; definition: SymbolDef };
-
-type CsharpStarImport = {
-  binding: Extract<ImportBinding, { kind: "star" }>;
-  /** The namespace block holding the directive, absent for the compilation unit. */
-  region: CsharpNamespaceRegion | undefined;
-  /** The imported namespace as the project's declaration table spells it. */
-  imported: string;
-};
-
-const csharpStarImportTables = new WeakMap<
-  readonly ImportBinding[],
-  { size: number; byNamespace: Map<string, CsharpStarImport[]> }
->();
-
-/** The `using N;` and `using static` directives that sit directly in `namespace`, read from the import list once. */
-function csharpStarImportsIn(
-  mod: ModuleIndex,
-  namespace: string,
-  name: string,
-  arity: number,
-): readonly CsharpStarImport[] {
-  const imports = csharpImportsForName(mod, name, arity);
-  let cached = csharpStarImportTables.get(imports);
-  if (cached?.size !== imports.length) {
-    const regions = mod.csharpNamespaceFacts?.regions;
-    const byNamespace = new Map<string, CsharpStarImport[]>();
-    for (const binding of imports) {
-      if (binding.kind !== "star") continue;
-      const region = regions && csharpNamespaceRegionAtIndex(regions, binding.csharpDirectiveStartIndex);
-      const imported = csharpImportNamespace(binding);
-      const key = region?.name ?? "";
-      const entry: CsharpStarImport = { binding, region: region || undefined, imported };
-      const bucket = byNamespace.get(key);
-      if (bucket) bucket.push(entry);
-      else byNamespace.set(key, [entry]);
-    }
-    cached = { size: imports.length, byNamespace };
-    csharpStarImportTables.set(imports, cached);
-  }
-  return cached.byNamespace.get(namespace) ?? [];
-}
-
-/**
- * C# searches each enclosing namespace's own members, then its directives, before moving
- * outward. Global members therefore precede compilation-unit directives. Explicit aliases
- * keep their existing positioned lookup; unread project members never become namespace guesses.
- */
-export function resolveCsharpNameRoot(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  qualifier: SyntaxNodeLike,
-  source: string,
-  files?: ParsedFileProvider,
-  /** The name to look up when it is not the node's own spelling (an attribute name with its suffix). */
-  nameOverride?: string,
-): CsharpNameRoot {
-  mod = withCsharpGlobalUsings(index, mod);
-  const name = nameOverride ?? sliceText(qualifier, source);
-  if (csharpAliasAt(index, mod, name, qualifier)) return { kind: "none" };
-  const normalized = CSHARP_SUPPORT.normalizeIdentifier(name);
-  const genericArity = csharpTypeArgumentArity(qualifier);
-  const regions = mod.csharpNamespaceFacts?.regions;
-  let namespace = regions ? csharpNamespaceAtIndex(regions, qualifier.startIndex) : "";
-  for (;;) {
-    const member = csharpNamespaceMemberKind(index, mod, namespace, normalized, genericArity);
-    const qualified = namespace ? `${namespace}.${normalized}` : normalized;
-    if (member === "namespace") return { kind: "namespace", name: qualified };
-    if (member === "type") {
-      // Only this namespace's own declaration counts here: a bare lookup would also match an enclosing namespace's.
-      const resolved = resolveCsharpQualifiedName(
-        index,
-        mod,
-        `global::${qualified}`,
-        qualifier.startIndex,
-        genericArity,
-      );
-      return resolved?.kind === "resolved" ? { kind: "resolved", definition: resolved.def } : { kind: "unavailable" };
-    }
-    // A name that is both a namespace and a type there is a conflict. One that an incomplete table merely lacks is not:
-    // a project file without a syntax tree must not unbind every ordinary name, so the directives still answer for it.
-    if (member === "ambiguous") return { kind: "unavailable" };
-    const candidates: StarImportCandidate[] = [];
-    let unavailable = false;
-    for (const { binding: imp, region, imported } of csharpStarImportsIn(mod, namespace, normalized, genericArity)) {
-      if (region && (qualifier.startIndex < region.start || qualifier.startIndex >= region.end)) continue;
-      if (imp.staticMembersOf) {
-        const use = { index, mod, ...(files ? { files } : {}) };
-        const types = csharpUsingStaticTypeCandidates(use, imp, name, genericArity);
-        if (!types) unavailable = true;
-        for (const def of types ?? []) candidates.push({ imp, def });
-        continue;
-      }
-      if (
-        csharpShadowedImports(index).has(imp) &&
-        csharpShadowedStarsMayHold(index, mod, csharpTypeNameWithArity(name, genericArity))
-      ) {
-        unavailable = true;
-        continue;
-      }
-      // `B<T>` binds only the matching generic declaration; a bare `B` still needs arity zero.
-      if (csharpNamespaceMemberKind(index, mod, imported, normalized, genericArity) !== "type") continue;
-      const def = resolveImported(index, imp, name, { csharpGenericArity: genericArity });
-      if (def && !("namespace" in def)) candidates.push({ imp, def });
-    }
-    if (unavailable) return { kind: "unavailable" };
-    const imported = decideStarImportCandidates(index, "csharp", candidates, mod.file);
-    if (imported.status === "ambiguous") return { kind: "ambiguous" };
-    if (imported.status === "resolved") return { kind: "resolved", definition: imported.definition };
-    if (!namespace) return { kind: "none" };
-    const separator = namespace.lastIndexOf(".");
-    namespace = separator < 0 ? "" : namespace.slice(0, separator);
-  }
-}
-
-/**
- * The namespace block whose directives include the alias `binding`, read from the file's own namespace regions, so an
- * alias under `#if` keeps the scope of the block around it. `undefined` for the compilation unit, and for a binding or
- * file with no recorded position.
- */
-function csharpAliasRegion(mod: ModuleIndex, binding: ImportBinding): CsharpNamespaceRegion | undefined {
-  const aliasStart =
-    binding.kind === "named" || binding.kind === "namespace" ? binding.localRange?.start.index : undefined;
-  const regions = mod.csharpNamespaceFacts?.regions;
-  return regions ? csharpNamespaceRegionAtIndex(regions, aliasStart) : undefined;
-}
-
-/**
- * The alias of `candidates` that C# finds first for a use at `useIndex`. An alias binds only inside the block of the
- * namespace its directive sits in (a directive before every namespace belongs to the whole file), and the aliases of a
- * block come before those of the blocks around it, so of the aliases in scope the one in the smallest block wins. A
- * binding or file with no recorded position counts as in scope and as outermost. Aliases of one block can only differ
- * under conditional compilation, and the first stays.
- */
-function nearestCsharpAlias(
-  mod: ModuleIndex,
-  candidates: readonly ImportBinding[],
-  useIndex: number,
-): ImportBinding | undefined {
-  let nearest: ImportBinding | undefined;
-  let nearestSpan = Number.POSITIVE_INFINITY;
-  for (const candidate of candidates) {
-    const region = csharpAliasRegion(mod, candidate);
-    if (region && (useIndex < region.start || useIndex >= region.end)) continue;
-    const span = region ? region.end - region.start : Number.POSITIVE_INFINITY;
-    if (!nearest || span < nearestSpan) {
-      nearest = candidate;
-      nearestSpan = span;
-    }
-  }
-  return nearest;
-}
-
-type CsharpAliasTable = {
-  size: number;
-  /** The type aliases (`using B = N.Plain;`) by normalized local name; `@B` and `B` are one alias. */
-  types: Map<string, ImportBinding[]>;
-  /** The namespace aliases (`using X = N;`) by normalized local name. */
-  namespaces: Map<string, ImportBinding[]>;
-};
-
-const csharpAliasTables = new WeakMap<readonly ImportBinding[], CsharpAliasTable>();
-
-/** The explicit aliases of a C# file by name, read from its import list once. A star import's expanded copies are no aliases. */
-function csharpAliasTable(mod: ModuleIndex): CsharpAliasTable {
-  const cached = csharpAliasTables.get(mod.imports);
-  if (cached?.size === mod.imports.length) return cached;
-  const table: CsharpAliasTable = { size: mod.imports.length, types: new Map(), namespaces: new Map() };
-  const add = (aliases: Map<string, ImportBinding[]>, name: string, binding: ImportBinding): void => {
-    const named = aliases.get(name);
-    if (named) named.push(binding);
-    else aliases.set(name, [binding]);
-  };
-  for (const imp of mod.imports) {
-    if (imp.kind === "namespace") {
-      add(table.namespaces, CSHARP_SUPPORT.normalizeIdentifier(imp.localNS), imp);
-    } else if ((imp.kind === "named" || imp.kind === "default") && !isExpandedStarBinding(imp, mod.imports)) {
-      add(table.types, CSHARP_SUPPORT.normalizeIdentifier(imp.local), imp);
-    }
-  }
-  csharpAliasTables.set(mod.imports, table);
-  return table;
-}
-
-/**
- * The alias, namespace or type, that C# binds the name `name` to at `useNode`: the one declared in the nearest namespace
- * block that contains the use. `undefined` when no alias is in scope there.
- */
-export function csharpAliasAt(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  name: string,
-  useNode: SyntaxNodeLike,
-): ImportBinding | undefined {
-  mod = withCsharpGlobalUsings(index, mod);
-  const table = csharpAliasTable(mod);
-  const normalized = CSHARP_SUPPORT.normalizeIdentifier(name);
-  const typeAliases = table.types.get(normalized);
-  // Most names have no alias at all, which the table proves without reading the import list again.
-  if (!typeAliases && !table.namespaces.has(normalized)) return undefined;
-  const namespaceAlias = innermostNamespaceImport(mod.imports, name, useNode, CSHARP_SUPPORT.normalizeIdentifier);
-  const nearest = nearestCsharpAlias(
-    mod,
-    namespaceAlias ? [namespaceAlias, ...(typeAliases ?? [])] : (typeAliases ?? []),
-    useNode.startIndex,
-  );
-  if (!nearest?.csharpGlobal) return nearest;
-  const namespace = csharpNamespaceAt(index, mod.file, useNode.startIndex);
-  if (namespace && csharpNamespaceChainDeclares(index, mod, namespace, normalized)) return undefined;
-  return nearest;
-}
-
-/**
- * Rewrites a valid C# `using X = Namespace;` lookup (`X.Target` or `X::Target`) into the
- * dotted form export resolution understands. `global::` and unknown aliases keep their source spelling.
- */
-export function csharpAliasQualifiedLookupName(
-  node: SyntaxNodeLike,
-  source: string,
-  fallback: string,
-  imports: readonly ImportBinding[],
-): string {
-  const raw = csharpLookupName(node, source, fallback);
-  if (raw.startsWith("global::")) return raw;
-  const chainNode = csharpQualifiedNameNode(node);
-  const lead = chainNode && csharpChainQualifier(chainNode, source);
-  if (!lead) return raw;
-  const alias = sliceText(lead.qualifier, source);
-  if (alias === "global") return raw;
-  const imported = innermostNamespaceImport(imports, alias, lead.qualifier, CSHARP_SUPPORT.normalizeIdentifier);
-  return imported ? `${imported.from}.${lead.names.toReversed().join(".")}` : raw;
-}
-
-/** A C# dotted path can fall back to a namespace only when no nearer lexical name binds its root. */
-function csharpNameUnshadowed(scopeIndex: ScopeIndex, node: SyntaxNodeLike, name: string): boolean {
-  const closest = findClosestScopeBinding(scopeIndex, name, node, CSHARP_SUPPORT);
-  return fileBindingIsUnshadowed(scopeIndex, closest);
-}
-
-/** A C# receiver type proven through its lexical owner or its unshadowed namespace path. */
-export function resolveCsharpQualifiedReceiverType(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  typeNode: SyntaxNodeLike,
-  source: string,
-  scopeIndex: ScopeIndex,
-  files?: ParsedFileProvider,
-): SymbolDef | null {
-  const qualified = csharpQualifiedNameNode(typeNode);
-  if (!qualified || csharpQualifiedThroughGenericOwner(qualified)) return null;
-  const lead = csharpChainQualifier(qualified, source);
-  if (!lead) return null;
-  if (csharpAliasUnprovenReason(index, mod, lead.qualifier, source)) return null;
-  const rootName = CSHARP_SUPPORT.normalizeIdentifier(sliceText(lead.qualifier, source));
-  if (!csharpNameUnshadowed(scopeIndex, lead.qualifier, rootName)) {
-    const root = findClosestScopeBinding(scopeIndex, rootName, lead.qualifier, CSHARP_SUPPORT);
-    const declaration = root?.node?.parent;
-    if (!declaration) return null;
-    // An enclosing type's members precede namespaces, but a namespace-level type can be shadowed by a nearer namespace.
-    if (!nearestMemberContainer(declaration)) {
-      const regions = mod.csharpNamespaceFacts?.regions;
-      const useNamespace = regions ? csharpNamespaceAtIndex(regions, typeNode.startIndex) : "";
-      const declarationNamespace = regions ? csharpNamespaceAtIndex(regions, declaration.startIndex) : "";
-      if (csharpNamespaceChainDeclares(index, mod, useNamespace, rootName, declarationNamespace)) return null;
-    }
-    // Reuse dotted lexical lookup for nested types; a missing member never falls back to a global namespace.
-    const name = csharpLookupName(typeNode, source, sliceText(qualified, source));
-    const nested = findClosestScopeBinding(scopeIndex, name, typeNode, CSHARP_SUPPORT);
-    const def = nested?.def && mod.locals.find((local) => local.range.start.index === nested.def?.start.index);
-    return def && declaresMembers(def) ? def : null;
-  }
-  const alias = csharpAliasAt(index, mod, rootName, lead.qualifier);
-  if (alias && alias.kind !== "namespace") return null;
-  const name = csharpAliasQualifiedLookupName(typeNode, source, sliceText(qualified, source), mod.imports);
-  if (!alias) {
-    // The other parts and project base classes of an enclosing type bind the root before any namespace does. Their
-    // nested lookup is not modeled here, so a receiver type led by such a member stays unresolved.
-    if (peekCsharpOuterMember(index, mod.file, lead.qualifier, rootName)?.status === "member") return null;
-    const root = resolveCsharpNameRoot(index, mod, lead.qualifier, source, files);
-    if (root.kind === "namespace") {
-      const suffix = lead.names.toReversed().join(".");
-      const resolved = resolveCsharpQualifiedName(
-        index,
-        mod,
-        `global::${root.name}.${suffix}`,
-        typeNode.startIndex,
-        csharpTypeArgumentArity(typeNode),
-      );
-      return resolved?.kind === "resolved" && declaresMembers(resolved.def) ? resolved.def : null;
-    }
-    if (root.kind !== "none") return null;
-  }
-  const resolved = resolveCsharpQualifiedName(index, mod, name, typeNode.startIndex, csharpTypeArgumentArity(typeNode));
-  return resolved?.kind === "resolved" && declaresMembers(resolved.def) ? resolved.def : null;
 }
 
 /**
@@ -947,191 +508,6 @@ export function innermostNamespaceImport(
   }
   if (files.size === 1) return [...files.values()][0];
   return undefined;
-}
-
-type JvmPackageSymbolIndex = {
-  byFile: ProjectIndex["byFile"];
-  size: number;
-  languageExtensions: ProjectIndex["languageExtensions"];
-  names: Map<string, SymbolDef[]>;
-};
-
-const jvmPackageSymbolIndexes = new WeakMap<ProjectIndex, JvmPackageSymbolIndex>();
-const JVM_PACKAGE_SUPPORTS = [
-  { support: JAVA_SUPPORT, languageId: "java" },
-  { support: KOTLIN_SUPPORT, languageId: "kotlin" },
-] as const;
-
-/**
- * Builds the package/name lookup once per index instead of rescanning the project per qualified use.
- */
-function jvmPackageSymbolIndex(index: ProjectIndex): Map<string, SymbolDef[]> {
-  const cached = jvmPackageSymbolIndexes.get(index);
-  if (
-    cached &&
-    cached.byFile === index.byFile &&
-    cached.size === index.byFile.size &&
-    cached.languageExtensions === index.languageExtensions
-  ) {
-    return cached.names;
-  }
-  const names = new Map<string, SymbolDef[]>();
-  for (const candidate of index.byFile.values()) {
-    const support = supportForFileWithoutHeaderSample(candidate.file, index.languageExtensions);
-    if (!support || !isJvmLanguage(support.id)) continue;
-    const packageName = getPackageDeclarationName(index, candidate.file, support.id);
-    if (!packageName) continue;
-    for (const entry of candidate.exports) {
-      if (entry.type !== "local" || entry.target.isMember) continue;
-      const key = `${support.id}\0${packageName}\0${support.normalizeIdentifier(entry.exportedAs)}`;
-      const declarations = names.get(key);
-      if (declarations) declarations.push(entry.target);
-      else names.set(key, [entry.target]);
-    }
-  }
-  jvmPackageSymbolIndexes.set(index, {
-    byFile: index.byFile,
-    size: index.byFile.size,
-    languageExtensions: index.languageExtensions,
-    names,
-  });
-  return names;
-}
-
-/** A qualified JVM package symbol; null is an ambiguity, while undefined is an absent candidate. */
-export function resolveJvmPackageSymbol(
-  index: ProjectIndex,
-  packageName: string,
-  symbolName: string,
-  languageId: "java" | "kotlin",
-  useFile: string,
-  typeOnly = false,
-): SymbolDef | null | undefined {
-  const samePackage = getPackageDeclarationName(index, useFile, languageId) === packageName;
-  const names = jvmPackageSymbolIndex(index);
-  const unquoted = normalizeKotlinIdentifier(symbolName);
-  let target: SymbolDef | undefined;
-  for (const { support, languageId: targetLanguage } of JVM_PACKAGE_SUPPORTS) {
-    const key = `${targetLanguage}\0${packageName}\0${support.normalizeIdentifier(unquoted)}`;
-    for (const candidate of names.get(key) ?? []) {
-      if (typeOnly && !declaresMembers(candidate)) continue;
-      if (!isJvmPackageSymbolVisible(candidate, targetLanguage, languageId, samePackage)) continue;
-      if (target && (target.file !== candidate.file || target.range.start.index !== candidate.range.start.index)) {
-        return null;
-      }
-      target = candidate;
-    }
-  }
-  return target;
-}
-
-/** A nested classifier is proven only by its recorded direct owner and visible declaration. */
-function jvmNestedType(
-  index: ProjectIndex,
-  useFile: string,
-  consumerLanguage: "java" | "kotlin",
-  owner: SymbolDef,
-  name: string,
-): SymbolDef | undefined {
-  const module = index.byFile.get(fileIdentityKey(owner.file));
-  const support = supportForFileWithoutHeaderSample(owner.file, index.languageExtensions);
-  const ownerStart = owner.range.start.index;
-  if (!module || ownerStart === undefined || !support || !isJvmLanguage(support.id)) return undefined;
-  const samePackage =
-    getPackageDeclarationName(index, owner.file, support.id) ===
-    getPackageDeclarationName(index, useFile, consumerLanguage);
-  const normalized = support.normalizeIdentifier(normalizeKotlinIdentifier(name));
-  let result: SymbolDef | undefined;
-  for (const entry of module.exports) {
-    if (entry.type !== "local" || support.normalizeIdentifier(entry.exportedAs) !== normalized) continue;
-    if (!isJvmTypeWildcardMember(entry.target, ownerStart, support.id)) continue;
-    if (!isJvmPackageSymbolVisible(entry.target, support.id, consumerLanguage, samePackage)) continue;
-    if (result && result.range.start.index !== entry.target.range.start.index) return undefined;
-    result = entry.target;
-  }
-  return result;
-}
-
-function jvmNestedPath(
-  index: ProjectIndex,
-  useFile: string,
-  consumerLanguage: "java" | "kotlin",
-  owner: SymbolDef,
-  parts: readonly string[],
-  start: number,
-): SymbolDef | null {
-  let current = owner;
-  for (let position = start; position < parts.length; position += 1) {
-    const nested = jvmNestedType(index, useFile, consumerLanguage, current, parts[position]!);
-    if (!nested) return null;
-    current = nested;
-  }
-  return current;
-}
-
-/**
- * The type a qualified JVM name reaches from its first segment: a type nested in `rootOwner`, the visible type that
- * segment names, or, when the first segment binds no type (`rootOwner` null), a type of the package the leading
- * segments spell. An ambiguous or unread package, and a nested type no declaration proves, reach nothing (null).
- * Shared by the lookup of a qualified type name and by the base-clause readers, so a qualified base names the same
- * type everywhere.
- */
-export function resolveJvmQualifiedPath(
-  index: ProjectIndex,
-  useFile: string,
-  languageId: "java" | "kotlin",
-  rootOwner: SymbolDef | null,
-  parts: readonly string[],
-  typeOnly: boolean,
-): SymbolDef | null {
-  if (rootOwner) return jvmNestedPath(index, useFile, languageId, rootOwner, parts, 1);
-  let target: SymbolDef | null = null;
-  let packageName = normalizeKotlinIdentifier(parts[0]!);
-  for (let position = 1; position < parts.length; position += 1) {
-    const name = parts[position]!;
-    const hasNestedSuffix = position + 1 < parts.length;
-    const owner = resolveJvmPackageSymbol(index, packageName, name, languageId, useFile, typeOnly || hasNestedSuffix);
-    if (owner === null) return null;
-    const resolved = owner ? jvmNestedPath(index, useFile, languageId, owner, parts, position + 1) : null;
-    if (owner && !resolved) return null;
-    if (resolved) {
-      if (
-        target &&
-        (fileIdentityKey(target.file) !== fileIdentityKey(resolved.file) ||
-          target.range.start.index !== resolved.range.start.index)
-      )
-        return null;
-      target = resolved;
-    }
-    packageName += `.${normalizeKotlinIdentifier(name)}`;
-  }
-  return target;
-}
-
-/** Package paths only bind when the leftmost name is not a lexical value or imported alias. */
-function resolveJvmPackageExpression(
-  index: ProjectIndex,
-  sup: LanguageSupport,
-  source: string,
-  expr: SyntaxNodeLike,
-  resolveLexicalBinding: ((expression: SyntaxNodeLike) => SymbolDef | null) | undefined,
-  useFile: string,
-): ResolvedExport | null {
-  if (!isJvmLanguage(sup.id)) return null;
-  const chain = collectMemberAccessChain({ sup, source, chainNode: expr });
-  if (!chain || !isReceiverNameNode(sup, chain.base.type) || resolveLexicalBinding?.(chain.base)) return null;
-  const parts = [sliceText(chain.base, source), ...chain.names.toReversed()];
-  const member = parts.pop();
-  if (!member) return null;
-  const quotedSegments = MEMBER_ACCESS_ROWS[sup.id]?.qualifiedAccess?.quotedSegments;
-  for (let index = 0; index < parts.length; index += 1) {
-    const part = parts[index]!;
-    const quoted = quotedSegments && part.length >= 2 && part.startsWith("`") && part.endsWith("`");
-    if (!quoted && !/^[\p{L}_][\p{L}\p{N}_]*$/u.test(part)) return null;
-    if (quoted) parts[index] = normalizeKotlinIdentifier(part);
-  }
-  const target = resolveJvmPackageSymbol(index, parts.join("."), member, sup.id, useFile);
-  return target ? { kind: "resolved", def: target } : null;
 }
 
 /** Whether `node` is the property of a member access on the keyword `self` where `self` is the class, not an instance. */
@@ -1218,7 +594,6 @@ type MemberAccessDefinitionParams = {
   scopeIndex?: ScopeIndex;
   resolveLexicalBinding?: (expression: SyntaxNodeLike) => SymbolDef | null;
   resolveDeclaredReturn?: (result: CallResultEvidence) => Promise<SymbolDef | null>;
-  resolveJvmTypeName: JvmTypeNameResolver;
   resolvePositionedName: PositionedNameResolver;
   resolveCallee?: (callee: SyntaxNodeLike) => Promise<SymbolDef | null>;
   writtenOwners?: Map<string, Promise<SymbolDef | null | undefined>>;
@@ -1406,7 +781,7 @@ async function readWrittenOwner(
   if (policy.ownerResolution?.valueMemberBody?.(name)) return undefined;
   let type = receiver.writtenType(name, nullableAccess, { parsed, index, mod });
   if (type === undefined) {
-    const binding = receiver.initializerBinding?.(name.parent) ?? name.parent;
+    const binding = name.parent;
     const syntax = { policy, access: MEMBER_ACCESS_ROWS[parsed.sup.id] };
     type = constructionTypeFromBinding(binding, parsed.source, parsed.sup, syntax);
   }
@@ -1472,8 +847,6 @@ function writtenReceiverMemberScope(
   access: SyntaxNodeLike,
 ): ReceiverMemberScope | Promise<ReceiverMemberScope> {
   const { index, mod, sup, source, tree } = params;
-  const scope = MEMBER_LOOKUP_POLICIES[sup.id]?.receiverResolution?.valueMemberScope;
-  if (scope) return scope(owner, memberAccessUse(sup.id, access));
   if (!writtenReceiverSharesTypeName(sup, receiver, owner)) return "instance";
   const bindings = params.scopeIndex ?? getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree);
   return params
@@ -1506,14 +879,12 @@ export async function resolveMemberAccessDefinition(
     scopeIndex: ownedScopeIndex,
     resolveLexicalBinding,
     resolveDeclaredReturn,
-    resolveJvmTypeName,
     loadParsedFile,
   } = params;
   const lookupPolicy = MEMBER_LOOKUP_POLICIES[sup.id];
   const access = MEMBER_ACCESS_ROWS[sup.id];
   const syntax: ReceiverSyntaxContext = { policy: lookupPolicy, access, skipDeclaredReturn: !resolveDeclaredReturn };
   const traversal = lookupPolicy?.receiverResolution?.access;
-  const jvmLanguage = isJvmLanguage(sup.id);
   const ensureScopeIndex = (): ScopeIndex =>
     ownedScopeIndex ?? getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree);
   const resolveAccess = lookupPolicy?.receiverResolution?.resolveAccess;
@@ -1533,11 +904,6 @@ export async function resolveMemberAccessDefinition(
   if (!parent || !sup.supportsCrossModuleSymbols) {
     return null;
   }
-  if (traversal?.qualifiedTypeNames && isQualifiedTypeSuffix(access?.qualifiedAccess, node)) {
-    const resolution = await resolveJvmTypeName(index, mod, { source, tree, sup }, ensureScopeIndex(), node);
-    if (resolution && resolution.status !== "deferred") return resolution;
-    return { status: "not_found", reason: UNRESOLVED_QUALIFIED_TYPE_REASON };
-  }
   let memberNode: SyntaxNodeLike | null = null;
   if (isMemberAccessNode(sup, parent)) {
     memberNode = parent;
@@ -1555,18 +921,10 @@ export async function resolveMemberAccessDefinition(
     expr.id === memberNode.id
       ? (getCallArgumentCount({ languageId: sup.id, source, call: memberNode.parent ?? memberNode }) ?? undefined)
       : undefined;
-
-  // C# enclosing members precede aliases (only nested types in type positions). Unknown project declarations
-  // prevent proof; external bases do not participate. Navigation, references, and the graph share this lookup.
-
-  // The rules each step of the receiver chain reads, selected once for the use language.
-  const typeNameType = traversal?.typeNameType;
   const namespaceClassNames = !!lookupPolicy?.namespaceClassNames;
   const positionedReceiverNames = !!traversal?.positionedReceiverNames;
   const innermostNamespaceImports = !!traversal?.innermostNamespaceImports;
-  const unitPeerNames = !!traversal?.unitPeerNames;
   const typeFileMembers = !!traversal?.typeFileMembers;
-  const scopedNameTypes = traversal?.scopedNameTypes;
 
   // A chain that reaches an expression whose resolution is still under way would recurse without end.
   const resolvingExpressions = new Set<string>();
@@ -1589,21 +947,13 @@ export async function resolveMemberAccessDefinition(
       const def = reference && resolveRubyConstantReference(index, mod, reference);
       return def ? { kind: "resolved", def } : null;
     }
-    if (typeNameType && expr.type === typeNameType) {
-      const resolution = await resolveJvmTypeName(index, mod, { source, tree, sup }, ensureScopeIndex(), expr);
-      const definition = definitionWithoutDeferredSteps(resolution);
-      return definition ? { kind: "resolved", def: definition } : null;
-    }
     const exprIsId = isReceiverNameNode(sup, expr.type) && !isMemberAccessNode(sup, expr);
     if (exprIsId) {
-      const aliasQualifier = isCsharpAliasQualifier(expr, access);
       const exprName = sliceText(expr, source);
       if (positionedReceiverNames) return positionedReceiverName(params, mod, params, ensureScopeIndex(), expr);
       // A name bound by star expansion has no explicit import to position; the last-star rule below picks its source.
-      if (!aliasQualifier) {
-        const lexicalBinding = resolveLexicalBinding?.(expr);
-        if (lexicalBinding) return { kind: "resolved", def: lexicalBinding };
-      }
+      const lexicalBinding = resolveLexicalBinding?.(expr);
+      if (lexicalBinding) return { kind: "resolved", def: lexicalBinding };
       let imp: ImportBinding | undefined;
       let lookupModule = mod;
       if (namespaceClassNames) {
@@ -1644,24 +994,16 @@ export async function resolveMemberAccessDefinition(
           return { kind: "resolved", def: container ?? result };
         }
       }
-
-      // JVM locals must come from the positioned scope lookup above, not an unrelated method's parameter.
-      const positionedJvmLookup = !!resolveLexicalBinding && jvmLanguage;
-      const local = positionedJvmLookup
-        ? undefined
-        : mod.locals.find((candidate) => {
-            if (candidate.localName === exprName) return true;
-            return (
-              !!lookupPolicy?.typeNameKey &&
-              declaresMembers(candidate) &&
-              lookupPolicy.typeNameKey(candidate.localName) === lookupPolicy.typeNameKey(exprName)
-            );
-          });
+      const local = mod.locals.find((candidate) => {
+        if (candidate.localName === exprName) return true;
+        return (
+          !!lookupPolicy?.typeNameKey &&
+          declaresMembers(candidate) &&
+          lookupPolicy.typeNameKey(candidate.localName) === lookupPolicy.typeNameKey(exprName)
+        );
+      });
       if (local) return { kind: "resolved", def: local };
-      if (unitPeerNames) {
-        const peer = resolveExport(index, mod.file, exprName);
-        if (peer) return peer;
-      } else if (namespaceClassNames) {
+      if (namespaceClassNames) {
         const phpClass = resolveIndexedPhpClassReference(index, source, tree, expr, exprName, mod.imports);
         if (phpClass) return { kind: "resolved", def: phpClass };
       }
@@ -1689,10 +1031,6 @@ export async function resolveMemberAccessDefinition(
       }
       if (subObj && subProp) {
         const base = await resolveExpression(subObj);
-        if (!base) {
-          const qualified = resolveJvmPackageExpression(index, sup, source, expr, resolveLexicalBinding, mod.file);
-          if (qualified) return qualified;
-        }
         const memberName = invokedMemberName(sup, subProp, source);
         if (base?.kind === "namespace") {
           return resolveExport(index, base.file, memberName, { allowLocalFallback: false });
@@ -1726,31 +1064,6 @@ export async function resolveMemberAccessDefinition(
             if (fileMember) return { kind: "resolved", def: fileMember };
           }
           return null;
-        }
-      }
-    }
-
-    if (scopedNameTypes?.[expr.type]) {
-      const subObj = expr.childForFieldName("scope") ?? expr.child(0);
-      const subProp = expr.childForFieldName("name") ?? expr.child(2);
-      if (subObj && subProp) {
-        const base = await resolveExpression(subObj);
-        if (!base) {
-          const qualified = resolveJvmPackageExpression(index, sup, source, expr, resolveLexicalBinding, mod.file);
-          if (qualified) return qualified;
-        }
-        const memberName = sliceText(subProp, source);
-        if (base?.kind === "namespace") {
-          return resolveExport(index, base.file, memberName, { allowLocalFallback: false });
-        }
-        if (base?.kind === "resolved") {
-          const memberDef = await resolveMemberDefinitionForBase(
-            index,
-            base.def,
-            memberName,
-            callArgumentCountFor(expr),
-          );
-          return memberDef ? { kind: "resolved", def: memberDef } : null;
         }
       }
     }
@@ -1877,8 +1190,6 @@ export async function resolveMemberAccessDefinition(
           return okGoToResult(index, composedProperty, { resolution: "member-access", confidence: "medium" });
         }
       }
-      const namedMissReason = lookupPolicy?.receiverResolution?.namedOwnMemberMissReason;
-      if (namedMissReason && report.named) return { status: "not_found", reason: namedMissReason };
       const outOfLineOwnerPath = cppOutOfLineOwnerPath(node, source, sup, receiverSyntaxDeps);
       const outOfLineOwner = outOfLineOwnerPath
         ? await resolveCppQualifiedMemberContainer(index, mod, outOfLineOwnerPath)
@@ -2028,17 +1339,11 @@ export async function resolveMemberAccessDefinition(
       const externalSwift = !!objDef.swiftExtensionOwner;
       // path-identity: spelling -- Both files use the same indexed FileId spelling as the unit peer set.
       if (externalSwift && !getCompilationUnitPeers(index, objDef.file).files.has(mod.file)) return null;
-      const referenceSeparator = lookupPolicy?.receiverResolution?.memberUse?.openSeparator;
-      const kotlinTypeReference =
-        !!referenceSeparator &&
-        receiverProof?.kind === "named-type" &&
-        receiverProof.proof === "static-type" &&
-        navigationUsesSeparator(memberNode, referenceSeparator);
       const accessRules = lookupPolicy?.memberAccessRules?.({
         memberNode,
         receiverIsStaticType: receiverProof?.kind === "named-type" && receiverProof.proof === "static-type",
       });
-      const memberScope = kotlinTypeReference || accessRules?.anyScope ? "any" : receiver.memberScope;
+      const memberScope = accessRules?.anyScope ? "any" : receiver.memberScope;
       const targetContext = await (loadParsedFile
         ? loadParsedFile(objDef.file)
         : ensureParsedContextForIndex(index, objDef.file));
@@ -2055,20 +1360,12 @@ export async function resolveMemberAccessDefinition(
         const targetModule = index.byFile.get(fileIdentityKey(objDef.file));
         if (targetModule) {
           const normalizeIdentifier = targetContext.sup.normalizeIdentifier;
-          const memberPredicate =
-            memberScope === "any"
-              ? undefined
-              : (local: SymbolDef) => matchesReceiverMemberScope(local, memberScope, targetContext, container);
           const knownArgumentCount =
             getCallArgumentCount({ languageId: sup.id, source, call: memberNode.parent ?? memberNode }) ?? undefined;
           let memberDef: SymbolDef | undefined;
           const hierarchyLanguage = targetPolicy.ownerResolution?.lookup?.hierarchy;
           if (hierarchyLanguage && declaresMembers(objDef)) {
             const report: KeywordMemberReport = { named: false, ambiguous: false };
-            const writtenPropertyCall =
-              written &&
-              targetPolicy.receiverResolution?.callablePropertyArity &&
-              memberAccessUse(sup.id, memberNode) === "call";
 
             memberDef = await resolveKeywordReceiverMember(
               index,
@@ -2080,7 +1377,7 @@ export async function resolveMemberAccessDefinition(
               knownArgumentCount,
               objDef,
               report,
-              accessRules?.use ?? (writtenPropertyCall ? "call" : undefined),
+              accessRules?.use,
               classLevelReceiver,
               targetContext,
               externalSwift,
@@ -2104,7 +1401,6 @@ export async function resolveMemberAccessDefinition(
                   index,
                   mod,
                   node,
-                  resolveJvmTypeName,
                   deps: memberLookupDeps,
                   resolveType: (m, p, type) => positionedOwner(params, m, p, type),
                 },
@@ -2133,26 +1429,7 @@ export async function resolveMemberAccessDefinition(
               }
             }
           }
-          if (!memberDef && targetPolicy.ownerResolution?.lookup?.directFallback) {
-            const candidates = findDirectLocalsWithinNode(
-              targetModule.locals,
-              member,
-              container,
-              targetContext,
-              normalizeIdentifier,
-              memberPredicate,
-            );
-            const selected = selectMember([objDef], indexedMemberModel(index, candidates, targetContext.sup.id), {
-              name: member,
-              argumentCount: knownArgumentCount ?? null,
-              scope: "any",
-              useFile: mod.file,
-              caseInsensitiveCallableNames: !!targetPolicy.selection?.caseInsensitiveCallableNames,
-              normalizeIdentifier: targetPolicy.selection?.normalizeIdentifier,
-              keepUniqueArityMismatch: true,
-            });
-            memberDef = selected.status === "unique" ? selected.member : undefined;
-          } else if (!memberDef) {
+          if (!memberDef) {
             memberDef = await findReceiverMemberDefinition(
               index,
               targetModule.locals,
@@ -2299,20 +1576,18 @@ export async function phpTraitPropertyMayUseDefinition(
  * (`at`), so a scope lookup can read the binding that spelling names.
  */
 type DeclaredBaseType =
-  | { kind: "simple"; name: string; at: number; kotlinEntry?: KotlinSupertypeEntry }
+  | { kind: "simple"; name: string; at: number }
   | {
       kind: "qualified";
       base: string;
       path: readonly string[];
       node: SyntaxNodeLike;
-      kotlinEntry?: KotlinSupertypeEntry;
     }
   | { kind: "ruby-constant"; reference: RubyConstantReference }
   | { kind: "unproven" };
 
 /** The child type holding one name segment of a dotted `user_type`. */
 const USER_TYPE_SEGMENT_NODE_TYPES: Readonly<Record<string, string>> = {
-  kotlin: "identifier",
   swift: "type_identifier",
 };
 
@@ -2349,11 +1624,9 @@ function peelTypeWrappers(node: SyntaxNodeLike): SyntaxNodeLike {
       current.type === "named_type" ||
       current.type === "user_type" ||
       current.type === "type" ||
-      current.type === "parenthesized_type" ||
       current.type === "pointer_type" ||
       current.type === "optional_type" ||
-      current.type === "nullable_type" ||
-      current.type === "generic_type"
+      current.type === "nullable_type"
     ) {
       current = current.childForFieldName("type") ?? current.namedChildren[0] ?? null;
       continue;
@@ -2418,7 +1691,6 @@ function collectDeclaredBaseTypes(
   if (!ancestry || (ancestry.clauses.length === 0 && !ancestry.mixinCalls?.length)) return [];
   const policy = selectedPolicy ?? memberLookupPolicyFor(sup.id);
   const ownerRules = policy.ownerResolution;
-  const supertypeEntry = ownerRules?.supertypeEntry;
   const ignoredBaseTypes = policy.graph?.ignoredBaseSpecifierTypes;
   const scopePathBases = !!ownerRules?.heritage?.scopePaths;
   const constantPathType = ownerRules?.heritage?.constantPathType;
@@ -2428,8 +1700,7 @@ function collectDeclaredBaseTypes(
   const addSimple = (name: string, node: SyntaxNodeLike): void => {
     if (!name || seen.has(name)) return;
     seen.add(name);
-    const kotlinEntry = supertypeEntry?.(node) ?? null;
-    bases.push({ kind: "simple", name, at: node.startIndex, ...(kotlinEntry ? { kotlinEntry } : {}) });
+    bases.push({ kind: "simple", name, at: node.startIndex });
   };
   const addQualified = (base: string, path: string[], node: SyntaxNodeLike, nameNode: SyntaxNodeLike = node): void => {
     if (!base || path.length === 0) return;
@@ -2437,10 +1708,7 @@ function collectDeclaredBaseTypes(
 
     if (seen.has(key)) return;
     seen.add(key);
-    const kotlinEntry = supertypeEntry?.(nameNode) ?? null;
-    bases.push(
-      kotlinEntry ? { kind: "qualified", base, path, node, kotlinEntry } : { kind: "qualified", base, path, node },
-    );
+    bases.push({ kind: "qualified", base, path, node });
   };
   let sawUnproven = false;
   const addUnproven = (): void => {
@@ -2459,14 +1727,6 @@ function collectDeclaredBaseTypes(
       return;
     }
     const core = peelTypeWrappers(node);
-    if (core.type === "constructor_invocation") {
-      // Kotlin writes a superclass call as `Base(args)`: its callee is the base type, and its arguments are expressions.
-      for (const child of core.namedChildren) {
-        if (child.type === "value_arguments") continue;
-        collectType(child);
-      }
-      return;
-    }
     if (readUnresolved && core.type === "subscript") {
       const value = core.childForFieldName("value");
       if (value) collectType(value);
@@ -2568,13 +1828,7 @@ function unnamedTypeBase(
   container: SyntaxNodeLike,
   sup: LanguageSupport,
 ): { node: SyntaxNodeLike; proven: boolean } | null {
-  const field = anonymousOwnerForm(sup.id, container.type)?.baseField;
-  const node = field ? container.childForFieldName(field) : null;
-  if (!node) return null;
-  const namesEnclosingInstance = container.namedChildren.some(
-    (child) => child.endIndex <= node.startIndex && child.type !== "type_arguments",
-  );
-  return { node, proven: !namesEnclosingInstance };
+  return null;
 }
 
 function asMemberContainer(index: ProjectIndex, def: SymbolDef): SymbolDef | undefined {
@@ -2686,9 +1940,7 @@ function resolveExportPath(index: ProjectIndex, startFile: string, path: readonl
 function decidesHeritage(parent: SyntaxNodeLike, child: SyntaxNodeLike): boolean {
   // A type argument names a type in its own scope, and a keyword or splat argument names no base.
   if (child.type === "type_arguments" || isNonBaseHeritageArgument(child)) return false;
-  // A Kotlin constructor call (`Base(args)`) names its base by its callee type; its arguments are expressions.
-  const isConstructorCallArgument = parent.type === "constructor_invocation" && child.type === "value_arguments";
-  return !isConstructorCallArgument;
+  return true;
 }
 
 function nodeContainsUnprovenHeritage(node: SyntaxNodeLike): boolean {
@@ -2969,7 +2221,6 @@ export async function provenClassifiedReceiverOmitsMember(
   memberName: string,
   expected: SymbolDef,
   declarationName: SyntaxNodeLike,
-  resolveJvmTypeName: JvmTypeNameResolver,
   resolvePositionedName: PositionedNameResolver,
 ): Promise<boolean> {
   const policy = MEMBER_LOOKUP_POLICIES[parsed.sup.id];
@@ -2996,7 +2247,7 @@ export async function provenClassifiedReceiverOmitsMember(
     receiver.kind !== "own-type" &&
     receiver.kind !== "supertype"
   ) {
-    const params = { index, mod, ...parsed, node: accessNode, resolveJvmTypeName, resolvePositionedName };
+    const params = { index, mod, ...parsed, node: accessNode, resolvePositionedName };
     const owner = await resolveWrittenReceiverOwner(
       params,
       objectNode,
@@ -3006,7 +2257,7 @@ export async function provenClassifiedReceiverOmitsMember(
       if (!owner) return false;
       const scope = writtenReceiverMemberScope(params, objectNode, owner, accessNode);
       const rules = policy?.receiverResolution;
-      const positioned = rules?.valueMemberScope || rules?.extensions || undefined;
+      const positioned = rules?.extensions || undefined;
       return hierarchyOmitsMember(
         index,
         owner,
@@ -3166,10 +2417,6 @@ async function baseRefsFromContainer(
     // call (`Base()`) or, in a class that declares only secondary constructors, a bare entry whose declaration is a
     // class. Every other bare entry is an interface or not a whole type name: it never answers `super`, while an own
     // receiver still inherits interface default members.
-    const kotlinEntry = base.kind === "ruby-constant" ? undefined : base.kotlinEntry;
-    const isBareKotlinClass =
-      kotlinEntry === "bare" && kotlinMayNameClassBare(container) && declaredSupertypeKind(ref.container) === "class";
-    if (superclassOnly && ownerRules?.supertypeEntry && kotlinEntry !== "invoked" && !isBareKotlinClass) continue;
     const key = definitionIdentityKey(def);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -3244,11 +2491,6 @@ async function resolveKeywordReceiverMember(
   const visible = new Set<SymbolDef>();
   const abstractMemberOwnerType = memberPolicy.graph?.abstractMemberOwnerType;
   const abstractTraitMembers = abstractMemberOwnerType ? new Set<SymbolDef>() : undefined;
-  const callablePropertyArity = memberPolicy.receiverResolution?.callablePropertyArity;
-  const propertyInvocationArities =
-    memberUse === "call" && callablePropertyArity ? new Map<SymbolDef, CallableArity | null | undefined>() : undefined;
-  const trailingLambda = !!memberPolicy.receiverResolution?.trailingLambdaCalls && kotlinHasTrailingLambda(node);
-  const lambdaCompatible = trailingLambda ? new Map<SymbolDef, boolean>() : undefined;
   let level: KeywordClassRef[] = [current];
   const seen = new Set<string>([ownerKey(current)]);
   const unprovenExternalMembers = externalSwift ? new Set<SymbolDef>() : undefined;
@@ -3284,8 +2526,6 @@ async function resolveKeywordReceiverMember(
     for (const ref of level) {
       const refPolicy =
         ref.context.sup.id === current.context.sup.id ? memberPolicy : memberLookupPolicyFor(ref.context.sup.id);
-      const staticMembersAreNotInherited =
-        !!depth && !!refPolicy.ownerResolution?.nonInheritedStaticOwners?.nodeTypes[ref.container.type];
       const key = ownerKey(ref);
       let matches: SymbolDef[] = [];
       let shared: SharedOwnerContainer[] | undefined;
@@ -3354,12 +2594,6 @@ async function resolveKeywordReceiverMember(
       if (matches.length) membersByKey.set(key, matches);
       const contractRef = !!isContractOwner?.(ref);
       for (const hit of matches) {
-        if (
-          memberUse === "value" &&
-          refPolicy.receiverResolution?.memberUse?.separateMethodNames &&
-          hit.kind === SymbolKind.Function
-        )
-          continue;
         if (walkRules) {
           const hitContext =
             fileIdentityKey(hit.file) === fileIdentityKey(ref.file)
@@ -3370,14 +2604,6 @@ async function resolveKeywordReceiverMember(
         if (abstractTraitMembers && ref.container.type === abstractMemberOwnerType) {
           const nameNode = nameNodeForDef(ref.context, hit);
           if (nameNode && phpTraitMethodIsAbstract(nameNode.parent ?? nameNode)) abstractTraitMembers.add(hit);
-        }
-        if (lambdaCompatible) lambdaCompatible.set(hit, await kotlinCallableAcceptsTrailingLambda(index, hit));
-        if (propertyInvocationArities && !hit.callable) {
-          const start = hit.range.start.index;
-          if (start !== undefined) {
-            const nameNode = ref.context.tree.rootNode.descendantForIndex(start, start);
-            propertyInvocationArities.set(hit, callablePropertyArity!(nameNode));
-          }
         }
         if (!scopeByMember.has(hit)) {
           scopeByMember.set(hit, hasStaticModifier(hit, ref.context, ref.container) ? "static" : "instance");
@@ -3390,9 +2616,6 @@ async function resolveKeywordReceiverMember(
         ) {
           continue;
         }
-        const inheritedStaticMethod =
-          staticMembersAreNotInherited && hit.kind === SymbolKind.Function && scopeByMember.get(hit) === "static";
-        if (inheritedStaticMethod) continue;
         visible.add(hit);
         // An abstract trait requirement or an interface's declaration leaves the name to a class that implements it.
         const endsWalk = !contractRef && ((!depth && !composedLevel) || !abstractTraitMembers?.has(hit));
@@ -3492,11 +2715,9 @@ async function resolveKeywordReceiverMember(
       if (!facts || memberLookupBinding(current.context.sup.id) !== "unbound") return facts;
       return facts.unboundArity ? { ...facts, arity: facts.unboundArity } : facts;
     },
-    ...(propertyInvocationArities ? { invocationArity: (def: SymbolDef) => propertyInvocationArities.get(def) } : {}),
-    ...(lambdaCompatible || walkRules
+    ...(walkRules
       ? {
           acceptsCall: (def: SymbolDef) => {
-            if (lambdaCompatible && !lambdaCompatible.get(def)) return false;
             return !walkRules || walkRules.acceptsCall(def);
           },
         }
@@ -3566,11 +2787,7 @@ async function memberParameterList(index: ProjectIndex, def: SymbolDef): Promise
   const declaration = context.tree.rootNode.descendantForIndex(start, def.range.end.index ?? start).parent;
   if (declaration && memberLookupPolicyFor(context.sup.id).parametersAreDirectChildren?.(declaration))
     return declaration;
-  return (
-    declaration?.childForFieldName("parameters") ??
-    declaration?.namedChildren.find((child) => child.type === "function_value_parameters") ??
-    null
-  );
+  return declaration?.childForFieldName("parameters") ?? null;
 }
 
 /** Parameter type texts of a Java, Kotlin, C#, or Swift method; null when a type cannot be read. */
@@ -3624,27 +2841,6 @@ async function typeParameterNamesAround(index: ProjectIndex, def: SymbolDef): Pr
 
 /** Built-in parameter types whose spelling names one type in every file. */
 const BUILTIN_PARAMETER_TYPES: Readonly<Record<string, ReadonlySet<string>>> = {
-  java: new Set([
-    "int",
-    "long",
-    "short",
-    "byte",
-    "char",
-    "boolean",
-    "float",
-    "double",
-    "String",
-    "Object",
-    "Integer",
-    "Long",
-    "Boolean",
-    "Double",
-    "Float",
-    "Short",
-    "Byte",
-    "Character",
-  ]),
-  kotlin: new Set(["Int", "Long", "Short", "Byte", "Char", "Boolean", "Float", "Double", "String", "Any", "Unit"]),
   swift: new Set(["Int", "UInt", "String", "Bool", "Double", "Float", "Character", "Void"]),
 };
 
@@ -3744,9 +2940,7 @@ export async function sameParameterTypes(index: ProjectIndex, left: SymbolDef, r
 /** The callee of a receiverless call (`f()`), which may name a member through the implicit `this`. */
 export function implicitSelfCallee(shape: ReceiverCallShape | undefined, call: SyntaxNodeLike): SyntaxNodeLike | null {
   if (!shape || call.type !== shape.nodeType) return null;
-  if (shape.receiverField && call.childForFieldName(shape.receiverField)) return null;
-  if (shape.calleeField) return call.childForFieldName(shape.calleeField);
-  return shape.calleeNamedIndex === undefined ? null : (call.namedChildren[shape.calleeNamedIndex] ?? null);
+  return null;
 }
 
 /** Search the implicit receiver only at a bare name, call or member root admitted by the policy. */
@@ -3765,15 +2959,9 @@ export async function resolveImplicitSelfMember(
   const call = node.parent ?? node;
   const implicit = policy.receiverResolution?.implicit;
   const kotlinReference = !!implicit?.references?.[call.type] && call.namedChildren.at(-1)?.id === node.id;
-  const memberRoot = implicit?.memberRoot?.(node);
-  if (
-    !memberRoot &&
-    implicit?.names !== "all" &&
-    !kotlinReference &&
-    implicitSelfCallee(implicit?.call, call)?.id !== node.id
-  )
+  if (implicit?.names !== "all" && !kotlinReference && implicitSelfCallee(implicit?.call, call)?.id !== node.id)
     return undefined;
-  const argumentCount = memberRoot ? undefined : (getCallArgumentCount({ languageId, source, call }) ?? undefined);
+  const argumentCount = getCallArgumentCount({ languageId, source, call }) ?? undefined;
   // An unnamed type body (`new Base() { ... }`) sees its own hierarchy first; a name that hierarchy lacks
   // belongs to the enclosing owner, innermost first, so each hop runs from the container it just left.
   let anchor = node;
@@ -3787,7 +2975,7 @@ export async function resolveImplicitSelfMember(
       policy,
       argumentCount,
       kotlinReference,
-      memberRoot,
+      undefined,
     );
     if (resolved !== undefined) return resolved;
     const container = nearestMemberContainer(anchor);
@@ -3821,36 +3009,12 @@ export async function resolveImplicitSelfMember(
   return undefined;
 }
 
-/** Whether the member access `memberNode` is the callee of a call (`this.size()`), where the language marks it. */
-function memberAccessIsCall(syntax: MemberUseSyntax, memberNode: SyntaxNodeLike): boolean {
-  if (syntax.callMemberType) return memberNode.type === syntax.callMemberType;
-  const shape = syntax.parentCall;
-  const call = memberNode.parent;
-  if (!shape || call?.type !== shape.nodeType) return false;
-  if (shape.calleeField) return call.childForFieldName(shape.calleeField)?.id === memberNode.id;
-  return shape.calleeNamedIndex !== undefined && call.namedChildren[shape.calleeNamedIndex]?.id === memberNode.id;
-}
-
 /** How the member access `memberNode` is used, where the language separates calls from value reads. */
 function memberAccessUse(languageId: string, memberNode: SyntaxNodeLike): MemberUse | undefined {
   const policy = memberLookupPolicyFor(languageId);
   const policyUse = policy.useOf?.(memberNode);
   if (policyUse) return policyUse;
-  const syntax = policy.receiverResolution?.memberUse;
-  if (!syntax) return undefined;
-  if (syntax.callReferenceTypes?.[memberNode.type]) return "call";
-  if (syntax.openReferenceTypes?.[memberNode.type]) return undefined;
-  if (syntax.openSeparator && navigationUsesSeparator(memberNode, syntax.openSeparator)) return undefined;
-  return memberAccessIsCall(syntax, memberNode) ? "call" : "value";
-}
-
-/** Whether navigation explicitly uses the language's callable-reference separator. */
-function navigationUsesSeparator(node: SyntaxNodeLike, separator: string): boolean {
-  for (let index = 0; ; index += 1) {
-    const child = node.child(index);
-    if (!child) return false;
-    if (child.type === separator) return true;
-  }
+  return undefined;
 }
 
 /** The implicit-`this` member lookup in the owner that lexically encloses `anchor`; `undefined` leaves the name open. */
@@ -3865,10 +3029,7 @@ async function resolveImplicitSelfAt(
   kotlinReference = false,
   memberRoot = false,
 ): Promise<SymbolDef | null | undefined> {
-  const implicit = policy.receiverResolution?.implicit;
-  const staticScoped = implicit?.staticContext;
-  const memberScope: ReceiverMemberScope =
-    staticScoped && nodeInStaticMemberContext(anchor, parsed.source) ? "static" : "any";
+  const memberScope: ReceiverMemberScope = "any";
   const report = { named: false, ambiguous: false };
   let memberUse: MemberUse | undefined;
   const policyUse = policy.useOf?.(anchor);
@@ -3892,28 +3053,9 @@ async function resolveImplicitSelfAt(
   if (member) return member;
   // Two inherited overloads of one arity are ambiguous without type ranking; in Java and C# any
   // inherited method of that name hides imports even when none accepts the call.
-  const namedMissHidesImports = kotlinReference || implicit?.namedMissHidesImports;
+  const namedMissHidesImports = kotlinReference;
   if (report.ambiguous || (report.named && namedMissHidesImports)) return null;
-  if (memberScope !== "static" || !implicit?.staticMissChecksInstance) return undefined;
-  // In a static context an inherited instance method still shadows a static import or package
-  // function; the call is invalid, so it has no target.
-  const instanceReport = { named: false, ambiguous: false };
-  const instance = await resolveKeywordReceiverMember(
-    index,
-    mod,
-    anchor,
-    name,
-    "any",
-    false,
-    argumentCount,
-    undefined,
-    instanceReport,
-    memberUse,
-    false,
-    parsed,
-  );
-  // Any inherited instance method of that name hides the import, even when none applies.
-  return instance || instanceReport.named ? null : undefined;
+  return undefined;
 }
 
 /**
@@ -3953,17 +3095,8 @@ export async function findReceiverTypeMember(
     report.inapplicable = true;
   }
   if (report.inapplicable) {
-    if (kotlinHasTrailingLambda(use)) return { status: "omitted" };
-    const owner = await keywordClassRefFromDef(index, receiver);
-    const implicitBase = owner && memberLookupPolicyFor(owner.context.sup.id).ownerResolution?.implicitBase;
     let onlyImplicitAnyBase = false;
-    if (owner && implicitBase) {
-      const declaresExplicitBase = owner.container.namedChildren.some(
-        (child) => child.type === implicitBase.clauseType,
-      );
-      onlyImplicitAnyBase = !declaresExplicitBase;
-    }
-    const implicitMembers = implicitBase?.members ?? KOTLIN_ANY_MEMBER_ARITY;
+    const implicitMembers = KOTLIN_ANY_MEMBER_ARITY;
     const implicitAnyMember = Object.hasOwn(implicitMembers, normalizeKotlinIdentifier(member));
     if (onlyImplicitAnyBase && !implicitAnyMember) return { status: "omitted" };
   }
@@ -3975,623 +3108,7 @@ export async function findReceiverTypeMember(
   return omits ? { status: "omitted" } : unproven;
 }
 
-/**
- * What C# simple-name lookup finds for the name of a using alias before it reaches the alias: a member of an
- * enclosing type (its own, a `partial` part's, or a non-private one inherited from a base class), or nothing. `member`
- * carries the one member found, `null` when no unique applicable member exists. `unproven` means a project base or
- * `partial` part cannot be inspected. External base members are outside the index.
- */
-export type CsharpAliasMemberLookup =
-  | { status: "member"; member: SymbolDef | null }
-  | { status: "unproven" }
-  | { status: "none" };
-
-/** One C# type: its own declaration and its other `partial` parts, and whether the peer scan proves them all. */
-async function csharpTypeParts(
-  index: ProjectIndex,
-  ref: KeywordClassRef,
-): Promise<{ parts: KeywordClassRef[]; complete: boolean }> {
-  const identity = getSharedOwnerIdentity(ref.container, ref.context.source, "csharp", ref.file);
-  if (!identity) return { parts: [ref], complete: true };
-  const peers = await resolveSharedOwnerContainers({
-    index,
-    ownerFile: ref.file,
-    ownerContainer: ref.container,
-    ownerSource: ref.context.source,
-    languageId: "csharp",
-  });
-  const complete = !!identity.fileLocalTo || getCompilationUnitPeers(index, ref.file).complete;
-  return { parts: [ref, ...peers], complete };
-}
-
-/** Every primary-constructor parameter of one C# type part, as a variable definition. */
-function csharpPrimaryParameters(part: KeywordClassRef): SymbolDef[] {
-  const { container, context, module, file } = part;
-  const list = container.namedChildren.find((child) => child.type === "parameter_list");
-  const parameters: SymbolDef[] = [];
-  for (const parameter of list?.namedChildren ?? []) {
-    const nameNode = parameter.childForFieldName("name");
-    if (!nameNode) continue;
-    const declared = module.locals.find((local) => local.range.start.index === nameNode.startIndex);
-    const kind = SymbolKind.Variable;
-    parameters.push(
-      declared ?? { file, localName: sliceText(nameNode, context.source), kind, range: toRange(nameNode) },
-    );
-  }
-  return parameters;
-}
-
-/**
- * The primary-constructor parameters of one C# type part named `name`. A record's become properties that derived
- * records inherit; a class's or struct's are in scope only in that type's own body.
- */
-function csharpPrimaryParametersNamed(part: KeywordClassRef, name: string, inherited: boolean): SymbolDef[] {
-  if (inherited && part.container.type !== "record_declaration") return [];
-  const normalize = part.context.sup.normalizeIdentifier;
-  const wanted = normalize(name);
-  return csharpPrimaryParameters(part).filter((parameter) => normalize(parameter.localName) === wanted);
-}
-
-/**
- * The members named `name` that the parts of one type declare, nested types and primary-constructor parameters
- * included; a derived type reaches only the non-private ones.
- */
-function csharpPartMembersNamed(
-  parts: readonly KeywordClassRef[],
-  name: string,
-  inherited: boolean,
-  typeOnly: boolean,
-): SymbolDef[] {
-  const members: SymbolDef[] = [];
-  for (const part of parts) {
-    const { container, context, module } = part;
-    const normalize = context.sup.normalizeIdentifier;
-    for (const member of findDirectLocalsWithinNode(module.locals, name, container, context, normalize)) {
-      if (typeOnly && !declaresMembers(member)) continue;
-      const nameNode = nameNodeForDef(context, member);
-      if (declaresMembers(member)) {
-        const generic = nameNode?.parent?.namedChildren.some(() => false);
-        if (generic) continue;
-      }
-      if (inherited && nameNode && isPrivateDeclaration(context.sup.id, nameNode)) continue;
-      members.push(member);
-    }
-    if (!typeOnly) members.push(...csharpPrimaryParametersNamed(part, name, inherited));
-  }
-  return members;
-}
-
-/** A C# base through positioned namespace-aware lookup; only unreadable project state is unproven. */
-async function csharpDeclaredBaseRef(
-  index: ProjectIndex,
-  part: KeywordClassRef,
-  baseNode: SyntaxNodeLike,
-): Promise<KeywordClassRef | null | "unproven"> {
-  const { module, context, file } = part;
-  try {
-    const scopeIndex = getOrBuildScopeIndex(index, file, context.source, context.sup, module, context.tree);
-    const typeNode = baseNode;
-    const core = peelTypeWrappers(typeNode);
-    let def: SymbolDef | null = null;
-    if (csharpQualifiedNameNode(typeNode)) {
-      if (csharpQualifiedThroughGenericOwner(typeNode)) return "unproven";
-      const files = createLoadingParsedFileProvider(index, { file, parsed: context });
-      def = await withParsedFiles(files, () =>
-        resolveCsharpQualifiedReceiverType(index, module, typeNode, context.source, scopeIndex, files),
-      );
-    } else {
-      const resolved = namedImportStageFor(context.sup.id)(
-        index,
-        module,
-        file,
-        context.sup,
-        sliceText(core, context.source),
-        undefined,
-        core.startIndex,
-        undefined,
-        scopeIndex,
-      );
-      if (resolved?.status === "not_found" && isAmbiguousResolutionReason(resolved.reason)) return "unproven";
-      if (resolved?.status === "ok") def = resolved.definition;
-    }
-    if (!def) return csharpProjectDeclarationsUnknown(index, module) ? "unproven" : null;
-    if (def.kind !== SymbolKind.Class && def.kind !== SymbolKind.Interface) return "unproven";
-    return (await keywordClassRefFromDef(index, def)) ?? "unproven";
-  } catch (error) {
-    rethrowStaleQuerySource(error);
-    return "unproven";
-  }
-}
-
-/**
- * Only project-declared base classes participate. An external base has no visible members in the index.
- * A class lists its base class first; an unreadable project base or incomplete declaration remains unproven.
- */
-async function csharpBaseClassRef(
-  index: ProjectIndex,
-  parts: readonly KeywordClassRef[],
-  requireKnownBases = false,
-): Promise<KeywordClassRef | null | "unproven"> {
-  let baseClass: KeywordClassRef | null = null;
-  for (const part of parts) {
-    const { container, context } = part;
-    // A struct or enum has no base class: its base list names interfaces or an underlying type.
-    if (csharpIsStruct(container) || container.type === "enum_declaration") continue;
-    const baseList = container.namedChildren.find(() => false);
-    if (!baseList?.namedChildren.length) continue;
-    // An interface inherits the members of its base interfaces; that walk is not modeled.
-    if (container.type === "interface_declaration") return "unproven";
-    if (containerHeritageIsUnproven(container, context.source, context.sup)) return "unproven";
-    const baseNode = baseList.namedChildren[0]!;
-    const base = await csharpDeclaredBaseRef(index, part, baseNode);
-    if (base === "unproven") return "unproven";
-    if (!base) {
-      if (requireKnownBases) return "unproven";
-      continue;
-    }
-    if (base.container.type === "interface_declaration") continue;
-    if (baseClass) {
-      const sameClass =
-        keywordContainerKey(base.file, base.container) === keywordContainerKey(baseClass.file, baseClass.container);
-      if (!sameClass) return "unproven";
-    }
-    baseClass = base;
-  }
-  return baseClass;
-}
-
-/**
- * Enclosing-member lookup, excluding values in type positions. Calls check the whole project base chain before
- * shared overload selection; a non-call name stops at the nearest declaring type. `inheritedFromStart` reads the
- * first type as a base class: only the members a derived type inherits.
- */
-async function csharpTypeChainMembersNamed(
-  index: ProjectIndex,
-  start: KeywordClassRef,
-  name: string,
-  typeOnly: boolean,
-  call: boolean,
-  inheritedFromStart = false,
-  requireKnownBases = false,
-): Promise<SymbolDef[] | "unproven"> {
-  const seen = new Set<string>();
-  let nearest: SymbolDef[] = [];
-  let current: KeywordClassRef | null = start;
-  for (let depth = 0; current; depth += 1) {
-    const key = keywordContainerKey(current.file, current.container);
-    if (depth >= RECEIVER_HIERARCHY_DEPTH || seen.has(key)) return "unproven";
-    seen.add(key);
-    const { parts, complete } = await csharpTypeParts(index, current);
-    const members = csharpPartMembersNamed(parts, name, inheritedFromStart || depth > 0, typeOnly);
-    if (members.length) {
-      const hidesBaseOverloads = !call || members.some((member) => member.kind !== SymbolKind.Function);
-      if (hidesBaseOverloads) return nearest.length ? nearest : members;
-      if (!nearest.length) nearest = members;
-    }
-    if (!complete) return "unproven";
-    const baseClass = await csharpBaseClassRef(index, parts, requireKnownBases);
-    if (baseClass === "unproven") return "unproven";
-    current = baseClass;
-  }
-  return nearest;
-}
-
-/**
- * What a type gives a name its own header parameter also spells, before that parameter: a member another `partial`
- * part declares, then a non-private member its project base classes declare (a derived record that repeats a base
- * record's parameter reads the inherited property). `none` leaves the parameter as the answer; `unproven` means a
- * part or base cannot be inspected. A member this part declares is already the closer lexical binding.
- * Property synthesis requires every possible base class to be known; ordinary lexical lookup may ignore external bases.
- */
-export async function csharpHeaderParameterOverride(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  owner: SyntaxNodeLike,
-  name: string,
-  requireKnownBases = false,
-): Promise<CsharpAliasMemberLookup> {
-  const context = await ensureParsedContextForIndex(index, mod.file);
-  let container: SyntaxNodeLike | null = context.tree.rootNode.descendantForIndex(owner.startIndex, owner.endIndex);
-  while (container && (container.type !== owner.type || container.startIndex !== owner.startIndex)) {
-    container = container.parent;
-  }
-  if (!container) return { status: "unproven" };
-  const self: KeywordClassRef = { file: mod.file, container, context, module: mod };
-  // A declaration that is not `partial` has no other parts: a twin under `#if` is an alternative, and peers cannot add any.
-  const { parts, complete } = csharpIsPartial(container)
-    ? await csharpTypeParts(index, self)
-    : { parts: [self], complete: true };
-  const found = (members: readonly SymbolDef[]): CsharpAliasMemberLookup => ({
-    status: "member",
-    member: members.length === 1 ? members[0]! : null,
-  });
-  const otherParts = csharpPartMembersNamed(parts.slice(1), name, false, false);
-  if (otherParts.length) return found(otherParts);
-  if (!complete) return { status: "unproven" };
-  const base = await csharpBaseClassRef(index, parts, requireKnownBases);
-  if (base === "unproven") return { status: "unproven" };
-  if (!base) return { status: "none" };
-  const inherited = await csharpTypeChainMembersNamed(index, base, name, false, false, true, requireKnownBases);
-  if (inherited === "unproven") return { status: "unproven" };
-  return inherited.length ? found(inherited) : { status: "none" };
-}
-
-/**
- * What an enclosing C# type receives from outside its own declaration: the members of its other `partial` parts and
- * the non-private ones its project base classes declare. One chain per owner declaration is built once per index,
- * from names only, so reading a root name costs map lookups instead of a peer scan and a base walk.
- */
-type CsharpOwnerMember = {
-  def: SymbolDef;
-  /** A nested type a bare name can bind; a generic one cannot and is never listed. */
-  type: boolean;
-  /** A private member is not inherited by a derived type. */
-  inheritable: boolean;
-  /** A field or property typed by a type of its own name (`Color Color`), which C# lets name that type too. */
-  sameNamedType: boolean;
-};
-
-type CsharpOwnerPartMembers = ReadonlyMap<string, readonly CsharpOwnerMember[]>;
-
-/** The owner's own type, then each project base class; each level holds the members of every part of one type. */
-type CsharpOwnerChain = readonly (readonly CsharpOwnerPartMembers[])[];
-
-type CsharpOwnerCache = {
-  source: ProjectIndex["byFile"];
-  size: number;
-  /** `null` for an owner that nothing outside its own declaration can give a member. */
-  chains: Map<string, CsharpOwnerChain | null>;
-  pending: Map<string, Promise<CsharpOwnerChain | null>>;
-  parts: Map<string, CsharpOwnerPartMembers>;
-};
-
-const csharpOwnerCaches = new WeakMap<ProjectIndex, CsharpOwnerCache>();
-/** The owner chain cache's name for dependency recording: a peek may answer only from chains its unit asked for. */
-function csharpOwnerCache(index: ProjectIndex): CsharpOwnerCache {
-  const cached = csharpOwnerCaches.get(index);
-  if (cached && cached.source === index.byFile && cached.size === index.byFile.size) return cached;
-  const fresh: CsharpOwnerCache = {
-    source: index.byFile,
-    size: index.byFile.size,
-    chains: new Map(),
-    pending: new Map(),
-    parts: new Map(),
-  };
-  csharpOwnerCaches.set(index, fresh);
-  return fresh;
-}
-
-/** A struct or a `record struct`: a value type, whose base list names interfaces only. */
-function csharpIsStruct(container: SyntaxNodeLike): boolean {
-  if (container.type === "struct_declaration") return true;
-  if (container.type !== "record_declaration") return false;
-  // The `struct` keyword sits between the `record` keyword and the name.
-  for (let position = 0; ; position += 1) {
-    const child = container.child(position);
-    if (!child || child.type === "identifier") return false;
-    if (child.type === "struct") return true;
-  }
-}
-
-/** Whether a declaration says it has other parts: only a `partial` type can, whatever else shares its name. */
-function csharpIsPartial(container: SyntaxNodeLike): boolean {
-  return container.namedChildren.some((child) => child.type === "modifier" && child.text === "partial");
-}
-
-/** Whether anything outside an owner's own declaration can give it members: another `partial` part or a base class. */
-export function csharpOwnerMayHaveOuterMembers(container: SyntaxNodeLike): boolean {
-  if (csharpIsPartial(container)) return true;
-  const hasBaseList = container.namedChildren.some(() => false);
-  // A struct lists no base class, an interface's bases are not modeled, and an enum has none.
-  const hasNoBaseClass =
-    csharpIsStruct(container) || container.type === "interface_declaration" || container.type === "enum_declaration";
-  return hasBaseList && !hasNoBaseClass;
-}
-
-/** The type declarations whose body holds `node`, innermost first: a base list or an attribute is not in the body. */
-function csharpEnclosingOwners(node: SyntaxNodeLike): SyntaxNodeLike[] {
-  const owners: SyntaxNodeLike[] = [];
-  for (let owner = nearestMemberContainer(node); owner; owner = nearestMemberContainer(owner)) {
-    const body = owner.childForFieldName("body");
-    if (body && body.startIndex <= node.startIndex && node.endIndex <= body.endIndex) owners.push(owner);
-  }
-  return owners;
-}
-
-/** `directLocalsWithinNode` stops at a nested class, interface, or enum, but not at a nested struct or record. */
-function declaredInNestedValueType(nameNode: SyntaxNodeLike, container: SyntaxNodeLike): boolean {
-  for (let current = nameNode.parent?.parent; current && current !== container; current = current.parent) {
-    if (current.type === "struct_declaration" || current.type === "record_declaration") return true;
-  }
-  return false;
-}
-
-/** A field or property whose declared type has its own name (`Color Color`), which C# lets name that type as well. */
-function csharpSameNamedTypeMember(def: SymbolDef, nameNode: SyntaxNodeLike, context: ParsedFileContext): boolean {
-  if (def.kind !== SymbolKind.Variable) return false;
-  let declaration = nameNode.parent;
-  if (declaration?.type === "variable_declarator") declaration = declaration.parent;
-  const typeNode = declaration
-    ? declaredTypeNameNode(declaration, context.sup, MEMBER_ACCESS_ROWS[context.sup.id])
-    : null;
-  if (!typeNode) return false;
-  const typeName = qualifiedDeclaredTypeText(typeNode, context.source).split(/[.:]/u).at(-1);
-  const normalize = context.sup.normalizeIdentifier;
-  return !!typeName && normalize(typeName) === normalize(def.localName);
-}
-
-/** Every member one part of a C# type declares, by normalized name. */
-function csharpPartMemberTable(part: KeywordClassRef): CsharpOwnerPartMembers {
-  const { container, context, module } = part;
-  const normalize = context.sup.normalizeIdentifier;
-  const table = new Map<string, CsharpOwnerMember[]>();
-  const add = (def: SymbolDef, member: Omit<CsharpOwnerMember, "def">): void => {
-    const key = normalize(def.localName);
-    const entry = { def, ...member };
-    const members = table.get(key);
-    if (members) members.push(entry);
-    else table.set(key, [entry]);
-  };
-  for (const def of directLocalsWithinNode(module.locals, container, context, () => true)) {
-    const nameNode = nameNodeForDef(context, def);
-    if (!nameNode || declaredInNestedValueType(nameNode, container)) continue;
-    const type = declaresMembers(def);
-    if (type && nameNode.parent?.namedChildren.some(() => false)) continue;
-    add(def, {
-      type,
-      inheritable: !isPrivateDeclaration(context.sup.id, nameNode),
-      sameNamedType: csharpSameNamedTypeMember(def, nameNode, context),
-    });
-  }
-  for (const def of csharpPrimaryParameters(part)) {
-    add(def, { type: false, inheritable: container.type === "record_declaration", sameNamedType: false });
-  }
-  return table;
-}
-
-async function buildCsharpOwnerChain(
-  index: ProjectIndex,
-  owner: KeywordClassRef,
-  cache: CsharpOwnerCache,
-): Promise<CsharpOwnerChain | null> {
-  if (!csharpOwnerMayHaveOuterMembers(owner.container)) return null;
-  const levels: (readonly CsharpOwnerPartMembers[])[] = [];
-  const seen = new Set<string>();
-  let current: KeywordClassRef | null = owner;
-  while (current && levels.length < RECEIVER_HIERARCHY_DEPTH) {
-    const key = keywordContainerKey(current.file, current.container);
-    if (seen.has(key)) break;
-    seen.add(key);
-    const { parts } = await csharpTypeParts(index, current);
-    levels.push(
-      parts.map((part) => {
-        const partKey = keywordContainerKey(part.file, part.container);
-        let table = cache.parts.get(partKey);
-        if (!table) {
-          table = csharpPartMemberTable(part);
-          cache.parts.set(partKey, table);
-        }
-        return table;
-      }),
-    );
-    // An unreadable or unproven base ends the chain: a root name it might hold is treated as unbound.
-    const base = await csharpBaseClassRef(index, parts);
-    current = base === "unproven" ? null : base;
-  }
-  return levels;
-}
-
-function csharpOwnerChainOf(index: ProjectIndex, owner: KeywordClassRef): Promise<CsharpOwnerChain | null> {
-  const cache = csharpOwnerCache(index);
-  const key = keywordContainerKey(owner.file, owner.container);
-  const ready = cache.chains.get(key);
-  if (ready !== undefined) return Promise.resolve(ready);
-  let pending = cache.pending.get(key);
-  if (pending) return pending;
-  pending = buildCsharpOwnerChain(index, owner, cache).then(
-    (chain) => {
-      cache.chains.set(key, chain);
-      cache.pending.delete(key);
-      return chain;
-    },
-    (error: unknown) => {
-      cache.pending.delete(key);
-      throw error;
-    },
-  );
-  cache.pending.set(key, pending);
-  return pending;
-}
-
-const NO_CSHARP_OUTER_MEMBER: CsharpAliasMemberLookup = { status: "none" };
-
-/**
- * What an owner's chain finds for `name`: the nearest type that declares it. A nested type matches a type position; a
- * value member of a different type than its own name hides the name too, while `Color Color` leaves it to the type.
- */
-function lookupCsharpOwnerChain(chain: CsharpOwnerChain, name: string, typeOnly: boolean): CsharpAliasMemberLookup {
-  for (const [depth, parts] of chain.entries()) {
-    const found: SymbolDef[] = [];
-    let sameNamedType = false;
-    for (const part of parts) {
-      for (const member of part.get(name) ?? []) {
-        if ((typeOnly && !member.type) || (depth > 0 && !member.inheritable)) continue;
-        if (member.sameNamedType) sameNamedType = true;
-        else found.push(member.def);
-      }
-    }
-    if (found.length) return { status: "member", member: found.length === 1 ? found[0]! : null };
-    if (sameNamedType) return NO_CSHARP_OUTER_MEMBER;
-  }
-  return NO_CSHARP_OUTER_MEMBER;
-}
-
-/**
- * The member of an enclosing type's other parts or project base classes that binds the root name `name` at `node`,
- * read from owner chains an earlier {@link csharpOuterMember} or {@link warmCsharpOwnerChains} built. `undefined`
- * until every enclosing owner has one. An unproven part scan or base is no member: the name goes on to its namespace.
- */
-export function peekCsharpOuterMember(
-  index: ProjectIndex,
-  file: string,
-  node: SyntaxNodeLike,
-  name: string,
-): CsharpAliasMemberLookup | undefined {
-  const owners = csharpEnclosingOwners(node);
-  if (!owners.length) return NO_CSHARP_OUTER_MEMBER;
-  const { chains } = csharpOwnerCache(index);
-  const normalized = CSHARP_SUPPORT.normalizeIdentifier(name);
-  const typeOnly = csharpTypeOnlyName(node, true);
-  for (const owner of owners) {
-    const chain = chains.get(keywordContainerKey(file, owner));
-    if (chain === undefined) return undefined;
-    if (!chain) continue;
-    const found = lookupCsharpOwnerChain(chain, normalized, typeOnly);
-    if (found.status === "member") return found;
-  }
-  return NO_CSHARP_OUTER_MEMBER;
-}
-
-/** {@link peekCsharpOuterMember}, building the owner chains it needs. */
-export async function csharpOuterMember(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  node: SyntaxNodeLike,
-  name: string,
-): Promise<CsharpAliasMemberLookup> {
-  const context = await ensureParsedContextForIndex(index, mod.file);
-  const located = context.tree.rootNode.descendantForPosition(node.startPosition, node.startPosition);
-  const normalized = CSHARP_SUPPORT.normalizeIdentifier(name);
-  const typeOnly = csharpTypeOnlyName(node, true);
-  for (const container of csharpEnclosingOwners(located)) {
-    const chain = await csharpOwnerChainOf(index, { file: mod.file, container, context, module: mod });
-    if (!chain) continue;
-    const found = lookupCsharpOwnerChain(chain, normalized, typeOnly);
-    if (found.status === "member") return found;
-  }
-  return NO_CSHARP_OUTER_MEMBER;
-}
-
-/** Builds the owner chain of every type a C# module declares, so its sync lookups can read them with a peek. */
-export async function warmCsharpOwnerChains(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  parsed: ParsedFileContext,
-): Promise<void> {
-  for (const def of mod.locals) {
-    if (!declaresMembers(def)) continue;
-    const nameNode = nameNodeForDef(parsed, def);
-    const container = nameNode && nearestMemberContainer(nameNode);
-    if (container) await csharpOwnerChainOf(index, { file: mod.file, container, context: parsed, module: mod });
-  }
-}
-
-/**
- * C# searches the enclosing types, innermost first, each with its project base classes, before an alias.
- * Type positions consider only nested types; bare calls use shared arity-aware inherited-member selection.
- * A name no alias holds is a type root, read from the cached owner chains and never left unproven.
- */
-export async function csharpAliasMemberLookup(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  node: SyntaxNodeLike,
-  name: string,
-): Promise<CsharpAliasMemberLookup> {
-  const typeOnly = csharpTypeOnlyName(node, true);
-  const call =
-    !typeOnly &&
-    implicitSelfCallee(MEMBER_LOOKUP_POLICIES.csharp?.receiverResolution?.implicit?.call, node.parent ?? node)?.id ===
-      node.id;
-  if (!call && !csharpAliasAt(index, mod, name, node)) return csharpOuterMember(index, mod, node, name);
-  let ref = await keywordClassRefFromNode(index, mod, node);
-  while (ref) {
-    const members = await csharpTypeChainMembersNamed(index, ref, name, typeOnly, call);
-    if (members === "unproven") return { status: "unproven" };
-    const [first] = members;
-    if (first) {
-      if (!call || first.kind !== SymbolKind.Function) {
-        return { status: "member", member: members.length === 1 ? first : null };
-      }
-      const owner = definitionForContainer(ref.module, ref.container);
-      if (!owner) return { status: "unproven" };
-      const { source } = ref.context;
-      const memberScope = nodeInStaticMemberContext(node, source) ? "static" : "any";
-      const argumentCount = getCallArgumentCount({ languageId: "csharp", source, call: node.parent ?? node });
-      const selected = await resolveKeywordReceiverMember(
-        index,
-        mod,
-        node,
-        name,
-        memberScope,
-        false,
-        argumentCount ?? undefined,
-        owner,
-      );
-      const applicable = selected && memberAcceptsCallAt(index, selected, node, source, "csharp");
-      return { status: "member", member: applicable ? selected : null };
-    }
-    const outer = nearestMemberContainer(ref.container);
-    ref = outer ? { ...ref, container: outer } : null;
-  }
-  return { status: "none" };
-}
-
-/** A simple alias-named use: not a declaration, `::` alias qualifier, or qualified suffix. */
-function isCsharpAliasSimpleName(sup: LanguageSupport, node: SyntaxNodeLike): boolean {
-  const row = MEMBER_ACCESS_ROWS[sup.id];
-  if (sup.isDeclarationName(node) || isCsharpAliasQualifier(node, row)) return false;
-  const access = node.parent && isMemberAccessNode(sup, node.parent) ? node.parent : null;
-  return !access || getMemberAccessParts(sup, access, row).property?.id !== node.id;
-}
-
-/**
- * Positioned alias uses hidden by enclosing members, with their shared lookup results. The graph reads these facts
- * synchronously, including nested types in type positions, after this one async pass per module.
- */
-export async function csharpAliasUsesHiddenByMembers(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  parsed: ParsedFileContext,
-  scopeIndex: ScopeIndex,
-): Promise<ReadonlyMap<number, CsharpAliasMemberLookup>> {
-  const hidden = new Map<number, CsharpAliasMemberLookup>();
-  const aliasTable = csharpAliasTable(mod);
-  if (!aliasTable.types.size && !aliasTable.namespaces.size) return hidden;
-  const { sup, source, tree } = parsed;
-  const namesAlias = (node: SyntaxNodeLike): boolean => {
-    if (node.type !== "identifier") return false;
-    const normalized = sup.normalizeIdentifier(sliceText(node, source));
-    return aliasTable.types.has(normalized) || aliasTable.namespaces.has(normalized);
-  };
-  const uses: SyntaxNodeLike[] = [];
-  const collect = (node: SyntaxNodeLike): void => {
-    if (namesAlias(node) && isCsharpAliasSimpleName(sup, node)) uses.push(node);
-    for (const child of node.namedChildren) collect(child);
-  };
-  collect(tree.rootNode);
-  const lookups = new Map<string, CsharpAliasMemberLookup>();
-  const callShape = MEMBER_LOOKUP_POLICIES.csharp?.receiverResolution?.implicit?.call;
-  for (const node of uses) {
-    const name = sliceText(node, source);
-    // A closer binding hides the alias on its own, and an alias that is not in scope here is not hidden by a member.
-    const closest = findClosestScopeBinding(scopeIndex, name, node, sup);
-    if (!fileBindingIsUnshadowed(scopeIndex, closest) || !csharpAliasAt(index, mod, name, node)) continue;
-    const typeOnly = csharpTypeOnlyName(node, true);
-    const call = implicitSelfCallee(callShape, node.parent ?? node)?.id === node.id;
-    const argumentCount = call ? getCallArgumentCount({ languageId: "csharp", source, call: node.parent ?? node }) : "";
-    const staticContext = call && nodeInStaticMemberContext(node, source);
-    const key = `${nearestMemberContainer(node)?.startIndex ?? -1}\0${sup.normalizeIdentifier(name)}\0${typeOnly}\0${staticContext}\0${argumentCount}`;
-    let lookup = lookups.get(key);
-    if (!lookup) {
-      lookup = await csharpAliasMemberLookup(index, mod, node, name);
-      lookups.set(key, lookup);
-    }
-    if (lookup.status !== "none") hidden.set(node.startIndex, lookup);
-  }
-  return hidden;
-}
-
-/** Whether an inherited JVM member is inaccessible through this receiver. */
+/** Whether a member is private to another type than the one around the use. */
 async function isUninheritedPrivateMember(
   index: ProjectIndex,
   mod: ModuleIndex,
@@ -4606,12 +3123,6 @@ async function isUninheritedPrivateMember(
     start >= container.startIndex &&
     start < container.endIndex;
   if (ownMember) return false;
-  if (member.javaPackagePrivate && !member.javaProtectedMember) {
-    const memberPackage = getPackageDeclarationName(index, member.file, "java");
-    const useLanguage = supportForFileWithoutHeaderSample(mod.file, index.languageExtensions)?.id;
-    const usePackage = getPackageDeclarationName(index, mod.file, isJvmLanguage(useLanguage) ? useLanguage : "java");
-    if (memberPackage !== usePackage) return true;
-  }
   const parsed = await ensureParsedContextForIndex(index, member.file).catch(ignoreQueryParseFailure);
   const nameNode = parsed?.tree.rootNode.descendantForIndex(start, member.range.end.index ?? start);
   return !!parsed && !!nameNode && isPrivateDeclaration(parsed.sup.id, nameNode);
@@ -5099,7 +3610,6 @@ async function resolveReceiverDefinition(
       if (!fieldContext) return null;
       const name = nameNodeForDef(fieldContext, field);
       let declaration = name?.parent ?? null;
-      if (declaration?.type === "variable_declarator") declaration = declaration.parent;
       if (!declaration) return null;
       const annotatedType = declaredTypeNameNode(
         declaration,
@@ -5290,7 +3800,6 @@ async function resolveMemberDefinitionForBase(
     });
     return selected.status === "unique" ? selected.member : undefined;
   }
-  if (memberPolicy.ownerResolution?.lookup?.directFallback) return undefined;
   // Every direct member of this name is generated: the lookup below would find them again.
   if (direct.length) return undefined;
   return await findReceiverMemberDefinition(

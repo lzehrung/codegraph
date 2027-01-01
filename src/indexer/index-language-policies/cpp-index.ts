@@ -26,19 +26,7 @@ export const cppPublicSurface: PublicSurfaceHooks = {
       const normalized = support.normalizeIdentifier?.(name) ?? name;
       if (normalized) names.add(normalized);
     };
-    if (mod.jvmFacts) {
-      const packageName = mod.jvmFacts.packageName;
-      if (packageName) add(packageName);
-      for (const name of mod.jvmFacts.symbols) {
-        add(name);
-        if (packageName) add(`${packageName}.${name}`);
-      }
-    } else if (mod.csharpNamespaceFacts) {
-      for (const region of mod.csharpNamespaceFacts.regions) add(region.name);
-      for (const name of mod.csharpNamespaceFacts.types) add(name);
-    } else {
-      for (const name of mod.declaredContainers ?? []) add(name);
-    }
+    for (const name of mod.declaredContainers ?? []) add(name);
     return names;
   },
   recheck(binding) {

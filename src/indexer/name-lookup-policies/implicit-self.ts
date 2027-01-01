@@ -4,34 +4,19 @@
  * member lookup, which applies static scope and overload selection, and it takes precedence over
  * a same-named module-level name or import.
  */
-import {
-  NON_LEXICAL_SELECTOR_REASON,
-  UNPLACED_NAME_REASON,
-  UNPROVEN_JAVA_ANNOTATION_ELEMENT_REASON,
-  UNRESOLVED_QUALIFIED_TYPE_REASON,
-} from "../ambiguous-resolution.js";
+import { NON_LEXICAL_SELECTOR_REASON, UNRESOLVED_QUALIFIED_TYPE_REASON } from "../ambiguous-resolution.js";
 import { declaresMembers, nearestMemberContainer } from "../../graphs/symbol-graph-detailed/receiver-calls.js";
 import { sliceText } from "../../util/ast.js";
-import {
-  isJavaAnnotationElementName,
-  isJavaSwitchLabelName,
-  javaAnnotationTypeForElement,
-} from "../../util/java-designators.js";
-import { MEMBER_LOOKUP_POLICIES } from "../member-lookup-policies/index.js";
-import { implicitSelfCallee, isDirectKeywordMemberDeclaration } from "../navigation-goto.js";
+import { isDirectKeywordMemberDeclaration } from "../navigation-goto.js";
 import { definitionForBinding, findDeclarationNameNode } from "../navigation-local.js";
-import { kotlinEnclosingReceiverScopes } from "../../languages/kotlin-graph.js";
-import { javaPatternVariableFallback, javaRecordComponentUse } from "./java-record-components.js";
-import { javaSwitchCase } from "./java-switch-cases.js";
 import { okGoToResult } from "../navigation-provenance.js";
 import {
-  definitionWithoutDeferredSteps,
   type BareNameUse,
   type NameLookupPolicy,
   type NameLookupState,
   type NameResolution,
 } from "../name-resolution-types.js";
-import { SymbolKind, type GoToResult, type SymbolDef } from "../types.js";
+import { type GoToResult, type SymbolDef } from "../types.js";
 import {
   isSwiftCallArgumentLabel,
   isSwiftDeclarationLabel,
@@ -42,14 +27,12 @@ import {
   isSwiftShorthandCase,
   isSwiftTypeName,
 } from "../../util/swift-tree.js";
-import type { Binding } from "../scope-types.js";
 import {
   isSwiftCaptureRead,
   swiftConditionalSelfCaseSubject,
   swiftImplicitErrorScope,
   swiftUnprovenPatternScope,
 } from "../scope-binding-policies/swift-binding.js";
-import { scopeNodesFor } from "../scope-nodes.js";
 import { swiftFreeCallableLookup } from "./swift-callable.js";
 import { bindsTypeParameter } from "../type-parameters.js";
 
@@ -86,26 +69,6 @@ function ownOverloadDeclaration({ use, closestBinding }: NameLookupState): GoToR
     return own ? okGoToResult(use.index, own, { resolution: "exact", confidence: "high" }) : undefined;
   }
   return undefined;
-}
-
-/** The use is the callee of a receiverless call (`f()`). */
-const namesCallee = (use: BareNameUse): boolean =>
-  implicitSelfCallee(
-    MEMBER_LOOKUP_POLICIES[use.parsed.sup.id]?.receiverResolution?.implicit?.call,
-    use.node.parent ?? use.node,
-  )?.id === use.node.id;
-const isImplicitSelfCall = ({ use }: NameLookupState): boolean => namesCallee(use);
-
-/** A Kotlin callable reference can name either a member function or a property. */
-const namesKotlinMemberReference = (use: BareNameUse): boolean =>
-  use.node.parent?.type === "callable_reference" && use.node.parent.namedChildren.at(-1)?.id === use.node.id;
-
-/** Whether the same scope declared a variable, field, or property before this function binding. */
-function hasEarlierValueBinding(binding: Binding): boolean {
-  for (let earlier = binding.earlierSameScope; earlier; earlier = earlier.earlierSameScope) {
-    if (earlier.kind === "local" || earlier.kind === "param") return true;
-  }
-  return false;
 }
 
 /** A nominal type is not a member of its own declaration or extension. */
@@ -217,137 +180,5 @@ export const swiftLookupPolicy: NameLookupPolicy = {
       state,
       memberOnly ? { status: "not_found", reason: "No matching Swift member definition" } : resolved,
     );
-  },
-};
-
-/**
- * Java and Kotlin: a type method bound lexically still needs static-scope and overload checks,
- * and an inherited member beats a same-file top-level (Kotlin) function, a same-package
- * declaration, or an import.
- */
-export const jvmLookupPolicy: NameLookupPolicy = {
-  fromClosestBinding: ownOverloadDeclaration,
-  onLocal(state, local) {
-    if (state.closestBinding?.kind !== "function" || !isImplicitSelfCall(state)) return undefined;
-    if (!bindsAtFileScope(state) && !bindsTypeMethod(state)) return undefined;
-    return implicitSelf(state, lexical(state, local));
-  },
-  afterCrossModule: (state, resolved) => implicitSelf(state, resolved),
-};
-
-/** Java: a record component binds in its record's scope, except where a pattern variable or annotation element may own the name. */
-export const javaLookupPolicy: NameLookupPolicy = {
-  ...jvmLookupPolicy,
-  // Java methods and variables occupy separate namespaces, including at an unqualified call.
-  ignoresBinding(use, binding) {
-    if (namesCallee(use)) return binding.kind !== "function";
-    if (binding.kind !== "function" || use.parsed.sup.isDeclarationName(use.node)) return false;
-    if (use.node.parent?.type === "method_reference") return false;
-    if (MEMBER_LOOKUP_POLICIES.java?.receiverResolution?.implicit?.memberRoot?.(use.node)) return true;
-    return hasEarlierValueBinding(binding);
-  },
-  beforeLexical(use) {
-    if (!isJavaAnnotationElementName(use.node)) return undefined;
-    const fallback = { status: "not_found", reason: UNPROVEN_JAVA_ANNOTATION_ELEMENT_REASON } as const;
-    const owner = javaAnnotationTypeForElement(use.node);
-    if (!owner) return fallback;
-    return {
-      status: "deferred",
-      request: { kind: "contextual-member", owner, expectedKind: SymbolKind.Function, jvmTypeOnly: true },
-      fallback,
-    };
-  },
-  fromClosestBinding: (state) =>
-    isJavaSwitchLabelName(state.use.node)
-      ? undefined
-      : (ownOverloadDeclaration(state) ?? javaPatternVariableFallback(state) ?? javaRecordComponentUse(state)),
-  wrapRest: (state, rest) => {
-    const result = javaSwitchCase(state, rest);
-    return result === undefined ? rest() : result;
-  },
-};
-
-/** A scope whose names a lambda's implicit receiver outranks: a type body or the file itself. */
-const RECEIVER_OUTRANKED_SCOPE_TYPES: Readonly<Record<string, true>> = {
-  class_body: true,
-  enum_class_body: true,
-  source_file: true,
-};
-
-/**
- * The closest binding is declared where a lambda's implicit receiver outranks it: a member of a named, anonymous, or
- * local type, a file-level function, an import, or no declaration at all. A local function or parameter binds before
- * every receiver.
- */
-function bindsBelowLambdaReceivers({ closestBinding }: NameLookupState): boolean {
-  if (!closestBinding || closestBinding.import) return true;
-  let declaration = closestBinding.node?.parent;
-  if (declaration?.type === "class_parameter") return true;
-  if (closestBinding.kind === "local" && declaration?.type === "variable_declaration") {
-    declaration = declaration.parent ?? undefined;
-  } else if (closestBinding.kind !== "function") {
-    return false;
-  }
-  const scope = declaration?.parent;
-  return !!scope && !!RECEIVER_OUTRANKED_SCOPE_TYPES[scope.type];
-}
-
-/**
- * Kotlin: a lambda between a bare call and its enclosing type may carry an implicit receiver, whose members bind
- * before the enclosing type's, an inherited member, a same-file function, or an import.
- */
-export const kotlinLookupPolicy: NameLookupPolicy = {
-  ...jvmLookupPolicy,
-  beforeLexical({ node }) {
-    if (scopeNodesFor("kotlin").nonLexicalUse?.(node)) {
-      return { status: "not_found", reason: NON_LEXICAL_SELECTOR_REASON };
-    }
-  },
-  // A Kotlin local holding a function is callable; callable references are not plain value reads.
-  ignoresBinding(use, binding) {
-    if (namesCallee(use)) return false;
-    if (binding.kind !== "function" || use.parsed.sup.isDeclarationName(use.node)) return false;
-    if (namesKotlinMemberReference(use) || use.node.parent?.type === "method_reference") return false;
-    return hasEarlierValueBinding(binding);
-  },
-  onLocal(state, local) {
-    // A function declaration is not a value receiver. It can hide an outer property in lexical lookup.
-    if (
-      local.kind === SymbolKind.Function &&
-      MEMBER_LOOKUP_POLICIES.kotlin?.receiverResolution?.implicit?.memberRoot?.(state.use.node)
-    ) {
-      return { status: "not_found", reason: UNPLACED_NAME_REASON };
-    }
-    if (namesCallee(state.use) || namesKotlinMemberReference(state.use)) {
-      const declaration = state.closestBinding?.node?.parent;
-      const container = declaration ? nearestMemberContainer(declaration) : null;
-      if (
-        declaration &&
-        container &&
-        isDirectKeywordMemberDeclaration(declaration, container, state.use.parsed.sup.id)
-      ) {
-        return implicitSelf(state, lexical(state, local));
-      }
-    }
-    if (state.closestBinding?.kind !== "function" || !isImplicitSelfCall(state)) return undefined;
-    if (!bindsAtFileScope(state) && !bindsTypeMethod(state)) return undefined;
-    return implicitSelf(state, lexical(state, local));
-  },
-  wrapRest(state, rest) {
-    const node = state.use.node;
-    const getterValue = node.parent?.type === "function_body" && node.parent.parent?.type === "getter";
-    const value = getterValue || !!MEMBER_LOOKUP_POLICIES.kotlin?.receiverResolution?.implicit?.memberRoot?.(node);
-    if ((!value && !isImplicitSelfCall(state)) || !bindsBelowLambdaReceivers(state)) return rest();
-    const receivers = kotlinEnclosingReceiverScopes(state.use.node);
-    if (!receivers.length) return rest();
-    const resolution = rest();
-    // A class or alias name is a constructor call, which no receiver's member can be.
-    const named = definitionWithoutDeferredSteps(resolution);
-    if (named && declaresMembers(named)) return resolution;
-    return {
-      status: "deferred",
-      request: { kind: "kotlin-lambda-receiver-member", lookupName: state.lookupName, receivers, value },
-      fallback: resolution,
-    };
   },
 };

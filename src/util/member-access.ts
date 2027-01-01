@@ -5,7 +5,6 @@ import {
   isKeywordReceiver,
   MEMBER_ACCESS_ROWS,
   type MemberAccessChild,
-  type MemberAccessRow,
   type QualifiedAccessShapes,
 } from "./member-access-tables.js";
 
@@ -94,17 +93,6 @@ export function qualifiedTypeContaining(
   shapes: QualifiedAccessShapes | undefined,
   node: SyntaxNodeLike,
 ): SyntaxNodeLike | null {
-  if (!shapes?.containingTypes) return null;
-  let parent = node.parent;
-  if (!parent || !shapes.containingTypes.has(parent.type)) return null;
-  if (!shapes.minimumSegments) return parent;
-  let identifiers = 0;
-  for (let index = 0; ; index += 1) {
-    const child = parent.child(index);
-    if (!child) break;
-    if (shapes.segmentTypes?.has(child.type)) identifiers += 1;
-    if (identifiers >= shapes.minimumSegments) return parent;
-  }
   return null;
 }
 
@@ -112,21 +100,6 @@ export function qualifiedTypeContaining(
 export function isQualifiedTypeSuffix(shapes: QualifiedAccessShapes | undefined, node: SyntaxNodeLike): boolean {
   const qualified = qualifiedTypeContaining(shapes, node);
   return !!qualified && node.startIndex > qualified.startIndex;
-}
-
-/** Kotlin's member token in a dotted expression, or the expression itself. */
-export function kotlinQualifiedExpression(
-  sup: LanguageSupport,
-  row: MemberAccessRow | undefined,
-  node: SyntaxNodeLike,
-): SyntaxNodeLike | null {
-  const expressionType = row?.qualifiedAccess?.expressionType;
-  if (!expressionType) return null;
-  if (node.type === expressionType) return node;
-  const parent = node.parent;
-  if (parent?.type !== expressionType) return null;
-  const property = getMemberAccessParts(sup, parent, row).property;
-  return property?.startIndex === node.startIndex && property.endIndex === node.endIndex ? parent : null;
 }
 
 export function isMemberReferencePropertyIdentifier(sup: LanguageSupport, nodeType: string): boolean {
@@ -176,9 +149,6 @@ export function getNavigationExpressionProperty(sup: LanguageSupport, expr: Synt
     suffix.namedChildren[0] ??
     suffix.child(0);
   if (fromSuffix) return fromSuffix;
-  if (MEMBER_ACCESS_ROWS[sup.id]?.navigationFallbackLastChild) {
-    return expr.namedChildren[expr.namedChildren.length - 1] ?? expr.child(2);
-  }
   return null;
 }
 
@@ -245,7 +215,7 @@ export function collectMemberAccessChain(args: {
       return;
     }
     let nameNode = propNode;
-    if (nameNode.type !== "identifier" && !qualified?.constantSegmentTypes?.has(nameNode.type)) return;
+    if (nameNode.type !== "identifier") return;
     // C#/Java qualified names, Rust's `mod::item` path, and Ruby's `receiver.method` call node
     // all spell every segment as a plain `identifier`, with no dedicated property-identifier
     // node type to tell a name from a value.

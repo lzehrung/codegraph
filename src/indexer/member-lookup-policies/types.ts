@@ -1,13 +1,11 @@
 /** Types of the per-language member lookup policies in this directory. */
-import type { ReceiverMemberScope } from "../../graphs/symbol-graph-detailed/receiver-types.js";
 import type { LanguageSupport } from "../../languages.js";
-import type { CallableArity, GraphParameterShapes } from "../../languages/callable-arity.js";
+import type { GraphParameterShapes } from "../../languages/callable-arity.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../../languages/types.js";
 import type { MemberAccessRow } from "../../util/member-access-tables.js";
 import type { FileId, Range } from "../../types.js";
 import type { RenameObstacle } from "../../engine/navigation.js";
 import type { MemberScope, MemberSelectionOptions } from "../member-selection-types.js";
-import type { JvmTypeNameResolver } from "../name-resolution-types.js";
 import type { ImportNameResolutionOptions } from "../import-name-types.js";
 import type { ParsedFileContext } from "../parse-context.js";
 import type { ScopeIndex } from "../scope-types.js";
@@ -22,7 +20,7 @@ import type {
   SymbolKind,
 } from "../types.js";
 import type { SharedOwnerRules } from "./owner-identity-types.js";
-import type { ImplicitReceiverRules, MemberUseSyntax } from "./receiver-syntax-types.js";
+import type { ImplicitReceiverRules } from "./receiver-syntax-types.js";
 import type { PhpObjectCreationKeyword } from "./receiver-operation-types.js";
 type BoundedReceiverReferences = {
   keys: ReadonlySet<string>;
@@ -91,14 +89,6 @@ export type MemberLookupDeps = {
     module: ModuleIndex,
     path: readonly string[],
   ): Promise<SymbolDef | null>;
-  resolveJvmQualifiedPath(
-    index: ProjectIndex,
-    useFile: string,
-    languageId: "java" | "kotlin",
-    owner: SymbolDef | null,
-    path: readonly string[],
-    typeOnly: boolean,
-  ): SymbolDef | null;
   getScopeIndex(
     index: ProjectIndex,
     module: ModuleIndex,
@@ -130,13 +120,6 @@ export type MemberLookupDeps = {
       unresolved(this: void, spelling: string, simpleName?: string): void;
     },
   ): Promise<readonly MemberOwnerRef[]>;
-  /** Whether another part or a base may provide a header parameter's property instead of synthesizing it here. */
-  headerParameterMayBeInherited(index: ProjectIndex, owner: MemberOwnerRef, name: string): Promise<boolean>;
-  /** Existing C# partial-type lookup, including whether every source part can be inspected. */
-  sharedOwnerParts(
-    index: ProjectIndex,
-    owner: MemberOwnerRef,
-  ): Promise<{ parts: readonly MemberOwnerRef[]; complete: boolean }>;
   resolveSharedOwnerContainers(params: {
     index: ProjectIndex;
     ownerFile: string;
@@ -240,7 +223,6 @@ export type ReceiverAccessContext = {
   sup: LanguageSupport;
   scopeIndex?: ScopeIndex;
   resolveLexicalBinding?: (expression: SyntaxNodeLike) => SymbolDef | null;
-  resolveJvmTypeName: JvmTypeNameResolver;
   loadParsedFile?: (file: string) => Promise<ParsedFileContext | null>;
   resolveWrittenOwner(receiver: SyntaxNodeLike): Promise<SymbolDef | null | undefined>;
   deps: MemberLookupDeps;
@@ -264,22 +246,14 @@ export type ReceiverConstructionRules = Readonly<{
 export type AccessTraversalRules = Readonly<{
   /** A name that ends a constant path (`Outer::Tool`) names that constant first; an unproven or undeclared qualifier misses. */
   constantPaths?: true;
-  /** The last name of a qualified type in a type position is decided by the JVM type-name lookup. */
-  qualifiedTypeNames?: true;
-  /** A receiver of this node type is a type name (`Outer.Inner` as a user type), resolved by the JVM type-name lookup. */
-  typeNameType?: string;
   /** Resolve a bare receiver in expression scope, including through the implicit receiver. */
   positionedReceiverNames?: true;
   /** The innermost namespace import of a name binds it first, then a named or default import. */
   innermostNamespaceImports?: true;
   /** A named import of a module (`use crate::util`) names that module's namespace. */
   moduleNamedImports?: true;
-  /** An unbound name may name a declaration of the same package or module. */
-  unitPeerNames?: true;
   /** A member of a named type resolves on the type, then among the type file's functions that its name reaches. */
   typeFileMembers?: true;
-  /** Node types of a scoped name (`a.b.C`) whose scope and name fields read as a receiver chain. */
-  scopedNameTypes?: Readonly<Record<string, true>>;
   /** A property access of this node type inside a trait may name a property that a class using the trait declares. */
   traitPropertyAccessType?: string;
   /**
@@ -300,7 +274,7 @@ export type ReceiverExtensionRules = {
   mayDeclare(index: ProjectIndex, mod: ModuleIndex, name: string): boolean;
   isDeclaration(definition: SymbolDef, name: SyntaxNodeLike): boolean;
   resolve(
-    site: Pick<ReceiverAccessContext, "index" | "mod" | "node" | "resolveJvmTypeName"> & {
+    site: Pick<ReceiverAccessContext, "index" | "mod" | "node"> & {
       deps: MemberLookupDeps;
       resolveType: (mod: ModuleIndex, parsed: ParsedFileContext, type: SyntaxNodeLike) => Promise<SymbolDef | null>;
     },
@@ -313,24 +287,11 @@ export type ReceiverExtensionRules = {
 /** Language-specific receiver paths; undefined continues the generic lookup. */
 export type ReceiverHooks = Readonly<{
   ownMemberMissReason?: string;
-  namedOwnMemberMissReason?: string;
-  callablePropertyArity?: (name: SyntaxNodeLike) => CallableArity | null | undefined;
   implicit?: ImplicitReceiverRules;
-  memberUse?: MemberUseSyntax;
   syntax?: ReceiverSyntaxRules;
   extensions?: ReceiverExtensionRules;
-  /** Scope reachable through a named instance of a proven type. */
-  valueMemberScope?: (owner: SymbolDef, use: MemberUse | undefined) => ReceiverMemberScope;
   construction?: ReceiverConstructionRules;
   access?: AccessTraversalRules;
-  /** A call's trailing lambda must fit a callable's last parameter, so a member that cannot take one rejects the call. */
-  trailingLambdaCalls?: true;
-  /**
-   * `this` inside a lambda that may have a receiver, or labeled (`this@label`), can name that receiver rather than the
-   * enclosing type, which only the lambda-receiver lookup proves. A bare call inside such a lambda, or inside an
-   * extension body, may likewise name a member of the implicit receiver.
-   */
-  lambdaReceiverThis?: true;
   resolveAccess?: (
     context: ReceiverAccessContext,
   ) => GoToResult | null | undefined | Promise<GoToResult | null | undefined>;
@@ -349,17 +310,13 @@ export type OwnerHooks = Readonly<{
   shared?: SharedOwnerRules;
   /** Reject a keyword member name only if no indexed declaration could supply it. */
   mayDeclareKeywordMember?: (index: ProjectIndex, name: string, use?: MemberUse) => boolean;
-  supertypeEntry?: (name: SyntaxNodeLike) => "invoked" | "bare" | null;
-  implicitBase?: Readonly<{ clauseType: string; members: Readonly<Record<string, number>> }>;
   lookup?: Readonly<{
     hierarchy?: boolean;
-    directFallback?: boolean;
   }>;
   /** The body a non-type definition itself declares, never the surrounding statement. */
   valueMemberBody?: (name: SyntaxNodeLike) => SyntaxNodeLike | undefined;
   memberHidden?: OwnerMemberHidden;
   sharedMemberHidden?: OwnerMemberHidden;
-  nonInheritedStaticOwners?: OwnerDeclarationKinds;
   /**
    * Owners that declare members for the classes implementing them and never supply one (PHP interfaces). Member
    * selection reads them only when no class or composed owner of the receiver's hierarchy declares the name, so a method
@@ -368,10 +325,6 @@ export type OwnerHooks = Readonly<{
    * (`inheritedContractImplementationFiles`): no rename links the two.
    */
   contractOwners?: OwnerDeclarationKinds;
-  /** Methods whose names in an indexed inheritance family are not linked by reference collection. */
-  inheritedMethodFamily?: "jvm" | "typescript";
-  /** Packages that can supply an unqualified base without an explicit import. */
-  inheritedMethodDefaultPackages?: ReadonlySet<string>;
   parts?: (args: {
     index: ProjectIndex;
     ownerFile: string;
@@ -448,13 +401,6 @@ export type GraphHooks = Readonly<{
       errors: readonly ParseErrorRange[] | undefined,
       targetKind: SymbolKind,
     ) => boolean;
-    propertyAccessors?: Readonly<{
-      declarationType: string;
-      receiverType: (node: SyntaxNodeLike) => SyntaxNodeLike | null;
-      variableType: string;
-      nameType: string;
-      accessorTypes: Readonly<Record<string, true>>;
-    }>;
     assignedFactoryType?: Readonly<{
       assignmentType: string;
       targetType: string;
@@ -824,8 +770,6 @@ export type ReceiverSyntaxRules = Readonly<{
   externalExtensionName?(name: SyntaxNodeLike, typeOnly: boolean): boolean;
   /** Check intervening type hierarchies before using an outer field. Return true for a type with no outer instance. */
   outerInstanceBoundary?(container: SyntaxNodeLike, source: string): boolean;
-  /** An untyped binding whose initializer is on an enclosing declaration. */
-  initializerBinding?(binding: SyntaxNodeLike): SyntaxNodeLike;
   /** The underlying expression where a safe access or assertion admits a nullable receiver. */
   nullableReceiver?(receiver: SyntaxNodeLike): SyntaxNodeLike | null;
   /** The nominal hierarchy alone cannot rule out a use when member lookup fails. */

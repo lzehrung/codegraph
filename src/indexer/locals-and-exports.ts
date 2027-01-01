@@ -31,7 +31,6 @@ import type { Range } from "../types.js";
 
 import { XID_IDENTIFIER_SOURCE } from "../util/identifiers.js";
 import { isExportedDeclaration } from "./declaration-visibility.js";
-import { InheritedMethodFactCollector } from "./inherited-method-facts.js";
 
 /**
  * Matches one `exportScopeBlockers` entry against an ancestor node. A plain entry compares the
@@ -250,10 +249,6 @@ export function collectLocalsAndExportsFromSource(
   const declarationPolicy = indexLanguagePolicyFor(support.id).declarations;
   const recoverDeclaratorPrefix = declarationPolicy?.recoverPointerDeclaratorPrefix;
   const acceptCandidateName = declarationPolicy?.acceptCandidateName;
-  const ownerFacts = declarationPolicy?.ownerFacts;
-  const inheritedMethods = declarationPolicy?.inheritedMethods
-    ? new InheritedMethodFactCollector(declarationPolicy.inheritedMethods, support)
-    : undefined;
   const qualifyExport = declarationPolicy?.qualifyExport;
   const alternateExportName = declarationPolicy?.alternateExportName;
   const normalizeDocstringLine = (line: string) => line.replace(/^\s*(?:\/\/\/?\s?|#\s?)/, "").replace(/^\s*\*\s?/, "");
@@ -264,10 +259,6 @@ export function collectLocalsAndExportsFromSource(
     let target = node;
     if (target.type === "identifier" || target.type === "type_identifier") {
       if (target.parent) target = target.parent;
-    }
-    // Handle variable declarators - climb to declaration statement
-    if (target.type === "variable_declarator" && target.parent) {
-      target = target.parent;
     }
 
     // The run of comments directly before the declaration, nearest first.
@@ -392,16 +383,6 @@ export function collectLocalsAndExportsFromSource(
       base.isMember = true;
     }
     if (structuralProperty) base.structuralProperty = true;
-    const hasOwnerFacts =
-      ownerFacts && node && (ownerFacts.declarationKinds.has(kind) || (ownerFacts.includeMembers && base.isMember));
-    if (hasOwnerFacts) {
-      let current = node.parent?.parent ?? null;
-      while (current && !ownerFacts.ownerTypes.has(current.type)) current = current.parent;
-      const owner = current ?? undefined;
-      const ownerStartIndex = owner?.childForFieldName("name")?.startIndex;
-      if (ownerStartIndex !== undefined) base.jvmTypeOwnerStartIndex = ownerStartIndex;
-      ownerFacts.complete?.(node, base, owner);
-    }
     if (node && declarationPolicy?.tagRole) {
       const tagRole = declarationPolicy.tagRole(node);
       if (tagRole) base.cTag = tagRole;
@@ -412,7 +393,6 @@ export function collectLocalsAndExportsFromSource(
     if (docstring) base.docstring = docstring;
     if (lineSpan) base.lineSpan = lineSpan;
     if (typeof complexity === "number") base.complexity = complexity;
-    if (node) inheritedMethods?.definition(node, base);
     return base;
   };
 
@@ -528,12 +508,6 @@ export function collectLocalsAndExportsFromSource(
       const enrichmentTree = ensureTree();
       for (const match of declarationMatches("locals", enrichmentTree)) {
         for (const capture of match.captures) {
-          if (inheritedMethods && capture.name === "anonymous_member_bases") {
-            const range = rangeFromNativeCapture(capture, ensureByteIndexMap());
-            const owner = enrichmentTree?.rootNode.descendantForIndex(range.start.index!, range.end.index!).parent;
-            if (owner) inheritedMethods.anonymous(owner);
-            continue;
-          }
           if (capture.name === "accessor") {
             const nativeRange = rangeFromNativeCapture(capture, ensureByteIndexMap());
             // The capture is the name token of the call that generates the members.
@@ -770,13 +744,11 @@ export function collectLocalsAndExportsFromSource(
     }
   }
   callableIdentityPolicy.completeLocals?.(file, locals);
-  const inheritedMethodOwners = inheritedMethods?.finish();
   return {
     file,
     exports: dedupeExportEntries(exports, declarationPolicy),
     imports,
     locals,
-    ...(inheritedMethodOwners ? { inheritedMethodOwners } : {}),
     ...(tree && support.capturesDocstrings ? { docstringsChecked: true } : {}),
   };
 }

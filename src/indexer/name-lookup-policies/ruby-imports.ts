@@ -30,7 +30,7 @@ export function rubyLoadOrderDeclaration(
     const mod = index.byFile.get(key);
     if (!mod) return null;
     for (const imp of mod.imports) {
-      if (imp.kind !== "star" || imp.staticMembersOf || typeof imp.resolved !== "string") continue;
+      if (imp.kind !== "star" || typeof imp.resolved !== "string") continue;
       const found = walk(imp.resolved);
       if (found) return found;
     }

@@ -1,75 +1,49 @@
-import { normalizeCsharpIdentifier, normalizeCsharpQualifiedName } from "../../util/identifiers.js";
+import { engineCounterparts } from "../../engine/navigation.js";
+import { normalizeCsharpIdentifier } from "../../util/identifiers.js";
 import { fileIdentityKey } from "../../util/paths.js";
-import { phpNamedImportRole } from "../import-types.js";
-import { coalesceEquivalentCsharpPartialExports } from "../member-lookup-policies/csharp-owner.js";
-import type { ImportBinding } from "../types.js";
+import { compareStrings } from "../../util/strings.js";
+import { definitionIdentityKey } from "../reference-context.js";
+import type { ImportBinding, ProjectIndex, SymbolDef } from "../types.js";
 import type { ImportNameRules } from "../import-name-types.js";
 
 /**
- * Qualified name a C# using-alias binds. `from` is either the namespace (`N.Inner`
- * for `using PT = N.Inner.Point`) or the full dotted type when an earlier resolver
- * already kept it (`Utils.UtilsClass`). A bare imported name must not be searched on
- * its own: compilation-unit lookup would accept a same-named type in another namespace.
- */
-function csharpNamedImportLookupName(from: string, exportedName: string): string {
-  if (!exportedName || exportedName.includes(".") || exportedName.startsWith("global::")) return exportedName;
-  const normalizedFrom = from.trim();
-  if (!normalizedFrom) return exportedName;
-  const parts = normalizedFrom.split(".").filter(Boolean);
-  const tail = parts[parts.length - 1];
-  if (!tail) return exportedName;
-  if (normalizeCsharpIdentifier(tail) === normalizeCsharpIdentifier(exportedName)) return normalizedFrom;
-  return `${normalizedFrom}.${exportedName}`;
-}
-
-/**
- * The name a C# binding looks up. A named binding qualifies with its alias target. A `using N;`
- * star binding qualifies with `N`: its resolved file is one of the files that declare `N`, and
- * the qualified lookup reaches exactly the types of `N` in every declaring file, not types of
- * other namespaces the bound file also declares.
+ * The name that a C# binding looks up in its file. A `using N;` and an alias for `N.Type` mean a type of that namespace,
+ * never one that the file declares in another one. `from` of an alias is the namespace, or the full name of the type.
  */
 function csharpImportLookupName(imp: ImportBinding, exportedName: string): string {
-  if (imp.kind === "named") return csharpNamedImportLookupName(imp.from, exportedName);
-  if (imp.kind !== "star" || imp.staticMembersOf) return exportedName;
-  if (!exportedName || exportedName.includes(".") || exportedName.startsWith("global::")) return exportedName;
-  const namespaceName = imp.from.trim();
-  return namespaceName ? `${namespaceName}.${exportedName}` : exportedName;
+  const isSimple = exportedName && !exportedName.includes(".") && !exportedName.startsWith("global::");
+  if (!isSimple || (imp.kind !== "named" && imp.kind !== "star")) return exportedName;
+  const from = imp.from.trim();
+  if (!from) return exportedName;
+  const last = from.split(".").filter(Boolean).at(-1);
+  const isOfType =
+    imp.kind === "named" && !!last && normalizeCsharpIdentifier(last) === normalizeCsharpIdentifier(exportedName);
+  return isOfType ? from : `${from}.${exportedName}`;
+}
+
+/** Leaves the first part of each `partial` type, in the order of files and places. */
+export function withoutFurtherParts(index: ProjectIndex, candidates: readonly SymbolDef[]): SymbolDef[] {
+  if (candidates.length < 2) return [...candidates];
+  const ordered = candidates.toSorted(
+    (left, right) =>
+      compareStrings(fileIdentityKey(left.file), fileIdentityKey(right.file)) ||
+      (left.range.start.index ?? 0) - (right.range.start.index ?? 0),
+  );
+  const further = new Set<string>();
+  return ordered.filter((candidate) => {
+    if (further.has(definitionIdentityKey(candidate))) return false;
+    for (const part of engineCounterparts(index, candidate) ?? []) further.add(definitionIdentityKey(part));
+    return true;
+  });
 }
 
 export const CSHARP_IMPORT_NAME_RULES: ImportNameRules = {
-  namespaceLookup: {
-    separator: ".",
-    globalPrefix: "global::",
-    normalizeQualifier: normalizeCsharpQualifiedName,
-    qualifiedUnitOptions: { csharpQualifiedName: true },
-    coalesce: coalesceEquivalentCsharpPartialExports,
-  },
-  resolveTarget(index, imp, targetFile, exportedName, options, namespace, deps) {
-    if (deps.csharpShadowedImports(index).has(imp)) return null;
+  namespaceLookup: { separator: ".", globalPrefix: "global::", coalesce: withoutFurtherParts },
+  resolveTarget(index, imp, targetFile, exportedName, options, _namespace, deps) {
     const lookupName = csharpImportLookupName(imp, exportedName);
-    if (imp.kind === "star" && !imp.staticMembersOf) {
-      return deps.resolveCsharpNamespaceImport(index, imp, targetFile, lookupName, {
-        ...options,
-        ...(namespace ? { cNamespace: namespace } : {}),
-      });
-    }
-    const role = phpNamedImportRole(imp);
-    const hit = role
-      ? deps.resolvePhpExportByImportType(index, targetFile, exportedName, role)
-      : deps.resolveExport(index, targetFile, lookupName, {
-          ...options,
-          ...(namespace ? { cNamespace: namespace } : {}),
-        });
-    if (hit?.kind === "resolved") {
-      if (imp.kind === "named" && hit.def.javaPackagePrivate && !imp.jvmSamePackage) return null;
-      return hit.def;
-    }
-    if (hit?.kind === "namespace") return { namespace: hit.file };
-    if (imp.kind === "default" && exportedName === "default") {
-      const module = index.byFile.get(fileIdentityKey(targetFile));
-      const directValue = module && deps.directModuleValueEntry(module);
-      if (directValue) return directValue.target;
-    }
-    return null;
+    if (imp.kind === "star") return deps.resolveCsharpNamespaceImport(index, imp, targetFile, lookupName, options);
+    const hit = deps.resolveExport(index, targetFile, lookupName, options);
+    if (hit?.kind === "resolved") return hit.def;
+    return hit ? { namespace: hit.file } : null;
   },
 };

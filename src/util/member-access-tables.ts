@@ -12,8 +12,6 @@
  */
 
 import type { SyntaxNodeLike } from "../languages/types.js";
-import { javaQualifiedTypeSegments } from "./member-access/java-receiver.js";
-import { kotlinQualifiedTypeSegments } from "./member-access/kotlin-receiver.js";
 
 /** Receiver spellings that denote the type declaring the calling member, per language. */
 export type ReceiverKeywords = {
@@ -81,29 +79,13 @@ export type AnonymousOwnerForm = {
   nodeType: string;
   /** Child node type that holds its members. */
   bodyType: string;
-  /**
-   * Field of `nodeType` naming the one declared base when no `receiverAncestry` clause node holds it:
-   * Java `new Base() { ... }` names its base in the creation's `type` field.
-   */
-  baseField?: string;
 };
 
 /** Node and field shapes for qualified names and member-access segments. */
 export type QualifiedAccessShapes = Readonly<{
-  containingTypes?: ReadonlySet<string>;
   baseFields?: Readonly<Record<string, Readonly<{ owner: string; name: string }>>>;
-  segmentTypes?: ReadonlySet<string>;
-  quotedSegments?: boolean;
-  /** A qualified type contains at least this many direct name segments. */
-  minimumSegments?: number;
-  /** Segment kinds allowed in constant-string lookup, in addition to plain identifiers. */
-  constantSegmentTypes?: ReadonlySet<string>;
   /** These segments are literal member names even without a constant-string binding. */
   literalSegmentTypes?: ReadonlySet<string>;
-  /** Expression shape whose selected property is a qualified-expression token. */
-  expressionType?: string;
-  /** Complex grammar-specific segment traversal, selected once by the caller. */
-  typeSegments?: (node: SyntaxNodeLike) => SyntaxNodeLike[] | null;
 }>;
 
 export type MemberAccessRow = {
@@ -123,8 +105,6 @@ export type MemberAccessRow = {
   memberAccessShapes?: readonly MemberAccessShape[];
   /** Why the language declares no shapes of its own: the shared generic default is its extraction. */
   memberAccessOmittedReason?: string;
-  /** Kotlin fallback: a degraded `navigation_suffix` leaves the property as the expression's last named child. */
-  navigationFallbackLastChild?: true;
   /**
    * Node that wraps a member's name inside its member access (`navigation_suffix`). Goto at a wrapped name checks the
    * access for an unresolved receiver, as it does a name that is the access's own child.
@@ -219,34 +199,8 @@ export const MEMBER_ACCESS_ROWS: Record<string, MemberAccessRow> = {
   hbs: { omittedReason: "Handlebars document format; embedded scripts parse as their own language." },
   html: { omittedReason: "Document format; embedded scripts parse as their own language." },
   java: {
-    qualifiedAccess: {
-      containingTypes: new Set(["scoped_type_identifier"]),
-      constantSegmentTypes: new Set(["type_identifier"]),
-      literalSegmentTypes: new Set(["identifier", "type_identifier"]),
-      typeSegments: javaQualifiedTypeSegments,
-    },
-    extraTraversalTypes: ["field_access", "scoped_identifier", "scoped_type_identifier"],
-    memberAccessShapes: [
-      {
-        nodeTypes: ["method_invocation"],
-        object: { field: "object", fallbackIndex: 0 },
-        property: { field: "name", fallbackIndex: 2 },
-      },
-      {
-        nodeTypes: ["scoped_identifier", "scoped_type_identifier"],
-        object: { field: "scope", fallbackIndex: 0 },
-        property: { field: "name", fallbackIndex: 2 },
-      },
-    ],
+    memberAccessOmittedReason: READ_BY_THE_RUST_ENGINE,
     receiverKeywords: THIS_SUPER_RECEIVERS,
-    receiverAncestry: {
-      clauses: [
-        { nodeType: "superclass", relation: "extends", supertype: "all" },
-        { nodeType: "super_interfaces", relation: "implements" },
-        { nodeType: "extends_interfaces", relation: "extends" },
-      ],
-    },
-    anonymousOwners: [{ nodeType: "object_creation_expression", bodyType: "class_body", baseField: "type" }],
     memberCallNamesFreeFunctionOmittedReason: "A method call names a member of the receiver type, not a free function.",
   },
   js: {
@@ -259,24 +213,8 @@ export const MEMBER_ACCESS_ROWS: Record<string, MemberAccessRow> = {
       "Member syntax names an object property; a free function is not called that way.",
   },
   kotlin: {
-    qualifiedAccess: {
-      containingTypes: new Set(["user_type"]),
-      segmentTypes: new Set(["identifier"]),
-      minimumSegments: 2,
-      expressionType: "navigation_expression",
-      typeSegments: kotlinQualifiedTypeSegments,
-      quotedSegments: true,
-    },
-    memberAccessShapes: [
-      { nodeTypes: ["navigation_expression"], object: { namedIndex: 0 }, property: { navigation: true } },
-    ],
-    navigationFallbackLastChild: true,
+    memberAccessOmittedReason: READ_BY_THE_RUST_ENGINE,
     receiverKeywords: THIS_SUPER_RECEIVERS,
-    receiverAncestry: {
-      // Kotlin does not require the class to come first (`class C : I, Base()`); the declaration keyword picks it.
-      clauses: [{ nodeType: "delegation_specifiers", relation: "superclass-first", supertype: "all" }],
-    },
-    anonymousOwners: [{ nodeType: "object_literal", bodyType: "class_body" }],
     memberCallNamesFreeFunction: true,
   },
   less: { omittedReason: "Style language; no member-access concept." },

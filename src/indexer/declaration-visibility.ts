@@ -1,6 +1,6 @@
 import type { SyntaxNodeLike } from "../languages/types.js";
 import { fileIdentityKey } from "../util/paths.js";
-import { SymbolKind, type SymbolDef } from "./types.js";
+import { type SymbolDef } from "./types.js";
 import { enclosingSwiftExtension } from "./declaration-visibility-policies/swift-index.js";
 
 /**
@@ -28,46 +28,8 @@ export type DeclarationVisibilityRow = {
   namespaceHiddenModifierTexts?: ReadonlySet<string>;
   /** Ancestor types that mean the declaration is nested in a type, not at namespace/file scope. */
   typeContainerTypes?: ReadonlySet<string>;
-  /** Kinds importable from another language's package at top level, when restricted. */
-  foreignTopLevelKinds?: Readonly<Partial<Record<string, Readonly<Partial<Record<SymbolKind, true>>>>>>;
   /** An enclosing owner whose visibility also restricts a member to its file. */
   fileHiddenOwner?: (node: SyntaxNodeLike) => SyntaxNodeLike | null;
-};
-
-const JAVA_ROW: DeclarationVisibilityRow = {
-  declarationTypes: new Set([
-    "class_declaration",
-    "record_declaration",
-    "interface_declaration",
-    "enum_declaration",
-    "annotation_type_declaration",
-    "method_declaration",
-    "field_declaration",
-  ]),
-  modifierNodeTypes: new Set(["modifiers"]),
-  hiddenModifierTexts: new Set(["private"]),
-  foreignTopLevelKinds: { kotlin: { [SymbolKind.Class]: true, [SymbolKind.Interface]: true } },
-};
-
-const CSHARP_ACCESS_MODIFIERS = new Set(["public", "protected", "internal", "private"]);
-const CSHARP_MEMBER_CONTAINERS = new Set([
-  "class_declaration",
-  "struct_declaration",
-  "record_declaration",
-  "interface_declaration",
-]);
-const CSHARP_PRIVATE_BY_DEFAULT_CONTAINERS = new Set(["class_declaration", "struct_declaration", "record_declaration"]);
-
-const KOTLIN_ROW: DeclarationVisibilityRow = {
-  declarationTypes: new Set([
-    "class_declaration",
-    "object_declaration",
-    "function_declaration",
-    "property_declaration",
-    "type_alias",
-  ]),
-  modifierNodeTypes: new Set(["visibility_modifier"]),
-  hiddenModifierTexts: new Set(["private", "internal"]),
 };
 
 const SWIFT_ROW: DeclarationVisibilityRow = {
@@ -122,8 +84,6 @@ const ZIG_ROW: DeclarationVisibilityRow = {
 const LISTED_BY_THE_RUST_ENGINE: ReadonlySet<string> = new Set(["csharp", "java", "kotlin", "rust", "zig"]);
 
 const VISIBILITY_BY_LANGUAGE: Record<string, DeclarationVisibilityRow> = {
-  java: JAVA_ROW,
-  kotlin: KOTLIN_ROW,
   swift: SWIFT_ROW,
   zig: ZIG_ROW,
   c: C_FAMILY_ROW,
@@ -226,28 +186,11 @@ export function isExportedDeclaration(languageId: string, node: SyntaxNodeLike):
   return isExportedByRow(declaration, row);
 }
 
-/** Java top-level types without public access stay within their declared package. */
-export function isJavaPublicDeclaration(node: SyntaxNodeLike): boolean {
-  const declaration = findVisibilityDeclaration(node, JAVA_ROW);
-  return !!declaration && modifierTokens(collectModifierTexts(declaration, JAVA_ROW)).includes("public");
-}
-/** Protected Java members remain visible to subclasses outside their package. */
-export function isJavaProtectedDeclaration(node: SyntaxNodeLike): boolean {
-  const declaration = findVisibilityDeclaration(node, JAVA_ROW);
-  return !!declaration && modifierTokens(collectModifierTexts(declaration, JAVA_ROW)).includes("protected");
-}
-
 /** Package-qualified JVM types follow the same visibility rule as package wildcard imports. */
-export function isJvmPackageSymbolVisible(
-  target: SymbolDef,
-  targetLanguage: "java" | "kotlin",
-  consumerLanguage: "java" | "kotlin",
-  samePackage: boolean,
-): boolean {
+export function isJvmPackageSymbolVisible(target: SymbolDef, samePackage: boolean): boolean {
   if (target.javaPackagePrivate && !samePackage) return false;
   if (target.isMember) return true;
-  const kinds = VISIBILITY_BY_LANGUAGE[consumerLanguage]?.foreignTopLevelKinds?.[targetLanguage];
-  return !kinds || !!kinds[target.kind];
+  return true;
 }
 
 /**
@@ -262,24 +205,6 @@ export function isPrivateDeclaration(languageId: string, node: SyntaxNodeLike): 
   // C# `private protected` stays accessible to derived classes in the same assembly.
   if (tokens.includes("private")) return !tokens.includes("protected");
   return false;
-}
-
-/**
- * Whether a C# member is accessible from an unrelated type in the same assembly: `public`,
- * `internal`, or `protected internal`. `private`, `protected`, `private protected`, and a class,
- * struct, or record member without an access modifier are not.
- */
-export function isCsharpAccessibleOutsideType(node: SyntaxNodeLike): boolean {
-  const row = VISIBILITY_BY_LANGUAGE.csharp;
-  const declaration = row ? findVisibilityDeclaration(node, row) : null;
-  if (!row || !declaration) return true;
-  const tokens = modifierTokens(collectModifierTexts(declaration, row));
-  if (tokens.includes("private")) return false;
-  if (tokens.includes("protected")) return tokens.includes("internal");
-  if (tokens.some((token) => CSHARP_ACCESS_MODIFIERS.has(token))) return true;
-  return !CSHARP_PRIVATE_BY_DEFAULT_CONTAINERS.has(
-    enclosingAncestor(declaration, CSHARP_MEMBER_CONTAINERS)?.type ?? "",
-  );
 }
 
 /**

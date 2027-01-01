@@ -6,16 +6,6 @@ import type { SpecifierTargetMetadata, SpecifierTargets } from "./specifier-targ
 
 type ResolvedSpecifier = string | { external: string };
 
-/** A selected language policy may reject a resolved first-party target. */
-function applyResolvedFileRule(
-  resolved: ResolvedSpecifier,
-  rejectedExternalName: string,
-  policy: SpecifierTargetPolicy,
-  metadata: SpecifierTargetMetadata,
-): ResolvedSpecifier {
-  return resolved;
-}
-
 function partialsAllowed(policy: SpecifierTargetPolicy, metadata: SpecifierTargetMetadata): boolean {
   return !!policy.allowPartialResolution && metadata.resolutionKind !== "document";
 }
@@ -86,7 +76,7 @@ async function resolveLanguageImportTargets(
   policy: SpecifierTargetPolicy,
 ): Promise<SpecifierTargets> {
   const resolved = await resolveLanguageImport(file, specifier, languageId, metadata, policy);
-  const accepted = applyResolvedFileRule(resolved, specifier, policy, metadata);
+  const accepted = resolved;
   if (typeof accepted === "string") return { files: [accepted], externalName: specifier };
   return { files: [], externalName: metadata.rawSpecifier ?? accepted.external };
 }
@@ -104,7 +94,7 @@ async function resolvePathFallbackTargets(
     targetResolutionExtensions(languageId, specifier, metadata),
   );
   const resolved = pathLike ? pathLike : await resolveGenericSpecifier(file, specifier, languageId, policy, metadata);
-  const accepted = applyResolvedFileRule(resolved, metadata.rawSpecifier ?? specifier, policy, metadata);
+  const accepted = resolved;
   if (typeof accepted === "string") return { files: [accepted], externalName: specifier };
   return { files: [], externalName: metadata.rawSpecifier ?? accepted.external };
 }
@@ -130,11 +120,6 @@ export async function resolveSpecifierTargets(
 ): Promise<SpecifierTargets> {
   const resolveTargets = policy.resolve;
   if (resolveTargets === "import") {
-    const packageImportFiles = policy.packageImportFiles;
-    if (metadata.jvmPackageWildcard && packageImportFiles) {
-      const files = await packageImportFiles(metadata.projectRoot, specifier, file);
-      if (files.length) return { files, externalName: specifier, jvmPackageMatched: true };
-    }
     return resolveLanguageImportTargets(file, specifier, languageId, metadata, policy);
   }
   if (resolveTargets) {

@@ -34,7 +34,6 @@ import {
   receiverKeywordText,
 } from "../../util/member-access.js";
 import type { SymbolGraph } from "../symbol-graph.js";
-import { kotlinExtensionReceiverType } from "../../languages/kotlin-graph.js";
 import { declarationMemberArity, findFirstNodeByType, isIdentifierType, PARAMETER_LIST_NODE_TYPES } from "./ast.js";
 import type {
   CallResultBinding,
@@ -87,7 +86,6 @@ export type ReceiverCallCandidate = {
 /** Languages whose grammar distinguishes static members from instance members. */
 const STATIC_MEMBER_LANGUAGES: Record<string, true> = {
   cpp: true,
-  java: true,
   js: true,
   php: true,
   ruby: true,
@@ -98,8 +96,6 @@ const STATIC_MEMBER_LANGUAGES: Record<string, true> = {
 
 const MEMBER_OVERLOAD_LANGUAGE_IDS: Record<string, true> = {
   cpp: true,
-  java: true,
-  kotlin: true,
   swift: true,
   ts: true,
   tsx: true,
@@ -403,9 +399,7 @@ const LANGUAGE_CONSTRUCTION_FORMS: Record<
 > = {
   cpp: { newExpression: true },
   go: { compositeLiteral: true },
-  java: { newExpression: true },
   js: { newExpression: true },
-  kotlin: { capitalizedCall: true },
   php: { newExpression: true },
   python: { capitalizedCall: true },
   ruby: { rubyNew: true },
@@ -489,11 +483,6 @@ function declaratorNamedLikeType(
   sup: LanguageSupport,
 ): SyntaxNodeLike | null {
   if (declaration.type !== "variable_declaration" || !isReceiverNameNode(sup, declaredType.type)) return null;
-  const typeName = sup.normalizeIdentifier(declaredType.text);
-  for (const child of declaration.namedChildren) {
-    const name = child.type === "variable_declarator" ? child.childForFieldName("name") : null;
-    if (name && sup.normalizeIdentifier(name.text) === typeName) return name;
-  }
   return null;
 }
 
@@ -543,7 +532,7 @@ function bindingIdentifier(node: SyntaxNodeLike, sup: LanguageSupport): SyntaxNo
   if (identifiers.length === 0) return null;
   // `let name = Type;` / `var name = Type{}` put the binding first and the type second.
   // C++ parameters keep the name last, after the type.
-  if (node.type === "variable_declaration" || node.type === "variable_declarator") {
+  if (node.type === "variable_declaration") {
     return identifiers[0]!;
   }
   return identifiers[identifiers.length - 1]!;
@@ -552,8 +541,7 @@ function bindingIdentifier(node: SyntaxNodeLike, sup: LanguageSupport): SyntaxNo
 /** Identifier quoting does not change the value binding that proves a receiver's type. */
 function sameReceiverBindingName(sup: LanguageSupport, binding: string, receiver: string): boolean {
   if (binding === receiver) return true;
-  if (!MEMBER_ACCESS_ROWS[sup.id]?.qualifiedAccess?.quotedSegments) return false;
-  return sup.normalizeIdentifier(binding) === sup.normalizeIdentifier(receiver);
+  return false;
 }
 
 function visibleReceiverBindingName(
@@ -680,15 +668,10 @@ export function unwrapNamedType(node: SyntaxNodeLike, sup: LanguageSupport): Syn
       current.type === "named_type" ||
       current.type === "user_type" ||
       current.type === "type" ||
-      current.type === "parenthesized_type" ||
       current.type === "pointer_type" ||
       current.type === "optional_type" ||
       current.type === "nullable_type"
     ) {
-      current = current.childForFieldName("type") ?? current.namedChildren[0] ?? null;
-      continue;
-    }
-    if (current.type === "generic_type") {
       current = current.childForFieldName("type") ?? current.namedChildren[0] ?? null;
       continue;
     }
@@ -710,17 +693,6 @@ export function unwrapNamedType(node: SyntaxNodeLike, sup: LanguageSupport): Syn
   return null;
 }
 
-/**
- * Kotlin extension-function receiver type, e.g. `Widget` in `fun Widget.describe(): String`.
- * The receiver type is an unfielded `user_type` positioned before the function's own `name`;
- * an ordinary function or class member declares no such node.
- */
-export function kotlinExtensionReceiverTypeNode(node: SyntaxNodeLike, sup: LanguageSupport): SyntaxNodeLike | null {
-  if (node.type !== "function_declaration") return null;
-  const receiverType = kotlinExtensionReceiverType(node);
-  return receiverType ? unwrapNamedType(receiverType, sup) : null;
-}
-
 function capitalizedCallTypeName(
   expr: SyntaxNodeLike,
   source: string,
@@ -731,12 +703,8 @@ function capitalizedCallTypeName(
   const callee = expr.childForFieldName("function") ?? expr.namedChildren[0] ?? null;
   if (!callee) return null;
   if (syntax.policy?.qualifiedConstruction && isMemberAccessNode(sup, callee)) return callee;
-  const member =
-    callee.type === syntax.access?.qualifiedAccess?.expressionType
-      ? getMemberAccessParts(sup, callee, syntax.access).property
-      : callee;
-  if (!member || !isReceiverNameNode(sup, member.type)) return null;
-  const name = sliceText(member, source);
+  if (!isReceiverNameNode(sup, callee.type)) return null;
+  const name = sliceText(callee, source);
   if (!name) return null;
   const first = name[0]!;
   if (first !== first.toUpperCase()) return null;
@@ -1341,9 +1309,7 @@ const UNBOUND_INSTANCE_CALL_LANGUAGE_IDS: Record<string, true> = {
  * Distinct from `capitalizedCall`, which also treats `Box()` as construction.
  */
 const STATIC_TYPE_NAME_RECEIVER_LANGUAGE_IDS: Record<string, true> = {
-  java: true,
   js: true,
-  kotlin: true,
   ts: true,
   ruby: true,
   tsx: true,
@@ -1770,13 +1736,7 @@ export function emitReceiverCallEdges(
       if (id === activeOwner) return members;
       const owner = graph.nodes.get(id);
       if (owner?.kind !== "interface") return members;
-      const nonInherited = memberPoliciesByFile.get(fileIdentityKey(owner.file))?.ownerResolution
-        ?.nonInheritedStaticOwners;
-      if (!nonInherited?.graphKinds[owner.kind]) return members;
-      return members.filter((memberId) => {
-        const scope = memberScopes.get(memberId) ?? memberScopes.get(canonicalMemberId(memberId, nodeAliases));
-        return graph.nodes.get(memberId)?.kind !== "function" || scope !== "static";
-      });
+      return members;
     },
     supertypes: (id, classOnly) => {
       if (!classOnly) return supertypesByOwner.get(id) ?? [];

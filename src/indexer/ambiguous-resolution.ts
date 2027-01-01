@@ -15,34 +15,8 @@ export const UNRESOLVED_QUALIFIED_TYPE_REASON = "Unresolved qualified type";
 export const UNPLACED_NAME_REASON = "No matching local or imported definition";
 /** A selector or argument label cannot name a same-spelled lexical binding. */
 export const NON_LEXICAL_SELECTOR_REASON = "A selector or argument label does not name a lexical value";
-/** A proven namespace is not a reference to a same-spelled type or member. */
-export const CSHARP_NAMESPACE_NAME_REASON = "C# name denotes a namespace, not an indexed symbol";
 /** The import proves that the selected name is not declared in the index. */
 export const EXTERNAL_PACKAGE_SELECTOR_REASON = "Selector belongs to an external import";
-/**
- * A project base or partial type cannot be inspected, so an enclosing member may hide a using alias.
- */
-export const UNPROVEN_CSHARP_ALIAS_MEMBER_REASON = "C# alias may be hidden by a member of an unresolved base type";
-/** Enclosing members hide the alias, but arity and visibility do not prove one applicable declaration. */
-export const AMBIGUOUS_CSHARP_ALIAS_MEMBER_REASON = "No unique applicable C# member before using alias";
-/** A C# header parameter shares its name with a member of a `partial` part or base class that cannot be inspected. */
-export const UNPROVEN_CSHARP_HEADER_PARAMETER_REASON = "C# header parameter may be hidden by an uninspected member";
-/** A C# name written before `=` or `:` names a member of the initialized or matched type, which is not proven. */
-export const UNPROVEN_CSHARP_MEMBER_DESIGNATOR_REASON = "C# member designator may name a member of another type";
-/** A C# header parameter shares its name with a deconstruction or anonymous-method variable the scope does not bind. */
-export const UNPROVEN_CSHARP_BINDER_REASON = "C# name may be bound by a deconstruction or anonymous method variable";
-/** A C# attribute name matches both the plain and the `Attribute`-suffixed type. */
-export const AMBIGUOUS_CSHARP_ATTRIBUTE_REASON = "C# attribute name is ambiguous between the plain and suffixed types";
-/**
- * A Java record component shares its name with a variable the scope does not bind (a pattern, enhanced-`for`,
- * `catch`, or resource variable) or with an annotation element.
- */
-export const UNPROVEN_JAVA_RECORD_COMPONENT_REASON =
-  "Java record component may be shadowed by a pattern, loop, catch, or resource variable";
-/** An annotation element key requires the annotation type's member, not an enclosing lexical name. */
-export const UNPROVEN_JAVA_ANNOTATION_ELEMENT_REASON = "Java annotation element type or member is unproven";
-/** A switch label may name an enum constant when its subject type is unproven. */
-export const UNPROVEN_JAVA_SWITCH_CASE_REASON = "Java switch case owner or constant is unproven";
 /** An implicit receiver has multiple viable or unproven same-name member candidates. */
 export const AMBIGUOUS_IMPLICIT_MEMBER_REASON = "No unique member through the implicit receiver";
 /** A known receiver declares the name, but its members compete for the call or leave the target unproven. */
@@ -63,11 +37,6 @@ export const AMBIGUOUS_PHP_CONSTANT_REASON = "Ambiguous PHP constant";
  * point names the member, so the unindexed trait may declare it. Reference coverage reports `unindexed_trait`.
  */
 export const UNINDEXED_PHP_TRAIT_REASON = "A composed PHP trait is not indexed and may declare this member";
-/**
- * A Kotlin lambda that may have an implicit receiver encloses the call, and that receiver's members are not indexed
- * (an external type, an unresolved callee, an overload set), so the receiver may declare the name before the enclosing type.
- */
-export const UNPROVEN_KOTLIN_LAMBDA_RECEIVER_REASON = "Kotlin lambda receiver may declare this member";
 /**
  * A receiver chain reached an expression whose resolution was still under way, such as a Go local whose declared type
  * its own name qualifies (`var bytes bytes.Buffer`). The chain proves no target, so the use may name any candidate.
@@ -93,20 +62,10 @@ const AMBIGUOUS_RESOLUTION_REASONS: ReadonlySet<string> = new Set([
   AMBIGUOUS_PYTHON_FORWARD_ANNOTATION_REASON,
   AMBIGUOUS_CPP_USING_DECLARATION_REASON,
   AMBIGUOUS_CPP_USING_DIRECTIVE_REASON,
-  UNPROVEN_CSHARP_ALIAS_MEMBER_REASON,
   AMBIGUOUS_IMPLICIT_MEMBER_REASON,
   AMBIGUOUS_RECEIVER_MEMBER_REASON,
-  AMBIGUOUS_CSHARP_ALIAS_MEMBER_REASON,
-  UNPROVEN_CSHARP_HEADER_PARAMETER_REASON,
-  UNPROVEN_CSHARP_BINDER_REASON,
-  UNPROVEN_CSHARP_MEMBER_DESIGNATOR_REASON,
-  UNPROVEN_JAVA_RECORD_COMPONENT_REASON,
-  UNPROVEN_JAVA_ANNOTATION_ELEMENT_REASON,
-  UNPROVEN_JAVA_SWITCH_CASE_REASON,
-  AMBIGUOUS_CSHARP_ATTRIBUTE_REASON,
   UNPROVEN_RUBY_LAMBDA_PARAMETER_REASON,
   UNPROVEN_RUST_PATTERN_REASON,
-  UNPROVEN_KOTLIN_LAMBDA_RECEIVER_REASON,
   RECEIVER_CYCLE_REASON,
 ]);
 

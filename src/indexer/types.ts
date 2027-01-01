@@ -10,9 +10,7 @@ import type { Edge, FileId, Graph, ProgressUpdate, Range } from "../types.js";
 import type { ProjectDiscoveryContext, ProjectFileDiscoveryOptions, ProjectFileInfo } from "../util/project-files.js";
 import type { ImportBinding } from "./import-types.js";
 import type { CallableIdentity } from "../languages/callable-arity.js";
-import type { CsharpNamespaceFacts } from "../util/csharp-tree.js";
 import type { CsharpProjectUsingFacts } from "../util/csharp-project-usings.js";
-import type { JvmFileFacts } from "../util/jvm-tree.js";
 import type { RubyConstantDeclaration } from "../util/ruby-tree.js";
 import type { AngularJsFileFacts } from "../languages/frameworks/angularjs.js";
 
@@ -161,20 +159,10 @@ export type ModuleIndex = {
   declaredContainers?: string[];
   /** Own C++ syntax was available and contains no file- or namespace-scope using-directive. */
   cppNamespaceUsingDirectiveAbsent?: boolean;
-  /**
-   * C# only: the namespace regions and declared types of this file alone, read from its own syntax tree
-   * when it is indexed. Every lookup that needs them reads them here instead of parsing the file, and a
-   * lookup that depends on other files' declarations aggregates these over the index when it runs, so a
-   * cached module never holds another file's declarations. Absent when the file's tree was unavailable.
-   */
-  csharpNamespaceFacts?: CsharpNamespaceFacts;
-  /**
-   * Java and Kotlin only: the package and top-level declared names of this file alone. Package lookups
-   * read them here instead of parsing the file, and project-wide lookups combine them across files.
-   * `incomplete` marks a tree with unread declarations or a bounded package-head parse when the whole
-   * file could not be projected. Absent when neither produced facts.
-   */
-  jvmFacts?: JvmFileFacts;
+  /** @deprecated Always absent, since the Rust engine reads C#. */
+  csharpNamespaceFacts?: { regions: { name: string; start: number; end: number }[]; types: string[] };
+  /** @deprecated Always absent, since the Rust engine reads Java and Kotlin. */
+  jvmFacts?: { packageName: string | null; symbols: string[]; javaTypes?: string[]; incomplete?: true };
   /** Go only: this file's single leading build tag, including a leading `!` when negated. */
   goBuildTag?: string;
   /** PHP only: own-file qualified declarations and namespace prefixes, plus an identity marking incomplete facts. */
@@ -190,8 +178,7 @@ export type ModuleIndex = {
   nativeOutcome?: "used" | "skipped";
   /**
    * Set only when part of this file was not indexed: its syntax tree could not be built, the imports of its source or of
-   * an embedded block (a Vue or Svelte style or template block) could not be extracted, a lookup over other project files
-   * could not read one of them (`importLookupIncomplete`), or processing the file failed.
+   * an embedded block (a Vue or Svelte style or template block) could not be extracted, or processing the file failed.
    * The module then came from the extractions that worked, or is empty. Cached with the module, like `nativeOutcome`, so
    * the analysis summary keeps counting the file as parser-degraded after a build reuses it from the module cache or
    * the project snapshot, when that build's report no longer records the degradation.
@@ -208,14 +195,7 @@ export type ModuleIndex = {
    * parts of Vue and Svelte files.
    */
   syntaxTreeUnavailableFingerprint?: string;
-  /**
-   * Set, together with `parserDegraded`, when a lookup over other project files could not read one of them, so an
-   * import of this file may have stayed unresolved only because of it (a C# alias or static using whose type lookup
-   * found a C# file of the project unreadable, or a Java or Kotlin named import that a package file with no usable
-   * syntax tree may declare). That file can read again without this file changing, and no signature or manifest edge
-   * tracks it when no module covers it, such as a file that discovery ignores. A build therefore extracts this module
-   * again instead of reusing it.
-   */
+  /** @deprecated Always absent, since the Rust engine reads the languages whose imports depend on other files' names. */
   importLookupIncomplete?: boolean;
 };
 
