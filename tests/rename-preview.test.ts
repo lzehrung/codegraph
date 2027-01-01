@@ -993,20 +993,56 @@ use Countable as SizeContract;
 class Rows implements SizeContract { public function count(): int { return 0; } }
 `,
       "decoy.php": `<?php namespace Decoy;
+interface Countable {}
 class Rows implements Countable { public function count(): int { return 0; } }
 `,
     };
     await withBatch3Fixture("cg-external-countable-rename-", sources, async ({ root }) => {
       const snapshot = await coldSnapshot(root);
-      for (const [file, base] of [
-        ["global.php", "Countable"],
-        ["alias.php", "SizeContract"],
-      ] as const) {
+      for (const file of ["global.php", "alias.php"]) {
         const preview = await previewMember(snapshot, file, "count");
         expect(preview.safe).toBe(false);
-        expect(outsideReason(preview)?.provenance.reason).toContain(base);
+        expect(outsideReason(preview)?.provenance.reason).toContain("Countable");
       }
       expect((await previewMember(snapshot, "decoy.php", "count")).safe).toBe(true);
+    });
+  });
+
+  it("protects nonprivate PHP members up through external bases and composed traits", async () => {
+    const files = {
+      "Rows.php": `<?php
+trait Bridge { use \\Vendor\\Source; }
+class ParentRows extends \\PHPUnit\\Framework\\TestCase {
+  protected function setUp(): void {}
+}
+class Rows extends ParentRows {
+  public const LIMIT = 1;
+  protected int $size = 0;
+  private const HIDDEN = 0;
+}
+class Builtin implements \\JsonSerializable {
+  public function jsonSerialize(): mixed { return null; }
+  public function unrelated(): void {}
+}
+class ViaTrait { use Bridge; public function traitSlot() {} }
+`,
+    };
+    await withBatch3Fixture("cg-rename-php-outside-", files, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      for (const [name, base] of [
+        ["setUp", "PHPUnit\\Framework\\TestCase"],
+        ["LIMIT", "PHPUnit\\Framework\\TestCase"],
+        ["$size", "PHPUnit\\Framework\\TestCase"],
+        ["jsonSerialize", "JsonSerializable"],
+        ["traitSlot", "Vendor\\Source"],
+      ] as const) {
+        const preview = await previewMember(snapshot, "Rows.php", name);
+        expect(preview.safe).toBe(false);
+        expect(preview.edits).toMatchObject([{ file: "Rows.php", oldText: name }]);
+        expect(outsideReason(preview)?.provenance.reason).toContain(base);
+      }
+      expectProvenRename(await previewMember(snapshot, "Rows.php", "HIDDEN"));
+      expectProvenRename(await previewMember(snapshot, "Rows.php", "unrelated"));
     });
   });
 
