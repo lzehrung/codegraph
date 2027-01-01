@@ -125,7 +125,7 @@ export function terraformValuesCanReach(index: ProjectIndex, def: SymbolDef): (e
   const moduleKey = fileIdentityKey(path.dirname(def.file));
   return ({ file }) => {
     // A module call in JSON can set the variables of any module.
-    if (file.toLowerCase().endsWith(".tf.json")) return true;
+    if (/\.tf\.json$/iu.test(file)) return true;
     const namesModule = path.extname(file).toLowerCase() === ".hcl";
     for (let directory = path.dirname(file); ; directory = path.dirname(directory)) {
       if (indexedTerraformFileInDirectory(index, directory)) return fileIdentityKey(directory) === moduleKey;
