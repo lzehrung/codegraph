@@ -132,8 +132,7 @@ impl Sql<'_, '_> {
             Of::Unread => return Known::Unread,
             Of::Table(table) => table,
         };
-        // A statement can change the table that it has named before.
-        let Some(object) = table.at.or_else(|| self.now(table.key)).map(|at| &self.objects[at]) else { return Known::Ask(table.term) };
+        let Some(object) = table.at.map(|at| &self.objects[at]) else { return Known::Ask(table.term) };
         match (object.parts.get(&name), &object.rows) {
             (Some(Some(decl)), _) if object.is_soft => Known::Soft(*decl, table.term),
             (Some(Some(decl)), _) => Known::Here(*decl),

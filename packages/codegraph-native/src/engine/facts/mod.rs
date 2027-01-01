@@ -81,8 +81,8 @@ pub(crate) mod testing {
 
     /// The text that the rules of a language read, with blanks for what the build leaves out.
     pub(crate) fn read_arms(language: Language, source: &str) -> String {
-        let grammar = crate::languages::language_for_id(language.id()).unwrap();
-        let tree = crate::parser_pool::parse_source(source, language.id(), &grammar).unwrap();
+        let (id, grammar) = language.grammar().unwrap();
+        let tree = crate::parser_pool::parse_source(source, id, &grammar).unwrap();
         let active = language.rules().symbols.and_then(|has| super::arms::active(source, tree.root_node(), &has));
         active.map_or(source.to_string(), |(text, _)| text)
     }

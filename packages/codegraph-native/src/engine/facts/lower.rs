@@ -3,7 +3,6 @@
 use std::ops::Range;
 
 use super::builder::Builder;
-use super::language::grammar_for_id;
 use super::tokens::{known_kinds, Tokens};
 use super::{arms, FileFacts, Language, ScopeKind};
 use crate::engine::text::Span;
@@ -104,8 +103,8 @@ fn read(language: Language, path: &str, source: &str, script: Option<&Script>) -
     if source.len() > MAX_BYTES {
         return Err(LowerError::TooLarge);
     }
-    let grammar = grammar_for_id(language.grammar()).ok_or(LowerError::Parse)?;
-    let raw = |source: &str| parse_source(source, language.grammar(), &grammar).map_err(|_| LowerError::Parse);
+    let (id, grammar) = language.grammar().ok_or(LowerError::Parse)?;
+    let raw = |source: &str| parse_source(source, id, &grammar).map_err(|_| LowerError::Parse);
     let parse = |source: &str| {
         let tree = raw(source)?;
         match language.rules().mended.and_then(|mended| mended(source, tree.root_node())) {
@@ -142,7 +141,8 @@ fn read(language: Language, path: &str, source: &str, script: Option<&Script>) -
 pub(crate) fn in_other_build(language: Language, text: &str) -> Option<String> {
     let language = language.of_text(text);
     let has = language.rules().symbols?;
-    let tree = parse_source(text, language.id(), &grammar_for_id(language.id())?).ok()?;
+    let (id, grammar) = language.grammar()?;
+    let tree = parse_source(text, id, &grammar).ok()?;
     arms::active(text, tree.root_node(), &|symbol| !has(symbol)).map(|(text, _)| text)
 }
 

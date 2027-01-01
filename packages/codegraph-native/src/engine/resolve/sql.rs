@@ -129,23 +129,36 @@ impl<'g> Resolver<'g> {
                 Term::Name(same) => self.resolve(same),
                 _ => unknown,
             },
-            Term::Union(levels) => self.sql_member(name, levels, at, own),
+            Term::Union(levels) => self.sql_member(id, name, levels, at, own),
             Term::Unknown => own.unwrap_or(unknown),
             _ => {
                 let arity = if let Usage::Call(count) = each.usage { count } else { None };
                 let said = self.sql_object(self.own(of), name, arity, at, self.file);
-                self.beside_own(said, own)
+                // A word that no rule has read can be one more version of a function.
+                match self.beside_own(said, own) {
+                    found if arity.is_some() && self.has_word(id) => self.perhaps(found),
+                    found => found,
+                }
             }
         };
         if each.usage == Usage::Perhaps { self.perhaps(found) } else { found }
+    }
+
+    /// Whether some file has the word of a use where no rule has read it.
+    fn has_word(&self, id: UseId) -> bool {
+        let word = Name::new(self.facts.text(self.facts.uses[id].name));
+        self.reader.names(UnitId::program(self.facts.language.family()), Meaning::VALUE, word).is_open
     }
 
     /// What other files have under a name comes before what this one only makes if there is nothing yet.
     fn beside_own(&self, said: Said, own: Option<Resolution>) -> Resolution {
         match (said, own) {
             (Said::Here(found), _) => found,
-            (Said::Perhaps(found), Some(own)) => self.one_of_these(&[found, own], Reason::SeveralMembers),
-            (Said::Perhaps(found), None) => self.perhaps(found),
+            (Said::Perhaps(found), Some(own)) => {
+                let both = [found, own].map(|one| self.first_target(one));
+                self.at_most(both.into_iter().flatten(), Reason::SeveralMembers)
+            }
+            (Said::Perhaps(_), None) => self.answer(said, Resolution::External),
             (_, Some(own)) => own,
             (Said::Unread(why), None) => Resolution::Unresolved(why),
             _ => Resolution::External,
@@ -218,7 +231,7 @@ impl<'g> Resolver<'g> {
             ([], _) => Said::No,
             (_, [only]) => *only,
             ([only], _) if said.iter().all(|said| !matches!(said, Said::Perhaps(_))) => Said::Here(*only),
-            _ => Said::Perhaps(self.one_of_these(&found, Reason::SeveralMembers)),
+            _ => Said::Perhaps(self.at_most(found.iter().filter_map(|one| self.first_target(*one)), Reason::SeveralMembers)),
         }
     }
 
@@ -261,23 +274,23 @@ impl<'g> Resolver<'g> {
                 _ => {}
             }
         }
-        let target = |row: &Row| Resolution::Target(row.symbol);
         if let [only] = &mine.each[..] {
             let is_doubted = mine.is_doubted || marks::index(only.flags) && match self.sql_index_is_gone(only, at) {
                 Some(true) => return Said::Unread(Reason::UnknownName),
                 is_gone => is_gone.is_none(),
             };
-            return if is_doubted { Said::Perhaps(target(only)) } else { Said::Here(target(only)) };
+            let found = Resolution::Target(only.symbol);
+            return if is_doubted { Said::Perhaps(found) } else { Said::Here(found) };
         }
         if mine.is_gone {
             return Said::Unread(Reason::UnknownName);
         }
         let is_doubted = mine.is_doubted || !later.is_empty() || others.iter().any(|(_, left)| left.is_doubted);
-        let found: Vec<_> = others.iter().flat_map(|(_, left)| &left.each).chain(&later).map(target).collect();
+        let found: Vec<_> = others.iter().flat_map(|(_, left)| &left.each).chain(&later).map(|row| row.symbol).collect();
         match &found[..] {
             [] => Said::No,
-            [only] if !is_doubted => Said::Here(*only),
-            _ => Said::Perhaps(self.one_of_these(&found, Reason::SeveralMembers)),
+            [only] if !is_doubted => Said::Here(Resolution::Target(*only)),
+            _ => Said::Perhaps(self.at_most(found.into_iter(), Reason::SeveralMembers)),
         }
     }
 
@@ -308,7 +321,7 @@ impl<'g> Resolver<'g> {
     }
 
     /// The member that one of some tables has, asked level by level from the inside out.
-    fn sql_member(&self, name: Name, levels: List, at: Moment, own: Option<Resolution>) -> Resolution {
+    fn sql_member(&self, id: UseId, name: Name, levels: List, at: Moment, own: Option<Resolution>) -> Resolution {
         for level in self.facts.list(levels) {
             let tables = match self.facts.terms[*level] {
                 Term::OneOf(list) => self.facts.list(list),
@@ -320,10 +333,12 @@ impl<'g> Resolver<'g> {
                 Term::Name(table) => self.sql_member_of(self.resolve(table), name, at, MAX_NAMES),
                 _ => Said::Unread(Reason::UnknownReceiver),
             });
-            match self.equals(said) {
+            let said = self.equals(said);
+            match said {
+                Said::No | Said::Missed(_) if self.has_word(id) => return Resolution::Unresolved(Reason::Unsupported),
                 Said::No | Said::Missed(_) | Said::Given => {}
                 Said::Here(found) => return found,
-                Said::Perhaps(found) => return self.perhaps(found),
+                Said::Perhaps(_) => return self.answer(said, Resolution::External),
                 Said::Unread(why) => return own.map_or(Resolution::Unresolved(why), |own| self.perhaps(own)),
                 Said::Outside(_) => return Resolution::External,
             }

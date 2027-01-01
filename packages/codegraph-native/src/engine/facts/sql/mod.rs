@@ -289,8 +289,11 @@ impl<'s> Sql<'_, 's> {
         at
     }
 
-    /// Nothing outside of the file finds these any more.
+    /// Nothing outside of the file finds these any more, unless it only takes them back.
     fn hide(&mut self, decls: impl IntoIterator<Item = DeclId>) {
+        if self.is_undoing {
+            return;
+        }
         for decl in decls {
             self.b.facts.decls[decl].flags |= Flags::REPLACED;
         }
@@ -330,7 +333,7 @@ impl<'s> Sql<'_, 's> {
         let new = object_path(key);
         let object = &mut self.objects[at];
         (object.decl, object.path) = (Some(decl), new);
-        for part in object.parts.values().flatten() {
+        for part in object.parts.values().flatten().filter(|_| !self.is_undoing) {
             self.b.facts.decls[*part].container = new;
         }
         self.world.insert(key, Some(at));
@@ -760,8 +763,10 @@ impl<'s> Sql<'_, 's> {
 
     fn alter_table(&mut self, node: Node) {
         let table = self.relation(child(node, &["relation_expr", "qualified_name", "extended_relation_expr"]));
-        let Some(Named { key, .. }) = table else { return };
-        let row = self.row(table);
+        let Some(Named { key, term, .. }) = table else { return };
+        // What it adds belongs to the table for the rest of the statement.
+        self.changed(key);
+        let row = Row::of_table(Named { key, at: self.now(key), term });
         if let Some(partition) = child(node, &["partition_cmd"]) {
             self.relations(partition);
             self.changed(key).is_whole = false;

@@ -46,7 +46,7 @@ pub(crate) enum Family {
 pub(crate) const JSON_GRAMMAR: &str = "js";
 
 /// Grammar lookup for lowering source and embedded text, not the public parser API.
-pub(super) fn grammar_for_id(id: &str) -> Option<tree_sitter::Language> {
+fn grammar_for_id(id: &str) -> Option<tree_sitter::Language> {
     match id {
         "postgres" => Some(tree_sitter_postgres::LANGUAGE.into()),
         "plpgsql" => Some(tree_sitter_postgres::LANGUAGE_PLPGSQL.into()),
@@ -122,8 +122,9 @@ impl Language {
     }
 
     /// The grammar that reads it here. Another one still reads SQL for everything outside of the engine.
-    pub(super) fn grammar(self) -> &'static str {
-        if self == Self::Sql { "postgres" } else { self.id() }
+    pub(crate) fn grammar(self) -> Option<(&'static str, tree_sitter::Language)> {
+        let id = if self == Self::Sql { "postgres" } else { self.id() };
+        Some((id, grammar_for_id(id)?))
     }
 
     pub(crate) fn family(self) -> Family {

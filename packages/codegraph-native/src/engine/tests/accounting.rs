@@ -14,7 +14,6 @@ use crate::engine::facts::{lower, Decl, Family, FileFacts, Language, Place, Role
 use crate::engine::generation::Generation;
 use crate::engine::rules::{At, Rules};
 use crate::engine::tables::FileId;
-use crate::languages::language_for_id;
 use crate::parser_pool::parse_source;
 
 /// Words that name nothing although the grammar wraps them in a token of a kind of their own.
@@ -48,10 +47,13 @@ const RESERVED: [&str; 26] = [
 ];
 
 /// Tokens whose text is no code.
-const TEXT: [&str; 37] = [
+const TEXT: [&str; 40] = [
     "character_literal_content",
     "comment",
+    // The body of a function in SQL. No list of a SQL name is complete as long as nobody reads it.
+    "dollar_quoted_string",
     "escape_sequence",
+    "escape_string_literal",
     "float",
     "float_literal",
     "format_specifier",
@@ -73,6 +75,7 @@ const TEXT: [&str; 37] = [
     "preproc_region",
     "raw_string_content",
     "raw_string_literal",
+    "string_literal",
     "raw_string_literal_content",
     "regex_flags",
     "regex_pattern",
@@ -151,6 +154,9 @@ fn to_account_for(text: &str, root: Node, language: Language) -> BTreeSet<(usize
         }
         let leaf = node.byte_range();
         if language == Language::Kotlin && text[leaf.clone()].starts_with('`') && text[leaf.clone()].ends_with('`') {
+            return leaf;
+        }
+        if node.kind() == "quoted_identifier" {
             return leaf;
         }
         if language == Language::Ruby && RUBY_NAMES.contains(&node.kind()) {
@@ -240,16 +246,16 @@ fn every_name_in_a_text_is_accounted_for() {
             }
             let text = std::fs::read_to_string(path).unwrap();
             let language = language.of_text(&text);
-            let grammar = language_for_id(language.id()).unwrap();
+            let (id, grammar) = language.grammar().unwrap();
             let (facts, problem) = lower(language, path.to_str().unwrap(), &text, None);
             // Of what a build leaves out, each word is an open name.
             let text = read_arms(language, &text);
-            let mut tree = parse_source(&text, language.id(), &grammar).unwrap();
+            let mut tree = parse_source(&text, id, &grammar).unwrap();
             assert_eq!(problem, None, "{}", path.display());
             // Macros stand as words in a text that the parser got without them.
             let raw = to_account_for(&text, tree.root_node(), language);
             if let Some(mended) = language.rules().mended.and_then(|mended| mended(&text, tree.root_node())) {
-                tree = parse_source(&mended.text, language.id(), &grammar).unwrap();
+                tree = parse_source(&mended.text, id, &grammar).unwrap();
             }
             let bytes: Vec<_> =
                 text.char_indices().flat_map(|(at, each)| std::iter::repeat_n(at, each.len_utf16())).collect();
@@ -290,6 +296,8 @@ fn every_name_in_a_text_is_accounted_for() {
                     )
                         || language == Language::Rust
                             && matches!(leaf.kind(), "doc_comment" | "[" | "?" | "integer_literal")
+                        // Most keywords of SQL can be names, and the parser says so only in the node around one.
+                        || language == Language::Sql && leaf.kind().starts_with("kw_")
                         || is_name(leaf)
                         || leaf.parent().is_some_and(is_name)
                 })
@@ -501,7 +509,8 @@ fn a_missing_rule_costs_answers_and_never_makes_a_wrong_one() {
                 continue;
             }
             let language = language.of_text(text);
-            let tree = parse_source(text, language.id(), &language_for_id(language.id()).unwrap()).unwrap();
+            let (id, grammar) = language.grammar().unwrap();
+            let tree = parse_source(text, id, &grammar).unwrap();
             kinds_in(tree.root_node(), &mut kinds);
         }
         let without = |kind: String| {
