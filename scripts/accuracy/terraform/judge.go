@@ -154,6 +154,11 @@ func newWorld(p project) *world {
 		config, diags := w.parser.LoadConfigDir(mod.dir)
 		mod.config = config
 		w.report(diags)
+		for name, call := range config.ModuleCalls {
+			for _, d := range mod.find("module." + name) {
+				d.source = source(mod, call.SourceExpr)
+			}
+		}
 		w.implyProviders(mod)
 		w.compareDeclarations(mod)
 	}

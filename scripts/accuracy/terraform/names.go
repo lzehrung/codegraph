@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/gohcl"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/hashicorp/terraform/internal/addrs"
 	"github.com/hashicorp/terraform/internal/getmodules/moduleaddrs"
@@ -91,10 +92,7 @@ func (w *world) declare(mod *module, file int) {
 		}
 		for _, block := range blocks {
 			if key := blockKey(block); key != "" {
-				d := add(w.label(file, block, len(block.Labels)-1), block.Type, key, block)
-				if block.Type == "module" {
-					d.source = source(mod, file, block)
-				}
+				add(w.label(file, block, len(block.Labels)-1), block.Type, key, block)
 			}
 		}
 		switch top.Type {
@@ -143,13 +141,13 @@ func configurationAliases(file int, expr hcl.Expression) [][]step {
 	return out
 }
 
-// source is the folder of a module call.
-func source(mod *module, file int, block *hclsyntax.Block) string {
-	value, ok := text(file, block.Body.Attributes["source"])
-	if !ok {
+// source is the folder of a module call, whose address can stand in an override file.
+func source(mod *module, expr hcl.Expression) string {
+	var address string
+	if expr == nil || gohcl.DecodeExpression(expr, nil, &address).HasErrors() {
 		return "?"
 	}
-	if parsed, err := moduleaddrs.ParseModuleSource(value.name); err == nil {
+	if parsed, err := moduleaddrs.ParseModuleSource(address); err == nil {
 		if local, ok := parsed.(addrs.ModuleSourceLocal); ok {
 			return path.Join(mod.dir, string(local))
 		}
