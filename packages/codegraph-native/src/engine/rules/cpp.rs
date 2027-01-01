@@ -5,6 +5,7 @@ use std::ops::Range;
 use tree_sitter::Node;
 
 use super::{At, MemberEdges, ModuleName, OverloadOwner, Relation, Rules, Sharing, Undeclared};
+use crate::engine::answers;
 use crate::engine::facts::{cpp, Kind, Meaning, Roles};
 use crate::engine::resolve::{Lead, Resolution};
 
@@ -18,6 +19,9 @@ pub(super) static RULES: Rules = Rules {
         (Kind::TEXT, &["string_content", "raw_string_content"]),
     ],
     quoted,
+    parts: Some(answers::cpp::parts),
+    takes_text: true,
+    files_behind: |path, _, _| vec![path.to_string()],
     type_names: Some(Meaning::TYPE),
     applies_types: true,
     sharing: Sharing::Program,

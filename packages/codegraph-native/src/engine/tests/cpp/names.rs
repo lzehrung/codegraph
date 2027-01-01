@@ -14,7 +14,7 @@ pub(super) fn check(files: &[(&str, &str)], expected: &[(&str, &str, &str)]) {
     assert_eq!(wrong.collect::<Vec<_>>(), [""; 0]);
 }
 
-fn text<'t>(files: &[(&str, &'t str)], path: &str) -> &'t str {
+pub(super) fn text<'t>(files: &[(&str, &'t str)], path: &str) -> &'t str {
     files.iter().find(|(own, _)| *own == path).unwrap().1
 }
 
@@ -624,24 +624,5 @@ class Box : public Core { public: int fill(); };
         ("main.cpp", "return |wide + size", "~int |wide; int by"),
         ("main.cpp", "box.|wide", "int |wide; int by"),
         ("main.cpp", "core.|by()", "~int |by() { return size + 1"),
-    ]);
-}
-
-/// Until somebody has worked out what a list can miss, none of them says that it is complete.
-#[test]
-fn no_list_is_complete_yet() {
-    use super::super::support::uses_of;
-    use crate::engine::answers::Purpose;
-    let files = [("kit.h", "int size(int by);\n"), ("main.c", "#include \"kit.h\"\nint now(void) { int by = 1; return size(by); }\n")];
-    let now = Fixture::new(&files).now();
-    let used = |path: &str, quote: &str| uses_of(&now, path, text(&files, path), quote, Purpose::Read);
-    let lists = [("kit.h", "|size"), ("kit.h", "|by"), ("main.c", "|now"), ("main.c", "|by = 1")];
-    let lists = lists.map(|(path, quote)| used(path, quote).join(", "));
-    let open = "OpenUse(Unsupported)";
-    assert_eq!(lists, [
-        format!("main.c:2:36 size, {open} kit.h:1:5 size"),
-        format!("{open} kit.h:1:14 by"),
-        format!("{open} main.c:2:5 now"),
-        format!("main.c:2:41 by, {open} main.c:2:21 by"),
     ]);
 }

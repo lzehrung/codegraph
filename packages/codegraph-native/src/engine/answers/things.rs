@@ -46,7 +46,11 @@ pub(super) fn same(generation: &Generation, target: Declared) -> Related {
     let own = alike.into_iter().chain(of_token(facts, target.decl));
     found.members.extend(own.map(|decl| Declared { decl, ..target }));
     let is_unknown_elsewhere = decl.flags.has(Flags::LOCAL) || decl.flags.has(Flags::REPLACED);
-    if !is_unknown_elsewhere && decl.kind != DeclKind::Label {
+    if let Some(parts) = facts.rules().parts.filter(|_| !is_unknown_elsewhere) {
+        let others = parts(generation, target);
+        found.members.extend(others.members);
+        (found.doubts, found.obstacles) = (others.doubts, others.obstacles);
+    } else if !is_unknown_elsewhere && decl.kind != DeclKind::Label {
         beside(generation, target, &mut found);
         in_blocks(generation, target, &mut found);
     }

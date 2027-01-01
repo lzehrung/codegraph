@@ -27,6 +27,7 @@ pub(super) static RULES: Rules = Rules {
     normal: None,
     type_names: None,
     applies_types: true,
+    takes_text: false,
     runs_variables: true,
     sharing: Sharing::Package,
     build_marker: None,
@@ -76,6 +77,7 @@ pub(super) static RULES: Rules = Rules {
         (At::Label, &[]),
         // A lower-case name of another package is out of reach behind a dot. Nobody uses that yet, so it stays a doubt.
     ],
+    parts: None,
     related: None,
     unproven: answers::go::unproven,
     new_name_obstacle: |generation, target, _, sites, name| answers::go::hidden(generation, target, sites, name),

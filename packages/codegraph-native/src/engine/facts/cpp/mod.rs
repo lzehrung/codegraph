@@ -32,8 +32,6 @@ pub(crate) const MACROS: TypePath = 16;
 pub(crate) const TAGS: TypePath = 32;
 
 /// What stands in front of the name of a module in an import, and of the one that a file has bodies for.
-pub(crate) const MODULE: &str = "module ";
-pub(crate) const OWN_MODULE: &str = "own module ";
 
 /// What holds the names of the namespaces that macros open.
 pub(crate) const HIDDEN: TypePath = 48;
@@ -158,7 +156,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let (this, owner, opened, entered, friend_of, defined) = Default::default();
     let state = State { is_plain: is_c, ..State::default() };
     let condition = None;
-    let mut cpp = Cpp { b: builder, is_c, macros, built_in: HashMap::new(), values: HashMap::new(), this, owner, state, opened, entered, friend_of, condition, defined, given: HashSet::new(), asked: String::new(), bound: None, module: None, is_broken: false, done: 0, is_condition: false };
+    let mut cpp = Cpp { b: builder, is_c, macros, built_in: HashMap::new(), values: HashMap::new(), this, owner, state, opened, entered, friend_of, condition, defined, given: HashSet::new(), spaces: Vec::new(), asked: String::new(), bound: None, module: None, is_broken: false, done: 0, is_condition: false };
     if root.is_error() {
         cpp.broken(root);
     } else {
@@ -167,13 +165,22 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let facts = &mut cpp.b.facts;
     let own = facts.imports.as_slice().iter().filter(|import| !import.from.starts_with('<'));
     let own = own.filter_map(|import| import.imported_span).map(|span| span.start).min().unwrap_or(u32::MAX);
+    // What stands behind an `#include` in a function knows its variables.
+    let inside: Vec<_> = facts.imports.as_slice().iter().filter_map(|import| import.imported_span).collect();
+    let is_around = |scope: &Scope| scope.kind != ScopeKind::Module && inside.iter().any(|import| scope.span.contains(*import));
+    let around: HashSet<_> = facts.scopes.iter().filter(|(_, scope)| is_around(scope)).map(|(id, _)| id).collect();
+    let names = facts.names.clone();
     for decl in facts.decls.as_mut_slice() {
-        // Nobody has worked out yet which places a list can miss. So no list is complete, and no new name is safe.
-        decl.flags |= Flags::OPEN_USES;
+        // `Row row;` runs a constructor without its name, and `a + b` an operator.
+        let is_silent = marks::constructor(decl.flags) || names.text(decl.name).starts_with("operator");
+        if is_silent || around.contains(&decl.scope) && decl.flags.has(Flags::LOCAL) {
+            decl.flags |= Flags::OPEN_USES;
+        }
         if decl.kind == DeclKind::Namespace && decl.span.start < own {
             decl.flags |= marks::FIRST;
         }
     }
+    drop(names);
     let hidden = passed_over(root, builder);
     builder.beside(&hidden);
 }
@@ -225,6 +232,8 @@ struct Cpp<'b, 's> {
     condition: Option<Condition>,
     /// The names that the macros of the current class are given.
     given: HashSet<NameId>,
+    /// What `using namespace` has opened in the file so far, apart from the standard library.
+    spaces: Vec<TypePath>,
     /// What the head of the current template asks of its types.
     asked: String,
     /// The names that a structured binding has declared and that wait for its value, by their numbers.
@@ -479,9 +488,11 @@ impl Cpp<'_, '_> {
             self.is_condition = true;
             self.node(path);
             self.is_condition = false;
+            let from = format!("#{}", self.b.text(path));
+            self.b.import(Import::new(from.into(), ImportKind::Effect, Builder::module_scope()));
             return;
         }
-        self.import_from(self.b.text(path).trim_matches('"').to_string(), path);
+        self.import_from(self.b.text(path).to_string(), ImportKind::Effect, path);
     }
 
     /// `export module kit.core;` in the file that declares it. `module kit.core;` stands in one that has bodies for it, and
@@ -495,7 +506,7 @@ impl Cpp<'_, '_> {
             self.b.facts.package = Some(self.b.name(&whole));
             self.leads(name, None);
         } else {
-            self.import_from(format!("{OWN_MODULE}{whole}"), name);
+            self.import_from(whole, ImportKind::Around, name);
         }
     }
 
@@ -503,18 +514,20 @@ impl Cpp<'_, '_> {
     fn module_import(&mut self, node: Node) {
         let field = |name| node.child_by_field_name(name);
         if let Some(name) = field("name") {
-            self.import_from(format!("{MODULE}{}", self.b.text(name)), name);
+            self.import_from(self.b.text(name).to_string(), ImportKind::Effect, name);
         } else if let Some(part) = field("partition") {
             let own = self.module.clone().unwrap_or_default();
-            self.import_from(format!("{MODULE}{own}{}", self.b.text(part)), part);
+            self.import_from(format!("{own}{}", self.b.text(part)), ImportKind::Effect, part);
         } else if let Some(header) = field("header") {
-            self.import_from(self.b.text(header).trim_matches('"').to_string(), header);
+            self.import_from(self.b.text(header).to_string(), ImportKind::Effect, header);
         }
     }
 
-    fn import_from(&mut self, from: String, name: Node) {
+    /// Takes in a text, `"kit.h"` or `<kit.h>`, one that only a macro names, `#KIT`, or else a module. The file is a part of
+    /// its own module, which stands around it.
+    fn import_from(&mut self, from: String, kind: ImportKind, name: Node) {
         let span = Some(self.b.spelled(name).0);
-        let import = Import { imported_span: span, ..Import::new(from.into(), ImportKind::Effect, Builder::module_scope()) };
+        let import = Import { imported_span: span, ..Import::new(from.into(), kind, Builder::module_scope()) };
         let id = self.b.import(import);
         self.leads(name, Some(id));
     }
@@ -559,10 +572,18 @@ impl Cpp<'_, '_> {
         if words(body).any(is_joined) {
             self.b.facts.decls[decl].flags |= marks::JOINS;
         }
+        let before = self.b.facts.uses.len();
         for part in parts(node).filter(|part| Some(*part) != parameters) {
             // The name itself can stand in a part that is broken.
             let each: Vec<_> = if part.is_error() { parts(part).collect() } else { vec![part] };
             each.into_iter().filter(|part| *part != name).for_each(|part| self.words(part, Place::Hint(None)));
+        }
+        // Another macro can get what this one is given.
+        let inner: Vec<_> = self.b.facts.uses.iter().skip(before).filter(|(_, each)| each.usage == Usage::Call(None)).map(|(id, _)| id).collect();
+        let inner: Vec<_> = inner.into_iter().map(|id| self.b.term(Term::Name(id))).collect();
+        if !inner.is_empty() && !taken.is_empty() {
+            let inner = self.b.list(&inner);
+            self.b.facts.decls[decl].typing = Typing::Written(self.b.term(Term::OneOf(inner)));
         }
         self.b.leave();
         self.b.leave();
@@ -812,6 +833,10 @@ impl Cpp<'_, '_> {
         } else {
             of_values(self.b.container())
         };
+        if is_space && around == ROOT_PATH && self.b.text(path) != "std" {
+            let names = self.b.text(path).split("::").map(|name| Name::new(name.trim()));
+            self.spaces.push(names.filter(|name| *name != Name::new("")).fold(ROOT_PATH, path_of));
+        }
         let kind = if is_space { BaseKind::Embeds } else { BaseKind::Forwards };
         self.b.base(around, kind, term, Some(self.b.span(path)));
     }

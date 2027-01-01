@@ -84,6 +84,14 @@ impl Cpp<'_, '_> {
                 }
                 Term::Literal(Literal::Number)
             }
+            // `TRUE` and, in C, `true` are macros.
+            "false" | "null" | "true" if !matches!(self.b.text(node), "nullptr") && (self.is_c || is_loud(self.b.text(node))) => {
+                self.b.add_use(node, Place::Bare, Usage::Read);
+                match node.kind() {
+                    "null" => Term::Literal(Literal::Nothing),
+                    _ => return self.value_of("bool"),
+                }
+            }
             "null" => Term::Literal(Literal::Nothing),
             "char_literal" => return self.value_of("char"),
             "false" | "true" => return self.value_of("bool"),

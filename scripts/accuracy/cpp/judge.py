@@ -176,11 +176,20 @@ def collect(project, texts, pool):
                 wanted.update(positions[target] for target in declarations.get(symbol_key(symbol), ()))
         return sorted(wanted), outside
 
+    def written(occurrences):
+        # Clang reports the constructor of `Row row(1);` at `row`, which is the name of something else.
+        others = {kind for tag, _, kind in occurrences if tag in DECL or kind not in ('constructor', 'type')}
+        runs = lambda each: each[0] == 'U' and each[2] == 'constructor'
+        # `using kit::size;` names what stands elsewhere, and declares nothing that has a list of its own.
+        brings = any(tag == 'U' and kind == 'using' for tag, _, kind in occurrences)
+        names = lambda each: brings and each[0] in DECL and each[2] == 'using'
+        return [each for each in occurrences if not (others - {'constructor'} and runs(each) or names(each))]
+
     for at, name in sorted(raw.items()):
         pos = positions[at]
-        hits = observations.get(at, ())
+        hits = written(observations.get(at, ()))
         wanted, outside = targets(hits)
-        by_unit = {unit: targets(each) for unit, each in variants.get(at, {}).items()}
+        by_unit = {unit: targets(written(each)) for unit, each in variants.get(at, {}).items()}
         if len({(tuple(ts), ext) for ts, ext in by_unit.values()}) > 1:
             disagreements.append([pos, by_unit])
         role = 'decl' if any(tag in DECL for tag, _, _ in hits) else next(

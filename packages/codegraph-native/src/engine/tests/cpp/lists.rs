@@ -1,0 +1,74 @@
+//! Which lists of uses are complete, each beside something that must not get into it.
+
+use super::super::support::{uses_of, Fixture};
+use super::names::text;
+use crate::engine::answers::Purpose;
+
+/// What the list of the declaration at the mark says: the uses, and then whatever keeps it from being complete.
+fn listed(files: &[(&str, &str)], path: &str, quote: &str) -> String {
+    let now = Fixture::new(files).now();
+    uses_of(&now, path, text(files, path), quote, Purpose::Read).join(", ")
+}
+
+const KIT: (&str, &str) = ("kit.h", "int size(int by);\nclass Box { public: int fill(int by); int size; };\n");
+
+#[test]
+fn a_declaration_and_its_body_have_one_list() {
+    let body = "#include \"kit.h\"\nint size(int by) { return by; }\nint Box::fill(int by) { return size + by; }\n";
+    let main = "#include \"kit.h\"\nint use(Box& box) { return size(1) + box.fill(2); }\n";
+    let other = "static int size(int by) { return by; }\nint own() { return size(3); }\n";
+    let files = [KIT, ("kit.cpp", body), ("main.cpp", main), ("other.cpp", other)];
+    assert_eq!(listed(&files, "kit.h", "int |size(int"), "main.cpp:2:28 size");
+    assert_eq!(listed(&files, "kit.cpp", "int |size(int"), "main.cpp:2:28 size");
+    assert_eq!(listed(&files, "other.cpp", "int |size(int"), "other.cpp:2:20 size");
+    assert_eq!(listed(&files, "kit.h", "|fill"), "main.cpp:2:42 fill");
+    assert_eq!(listed(&files, "kit.cpp", "|fill"), "main.cpp:2:42 fill");
+    assert_eq!(listed(&files, "kit.h", "int |size; }"), "kit.cpp:3:32 size");
+}
+
+#[test]
+fn a_body_behind_an_opened_namespace_belongs_to_its_class() {
+    let kit = "namespace kit { class Box { public: int fill(); int size; }; }\n";
+    let body = "#include \"kit.h\"\nusing namespace std;\nusing namespace kit;\nint Box::fill() { return size; }\n";
+    let main = "#include \"kit.h\"\nclass Box { public: int fill(); };\nint use(kit::Box a, Box b) { return a.fill() + b.fill(); }\n";
+    let files = [("kit.h", kit), ("kit.cpp", body), ("main.cpp", main)];
+    assert_eq!(listed(&files, "kit.h", "|fill"), "main.cpp:3:39 fill");
+    assert_eq!(listed(&files, "kit.cpp", "|fill"), "main.cpp:3:39 fill");
+    assert_eq!(listed(&files, "main.cpp", "|fill(); }"), "main.cpp:3:50 fill");
+}
+
+#[test]
+fn what_nobody_can_place_keeps_a_list_open() {
+    let doubt = |more: (&str, &str), path: &str, quote: &str| {
+        let main = "#include \"kit.h\"\nint use() { return size(1); }\n";
+        listed(&[KIT, ("main.cpp", main), more], path, quote)
+    };
+    let own = |rest: &str| format!("main.cpp:2:20 size{rest}");
+    assert_eq!(doubt(("other.cpp", "int width() { return 1; }\n"), "kit.h", "int |size(int"), own(""));
+    // The body of a macro can mean any of the name.
+    let found = doubt(("call.h", "#define CALL(by) size(by)\n"), "kit.h", "int |size(int");
+    assert_eq!(found, own(", OpenUse(Unsupported) call.h:1:18 size"));
+    // A header can rely on what stands before it.
+    let found = doubt(("late.h", "inline int late() { return size(2); }\n"), "kit.h", "int |size(int");
+    assert_eq!(found, own(", OpenUse(Unsupported) late.h:1:28 size"));
+    // Two programs have a body for what only a third file mentions.
+    let files = [("one.c", "int run(void) { return 1; }\n"), ("two.c", "int run(void) { return 2; }\n"), ("main.c", "int run(void);\nint main(void) { return run(); }\n")];
+    assert_eq!(listed(&files, "one.c", "|run"), "Linked main.c:1:5 run");
+    assert_eq!(listed(&files[1..], "two.c", "|run"), "main.c:2:25 run");
+}
+
+#[test]
+fn what_runs_without_its_name_has_an_open_list() {
+    let main = "struct Row { Row(int by); ~Row(); int by; };\nint use() { Row row(1); return Row(2).by; }\n";
+    let found = listed(&[("main.cpp", main)], "main.cpp", "|Row(int");
+    assert!(found.contains("OpenUse"), "{found}");
+    assert_eq!(listed(&[("main.cpp", main)], "main.cpp", "struct |Row"), "main.cpp:1:28 Row, main.cpp:2:13 Row, main.cpp:2:32 Row");
+}
+
+#[test]
+fn a_text_in_the_middle_of_a_function_knows_its_variables() {
+    let main = "int use(int by) {\n  int size = 1;\n#include \"rows.h\"\n  return size;\n}\nint other(int by) { int size = by; return size; }\n";
+    let files = [("main.c", main), ("rows.h", "int first;\n")];
+    assert_eq!(listed(&files, "main.c", "int |size = 1"), "main.c:4:10 size, OpenUse(Unsupported) main.c:2:7 size");
+    assert_eq!(listed(&files, "main.c", "int |size = by"), "main.c:6:43 size");
+}

@@ -82,6 +82,11 @@ static std::string entity(const SourceManager &sm, const NamedDecl *d) {
       // name. Keep Clang's own canonical place until the project can join them.
       if (isa<FunctionDecl, VarDecl, FunctionTemplateDecl, VarTemplateDecl>(d))
         return usr.str().str() + '\0' + p.id();
+      if (const auto *tag = dyn_cast<TagDecl>(d)) {
+        const auto *whole = tag->getDefinition();
+        const auto at = whole ? place(sm, whole->getLocation()) : p;
+        if (at) return usr.str().str() + '\0' + at.id();
+      }
       return usr.str().str();
     }
   }

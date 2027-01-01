@@ -190,6 +190,7 @@ export function decodeModules(
     // Nobody imports a file, so what its names lead to stands here as if somebody had.
     const isProgram = (marks & 32) !== 0;
     const isRust = (marks & 64) !== 0;
+    const takesText = (marks & 128) !== 0;
     // Only a module without export clauses publishes its imported aliases again.
     const isPython = !isProgram && !isEcma && aliases;
     const hasAngular = isEcma && (marks & 2) !== 0;
@@ -224,17 +225,27 @@ export function decodeModules(
     let nested: Set<ImportBinding> | undefined;
     let loadedModule: ImportTarget | undefined;
     const decodeOther = isEcma ? decodeEcmaImport : decodeImport;
-    const addEdge = (raw: string, target: ImportTarget, typeOnly: boolean): void => {
+    const addEdge = (raw: string, target: ImportTarget, typeOnly: boolean, form?: IncludeForm): void => {
       // Several names from one module are one dependency.
       const key = `${typeof target === "string" ? target : target.external}\0${typeOnly}`;
-      const isOnce = isEcma || isPython || (isRust && typeof target !== "string");
+      const isOnce = isEcma || isPython || takesText || (isRust && typeof target !== "string");
       if (isOnce && loaded.size === loaded.add(key).size) return;
-      edges.push(importEdge(file, raw, target, typeOnly));
+      edges.push({ ...importEdge(file, raw, target, typeOnly), ...form });
     };
     for (const end = importAt + files[at + 2]! * IMPORT_WORDS; importAt < end; importAt += IMPORT_WORDS) {
       const kind = columns.imports[importAt]!;
       if (isRust && kind === 3) hasGlobs = true;
-      const owner = strings[columns.imports[importAt + 1]!]!;
+      const written = strings[columns.imports[importAt + 1]!]!;
+      if (takesText) {
+        const { from, form } = writtenInclude(written);
+        const resolved = decodeTarget(columns.imports, importAt + 4, from, pathOf, strings);
+        const binding: ImportBinding = { kind: "star", from, resolved, isExpanded: true, ...form };
+        imports.push(binding);
+        module.imports.push(binding);
+        if (resolved !== file) addEdge(from, resolved, false, form);
+        continue;
+      }
+      const owner = written;
       const from = isRust ? rustImportPath(owner, kind, columns.imports, importAt, strings) : owner;
       const target = decodeTarget(columns.imports, importAt + 4, from, pathOf, strings);
       // The clause of a module comes before the names that it takes from there.
@@ -647,6 +658,16 @@ function rustImportPath(
   if (!owner) return leaf;
   const isOutside = words[at + 4] === 2;
   return (kind === 1 || kind === 3) && !isOutside ? `${owner}::${leaf}` : owner;
+}
+
+type IncludeForm = Pick<Edge, "includeForm">;
+
+/** `"kit.h"` and `<kit.h>` name a text, and `#KIT` one that only a macro knows. Anything else is a C++ module. */
+function writtenInclude(written: string): { from: string; form: IncludeForm } {
+  if (written.startsWith('"')) return { from: written.slice(1, -1), form: { includeForm: "literal" } };
+  if (written.startsWith("<")) return { from: written, form: { includeForm: "angle" } };
+  if (written.startsWith("#")) return { from: written.slice(1), form: { includeForm: "macro" } };
+  return { from: written, form: {} };
 }
 
 /** The name that an import gives a package, or else the last part of its path. */

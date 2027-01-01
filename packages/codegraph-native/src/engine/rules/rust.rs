@@ -51,6 +51,7 @@ pub(super) static RULES: Rules = Rules {
     }),
     type_names: Some(Meaning::VALUE),
     applies_types: true,
+    takes_text: false,
     runs_variables: true,
     sharing: Sharing::File,
     build_marker: Some("Cargo.toml"),
@@ -89,6 +90,7 @@ pub(super) static RULES: Rules = Rules {
         (At::Key, &[Reach::Member]),
         (At::Label, &[]),
     ],
+    parts: None,
     related: Some(edits::related),
     unproven: edits::unproven,
     new_name_obstacle: |g, target, _, sites, text| {

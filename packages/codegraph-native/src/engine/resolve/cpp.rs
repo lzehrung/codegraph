@@ -10,11 +10,11 @@ use std::sync::LazyLock;
 use super::cpp_calls::Choice;
 use super::ty::{Origin, Ty};
 use super::*;
-use crate::engine::facts::cpp::{is_loud, HIDDEN, MACROS, MODULE, OWN_MODULE, TAGS};
+use crate::engine::facts::cpp::{is_loud, HIDDEN, MACROS, TAGS};
 use crate::engine::facts::flags::cpp as marks;
 use crate::engine::facts::{name_in, numbered_path, of_values, Language, List, TypePath, ROOT_PATH};
 use crate::engine::name::HashedSet;
-use crate::engine::tables::{directory_of, join, Candidates, End, Given, Key, Row, Standing as At, Stars, Written};
+use crate::engine::tables::{directory_of, Manifest, join, Candidates, End, Given, Key, Row, Standing as At, Stars, Written};
 use crate::engine::text::Span;
 
 /// How many files of one name are looked at for the end of a path in an `#include`.
@@ -44,6 +44,8 @@ pub(crate) struct Memory {
     pub(super) calls: OnceCell<std::collections::HashMap<UseId, List>>,
     /// See [`Resolver::cpp_joined`].
     joined: OnceCell<HashedSet<UseId>>,
+    /// See [`Resolver::is_joining`].
+    joining: RefCell<HashedMap<Name, bool>>,
     /// From where on in the text of this file another one is a part of it.
     starts: OnceCell<HashedMap<FileId, u32>>,
     /// What the names of templates are given.
@@ -74,7 +76,7 @@ fn is_function(found: &Found) -> bool {
 }
 
 /// Whether a file is one that a compiler is given, and that others do not include.
-fn is_source(path: &str) -> bool {
+pub(crate) fn is_source(path: &str) -> bool {
     let end = path.rsplit('.').next().unwrap_or_default();
     ["c", "cc", "cpp", "cxx"].iter().any(|source| source.eq_ignore_ascii_case(end))
 }
@@ -83,26 +85,51 @@ fn values(key: ThingKey) -> ThingKey {
     ThingKey(of_values(key.0))
 }
 
+/// Asks each file that a file sees, itself first and then the nearest.
+pub(crate) fn included<T>(reader: &Reader, file: FileId, ask: impl FnOnce(&[FileId]) -> T) -> T {
+    // No header has this name, so nobody has it, and that answer says who could.
+    let ends = reader.ends(Given { module: file, name: Name::new("#include") });
+    let rest = ends.as_ref().and_then(|ends| ends.places.iter().find_map(|end| match end {
+        End::Nobody(rest) => Some(&rest.spreading[..]),
+        _ => None,
+    }));
+    ask(rest.unwrap_or(&[file]))
+}
+
 impl<'g> Resolver<'g> {
     /// Where an `#include` leads: beside the file, below the root, or to the only file with such an end of its path.
     pub(crate) fn cpp_include(&self, import: Option<ImportId>, from: &str) -> ImportTarget {
         let from = import.map_or(from, |import| &self.facts.imports[import].from);
-        if let Some(name) = from.strip_prefix(MODULE).or(from.strip_prefix(OWN_MODULE)) {
-            let mut all = self.reader.in_package(self.unit, Name::new(name));
+        if from.starts_with('#') {
+            return ImportTarget::Missing;
+        }
+        if !from.starts_with(['"', '<']) {
+            let mut all = self.reader.in_package(self.unit, Name::new(from));
             return match (all.next(), all.next()) {
                 (Some(only), None) => ImportTarget::File(only),
                 (None, _) => ImportTarget::Outside,
                 _ => ImportTarget::Missing,
             };
         }
-        let (path, is_quoted) = from.strip_prefix('<').map_or((from, true), |rest| (rest.trim_end_matches('>'), false));
-        let stands = |directory: &str| match self.reader.standing(&join(directory, path))? {
-            At::File(file, _) | At::Closed(file) => Some(ImportTarget::File(file)),
+        let (path, is_quoted) = (from.trim_matches(['"', '<', '>']), from.starts_with('"'));
+        let at = |path: &str| {
+            let (At::File(file, _) | At::Closed(file)) = self.reader.standing(path)?;
+            self.reached.borrow_mut().push(file);
+            Some(ImportTarget::File(file))
         };
-        let own = directory_of(self.reader.path_of(self.file)).filter(|_| is_quoted);
-        if let Some(found) = own.and_then(stands).or_else(|| stands(&self.reader.rules().root)) {
+        let stands = |directory: &str| at(&join(directory, path));
+        let (own, root) = (directory_of(self.reader.path_of(self.file)).unwrap_or_default(), &*self.reader.rules().root);
+        if let Some(found) = stands(own).filter(|_| is_quoted).or_else(|| stands(root)) {
             return found;
         }
+        // What the options of the build say counts for a path that says too little.
+        let told = || match self.reader.manifest(&format!("{own}/.redirects"))? {
+            Manifest::Redirects(rows) => {
+                let (_, [path, _]) = rows.iter().find(|(name, _)| *name == Name::new(from.trim_matches('"')))?;
+                at(path)
+            }
+            _ => None,
+        };
         let mut end = path;
         while let Some(rest) = end.strip_prefix("../").or(end.strip_prefix("./")) {
             end = rest;
@@ -116,8 +143,13 @@ impl<'g> Resolver<'g> {
         let mut found = all.iter().map(|(file, ..)| *file).filter(|file| is_it(*file));
         match (found.next(), found.next()) {
             (Some(only), None) if all.len() < MAX_NAMESAKES => ImportTarget::File(only),
-            (None, _) if !is_quoted => ImportTarget::Outside,
-            _ => ImportTarget::Missing,
+            (first, _) => told().unwrap_or_else(|| {
+                if is_quoted && first.is_none() {
+                    // It can be a file without the end of one in C or C++, which nobody lists.
+                    self.sought.borrow_mut().extend([own, root].map(|from| (join(from, path).into(), "".into(), 0)));
+                }
+                if is_quoted || first.is_some() { ImportTarget::Missing } else { ImportTarget::Outside }
+            }),
         }
     }
 
@@ -126,6 +158,8 @@ impl<'g> Resolver<'g> {
         let mut stars = Stars { spreads: true, kept: Some(&KEPT), ..Stars::NONE };
         for id in self.facts.imports.ids() {
             match self.cpp_include(Some(id), "") {
+                // Nobody reads a file of another language, which can declare anything.
+                ImportTarget::File(file) if self.reader.unit(file) != Some(self.unit) => stars.is_open = true,
                 ImportTarget::File(file) if !stars.all_of.contains(&file) => stars.all_of.push(file),
                 ImportTarget::Missing => stars.is_open = true,
                 _ => {}
@@ -136,13 +170,7 @@ impl<'g> Resolver<'g> {
 
     /// Asks each file that a file sees, itself first and then the nearest.
     fn cpp_included<T>(&self, file: FileId, ask: impl FnOnce(&[FileId]) -> T) -> T {
-        // No header has this name, so nobody has it, and that answer says who could.
-        let ends = self.reader.ends(Given { module: file, name: Name::new("#include") });
-        let rest = ends.as_ref().and_then(|ends| ends.places.iter().find_map(|end| match end {
-            End::Nobody(rest) => Some(&rest.spreading[..]),
-            _ => None,
-        }));
-        ask(rest.unwrap_or(&[file]))
+        included(&self.reader, file, ask)
     }
 
     fn cpp_seen(&self) -> &(Vec<FileId>, HashedSet<FileId>) {
@@ -440,7 +468,7 @@ impl<'g> Resolver<'g> {
         }
         // What a module does not export, only its own files see.
         let is_kept = |each: &Found| each.flags.has(Flags::PRIVATE) && each.symbol.file != self.file && {
-            let mut own = self.facts.imports.iter().filter(|(_, import)| import.from.starts_with(OWN_MODULE));
+            let mut own = self.facts.imports.iter().filter(|(_, import)| import.kind == ImportKind::Around);
             !own.any(|(id, _)| self.cpp_include(Some(id), "") == ImportTarget::File(each.symbol.file))
         };
         found.retain(|each| !is_kept(each));
@@ -499,7 +527,7 @@ impl<'g> Resolver<'g> {
             let is_call = items.len() == things.len() && items.iter().all(|item| item.kind == DeclKind::Function);
             match self.cpp_chosen(id, &items) {
                 Choice::Certain(at) if is_call => things = vec![things.swap_remove(at)],
-                Choice::Likely(at) if is_call => (things, is_odd) = (vec![things.swap_remove(at)], true),
+                Choice::Likely(at) if is_call && self.reader.is_trusting => things = vec![things.swap_remove(at)],
                 Choice::Open if self.reader.is_trusting => return Said::Unread(Reason::SeveralMembers),
                 _ => {}
             }
@@ -731,22 +759,36 @@ impl<'g> Resolver<'g> {
         if is_open { self.perhaps(found) } else { found }
     }
 
-    /// The calls that a macro gets to put something in front of: `KIT_CALL(size())` for `::size()`.
+    /// Whether a macro puts something in front of what it is given, by itself or with another macro that its body names.
+    fn is_joining(&self, id: Option<UseId>, name: Name) -> bool {
+        if let Some(known) = self.memory.cpp.joining.borrow().get(&name) {
+            return *known;
+        }
+        self.memory.cpp.joining.borrow_mut().insert(name, false);
+        let ask = Ask { file: self.file, id, name, usage: Usage::Call(None), scope: None };
+        let found = self.cpp_macro(&ask, false).map(|(found, _)| self.sets_of(found)).unwrap_or_default();
+        let joins = |item: crate::engine::tables::Item<'g>| {
+            let Typing::Written(others) = item.typing else { return marks::joins(item.flags) };
+            let Term::OneOf(others) = item.written(others).term() else { return marks::joins(item.flags) };
+            let mut others = item.place.list(others).filter_map(|other| if let Term::Name(id) = other.term() { Some(other.name(id).name) } else { None });
+            marks::joins(item.flags) || others.any(|other| self.bounded(true, || self.is_joining(None, other)))
+        };
+        let is_it = found.into_iter().filter_map(|target| self.item_behind(target.into())).any(joins);
+        self.memory.cpp.joining.borrow_mut().insert(name, is_it);
+        is_it
+    }
+
+    /// What a macro gets to put something in front of: `KIT_CALL(size())` for `::size()`.
     fn cpp_joined(&self) -> HashedSet<UseId> {
         let callee = |term| name_in(self.facts, term);
-        let is_joining = |id: UseId| {
-            let ask = Ask { file: self.file, id: Some(id), name: self.name_of(id), usage: Usage::Call(None), scope: None };
-            let found = self.cpp_macro(&ask, false).map(|(found, _)| self.sets_of(found)).unwrap_or_default();
-            found.into_iter().any(|target| self.item_behind(target.into()).is_some_and(|item| marks::joins(item.flags)))
-        };
         // `::KIT_CALL(size())` is `::size()` as well.
         let is_macro = |id: UseId| {
             let each = &self.facts.uses[id];
-            is_loud(self.facts.text(each.name)) && (matches!(each.place, Place::Member(_)) || is_joining(id))
+            is_loud(self.facts.text(each.name)) && (matches!(each.place, Place::Member(_)) || self.is_joining(Some(id), self.name_of(id)))
         };
         let joining = self.cpp_calls().iter().filter(|(id, _)| is_macro(**id));
         let given = joining.flat_map(|(_, args)| self.facts.list(*args));
-        given.filter_map(|arg| if let Term::Call { callee: of, .. } = self.facts.terms[*arg] { callee(of) } else { None }).collect()
+        given.filter_map(|arg| if let Term::Call { callee: of, .. } = self.facts.terms[*arg] { callee(of) } else { callee(*arg) }).collect()
     }
 
     /// What a name means after the preprocessor has read it.
@@ -754,8 +796,8 @@ impl<'g> Resolver<'g> {
         if let Place::Declaration(decl) = self.facts.uses[id].place {
             return self.cpp_declared(id, decl, found);
         }
-        if matches!(self.facts.uses[id].usage, Usage::Call(_)) && self.memory.cpp.joined.get_or_init(|| self.cpp_joined()).contains(&id) {
-            return self.perhaps(found);
+        if !self.reader.is_trusting && self.memory.cpp.joined.get_or_init(|| self.cpp_joined()).contains(&id) {
+            return Resolution::Unresolved(Reason::Unsupported);
         }
         let ask = Ask { file: self.file, id: Some(id), name: self.name_of(id), usage: self.facts.uses[id].usage, scope: None };
         match self.cpp_macro(&ask, false) {

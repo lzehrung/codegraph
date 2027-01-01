@@ -289,7 +289,7 @@ impl Cpp<'_, '_> {
             if field == "parameters" {
                 parts(part).for_each(|parameter| self.template_parameter(parameter));
                 let asked: String = self.b.text(part).split_whitespace().collect();
-                self.asked = if is_function && asked.to_lowercase().contains("enable_if") { asked } else { String::new() };
+                self.asked = if is_function && ["enable_if", "void_t<", "requires"].iter().any(|word| asked.to_lowercase().contains(word)) { asked } else { String::new() };
             } else {
                 self.node(part);
             }
