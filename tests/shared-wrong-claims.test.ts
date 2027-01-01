@@ -562,7 +562,7 @@ describe("a label that can name a parameter", () => {
       const answer = await referencesAt(root, index, { file, ...site });
       const { state, unaccountedOccurrence } = answer.referenceCoverage;
       const called = source.indexOf("width", source.lastIndexOf("area("));
-      const isFollowed = language === "Python" || (language === "Kotlin" && true);
+      const isFollowed = language === "Python" || language === "Kotlin";
       if (isFollowed) {
         expect(state).toBe("complete");
         expect(answer.references.map((reference) => reference.range.start.index)).toContain(called);
