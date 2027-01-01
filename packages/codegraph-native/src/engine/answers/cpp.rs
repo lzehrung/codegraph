@@ -63,6 +63,10 @@ pub(crate) fn parts(generation: &Generation, target: Declared) -> Related {
             if is_type(own.kind) && each.kind == DeclKind::Variable && marks::picky(each.flags) {
                 found.doubts.push(doubt(DoubtKind::Linked, at));
             }
+            // `void KIT_PRINT(int);` in a build without the macro.
+            if marks::unusual(own.flags) && !is_macro && each.container == MACROS {
+                found.doubts.push(doubt(DoubtKind::Linked, at));
+            }
             if is_it(&(decl, each)) {
                 all.push((at, each));
             } else if each.kind == own.kind && !each.flags.has(Flags::LOCAL) && !is_macro {
@@ -272,7 +276,8 @@ fn overlooked(generation: &Generation, file: FileId, target: Declared, is_macro:
         results.of(id) == Resolution::External
             && match each.place {
                 Place::Bare | Place::Member(_) if is_brought() => true,
-                Place::Bare => !is_member && (is_header || is_moved()) || is_lost(),
+                // `KIT_OFFSET(struct row, size)` with a macro that gives it to an object.
+                Place::Bare => !is_member && (is_header || is_moved()) || is_member && each.usage == Usage::Read || is_lost(),
                 Place::Member(_) => is_lost() || is_member && makes_classes() || !is_member && is_moved(),
                 _ => false,
             }

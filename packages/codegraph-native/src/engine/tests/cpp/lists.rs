@@ -201,3 +201,19 @@ fn only_the_same_family_imports_a_module() {
     let files = [("one.cppm", module), ("two.cppm", module), ("main.cpp", "import kit;\n"), ("Main.java", "import kit.*;\nclass Main {}\n")];
     assert_eq!(listed(&files, "one.cppm", "int |size"), "UnresolvedImport main.cpp");
 }
+
+#[test]
+fn a_member_that_only_later_gets_its_object_leaves_a_doubt() {
+    let kit = "struct Left { int size() { return 1; } int wide; int tall; int port_rx; };\nstatic int port_tx = 2;\n";
+    let main = "#include \"kit.h\"
+#define OF(type, member) __builtin_offsetof(type, member)
+#define PORT(name, suffix) name##suffix
+int use(Left by) { auto count = []<class T>(T one) { return one.size(); }; return count(by); }
+int places() { return OF(Left, wide) + PORT(port, _tx); }
+";
+    let files = [("kit.h", kit), ("main.cpp", main)];
+    assert_eq!(listed(&files, "kit.h", "int |size"), "OpenUse(UnknownReceiver) main.cpp:4:65 size");
+    assert_eq!(listed(&files, "kit.h", "|wide"), "OpenUse(UnknownName) main.cpp:5:32 wide");
+    assert_eq!(listed(&files, "kit.h", "|tall"), "");
+    assert!(listed(&files, "kit.h", "|port_tx").contains("main.cpp:5:45"));
+}

@@ -669,7 +669,7 @@ template <class T> struct Room : Rack<T> { int use() { return size2(); } };
     check(&[("main.cpp", main)], &[
         ("main.cpp", "|size(1)", "|size(long"),
         ("main.cpp", "|size(2)", "|size(int by); enum"),
-        ("main.cpp", "|size(3L)", "open"),
+        ("main.cpp", "|size(3L)", "int |size(long by);"),
         ("main.cpp", "return |high()", "namespace app { int |high()"),
         ("main.cpp", "|fill(1)", "struct Base { int |fill(int"),
         ("main.cpp", "|fill(\"\")", "|fill(const"),
@@ -718,7 +718,7 @@ int three() { return high(1); }
         ("main.cpp", "|wide(row);", "|wide(Row"),
         ("main.cpp", "|fill(1)", "using Base::fill; int |fill"),
         ("main.cpp", "|fill(\"\")", "|fill(const"),
-        ("main.cpp", "|high(1)", "~int |high(T"),
+        ("main.cpp", "|high(1)", "int |high<int>"),
     ]);
 }
 
@@ -739,7 +739,7 @@ int sixth() { int size(long); return size(6); }
         ("main.cpp", "{ int |size(int);", "{ int |size(int);"),
         ("main.cpp", "|limit; return", "extern int |limit; return"),
         ("main.cpp", "+ |limit; }\nint second", "extern int |limit;"),
-        ("main.cpp", "|size(2L)", "open"),
+        ("main.cpp", "|size(2L)", "int |size(long by);"),
         ("main.cpp", "return |lone;", "int |lone)"),
         ("main.cpp", "|alone(4)", "{ int |alone(int); return"),
         ("main.cpp", "|size(5)", "int |size(int by) {"),
@@ -878,4 +878,55 @@ fn a_body_behind_an_opened_namespace_knows_its_parameters() {
     let kit = "namespace kit { struct Box { int fill(int by); }; }\n";
     let main = "#include \"kit.hpp\"\nusing namespace kit;\nint Box::fill(int by) { return by; }\n";
     check(&[("kit.hpp", kit), ("kit.cpp", main)], &[("kit.cpp", "return |by", "int |by) {")]);
+}
+
+#[test]
+fn a_field_can_have_the_name_of_its_struct() {
+    let main = "#include <stddef.h>
+typedef struct status { int status; struct inner { int size; } rows[2]; } status;
+int use(void) { struct status item = { .status = 7 }; status *by = &item; return item.status + by->status; }
+int places(void) { return offsetof(struct status, status) + offsetof(status, rows[1].size) + offsetof(struct status, rows.size); }
+";
+    let field = "int |status; struct";
+    for path in ["main.c", "main.cpp"] {
+        check(&[(path, main)], &[
+            (path, "{ .|status", field),
+            (path, "item.|status", field),
+            (path, "by->|status", field),
+            (path, "struct |status item", "struct |status {"),
+            (path, "status, |status)", field),
+            (path, "[1].|size", "int |size"),
+            (path, "offsetof(status, |rows", "} |rows"),
+            (path, "rows.|size", "int |size"),
+        ]);
+    }
+}
+
+#[test]
+fn a_macro_can_make_the_names_of_an_enum() {
+    let main = "#define ALL(each) each(FIRST, 1) each(SECOND, 2)
+#define ENTRY(name, value) name = value,
+enum all { ALL(ENTRY) };
+enum more { ZERO, ALL(ENTRY) LAST, NEXT };
+int use(void) { return LAST + NEXT; }
+";
+    for path in ["main.c", "main.cpp"] {
+        check(&[(path, main)], &[
+            (path, "all { |ALL", "#define |ALL"),
+            (path, "ZERO, |ALL", "#define |ALL"),
+            (path, "return |LAST", ") |LAST"),
+            (path, "+ |NEXT", ", |NEXT }"),
+        ]);
+    }
+}
+
+#[test]
+fn a_label_that_a_block_has_for_itself_is_open() {
+    let main = "int use(int by) {
+  { __label__ done; if (by) goto done; by = 1; done: by += 2; }
+  { __label__ done; goto done; done: return by; }
+}
+";
+    let now = Fixture::new(&[("main.c", main)]).now();
+    assert_eq!(ask(&now, "main.c", main, "; goto |done"), ["Unresolved(Unsupported)"]);
 }

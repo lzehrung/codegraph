@@ -73,3 +73,34 @@ fn a_class_uses_what_its_fields_are_made_of() {
     uses.sort();
     assert_eq!(uses, [["Box", "LIMIT"], ["Box", "Row"]]);
 }
+
+#[test]
+fn a_macro_with_one_definition_is_called() {
+    // A library can have the ones in small letters, and `KIT_SIZE` is another one in each build.
+    let kit = "#ifndef KIT_PRINT
+#include <stdio.h>
+#define KIT_PRINT(text) puts(text)
+#endif
+#ifdef KIT_DEBUG
+#define kit_log(text) puts(text)
+#endif
+#ifndef isodd
+#define isodd(by) ((by) & 1)
+#endif
+#if KIT_WIDE
+#define KIT_SIZE(by) (by)
+#else
+#define KIT_SIZE(by) (2 * (by))
+#endif
+";
+    let main = "#include \"kit.h\"
+#ifdef KIT_OWN_PRINT
+void KIT_PRINT(const char *text);
+#endif
+static int old(by) int by; { return by; }
+int use(void) { KIT_PRINT(\"\"); kit_log(\"\"); return isodd(3) + KIT_SIZE(4) + old(5); }
+";
+    let calls = drawn(&[("kit.h", kit), ("main.c", main)])[0].clone();
+    let called = ["KIT_PRINT", "old"].map(|name| calls.iter().filter(|call| call.ends_with(&format!(" {name}"))).count());
+    assert_eq!((called, calls.len()), ([1; 2], 2), "{calls:?}");
+}

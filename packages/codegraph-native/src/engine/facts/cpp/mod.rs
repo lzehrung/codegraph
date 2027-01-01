@@ -114,7 +114,13 @@ fn defects(language: Language, source: &str) -> Option<(usize, bool)> {
     each_node(tree.root_node(), |node| {
         let is_word = || node.kind() == "type_identifier" && WORDS.contains(&&source[node.byte_range()]);
         count += usize::from(node.is_error() || node.is_missing() || is_word());
-        has_own |= ONLY_CPP.contains(&node.kind());
+        // `int size() { return 1; }` in a `struct`, and `int size() const;`
+        let only_around = match node.kind() {
+            "field_declaration_list" => "function_definition",
+            "function_declarator" => "type_qualifier",
+            _ => "",
+        };
+        has_own |= ONLY_CPP.contains(&node.kind()) || !only_around.is_empty() && parts(node).any(|part| part.kind() == only_around);
     });
     Some((count, has_own))
 }
@@ -159,12 +165,13 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let (this, owner, opened, entered, friend_of, defined) = Default::default();
     let state = State { is_plain: is_c, ..State::default() };
     let condition = None;
-    let mut cpp = Cpp { b: builder, is_c, macros, built_in: HashMap::new(), values: HashMap::new(), this, owner, state, opened, entered, friend_of, condition, defined, given: HashSet::new(), spaces: Vec::new(), hidden: Vec::new(), heads: Vec::new(), asked: String::new(), bound: None, module: None, is_broken: false, done: 0, is_condition: false };
+    let mut cpp = Cpp { b: builder, is_c, macros, built_in: HashMap::new(), values: HashMap::new(), this, owner, state, opened, entered, friend_of, condition, defined, given: HashSet::new(), spaces: Vec::new(), hidden: Vec::new(), joined: Vec::new(), labels: HashSet::new(), heads: Vec::new(), asked: String::new(), is_concept: false, bound: None, module: None, is_broken: false, done: 0, is_condition: false };
     if root.is_error() {
         cpp.broken(root);
     } else {
         cpp.children(root);
     }
+    let joined = std::mem::take(&mut cpp.joined);
     let facts = &mut cpp.b.facts;
     let own = facts.imports.as_slice().iter().filter(|import| !import.from.starts_with('<'));
     let own = own.filter_map(|import| import.imported_span).map(|span| span.start).min().unwrap_or(u32::MAX);
@@ -198,6 +205,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     }
     drop(names);
     let mut hidden = passed_over(root, builder);
+    hidden.extend(joined);
     // `extern int size;` in a function names what other files have, and `int KIT_NAME = 0;` can be a macro.
     let facts = &builder.facts;
     let inner = facts.decls.iter().filter(|(_, decl)| {
@@ -259,10 +267,15 @@ struct Cpp<'b, 's> {
     spaces: Vec<TypePath>,
     /// The namespaces that the macro opens which is being read.
     hidden: Vec<TypePath>,
+    /// The labels that a block has for itself.
+    labels: HashSet<&'s str>,
+    /// The names that macros can make of two that they are given.
+    joined: Vec<Beside>,
     /// The scopes of what stands in the head of a function before its name.
     heads: Vec<ScopeId>,
-    /// What the head of the current template asks of its types.
+    /// What the head of the current template asks of its types, and whether a concept does.
     asked: String,
+    is_concept: bool,
     /// The names that a structured binding has declared and that wait for its value, by their numbers.
     bound: Option<Range<usize>>,
     /// The macros that the file has defined so far.

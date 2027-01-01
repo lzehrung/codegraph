@@ -244,10 +244,12 @@ impl Cpp<'_, '_> {
         let is_other = |decl: &Decl| !matches!(decl.kind, DeclKind::Class | DeclKind::Enum) && !decl.flags.has(Flags::ALIAS) && !decl.flags.has(Flags::TYPE_PARAMETER);
         let own = self.b.name(self.b.text(name));
         let known = self.b.declaring_scope(self.b.text(name)).map(|scope| self.b.meant(scope, own));
-        if !self.is_c && !known.and_then(|(own, _)| own).is_some_and(|own| is_other(&self.b.facts.decls[own])) {
-            return self.path(name, None, Usage::Type);
-        }
         let scope = self.b.enter(ScopeKind::Block, self.b.span(name));
+        if !self.is_c && !known.and_then(|(own, _)| own).is_some_and(|own| is_other(&self.b.facts.decls[own])) {
+            let term = self.path(name, None, Usage::Type);
+            self.b.leave();
+            return term;
+        }
         let tags = self.b.term(Term::Space(TAGS));
         self.b.facts.scopes[scope].opening = Some(Opening::MembersOf(tags));
         let term = self.path(name, None, Usage::Type);
@@ -353,12 +355,19 @@ impl Cpp<'_, '_> {
             self.b.facts.scopes[scope].opening = Some(Opening::MembersOf(own));
             (holder, flags) = ((scope, path), self.marks() | Flags::MEMBER);
         }
+        // `KIT_COLORS(ENTRY)` with a macro that makes the names, and `LAST` behind it without a comma.
+        let text = self.b.source;
         for part in parts(body) {
-            let name = part.child_by_field_name("name").filter(|_| part.kind() == "enumerator");
-            let Some(name) = name else {
+            let last = parts(part).last().filter(|last| part.is_error() && text[..last.start_byte()].trim_end().ends_with(')'));
+            let Some(name) = last.or(part.child_by_field_name("name").filter(|_| part.kind() == "enumerator")) else {
                 self.node(part);
                 continue;
             };
+            parts(part).filter(|word| part.is_error() && *word != name).for_each(|word| self.loose(word));
+            if text[name.end_byte()..].trim_start().starts_with('(') {
+                self.b.add_use(name, Place::Bare, Usage::Call(None));
+                continue;
+            }
             let decl = self.b.declare_in(name, DeclKind::Variable, flags | Flags::STATIC, holder.0, holder.1);
             self.b.facts.decls[decl].typing = Typing::Written(ty);
             if self.b.facts.decls[decl].flags.has(Flags::LOCAL) {

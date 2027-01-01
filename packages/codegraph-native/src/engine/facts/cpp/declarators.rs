@@ -342,6 +342,13 @@ impl Cpp<'_, '_> {
         let entered = std::mem::take(&mut self.entered);
         let is_template = self.b.facts.scopes[self.b.scope()].kind == ScopeKind::Head;
         let friend_of = self.friend_of.take();
+        // `friend int show<T>(Box<T>);` names a template that stands outside.
+        if friend_of.is_some() && name.kind() == "template_function" {
+            self.path(name, None, Usage::Read);
+            self.signature(node, signature);
+            self.entered = entered;
+            return None;
+        }
         let outside = Some(front.form).filter(|form| *form == Form::Variable && friend_of.is_none()).and_then(|_| self.linked(name));
         let membership = match outside {
             Some(_) => of_block(),
@@ -378,8 +385,12 @@ impl Cpp<'_, '_> {
         let is_asked = |part: Node| part.kind() == "trailing_return_type" && self.b.text(part).contains("decltype(");
         // `typename T::key *` takes only what has such a type.
         let has_asked = is_template && parameters.is_some_and(|list| self.b.text(list).contains("typename "));
-        if has_asked || !self.asked.is_empty() || parts(node).any(is_asked) {
+        let is_concept = self.is_concept || parts(node).any(|part| part.kind() == "requires_clause");
+        if has_asked || is_concept || !self.asked.is_empty() || parts(node).any(is_asked) {
             flags |= marks::PICKY;
+        }
+        if is_concept {
+            flags |= marks::CALLED;
         }
         let decl = name.and_then(|name| self.declare_function(name, flags, (around, container)));
         let other = name.zip(decl).filter(|_| at.is_some()).and_then(|(name, decl)| self.in_opened_space(whole, name, decl));
@@ -575,7 +586,8 @@ impl Cpp<'_, '_> {
     pub(super) fn parameters(&mut self, list: Node) -> (List, u16, Option<u16>) {
         let (mut types, mut least, mut has_more) = (Vec::new(), 0, false);
         for part in parts(list) {
-            has_more |= part.kind().starts_with("variadic_");
+            // `int add(first, second) int first; int second; {}` takes whatever it is given.
+            has_more |= part.kind().starts_with("variadic_") || part.kind() == "identifier";
             if !part.kind().ends_with("parameter_declaration") {
                 self.node(part);
                 continue;
@@ -674,7 +686,16 @@ impl Cpp<'_, '_> {
                 "[" => words.push("*"),
                 "]" | "(" | ")" | "::" | "=" | "class" | "comment" | "enum" | "struct" | "typename" | "union" => {}
                 "identifier" if is_name => {}
-                "qualified_identifier" => open.extend(node.child_by_field_name("name").map(|name| (name, false))),
+                "qualified_identifier" => {
+                    // `::kit::Box` beside another `kit` in the namespace around.
+                    let first = node.child_by_field_name("name").filter(|_| node.child_by_field_name("scope").is_none());
+                    let first = first.map(|first| first.child_by_field_name("scope").unwrap_or(first));
+                    let is_other = |first: Node| self.b.has_declared(path_of(self.space_around().1, Name::new(self.b.text(first))));
+                    if first.is_some_and(|first| self.space_around().1 != ROOT_PATH && is_other(first)) {
+                        words.push("::");
+                    }
+                    open.extend(node.child_by_field_name("name").map(|name| (name, false)));
+                }
                 "parameter_list" if self.b.text(node) == "(void)" => {}
                 _ if node.child_count() == 0 => words.push(self.b.text(node)),
                 // `int *const by` and `int *by` are one type to a caller.

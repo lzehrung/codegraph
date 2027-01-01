@@ -116,6 +116,15 @@ impl Cpp<'_, '_> {
             list.into_iter().for_each(|list| self.arguments(list));
             return;
         }
+        // `__label__ done;`: each block can have its own, and nobody here keeps them apart.
+        if part(node, "type").is_some_and(|ty| self.b.text(ty) == "__label__") {
+            self.labels.extend(parts(node).skip(1).map(|name| self.b.text(name)));
+            parts(node).skip(1).for_each(|name| self.b.add_name(Some(name), Place::Hint(None), Usage::Read));
+            return;
+        }
+        if self.is_broken_enum(node) {
+            return;
+        }
         if self.is_behind_macro(node, form) {
             return;
         }
@@ -149,6 +158,28 @@ impl Cpp<'_, '_> {
             }
         }
         self.leave_head(around);
+    }
+
+    /// `enum more { ALL(ENTRY) LAST, NEXT };`, which the grammar of C++ ends at the bracket.
+    fn is_broken_enum(&mut self, node: Node) -> bool {
+        let Some(ty) = part(node, "type").filter(|ty| ty.kind() == "enum_specifier") else { return false };
+        let last = part(ty, "body").and_then(|body| body.child(body.child_count().checked_sub(1)? as u32));
+        if !last.is_some_and(|last| last.is_missing()) {
+            return false;
+        }
+        self.ty(ty);
+        for each in parts(node).filter(|each| *each != ty) {
+            let name = part(each, "declarator").or(Some(each).filter(|_| each.kind() == "identifier")).or_else(|| parts(each).last());
+            match name.filter(|name| name.kind() == "identifier" && each.kind() != "parenthesized_declarator" && !has_word(ty, "class")) {
+                Some(name) => {
+                    let flags = self.marks() | self.membership() | Flags::STATIC;
+                    self.b.declare_in(name, DeclKind::Variable, flags, self.outside_of_heads(), of_values(self.b.container()));
+                    self.field(each, "value");
+                }
+                None => self.opaque(each),
+            }
+        }
+        true
     }
 
     /// Whether `class KIT_API Row;` announces the class `Row`. Nothing in the text says it of `struct KIT_API Row;` if the
@@ -356,17 +387,31 @@ impl Cpp<'_, '_> {
 
     fn template(&mut self, node: Node) {
         self.b.enter(ScopeKind::Head, self.b.span(node));
-        let is_function = parts(node).last().is_some_and(|part| matches!(part.kind(), "declaration" | "function_definition"));
-        for (field, part) in fields(node) {
+        let function = parts(node).last().filter(|part| matches!(part.kind(), "declaration" | "function_definition"));
+        for (field, each) in fields(node) {
             if field == "parameters" {
-                parts(part).for_each(|parameter| self.template_parameter(parameter));
-                let asked: String = self.b.text(part).split_whitespace().collect();
-                self.asked = if is_function && ["enable_if", "void_t<", "requires"].iter().any(|word| asked.to_lowercase().contains(word)) { asked } else { String::new() };
+                parts(each).for_each(|parameter| self.template_parameter(parameter));
+                let asked: String = self.b.text(each).split_whitespace().collect();
+                let is_asked = ["enable_if", "void_t<", "requires"].iter().any(|word| asked.to_lowercase().contains(word));
+                // `template <Row T> void fill(T by);` with a concept in place of `class`.
+                let named = parts(each).filter(|own| own.kind() == "parameter_declaration").filter_map(|own| part(own, "declarator"));
+                let named: Vec<_> = named.map(|name| self.b.text(name)).collect();
+                let mut is_concept = false;
+                if let Some(head) = function.and_then(|function| part(function, "declarator")).filter(|_| !named.is_empty()) {
+                    each_node(head, |word| is_concept |= word.kind() == "type_identifier" && named.contains(&self.b.text(word)));
+                }
+                self.is_concept = is_concept;
+                self.asked = if function.is_some() && (is_asked || is_concept) { asked } else { String::new() };
+            } else if each.kind() == "requires_clause" && function.is_some() {
+                self.asked.push_str(self.b.text(each));
+                self.is_concept = true;
+                self.node(each);
             } else {
-                self.node(part);
+                self.node(each);
             }
         }
         self.asked.clear();
+        self.is_concept = false;
         self.b.leave();
     }
 
@@ -452,7 +497,11 @@ impl Cpp<'_, '_> {
                     }
                 }
             }
-            "goto_statement" => self.b.add_name(node.child_by_field_name("label"), Place::Label, Usage::Read),
+            "goto_statement" => {
+                let label = node.child_by_field_name("label");
+                let is_own = label.is_some_and(|label| self.labels.contains(self.b.text(label)));
+                self.b.add_name(label, if is_own { Place::Hint(None) } else { Place::Label }, Usage::Read);
+            }
             _ => return false,
         }
         true

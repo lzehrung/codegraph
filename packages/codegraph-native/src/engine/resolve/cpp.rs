@@ -342,7 +342,11 @@ impl<'g> Resolver<'g> {
         let sources = self.cpp_sources(ask, key);
         let opened = sources.spaces.iter().filter(|(_, start)| class.is_some() || self.is_open_at(ask, *start));
         let spaces = opened.map(|(space, _)| self.cpp_own(ask, *space, None, &[]));
-        let brought = self.equals(spaces.chain(self.cpp_given(ask, &sources)));
+        let brought: Vec<_> = spaces.chain(self.cpp_given(ask, &sources)).collect();
+        // `using Left::size; using Right::size;`: the arguments choose among all of them.
+        let called: Option<Vec<_>> = brought.iter().filter(|said| **said != Said::No).map(|said| if let Said::Here(found) = said { Some(*found) } else { None }).collect();
+        let chosen = called.filter(|all| all.len() > 1 && all.iter().any(|found| *found != all[0])).and_then(|all| self.cpp_best(ask.id?, &all));
+        let brought = chosen.map_or_else(|| self.equals(brought.into_iter()), Said::Here);
         if sources.taken.contains(&ask.name) && brought == Said::No {
             return if matches!(ask.usage, Usage::Call(_)) { Said::Outside(None) } else { Said::Given };
         }
@@ -451,18 +455,35 @@ impl<'g> Resolver<'g> {
 
     fn cpp_given<'a>(&'a self, ask: &'a Ask, sources: &'a Sources) -> impl Iterator<Item = Said> + use<'a, 'g> {
         let own = sources.given.iter().filter(|(name, _, class, start)| *name == ask.name && (class.is_some() || self.is_open_at(ask, *start)));
-        own.map(|(_, holder, class, _)| self.bounded(Said::Unread(Reason::TooFar), || self.cpp_space(ask, *holder, *class, true)))
+        own.map(|(_, holder, class, (file, start))| {
+            // `using kit::size;` takes only the functions that stand before it, which nobody here follows.
+            let all = self.reader.members(*holder, Meaning::VALUE, ask.name).found;
+            let is_behind = |each: &Found| is_function(each) && *file == self.file && self.own_start(each).is_some_and(|at| at > *start);
+            if class.is_none() && all.iter().any(is_behind) {
+                let before = all.iter().find(|each| !is_behind(each)).filter(|_| self.reader.is_trusting);
+                let all = || self.at_most(all.iter().map(|each| each.symbol), Reason::SeveralMembers);
+                return Said::Here(before.map_or_else(all, |each| self.found(each)));
+            }
+            self.bounded(Said::Unread(Reason::TooFar), || self.cpp_space(ask, *holder, *class, true))
+        })
     }
 
     /// What one namespace or class has itself. The own name of a class is one of them, which also stands for its constructors.
     fn cpp_level(&self, ask: &Ask, key: ThingKey, class: Option<Symbol>, more: &[Found]) -> Said {
         match class.and_then(|class| self.item_of(class)) {
-            Some(item) if is_type(item.kind) && item.name == ask.name => {
+            // `struct status { int status; };`
+            Some(item) if is_type(item.kind) && item.name == ask.name && !self.has_field(ask, key) => {
                 let symbol = self.class_around(ask, |own| own.path == item.path).unwrap_or(item.symbol);
                 Said::Here(self.found(&Found { symbol, kind: item.kind, flags: item.flags, ty: key }))
             }
             _ => self.cpp_own(ask, key, class, more),
         }
+    }
+
+    /// Whether a class has a value with the name that is asked for, which takes the place of its own.
+    fn has_field(&self, ask: &Ask, key: ThingKey) -> bool {
+        let own = self.reader.members(key, Meaning::VALUE, ask.name).found;
+        ask.usage != Usage::Qualifier && ask.usage != Usage::Type && own.iter().any(|each| each.kind == DeclKind::Variable && !marks::picky(each.flags))
     }
 
     /// The class whose body a use stands in. The arms of an `#if` can each have one of the name.
@@ -593,9 +614,18 @@ impl<'g> Resolver<'g> {
                 return Said::Here(self.found(own));
             }
         }
-        let special: Vec<_> = found.iter().filter(|each| !is_all && is_special(each)).copied().collect();
+        let mut special: Vec<_> = found.iter().filter(|each| !is_all && is_special(each)).copied().collect();
         if !is_all {
             found.retain(|each| !is_special(each));
+        }
+        // The types of the arguments say which of them a call runs.
+        let asked = ask.id.filter(|_| special.iter().any(is_function)).and_then(|id| self.cpp_special(id, &special));
+        let has_special = has_special && asked.is_none();
+        if let Some(asked) = asked {
+            if asked.is_some() {
+                found = special.iter().filter(|each| Some(each.ty) == asked).copied().collect();
+            }
+            special.clear();
         }
         // A macro that is given the name of a member does not declare one: `void run() KIT_LOCKS(mutex);`.
         let is_value = |each: &Found| each.kind == DeclKind::Variable && !marks::picky(each.flags);
@@ -609,6 +639,11 @@ impl<'g> Resolver<'g> {
             if let Some((_, own)) = around.find(|(_, scope)| found.iter().any(|each| marks::chosen(each.flags) && is_in(scope.span, each))) {
                 found.retain(|each| marks::outside(each.flags) || is_in(own.span, each));
             }
+        }
+        // `struct row` is never the other name.
+        let is_tag = ask.id.map(|id| &self.facts.uses[id]).is_some_and(|each| self.facts.scopes[each.scope].span == each.span);
+        if is_tag && found.iter().any(|each| !each.flags.has(Flags::ALIAS)) {
+            found.retain(|each| !each.flags.has(Flags::ALIAS));
         }
         // `typedef struct row { } row;`, but not one of another arm of an `#if`, which only C++ code can have.
         if found.iter().any(|each| each.flags.has(Flags::ALIAS) && (is_c || !marks::chosen(each.flags))) {
@@ -1001,6 +1036,7 @@ impl<'g> Resolver<'g> {
         }
         let ask = Ask { file: self.file, id: Some(id), name: self.name_of(id), usage: self.facts.uses[id].usage, scope: None };
         let found = if self.is_bare(&ask) { self.cpp_beside(&ask, found) } else { found };
+        let is_rare = |each: Target| self.item_behind(each.into()).is_some_and(|item| marks::unusual(item.flags));
         match self.cpp_macro(&ask, false) {
             // No type has the name, so it is a value: `first<kit::size>()`. Or it is the macro in a place where the grammar
             // has lost the brackets.
@@ -1027,8 +1063,8 @@ impl<'g> Resolver<'g> {
                 }
             }
             None => self.cpp_in_arm(id, found),
-            // Some builds have no such macro, and there the name is what it is without.
-            Some((own, false)) if found.is_found() && !self.reader.is_trusting => {
+            // Some builds have no such macro, and there the name is what it is without. Only few builds have some of that.
+            Some((own, false)) if found.is_found() && !self.reader.is_trusting && !self.sets_of(found).into_iter().all(is_rare) => {
                 let targets = self.parted([own, self.as_shared(found)].into_iter()).0;
                 let rest = Some(Resolution::Ambiguous(Reason::BuildVariants));
                 Resolution::OneOf(self.set(Set { targets: targets.into(), rest, is_one: false }))
