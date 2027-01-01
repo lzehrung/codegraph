@@ -349,6 +349,11 @@ impl<'g> Resolver<'g> {
                 });
                 self.per_build(types.collect())
             }
+            // Each build has a body of its own for one type.
+            Resolution::OneOf(set) if self.sets.borrow()[set as usize].is_one => {
+                let first = self.sets.borrow()[set as usize].targets[0];
+                self.type_of(Resolution::from(first))
+            }
             Resolution::Module(module) => Ty::Module(module),
             Resolution::External => Ty::Outside(Origin::Closed),
             _ => Ty::Unknown,

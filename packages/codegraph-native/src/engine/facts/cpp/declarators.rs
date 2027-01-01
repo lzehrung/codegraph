@@ -64,6 +64,8 @@ impl Cpp<'_, '_> {
     pub(super) fn declarator(&mut self, node: Node, front: Front) -> Option<DeclId> {
         let ty = front.ty;
         match node.kind() {
+            // `auto *next = first;` is a pointer because `first` is one.
+            "pointer_declarator" if ty == Builder::unknown() => self.inside(node, front),
             "pointer_declarator" => {
                 let ty = self.b.term(Term::Pointer(ty));
                 self.inside(node, Front { ty, ..front })
@@ -75,13 +77,18 @@ impl Cpp<'_, '_> {
             "function_declarator" => self.function_head(node, front),
             "init_declarator" => self.initialized(node, front),
             "structured_binding_declarator" => {
+                let first = self.b.facts.decls.len();
                 for name in parts(node) {
                     self.variable(name, Front { ty: Builder::unknown(), ..front });
                 }
+                self.bound = Some(first..self.b.facts.decls.len());
                 None
             }
             // `operator bool()` has no other name.
             "operator_cast" => {
+                let (name, container) = (self.b.name(TURNS), of_values(self.b.container()));
+                let flags = self.membership() | Flags::UNLISTED;
+                self.b.declare_at(node.child(0).unwrap_or(node), name, DeclKind::Function, flags, self.outside_of_heads(), container);
                 for (field, part) in fields(node) {
                     if field == "type" {
                         self.ty(part);
@@ -113,18 +120,28 @@ impl Cpp<'_, '_> {
         for part in parts(node) {
             if Some(part) == inner {
                 found = self.declarator(part, front);
-            } else {
+            } else if !self.is_before_macro(part) {
                 self.node(part);
             }
         }
         found
     }
 
+    /// `Row *row KIT_UNUSED`: the grammar takes the macro for the name of the parameter, and passes over the name.
+    fn is_before_macro(&self, part: Node) -> bool {
+        let next = part.next_named_sibling().filter(|next| next.kind() == "identifier" && part.is_error());
+        let is_name = part.named_child_count() == 1 && first_part(part).is_some_and(|name| name.kind() == "identifier");
+        is_name && next.is_some_and(|next| is_loud(self.b.text(next)))
+    }
+
     fn initialized(&mut self, node: Node, front: Front) -> Option<DeclId> {
         let entered = std::mem::take(&mut self.entered);
         let decl = node.child_by_field_name("declarator").and_then(|inner| self.declarator(inner, front));
-        if let Some(value) = node.child_by_field_name("value") {
-            self.initializer(value, decl);
+        match node.child_by_field_name("value") {
+            // With a body behind it, these are parameters that the grammar takes for values.
+            Some(value) if front.form == Form::Body => self.opaque(value),
+            Some(value) => self.initializer(value, decl),
+            None => {}
         }
         self.leave_head(entered);
         decl
@@ -135,8 +152,13 @@ impl Cpp<'_, '_> {
         let typing = decl.map_or(Typing::Unknown, |decl| self.b.facts.decls[decl].typing);
         let ty = if let Typing::Written(ty) = typing { ty } else { Builder::unknown() };
         let term = match value.kind() {
+            // `auto row{find(3)};`
+            "initializer_list" if ty == Builder::unknown() && value.named_child_count() == 1 => self.content(value),
             "initializer_list" => self.literal(value, ty),
             "argument_list" => {
+                if let Some(decl) = decl {
+                    self.b.facts.decls[decl].flags |= marks::CALLED;
+                }
                 self.children(value);
                 Builder::unknown()
             }
@@ -144,6 +166,15 @@ impl Cpp<'_, '_> {
         };
         if let (Some(decl), true) = (decl, ty == Builder::unknown() && term != Builder::unknown()) {
             self.b.facts.decls[decl].typing = Typing::Value(term);
+        }
+        self.bind(term);
+    }
+
+    /// Gives the names in `auto [first, second] = entry;` what stands at their place in the value.
+    pub(super) fn bind(&mut self, of: TermId) {
+        for (at, decl) in self.bound.take().into_iter().flatten().enumerate() {
+            let part = self.b.term(Term::Element { of, part: Part::Nth(at as u32) });
+            self.b.facts.decls[Id::new(decl)].typing = Typing::Value(part);
         }
     }
 
@@ -182,7 +213,10 @@ impl Cpp<'_, '_> {
 
     fn variable(&mut self, name: Node, front: Front) -> Option<DeclId> {
         let around = if front.form == Form::Parameter { self.b.scope() } else { self.outside_of_heads() };
-        let (at, name) = self.stand_at(name);
+        let before = name.prev_named_sibling().filter(|before| front.form == Form::Parameter && self.is_before_macro(*before));
+        let own = before.and_then(first_part);
+        let behind = own.map(|_| name);
+        let (at, name) = self.stand_at(own.unwrap_or(name));
         let name = name.filter(|name| name.kind().ends_with("identifier"))?;
         let is_alias = front.form == Form::Alias;
         let mut flags = front.flags;
@@ -197,6 +231,9 @@ impl Cpp<'_, '_> {
         }
         let kind = if is_alias { DeclKind::Type } else { DeclKind::Variable };
         let decl = self.b.declare_in(name, kind, flags, scope, container);
+        if let Some(behind) = behind {
+            self.path(behind, None, Usage::Read);
+        }
         self.until(decl);
         let from = front.from.unwrap_or(self.b.span(name).end);
         let is_split = self.b.facts.scopes[scope].span.start < self.state.since;
@@ -267,7 +304,13 @@ impl Cpp<'_, '_> {
             return decl;
         };
         let entered = std::mem::take(&mut self.entered);
-        let (around, mut container) = self.friend_of.take().unwrap_or((self.outside_of_heads(), of_values(self.b.container())));
+        let is_template = self.b.facts.scopes[self.b.scope()].kind == ScopeKind::Head;
+        let (mut around, mut container) = self.friend_of.take().unwrap_or((self.outside_of_heads(), of_values(self.b.container())));
+        if front.form == Form::Body {
+            // No function stands in another one, also where the text in front is broken.
+            let mut scopes = self.b.facts.scopes_from(around);
+            around = scopes.find(|(_, scope)| !matches!(scope.kind, ScopeKind::Block | ScopeKind::Function | ScopeKind::Head)).map_or(around, |(scope, _)| scope);
+        }
         let (at, name) = self.stand_at(name);
         let mut flags = front.flags | self.membership() | Flags::VARIANT;
         if let Some((path, of)) = at {
@@ -280,6 +323,16 @@ impl Cpp<'_, '_> {
         }
         if self.state.is_plain {
             flags |= marks::PLAIN;
+        }
+        if is_template {
+            flags |= marks::TEMPLATE;
+        }
+        if parts(node).any(|part| part.kind() == "type_qualifier" && self.b.text(part) == "const") {
+            flags |= marks::READS;
+        }
+        let is_asked = |part: Node| part.kind() == "trailing_return_type" && self.b.text(part).contains("decltype(");
+        if !self.asked.is_empty() || parts(node).any(is_asked) {
+            flags |= marks::PICKY;
         }
         let decl = name.and_then(|name| self.declare_function(name, flags, (around, container)));
         let scope = self.b.enter(ScopeKind::Function, Span { end: self.b.facts.lines.len(), ..self.b.span(node) });
@@ -313,21 +366,48 @@ impl Cpp<'_, '_> {
     /// Reads such a call. What the macro makes of its arguments nobody knows, and its body is one of a function.
     pub(super) fn of_call(&mut self, name: Node, parameters: Option<Node>, form: Form) {
         self.b.add_use(name, Place::Bare, Usage::Call(None));
+        let mut fixture = None;
         match parameters {
             // Such a macro can make a name of these: `KIT_TEST(Shelf, size) {}`. One in a function is a loop.
-            Some(list) if form == Form::Body && !self.is_inside_code() => self.opaque(list),
+            Some(list) if form == Form::Body && !self.is_inside_code() => {
+                // The first one can be a class beside it that the macro extends: `KIT_TEST_F(Fixture, size) {}`.
+                let class = first_part(list).and_then(|part| part.child_by_field_name("type")).filter(|class| class.kind() == "type_identifier");
+                fixture = class.map(|class| path_of(of_values(self.b.container()), Name::new(self.b.text(class))));
+                self.opaque(list);
+            }
+            // In a class it can declare what it is given.
+            Some(list) if self.membership() == Flags::MEMBER && !self.is_inside_code() => {
+                let names: Vec<_> = parts(list).map(|part| self.b.text(part).to_string()).collect();
+                self.given.extend(names.iter().map(|name| self.b.name(name)));
+                // `KIT_VALUE(size);` most likely declares a value of this name.
+                let mut inner = parts(list).last().filter(|part| names.len() == 1 && part.kind() == "parameter_declaration");
+                while let Some(part) = inner.filter(|part| part.child_count() > 0) {
+                    inner = first_part(part).filter(|_| part.named_child_count() == 1);
+                }
+                let class = self.b.facts.scopes[self.outside_of_heads()].decl.map(|class| self.b.facts.decls[class].name);
+                let is_class = |own: Node| class.is_some_and(|class| self.b.facts.text(class) == self.b.text(own));
+                let is_made = |own: &Node| own.kind().ends_with("identifier") && !is_class(*own);
+                match inner.filter(is_made) {
+                    Some(own) => {
+                        let flags = self.marks() | Flags::MEMBER | marks::PICKY;
+                        self.b.declare_in(own, DeclKind::Variable, flags, self.outside_of_heads(), of_values(self.b.container()));
+                    }
+                    None => self.opaque(list),
+                }
+            }
             Some(list) => self.arguments(list),
             None => {}
         }
         if form == Form::Body {
             let scope = self.b.enter(ScopeKind::Function, self.b.span(name));
-            self.b.facts.scopes[scope].opening = None;
+            let fixture = fixture.map(|path| Term::Pointer(self.b.term(Term::Space(path)))).map(|of| self.b.term(of));
+            self.b.facts.scopes[scope].opening = fixture.map(Opening::MembersOf);
             self.entered = 1;
         }
     }
 
     /// Reads the values that the grammar has taken for parameters.
-    fn arguments(&mut self, list: Node) {
+    pub(super) fn arguments(&mut self, list: Node) {
         if list.has_error() {
             self.opaque(list);
             return;
@@ -445,9 +525,12 @@ impl Cpp<'_, '_> {
                 "type" => ty = self.ty(part),
                 "declarator" if part.kind().starts_with("abstract_") => ty = self.nameless(part, ty),
                 "declarator" => {
-                    let front = Front { ty, flags: Flags::LOCAL.into(), form: Form::Parameter, from: None, is_typed: true };
+                    let is_fixed = parts(node).any(|part| part.kind() == "type_qualifier" && self.b.text(part) == "const");
+                    let flags = Properties::from(Flags::LOCAL) | if is_fixed { marks::FIXED.into() } else { Properties::default() };
+                    let front = Front { ty, flags, form: Form::Parameter, from: None, is_typed: true };
                     decl = self.declarator(part, front);
                 }
+                _ if self.is_before_macro(part) => {}
                 _ => drop(self.node(part)),
             }
         }
@@ -472,6 +555,8 @@ impl Cpp<'_, '_> {
             text.push_str(&words.join(" "));
             text.push(',');
         }
+        // Templates that only take some types differ in what they ask of them.
+        text.push_str(&self.asked);
         let behind = parts(head).filter(|part| matches!(part.kind(), "ref_qualifier" | "type_qualifier"));
         behind.for_each(|word| text.push_str(self.b.text(word)));
         text

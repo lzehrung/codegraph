@@ -34,9 +34,9 @@ These are generated Linux translation units, not an attempt to run every upstrea
 | --------- | ------------------------------------------------------------------------------------- | ----: | ------------------------: |
 | cJSON     | C library, utilities, and test sources                                                |    99 |   20,211 / 29,440 (68.7%) |
 | MD4C      | C Markdown library and `md2html` command                                              |    10 |   12,338 / 13,514 (91.3%) |
-| fmt       | Header-heavy C++ library, including test sources                                      |    70 |  81,551 / 104,802 (77.8%) |
-| ugrep     | C++ command and its in-tree matcher, without Windows or optional compression backends |    64 |   63,997 / 93,877 (68.2%) |
-| Tesseract | C++ OCR application and library classes, without training tools or graphics           |   432 | 205,273 / 229,991 (89.3%) |
+| fmt       | Header-heavy C++ library, including test sources                                      |    70 |  79,177 / 104,802 (75.5%) |
+| ugrep     | C++ command and its in-tree matcher, without Windows or optional compression backends |    64 |   63,992 / 93,877 (68.2%) |
+| Tesseract | C++ OCR application and library classes, without training tools or graphics           |   432 | 204,122 / 229,991 (88.8%) |
 
 A verdict here includes a proven binding outside the project, but not an undecided name. Tests and files belonging to a different configuration remain in the census even when this view cannot judge them. For Tesseract the script supplies the release version header, not a stub for any missing type.
 
@@ -45,6 +45,8 @@ A verdict here includes a proven binding outside the project, but not an undecid
 - LibTooling supplies the compiler's occurrence index, typed AST, and preprocessing callbacks. Using only a declaration cursor or the text of an AST dump would lose macro arguments, include occurrences, and some of the relations between declarations. The raw Clang lexer supplies the census, including unresolved and inactive names, without treating comments or strings as identifiers.
 - A declaration and its separate definition are the same target. A complete list and a rename account for both. Override, overload, constructor, specialization, and `using` relations are recorded separately; a related declaration is not a substitute for the target.
 - Each translation unit gets its own view of a header. A name with different proven targets accepts their union and records which unit picked each. An external symbol is not an unresolved name. A dependent spelling, an inactive branch, and text not bound by Clang are all undecided.
+- A name that only the expansion of a macro declares is undecided too, because no written name is its place: 2,400 names in fmt, nearly all of them the namespace `fmt`, and 1,151 in Tesseract. What a system header or a macro declares first and the project declares once more, such as `struct Box;`, belongs to the project.
+- `Row(1, 2)` and `new Row(1, 2)` name both the class and its constructor. A constructor that only turns a value into another one on its way is written nowhere, so it is no answer for that place.
 - A failed translation unit gives no recovered AST bindings, even away from the diagnostic. The compiler can still establish preprocessing facts, and a header may be judged in another clean unit. The checker intentionally does not follow expansion-only tokens, unselected configurations, implicit template instantiations, or an upstream module build.
 - Applying a safe preview must preserve bindings of edited and unedited names, not just pass a syntax check. Generated programs are also linked and run before and after. Large projects group disjoint edits, split failed groups and compare five independently checked controls; an already failing build cannot prove a rename safe.
 - For hidden views, excluded files are on disk but not in the index. A complete answer that omits a compiler-proven caller in that hidden set is counted separately from a partial list.

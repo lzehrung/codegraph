@@ -162,6 +162,9 @@ def collect(project, texts, pool):
         wanted = set()
         outside = False
         for tag, symbol, _ in occurrences:
+            if symbol.startswith('macro:'):
+                # Only an expansion declares it here, so no written name is its place.
+                continue
             if tag == 'I':
                 if symbol in indices:
                     wanted.add((indices[symbol], 1, 1))
@@ -186,6 +189,8 @@ def collect(project, texts, pool):
         file, offset = at
         if not wanted and not outside:
             reason = explicit.get(at)
+            if reason is None and any(symbol.startswith('macro:') for _, symbol, _ in hits):
+                reason = 'declared-by-macro'
             if reason is None:
                 if any(lo <= offset <= hi for lo, hi in skipped[file]):
                     reason = 'inactive'
