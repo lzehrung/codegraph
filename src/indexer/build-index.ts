@@ -262,7 +262,8 @@ import {
   recordDeclarationNameChanges,
 } from "./public-surface.js";
 import type { DeclarationNameChanges } from "./public-surface-types.js";
-import { parsedCacheMaxEntries, setParsedCacheEntry } from "./parsed-cache.js";
+import type { SnapshotComparableSignature } from "./build-cache/project-snapshot.js";
+import { parsedCacheMaxEntries, setParsedCacheEntry, type ContentSignature } from "./parsed-cache.js";
 import { buildReferenceCandidateIndex } from "./reference-candidates.js";
 
 type IndexedFileModuleResult = {
@@ -4977,9 +4978,12 @@ async function buildProjectIndexIncrementalInProbeCache(
       return candidates.filter((_, index) => stale[index]);
     };
 
+    // An index has only the words of such a file, and nothing else tells when they are those of an older text.
+    const hasOnlyWords = (file: string): boolean =>
+      !!supportForFileWithoutHeaderSample(file, opts?.languageExtensions)?.unreadScriptFamily;
     let inputsChanged = false;
     const reuseUnchangedSnapshot = async (
-      signatureOf: EngineBuildInput["signatureOf"],
+      signatureOf: (file: string) => (SnapshotComparableSignature & ContentSignature) | undefined,
     ): Promise<ProjectIndex | null> => {
       // Publish new target observations even when no specifier changes, so the next update can skip the recheck.
       if (
@@ -5002,6 +5006,11 @@ async function buildProjectIndexIncrementalInProbeCache(
         isEngineFile,
       );
       if (!snapshotLoad) return null;
+      const hasOlderWords = (file: string): boolean => {
+        const signature = signatureOf(file);
+        return !!signature && hasOnlyWords(file) && !snapshotLoad.hasText(file, signature);
+      };
+      if (listing.some(hasOlderWords)) return null;
 
       const engineBuild = engineSelection
         ? await buildWithEngine({
@@ -5096,7 +5105,9 @@ async function buildProjectIndexIncrementalInProbeCache(
       !gitChangeCandidates.size;
     if (canSkipFileValidation) {
       // Stat equality suffices for the legacy snapshot, not for restoring facts about untracked text.
-      const unsigned = untrackedFiles.filter(isEngineFile).concat(linkedPlan.files.filter(isEngineFile));
+      const unsigned = [...untrackedFiles, ...linkedPlan.files].filter(
+        (file) => isEngineFile(file) || hasOnlyWords(file),
+      );
       const signatures = unsigned.length
         ? await prepareFileSignatures({
             projectRoot,

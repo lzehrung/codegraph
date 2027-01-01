@@ -179,6 +179,8 @@ export type LoadedProjectIndexSnapshot = {
   analysisReport?: SnapshotAnalysisReport;
   /** Names what the snapshot follows beside its listed files (`digestIndexInputs`). */
   inputs?: string;
+  /** Whether a file has the text that the snapshot was made from, as far as both signatures tell. */
+  hasText(file: string, signature: SnapshotComparableSignature): boolean;
 };
 
 type ProjectIndexSnapshotPayload = {
@@ -729,6 +731,11 @@ export async function tryLoadProjectIndexSnapshot(
       },
       ...(payload.analysisReport ? { analysisReport: payload.analysisReport } : {}),
       ...(payload.inputs !== undefined ? { inputs: payload.inputs } : {}),
+      hasText: (file, signature) => {
+        // path-identity: spelling -- The listing takes the spelling that the snapshot has.
+        const known = payload.fileSignatures[file];
+        return !!known && snapshotSignatureMatches(known, signature);
+      },
     };
   } catch (error) {
     if (!isMissingArtifactError(error)) {
