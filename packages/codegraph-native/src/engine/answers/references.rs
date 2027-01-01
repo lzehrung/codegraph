@@ -85,6 +85,8 @@ pub(crate) enum DoubtKind {
     Kept,
     /// The program reads this spelling as data.
     Observed,
+    /// A jump and its block share a namespace separate from values.
+    Label,
 }
 
 impl DoubtKind {
@@ -125,6 +127,7 @@ impl DoubtKind {
             Self::Reserved => 22,
             Self::Kept => 23,
             Self::Observed => 24,
+            Self::Label => 25,
             Self::OpenUse(reason) => 32 + reason as u32,
         }
     }

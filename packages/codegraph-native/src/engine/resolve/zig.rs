@@ -5,11 +5,32 @@ use super::*;
 use crate::engine::answers::{Doubt, DoubtKind};
 use crate::engine::facts::flags::zig as marks;
 use crate::engine::facts::{of_name, Family, Part, ROOT_PATH};
-use crate::engine::generation::Generation;
+use crate::engine::generation::{Generation, Observations};
 use crate::engine::mentions::About;
-use crate::engine::tables::{directory_of, join};
+use crate::engine::tables::{directory_of, join, Standing};
 
-type Observations = HashedMap<ThingKey, (FileId, UseId)>;
+// The standard map and list carry the type passed to them. Look through only
+// the immediate constructor or the written type of the list before .items.
+fn observed_type<'g>(resolver: &Resolver<'g>, mut arg: TermId) -> Ty<'g> {
+    let ty = resolver.eval_value(resolver.own(arg));
+    if !matches!(ty, Ty::Unknown | Ty::Outside(_)) { return ty; }
+    let facts = resolver.facts;
+    if let Term::Name(id) = facts.terms[arg] {
+        let item = &facts.uses[id];
+        let Place::Member(base) = item.place else { return ty };
+        if facts.text(item.name) != "items" { return ty; }
+        let Term::Name(base) = facts.terms[base] else { return ty };
+        let Lexical::Local(decl) = facts.uses[base].lexical else { return ty };
+        let Typing::Written(term) = facts.decls[decl].typing else { return ty };
+        arg = term;
+    }
+    let Term::Call { callee, args } = facts.terms[arg] else { return ty };
+    let Term::Name(id) = facts.terms[callee] else { return ty };
+    let name = facts.text(facts.uses[id].name);
+    if !matches!(name, "ArrayHashMap" | "ArrayList") { return ty; }
+    let Some(&inner) = facts.list(args).last() else { return ty };
+    resolver.eval_value(resolver.own(inner))
+}
 
 // A type's name and its fields are two different contracts. Neither is another
 // written reference. Keep one witness per contract, only for this generation.
@@ -22,7 +43,15 @@ pub(crate) fn observed(g: &Generation, file: FileId, decl: &Decl) -> Option<Doub
         return None;
     };
     let names = g.observed.get_or_init(|| observations(g));
-    let &(file, at) = names.get(&ThingKey::new(UnitId::file(file), file, path))?;
+    let key = ThingKey::new(UnitId::file(file), file, path);
+    let &(file, at) = names.named.get(&key).or_else(|| {
+        if !marks::field(decl.flags) { return None; }
+        if let Some(site) = names.local.get(&file) { return Some(site); }
+        let facts = g.facts(file)?;
+        let owner = facts.scopes[decl.scope].decl;
+        if owner.is_some_and(|id| !facts.decls[id].flags.has(Flags::EXPORTED)) { return None; }
+        names.public.as_ref()
+    })?;
     Some(Doubt { kind: DoubtKind::Observed, file, at: Some(at) })
 }
 
@@ -37,20 +66,27 @@ fn observations(g: &Generation) -> Observations {
             let Term::Call { callee, args } = facts.terms[call] else { continue };
             let Term::Name(id) = facts.terms[callee] else { continue };
             let name = facts.text(facts.uses[id].name);
-            let Some(&arg) = facts.list(args).get(usize::from(name == "valueAlloc")) else { continue };
-            let ty = r.eval_value(r.own(arg));
+            let Some(&arg) = facts.list(args).first() else { continue };
+            let ty = observed_type(&r, arg);
             let site = (file, id);
-            match (name, ty.thing()) {
-                ("@typeName", Some((key, _))) => { names.entry(key.of_name()).or_insert(site); }
-                ("@typeName", None) => {}
-                ("@tagName" | "stringToEnum", Some((key, _))) => { names.entry(key).or_insert(site); }
-                ("@tagName" | "stringToEnum", None) => unknown_tag = Some(site),
-                _ => pending.push((file, ty, site)),
+            if name == "@typeName" {
+                if let Some((key, _)) = ty.thing() { names.named.entry(key.of_name()).or_insert(site); }
+            } else if crate::engine::facts::zig::reads_tags(name) {
+                if let Some((key, _)) = ty.thing() {
+                    names.named.entry(key).or_insert(site);
+                } else {
+                    unknown_tag = Some(site);
+                }
+            } else if matches!(ty, Ty::Unknown | Ty::Outside(_) | Ty::Parameter { .. }) {
+                names.local.entry(file).or_insert(site);
+                names.public.get_or_insert(site);
+            } else {
+                pending.push((file, ty, site));
             }
         }
         if let Some(site) = unknown_tag {
             for (_, d) in facts.decls.iter().filter(|(_, d)| marks::field(d.flags) && d.flags.has(Flags::STATIC)) {
-                names.entry(ThingKey::new(r.unit, file, d.container)).or_insert(site);
+                names.named.entry(ThingKey::new(r.unit, file, d.container)).or_insert(site);
             }
         }
     }
@@ -73,7 +109,7 @@ fn observations(g: &Generation) -> Observations {
             None => continue,
         };
         if !seen.insert(key) { continue; }
-        names.entry(key).or_insert(site);
+        names.named.entry(key).or_insert(site);
         let Some(facts) = g.facts(file) else { continue };
         let (reader, types) = fields.entry(file).or_insert_with(|| {
             let r = Resolver::new(file, facts, g.reader());
@@ -92,19 +128,27 @@ fn observations(g: &Generation) -> Observations {
 }
 
 impl<'g> Resolver<'g> {
-    fn zig_file(&self, file: FileId, from: &str) -> ImportTarget {
+    fn zig_file(&self, file: FileId, from: &str) -> Lead<ImportTarget> {
         if !from.ends_with(".zig") {
-            return ImportTarget::Outside;
+            return Lead::only(ImportTarget::Outside);
         }
         let folder = directory_of(self.reader.path_of(file)).unwrap_or_default();
-        match self.reader.file_at(&join(folder, from)) {
-            Some((target, Some(_))) => ImportTarget::File(target),
-            _ => ImportTarget::Missing,
+        let path = join(folder, from);
+        match self.reader.standing(&path) {
+            Some(Standing::File(target, Some(_))) => Lead::only(ImportTarget::File(target)),
+            Some(Standing::File(target, None) | Standing::Closed(target)) => {
+                self.reached.borrow_mut().push(target);
+                Lead { is_dependency_only: true, ..Lead::only(ImportTarget::File(target)) }
+            }
+            None => {
+                self.sought.borrow_mut().push((path.into(), "".into(), 0));
+                Lead::only(ImportTarget::Missing)
+            }
         }
     }
 
     pub(crate) fn zig_import(&self, from: &str) -> Lead<ImportTarget> {
-        Lead::only(self.zig_file(self.file, from))
+        self.zig_file(self.file, from)
     }
 
     // A file publishes its own top-level `pub` declarations, not every name in its scope.
@@ -117,7 +161,9 @@ impl<'g> Resolver<'g> {
 
     pub(crate) fn zig_loaded(&self, at: Written<'g>, import: ImportId) -> Ty<'g> {
         let from = at.import(import).0;
-        match self.zig_file(at.file(), from) {
+        let lead = self.zig_file(at.file(), from);
+        if lead.is_dependency_only { return Ty::Unknown; }
+        match lead.target {
             ImportTarget::Outside if matches!(from, "std" | "builtin") => Ty::Outside(Origin::Unread),
             ImportTarget::File(file) => Ty::Module(Module::File(file)).type_name(),
             _ => Ty::Unknown,

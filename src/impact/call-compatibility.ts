@@ -729,6 +729,17 @@ const OWNER_CONTAINER_TYPES: Record<string, true> = {
 function ownerTypeNameOf(declaration: SyntaxNodeLike, source: string): string | null {
   let current = declaration.parent;
   while (current) {
+    if (
+      current.type === "struct_declaration" ||
+      current.type === "enum_declaration" ||
+      current.type === "union_declaration"
+    ) {
+      const owner = current.parent;
+      if (owner?.type === "variable_declaration") {
+        const name = owner.namedChildren.find((child) => child.type === "identifier");
+        return name ? sliceText(name, source) : null;
+      }
+    }
     if (OWNER_CONTAINER_TYPES[current.type]) {
       const name = current.childForFieldName("name");
       return name ? sliceText(name, source) : null;
@@ -766,6 +777,14 @@ function callBindingForm(input: {
   const memberCallBinding = profile?.memberLookupBinding;
   if (memberCallBinding) {
     return memberCallBinding;
+  }
+  if (profile?.containerCalleeType && callee) {
+    if (callee.type === "identifier") return "unbound";
+    if (callee.type !== profile.containerCalleeType) return "bound";
+    const object = callee.childForFieldName("object");
+    const owner = object?.childForFieldName("member") ?? object;
+    if (!owner) return "unbound";
+    return sliceText(owner, source) === ownerTypeName ? "unbound" : "bound";
   }
   if (!profile?.receiver.scopedFirstParameter || !callee) {
     return "bound";

@@ -6,8 +6,8 @@
     "phase": "before",
     "surface": "rename",
     "cause": "unsafe -> safe",
-    "digest": "3e599acf8a2bd023473bab8494670b3fc879bcf01924d10fb5c4ddde519de3d6",
-    "reason": "The old refusal cited unresolved references or unaccounted occurrences. File aliases and local bindings now have separate, complete site sets; the checker also applies and checks proposed edits."
+    "digest": "e6d1a8e0cedff2dd2d379dddac86a2ddb9b327814d38e0a1af109688c6acd4c3",
+    "reason": "All 43 previews rename variables. The local scope excludes unrelated parse errors; the import constant std and the loop variable lloc now include all their written uses."
   },
   {
     "oldVersion": "3.19.0",
@@ -126,8 +126,8 @@
     "phase": "before",
     "surface": "graph.edge.uses",
     "cause": "answer no longer returned",
-    "digest": "a975c71227352e8bfa98f7eca90c6b6d8b719c488d61d3f149142bba8759e8b0",
-    "reason": "A file receiver now refers to its import constant, not to an arbitrary exported symbol. A selector contributes an edge only when its target is known."
+    "digest": "0ed639805817466e44b844d44c985252fbec0a673dce93531191af834a28fb17",
+    "reason": "Uses of an imported type follow its declaration. A module alias does not name an arbitrary export, and std.Uri does not name the private Uri constant in the project."
   },
   {
     "oldVersion": "3.19.0",
@@ -176,8 +176,8 @@
     "phase": "before",
     "surface": "callees",
     "cause": "answer no longer returned",
-    "digest": "cdddaa9ff624f314af6543f18e4a37e82e81a155de77b582e5ebbe35450ad551",
-    "reason": "Five queried variables were assignments, not declarations. The quoted array variable now has an unquoted symbol name."
+    "digest": "25e91159f0e901fa3e5ad231ef8de8e443936c759abed2a4c53aba1728888ec1",
+    "reason": "Seven sampled assignments or discards are not declarations. The other two names, a quoted array name and a quoted method name, are listed without the quotes."
   },
   {
     "oldVersion": "3.19.0",
@@ -186,8 +186,8 @@
     "phase": "before",
     "surface": "callers",
     "cause": "answer no longer returned",
-    "digest": "cdddaa9ff624f314af6543f18e4a37e82e81a155de77b582e5ebbe35450ad551",
-    "reason": "Five queried variables were assignments, not declarations. The quoted array variable now has an unquoted symbol name."
+    "digest": "eab103f572a5290b79361e555c3caab40e9a88afa714902bdcda1451f156d573",
+    "reason": "Seven sampled assignments or discards are not declarations. The other two names, a quoted array name and a quoted method name, are listed without the quotes."
   },
   {
     "oldVersion": "3.19.0",
@@ -196,8 +196,8 @@
     "phase": "before",
     "surface": "implementations",
     "cause": "answer no longer returned",
-    "digest": "66e779f5640b5a8d4da4e67391283337aedd3cadb1745afb93be9ef6d018db8a",
-    "reason": "Five queried variables were assignments, not declarations. The quoted array variable now has an unquoted symbol name."
+    "digest": "0c3ed19bc3982a8856ac2cb397794443ce3c6fcb6c04da6f5c8a6210e1fb227f",
+    "reason": "Seven sampled assignments or discards are not declarations. The other two names, a quoted array name and a quoted method name, are listed without the quotes."
   },
   {
     "oldVersion": "3.19.0",
@@ -206,8 +206,8 @@
     "phase": "before",
     "surface": "rename",
     "cause": "answer no longer returned",
-    "digest": "ab306e703a692cb84fc96ebdf401bdbfbfb7911b20843f45470e4c4ff60cb664",
-    "reason": "Five queried variables were assignments, not declarations. The quoted array variable now has an unquoted symbol name."
+    "digest": "bda0019991f1d78ad5e278fd5bb2f5bdb479efc7be3a55824c5843d914420571",
+    "reason": "Seven sampled assignments or discards are not declarations. The other two names, a quoted array name and a quoted method name, are listed without the quotes."
   },
   {
     "oldVersion": "3.19.0",
@@ -466,8 +466,8 @@
     "phase": "before",
     "surface": "goto",
     "cause": "goto miss explanation changed",
-    "digest": "aeb868c8c0d4b2c1af34f75db056c8de90fe79d6d00caed0bbc37acb3a02b90b",
-    "reason": "Both readers decline these names. The new reason distinguishes external modules, unproven receivers and unsupported syntax."
+    "digest": "97237bdf71d625e834e1fcfdf52a99a3837eb04d7cde2f0660109a91e98c1f4d",
+    "reason": "Both readers decline these names. The reason distinguishes external modules and unproven receivers from syntax with no binding, such as names in an error set."
   },
   {
     "oldVersion": "3.19.0",
@@ -536,8 +536,8 @@
     "phase": "before",
     "surface": "graph.edge.uses",
     "cause": "answer changed",
-    "digest": "f7c60fed511dfee2f11a8dccf2cf16bc6b87cc7d7c1ce4dc925baceb5e3e4223",
-    "reason": "Use edges follow local import constants and resolved fields, including nested types. They no longer treat an arbitrary export as a use of its file alias."
+    "digest": "26b9feff475498d7d598c19ccc62894440737e773f27af02ce1d2c99884cbb6a",
+    "reason": "Use edges follow imported type aliases, including a type re-exported by a file, and resolved fields. A module reference does not stand for one of its exports."
   },
   {
     "oldVersion": "3.19.0",
@@ -546,8 +546,8 @@
     "phase": "before",
     "surface": "graph.node",
     "cause": "answer changed",
-    "digest": "8f4b571e0512703aeecb155f000c7014c36ac82c620b9ae48331c348af08c1f9",
-    "reason": "The graph now gives the parameter count for these member functions."
+    "digest": "55eb21b74350ce3828a1936f8d1ec2f5ad904a491b83848926b1788e8705437b",
+    "reason": "The graph supplies a member arity for 53 functions and drops the implicit receiver from the count for 230 more. Explicit calls through the type still pass that argument."
   },
   {
     "oldVersion": "3.19.0",
@@ -566,8 +566,8 @@
     "phase": "before",
     "surface": "rename",
     "cause": "answer changed",
-    "digest": "05ea45e0a3ba7791528510ad5edb579d56a1ee6857000ed525d6392608ca203d",
-    "reason": "Previews distinguish aliases from exports and check conflicting spellings. Two functions now have the same edits but a warning at @src(), which can expose the function name."
+    "digest": "5670b3b2f4dcc99bb901077a0be98f3b5a8ea2a64eae8a59bb864d65c03dc3cb",
+    "reason": "The local start is distinct from a block label, and content_name has another use. The getImportsDecls list has an unchecked occurrence. Other changed previews still refuse the rename."
   },
   {
     "oldVersion": "3.19.0",
@@ -606,8 +606,8 @@
     "phase": "before",
     "surface": "callers",
     "cause": "answer changed",
-    "digest": "54993d2c30115fe2149bda660b1c45438c1e41dd2033fc58762345e1c7a4fc5e",
-    "reason": "Call hierarchy now follows written receivers and local import aliases, including calls to methods in the same container."
+    "digest": "df7cfc5375ea6787caf8d99747cbbd19fd10d3d73556045d8efe6502bf8c955b",
+    "reason": "Callers now include calls through local import aliases and written receivers, including calls to methods in the same container."
   },
   {
     "oldVersion": "3.19.0",
@@ -626,8 +626,18 @@
     "phase": "before",
     "surface": "callees",
     "cause": "answer changed",
-    "digest": "e20c2b80ef4e831774696050ba802e35a678cb5c0e766be739d0d7c7150dfaa6",
-    "reason": "Call hierarchy now follows written receivers and local import aliases, including calls to methods in the same container."
+    "digest": "2b7aaeeaa7541b0455939ef510cbd64b353178ac2a306770e071c8a8e29ab572",
+    "reason": "Callees now include calls through local import aliases and written receivers, including calls to methods in the same container."
+  },
+  {
+    "oldVersion": "3.19.0",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "implementations",
+    "cause": "answer changed",
+    "digest": "01579033d8920722bf5c79b776f1ecbef05dc05a4aac23909531c275a81d0c43",
+    "reason": "The three methods unwrap, fromSlice and parseEnum have an owner now. They have no implementing declarations, so lookup returns an empty list rather than rejecting the request."
   },
   {
     "oldVersion": "3.19.0",

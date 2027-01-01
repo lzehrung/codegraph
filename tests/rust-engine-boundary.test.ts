@@ -335,6 +335,29 @@ describe("the files of the Rust engine", () => {
     expect(await goToDefinition(current, use)).toMatchObject({ status: "ok", definition: { localName: "start" } });
     expect(await goToDefinition(older, use)).toMatchObject({ status: "ok", definition: { localName: "add" } });
     expect(await uses(root, current, "add")).toEqual(["complete", "api.zig:1:8", "main.zig:1:34"]);
+    for (const engine of ["rust", "typescript", "rust"] as const) {
+      const disk = await build(root, engine, { ...BUILD, cache: "disk" });
+      const cold = engine === "rust" ? current : older;
+      expect(await goToDefinition(disk, use)).toEqual(await goToDefinition(cold, use));
+    }
+  });
+
+  it("finds Zig fields, tags and loop captures without inventing another name", async () => {
+    const root = await project({
+      "main.zig": [
+        "const Entry = struct { weight: u8 };",
+        "const Rank = enum { first, last };",
+        "fn run(entries: []Entry) void { for (entries) |item| { _ = item.weight; } }",
+      ].join("\n"),
+    });
+    vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+    const session = createAgentSession({ root, buildOptions: BUILD });
+    const symbols = async (query: string) =>
+      (await searchCodegraphWithSession(session, { root, mode: "symbol", query })).results;
+    for (const label of ["weight", "first", "item"]) {
+      expect(await symbols(label)).toContainEqual(expect.objectContaining({ kind: "symbol", label, file: "main.zig" }));
+    }
+    expect(await symbols("absentName")).toEqual([]);
   });
 
   it("uses Rust by default for Java and calls into Java from Kotlin", async () => {
