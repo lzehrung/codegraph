@@ -128,27 +128,27 @@ fn observations(g: &Generation) -> Observations {
 }
 
 impl<'g> Resolver<'g> {
-    fn zig_file(&self, file: FileId, from: &str) -> ImportTarget {
+    fn zig_file(&self, file: FileId, from: &str) -> Lead<ImportTarget> {
         if !from.ends_with(".zig") {
-            return ImportTarget::Outside;
+            return Lead::only(ImportTarget::Outside);
         }
         let folder = directory_of(self.reader.path_of(file)).unwrap_or_default();
         let path = join(folder, from);
         match self.reader.standing(&path) {
-            Some(Standing::File(target, Some(_))) => ImportTarget::File(target),
+            Some(Standing::File(target, Some(_))) => Lead::only(ImportTarget::File(target)),
             Some(Standing::File(target, None) | Standing::Closed(target)) => {
                 self.reached.borrow_mut().push(target);
-                ImportTarget::File(target)
+                Lead { is_dependency_only: true, ..Lead::only(ImportTarget::File(target)) }
             }
             None => {
                 self.sought.borrow_mut().push((path.into(), "".into(), 0));
-                ImportTarget::Missing
+                Lead::only(ImportTarget::Missing)
             }
         }
     }
 
     pub(crate) fn zig_import(&self, from: &str) -> Lead<ImportTarget> {
-        Lead::only(self.zig_file(self.file, from))
+        self.zig_file(self.file, from)
     }
 
     // A file publishes its own top-level `pub` declarations, not every name in its scope.
@@ -161,7 +161,9 @@ impl<'g> Resolver<'g> {
 
     pub(crate) fn zig_loaded(&self, at: Written<'g>, import: ImportId) -> Ty<'g> {
         let from = at.import(import).0;
-        match self.zig_file(at.file(), from) {
+        let lead = self.zig_file(at.file(), from);
+        if lead.is_dependency_only { return Ty::Unknown; }
+        match lead.target {
             ImportTarget::Outside if matches!(from, "std" | "builtin") => Ty::Outside(Origin::Unread),
             ImportTarget::File(file) => Ty::Module(Module::File(file)).type_name(),
             _ => Ty::Unknown,

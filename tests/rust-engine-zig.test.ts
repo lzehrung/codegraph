@@ -325,13 +325,15 @@ it("keeps an ignored dependency and refuses to edit a public name it can read", 
     { file: "lib.zig", line: 1, token: "make" },
     { file: "lib.zig", line: 2, token: "local" },
   ];
-  const probe = { uses: [], declarations, rename: true };
   async function assess(ignored: boolean, missing: boolean) {
+    const uses = ignored || missing ? [at(2, "gen/show.zig")] : [];
+    const probe = { uses, declarations, rename: true };
     const snapshot = await coldSnapshot(root);
     const links = edges(snapshot.index, root);
     expect(links.includes("main.zig -> gen/show.zig")).toBe(ignored);
     const expected = await probeAnswers(root, snapshot, probe);
     const open = ignored || missing;
+    if (open) expect(expected.gotos).toEqual(["not_found"]);
     expect(expected.references).toMatchObject([{ coverage: open ? "partial" : "complete" }, { coverage: "complete" }]);
     expect(expected.renames).toMatchObject([{ safe: !open }, { safe: true }]);
     for (const build of [...warmBuildsWith(), REOPENED]) {
