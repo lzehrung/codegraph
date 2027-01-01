@@ -236,6 +236,7 @@ pub(crate) mod python;
 pub(crate) mod ruby;
 pub(crate) mod rust;
 pub(crate) mod terraform;
+pub(crate) mod zig;
 
 #[cfg(test)]
 mod tests {
@@ -253,6 +254,7 @@ mod tests {
             ruby::BITS,
             rust::BITS,
             terraform::BITS,
+            zig::BITS,
         ] {
             let mut seen = 0_u16;
             for &(name, bit) in family {

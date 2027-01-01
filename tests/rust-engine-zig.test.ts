@@ -195,9 +195,114 @@ async function checkBinding(root: string, snapshot: AgentProjectSnapshot, declar
   const answer = await probeAnswers(root, snapshot, { uses, declarations: [declaration], rename: true });
   expect(answer.gotos, target).toEqual(uses.map(() => target));
   const sites = await Promise.all([declaration, ...uses].map(place));
-  expect(answer.references, target).toMatchObject([{ coverage: "partial", sites: sites.sort() }]);
-  expect(answer.renames, target).toMatchObject([{ safe: false }]);
+  expect(answer.references, target).toMatchObject([{ coverage: "complete", sites: sites.sort() }]);
+  expect(answer.renames, target).toMatchObject([{ safe: true, sites }]);
 }
+
+it("keeps the name of an imported value separate from the selector, even for the same spelling", async () => {
+  const root = await createTempProjectRoot("cg-zig-", [
+    { path: "lib.zig", contents: "pub fn run() void {}" },
+    { path: file, contents: 'const run = @import("lib.zig").run;\nfn call() void { run(); }' },
+  ]);
+  const answer = await probeAnswers(root, await coldSnapshot(root), {
+    uses: [at(1, "run", 2), at(2, "run")],
+    declarations: [{ file: "lib.zig", line: 1, token: "run" }, at(1, "run")],
+    rename: true,
+  });
+  expect(answer.gotos).toEqual(["lib.zig:1:8", "main.zig:1:7"]);
+  expect(answer.calls).toEqual(["main.zig:call -> lib.zig:run @main.zig:2:18"]);
+  const lists = [
+    ["lib.zig:1:8", "main.zig:1:32"],
+    ["main.zig:1:7", "main.zig:2:18"],
+  ];
+  expect(answer.references).toEqual(lists.map((sites) => ({ coverage: "complete", sites })));
+  expect(answer.renames).toEqual(lists.map((sites) => ({ safe: true, sites })));
+});
+
+it("protects reflected fields and tags, but keeps ordinary locals and known arms separate", async () => {
+  const root = await createTempProjectRoot("cg-zig-", [
+    {
+      path: file,
+      contents: [
+        "const Data = struct { id: u32 };",
+        "const Tag = enum { yes, no };",
+        "fn raw(value: Data, text: []const u8) void {",
+        "    _ = std.json.Stringify.valueAlloc(alloc, value, .{});",
+        "    _ = std.meta.stringToEnum(Tag, text);",
+        "}",
+        "fn run(id: u32) u32 { return id; }",
+      ].join("\n"),
+    },
+  ]);
+  const answer = await probeAnswers(root, await coldSnapshot(root), {
+    uses: [],
+    declarations: [at(1, "id"), at(2, "yes"), at(7, "id")],
+    rename: true,
+  });
+  expect(answer.references.map((r) => typeof r !== "string" && r.coverage)).toEqual(["partial", "partial", "complete"]);
+  expect(answer.renames.map((r) => typeof r !== "string" && r.safe)).toEqual([false, false, true]);
+});
+
+it("keeps uncertain member, string and namespace reads open, without tainting independent locals", async () => {
+  const root = await createTempProjectRoot("cg-zig-", [
+    {
+      path: file,
+      contents: [
+        "const Data = struct { code: u32, id: u32, pub fn check() void {} };",
+        "fn load(data: anytype, raw: u32) u32 {",
+        '  if (@hasDecl(Data, "check")) return @field(data, "code");',
+        "  return raw + data.id;",
+        "}",
+        "const Names = struct { pub fn run() void {} };",
+        "usingnamespace Names;",
+        "fn invoke() void { run(); }",
+      ].join("\n"),
+    },
+  ]);
+  const declarations = [at(1, "code"), at(1, "id"), at(1, "check"), at(6, "run"), at(2, "raw")];
+  const result = await probeAnswers(root, await coldSnapshot(root), { uses: [], declarations, rename: true });
+  expect(result.references.map((r) => typeof r !== "string" && r.coverage)).toEqual([
+    "partial",
+    "partial",
+    "partial",
+    "partial",
+    "complete",
+  ]);
+  expect(result.renames.map((r) => typeof r !== "string" && r.safe)).toEqual([false, false, false, false, true]);
+});
+
+it("separates list completeness from compiler and shadowing restrictions", async () => {
+  const root = await createTempProjectRoot("cg-zig-", [
+    {
+      path: file,
+      contents: [
+        "export fn abi() void {}",
+        "extern fn read() void;",
+        "pub const std_options = .{};",
+        "const limit = 2;",
+        "fn count(input: u32) u32 { const step = 1; return step + input; }",
+        "test count {}",
+        "pub fn panic() void {}",
+      ].join("\n"),
+    },
+  ]);
+  const snapshot = await coldSnapshot(root);
+  const ask = (declarations: Site[], newName?: string) =>
+    probeAnswers(root, snapshot, { uses: [], declarations, rename: true, newName });
+  const fixed = await ask([at(1, "abi"), at(2, "read"), at(3, "std_options"), at(7, "panic")]);
+  expect(fixed.references.map((r) => typeof r !== "string" && r.coverage)).toEqual([
+    "complete",
+    "complete",
+    "complete",
+    "complete",
+  ]);
+  expect(fixed.renames.map((r) => typeof r !== "string" && r.safe)).toEqual([false, false, false, false]);
+  for (const name of ["limit", "step", "u8", "comptime_int", "return", "c_int"]) {
+    expect((await ask([at(5, "input")], name)).renames, name).toMatchObject([{ safe: false }]);
+  }
+  expect((await ask([at(4, "limit")], "step")).renames).toMatchObject([{ safe: false }]);
+  expect((await ask([at(5, "input")], "length")).renames).toMatchObject([{ safe: true }]);
+});
 
 it("refreshes calls and use lists across a missing, edited, moved and restored file", async () => {
   const root = await createTempProjectRoot("cg-zig-", [
@@ -211,9 +316,9 @@ it("refreshes calls and use lists across a missing, edited, moved and restored f
     expect(result.gotos).toEqual([line ? `api.zig:${line}:12` : "not_found"]);
     if (line) {
       expect(result.references).toMatchObject([
-        { coverage: "partial", sites: expect.arrayContaining(["main.zig:2:30"]) },
+        { coverage: "complete", sites: expect.arrayContaining(["main.zig:2:30"]) },
       ]);
-      expect(result.renames).toMatchObject([{ safe: false }]);
+      expect(result.renames).toMatchObject([{ safe: true }]);
       expect(result.calls).toContain("main.zig:use -> api.zig:read @main.zig:2:30");
     } else {
       expect(result.calls).toEqual([]);

@@ -72,6 +72,8 @@ impl<'g> Resolver<'g> {
         let visible = |item: &Found| item.symbol.file == ask.file || item.flags.has(Flags::EXPORTED);
         let method = |item: &Found| matches!(ask.usage, Usage::Call(_)) && item.flags.has(Flags::METHOD);
         let mut candidates = match ty {
+            // Slice and array lengths and slice pointers cannot name a container declaration.
+            Ty::Sequence(_) if ask.name == Name::new("len") || ask.name == Name::new("ptr") => return Said::Given,
             Ty::Module(Module::File(file)) => {
                 let Some(unit) = self.unit_of(*file) else { return Said::Unread(Reason::MissingModule) };
                 if !is_type {

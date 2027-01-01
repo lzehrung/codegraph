@@ -22,6 +22,7 @@ mod renames;
 pub(crate) mod ruby;
 pub(crate) mod terraform;
 mod things;
+pub(crate) mod zig;
 
 use super::facts::{
     is_overload, name_in, Decl, DeclId, DeclKind, FileFacts, Flags, ImportId, Lexical, Place, ScopeKind, Term, Usage, UseId,
