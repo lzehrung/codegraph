@@ -12,6 +12,30 @@ use crate::engine::facts::sql::object_path;
 use crate::engine::facts::{Bound, DeclKind, List, Typing};
 use crate::engine::tables::{Found as Row, Item, ThingKey};
 
+/// Whether a use says that its file depends on another one. A column says nothing that its table has not said, unless a
+/// third file has added it.
+pub(crate) fn depends(facts: &FileFacts, results: &FileResults, id: UseId, decl: &Decl) -> bool {
+    let (Place::Key(of) | Place::KeyOrName(of)) = facts.uses[id].place else { return true };
+    let Resolution::Target(symbol) = results.of(id) else { return true };
+    let is_there = |table: UseId| matches!(results.of(table), Resolution::Target(table) if table.file == symbol.file);
+    !decl.flags.has(Flags::MEMBER) || !names_behind(facts, of, MAX_NAMES).any(is_there)
+}
+
+/// The uses that stand for the tables behind a term.
+fn names_behind(facts: &FileFacts, of: TermId, most: usize) -> Box<dyn Iterator<Item = UseId> + '_> {
+    match facts.terms[of] {
+        _ if most == 0 => Box::new(std::iter::empty()),
+        Term::Name(id) => Box::new(std::iter::once(id)),
+        Term::Union(list) | Term::OneOf(list) => {
+            Box::new(facts.list(list).iter().flat_map(move |each| names_behind(facts, *each, most - 1)))
+        }
+        Term::Either(one, other) => {
+            Box::new(names_behind(facts, one, most - 1).chain(names_behind(facts, other, most - 1)))
+        }
+        _ => Box::new(std::iter::empty()),
+    }
+}
+
 /// Names of a table that leads to another name are followed this often.
 const MAX_NAMES: usize = 32;
 
@@ -351,6 +375,11 @@ impl<'g> Resolver<'g> {
         let mut mine = Left::default();
         let mut others = Vec::<(&str, Left)>::new();
         let mut later = Vec::new();
+        // `schema.sql` beside the folder of the migrations is what they start from, if none of them makes the name.
+        let is_start = |moment: &Moment| {
+            moment.phase == Phase::Rest
+                && at.folder.strip_prefix(moment.folder).is_some_and(|rest| rest.starts_with('/'))
+        };
         for (moment, row) in dated {
             let is_state = marks::gone(row.flags) || marks::doubted(row.flags);
             match (moment.compare(&at), moment.phase) {
@@ -359,7 +388,9 @@ impl<'g> Resolver<'g> {
                 _ if at.makes_it && at.phase != Phase::Rest => {}
                 // It takes back what nobody asks about.
                 (_, Phase::Down) => {}
-                (Some(Ordering::Greater), _) if at.phase != Phase::Rest => later.extend((!is_state).then_some(row)),
+                (Some(Ordering::Greater), _) if at.phase != Phase::Rest && !is_start(&moment) => {
+                    later.extend((!is_state).then_some(row));
+                }
                 (_, Phase::Up) => match others.last_mut().filter(|(folder, _)| *folder == moment.folder) {
                     Some((_, left)) => left.take(row),
                     None => {
@@ -383,12 +414,14 @@ impl<'g> Resolver<'g> {
             return if is_doubted { Said::Perhaps(found) } else { Said::Here(found) };
         }
         if mine.is_gone {
-            return Said::Unread(Reason::UnknownName);
+            // A text that nobody can read may have made another one since.
+            return Said::Unread(if mine.is_doubted { Reason::Unsupported } else { Reason::UnknownName });
         }
         let is_doubted = mine.is_doubted || !later.is_empty() || others.iter().any(|(_, left)| left.is_doubted);
         let found: Vec<_> =
             others.iter().flat_map(|(_, left)| &left.each).chain(&later).map(|row| row.symbol).collect();
         match &found[..] {
+            [] if is_doubted => Said::Unread(Reason::Unsupported),
             [] => Said::No,
             [only] if !is_doubted => Said::Here(Resolution::Target(*only)),
             _ => Said::Perhaps(self.at_most(found.into_iter(), Reason::SeveralMembers)),

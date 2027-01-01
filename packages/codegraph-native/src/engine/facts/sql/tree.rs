@@ -92,3 +92,8 @@ fn gather<'t>(node: Node<'t>, step: impl Fn(Node<'t>) -> Step) -> Vec<Node<'t>> 
     }
     found
 }
+
+/// The last word of a name and those before it. Nothing if the parser has made one of them up, as in `[dbo].[orders]`.
+pub(super) fn whole<'a, 't>(path: &'a [Node<'t>]) -> Option<(&'a Node<'t>, &'a [Node<'t>])> {
+    path.split_last().filter(|_| !path.iter().any(|word| word.byte_range().is_empty()))
+}

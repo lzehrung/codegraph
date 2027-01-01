@@ -604,9 +604,14 @@ impl<'s> Builder<'s> {
         let in_calls = self.facts.tags.iter().filter_map(|(_, tag)| tag.parameter).map(Binder::Decl);
         // A scope between a captured local and a use can hide it. Even without
         // a second lexical binding, the open candidate set uses its stable ID.
-        // The same goes for a name that only counts if no other file has one.
+        // The same goes for a name that only counts if no other file has one, and for one that is only likely meant.
+        let is_open = |each: &Use| match each.place {
+            Place::Key(_) | Place::KeyOrName(_) => true,
+            Place::Bare => each.opened.is_some() || each.usage == Usage::Perhaps,
+            _ => each.opened.is_some(),
+        };
         let captures = self.facts.uses.iter().filter_map(|(_, each)| match each.lexical {
-            Lexical::Local(id) if each.opened.is_some() || matches!(each.place, Place::Key(_) | Place::KeyOrName(_)) => Some(Binder::Decl(id)),
+            Lexical::Local(id) if is_open(each) => Some(Binder::Decl(id)),
             _ => None,
         });
         let named: HashSet<_> = in_sets.chain(in_calls).chain(captures).collect();

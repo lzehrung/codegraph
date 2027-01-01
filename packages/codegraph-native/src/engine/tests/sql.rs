@@ -133,7 +133,7 @@ fn what_belongs_to_a_likely_table_is_likely() {
     check(
         &[("1_a.sql", first), ("2_a.sql", change), ("3_a.sql", last)],
         &[
-            ("on s.|a", "one of 1_a.sql:1:16 a"),
+            ("on s.|a", "one of 1_a.sql:1:16 s.a"),
             ("exists |t", "one of 2_a.sql:2:16 t"),
             ("constraint |k", "one of 2_a.sql:3:32 k"),
             ("s.|i", "one of 1_a.sql:2:27 i"),
@@ -287,7 +287,7 @@ fn a_text_that_nobody_reads_leaves_a_doubt_about_every_word_in_it() {
                 ("3_a.sql", "select a.id from s.a;\nselect b.id from b;\nselect c.id from c;\n"),
             ],
             &[
-                ("s.|a", "one of 1_a.sql:1:16 a"),
+                ("s.|a", "one of 1_a.sql:1:16 s.a"),
                 ("a.|id", "one of 1_a.sql:1:19 id"),
                 ("from |b", "one of 1_a.sql:2:14 b"),
                 ("from |c", "1_a.sql:3:14 c"),
@@ -363,7 +363,7 @@ fn a_name_without_its_schema_means_the_only_one_of_the_file() {
     let text = "create table s.a (id int);\nselect a.id from a;\ncreate table s.b (id int);\ncreate table r.b (id int);\nselect b.id from b;\n";
     check(
         &[("2_a.sql", text)],
-        &[("from |a", "2_a.sql:1:16 a"), ("select a.|id", "2_a.sql:1:19 id"), ("from |b", "External")],
+        &[("from |a", "2_a.sql:1:16 s.a"), ("select a.|id", "2_a.sql:1:19 id"), ("from |b", "External")],
     );
     // What stands in the usual schema comes first.
     check(
@@ -383,11 +383,132 @@ fn statements_name_parameters_schemas_and_the_functions_of_an_aggregate() {
         &[
             ("on schema |s is", "1_a.sql:1:15 s"),
             ("in schema |s to", "1_a.sql:1:15 s"),
-            ("aggregate s.sum(s.|t) (", "1_a.sql:4:16 t"),
-            ("sfunc = s.|add", "1_a.sql:5:19 add"),
-            ("finalfunc = s.|end", "1_a.sql:6:19 end"),
-            ("alter aggregate s.|sum", "1_a.sql:7:20 sum"),
+            ("aggregate s.sum(s.|t) (", "1_a.sql:4:16 s.t"),
+            ("sfunc = s.|add", "1_a.sql:5:19 s.add"),
+            ("finalfunc = s.|end", "1_a.sql:6:19 s.end"),
+            ("alter aggregate s.|sum", "1_a.sql:7:20 s.sum"),
             ("alter function s.add(|state", "1_a.sql:5:23 state"),
         ],
     );
+}
+
+/// PostgreSQL refuses a key to a table that is made later. Other databases take it.
+#[test]
+fn a_key_can_wait_for_its_table() {
+    let text = "create table a (b_id int references b (id), c_id int references c);\ncreate table b (id int);\nselect id from b;\n";
+    let found = [("references |b", "one of 1_a.sql:2:14 b"), ("references |c", "External"), ("from |b", "1_a.sql:2:14 b")];
+    check(&[("1_a.sql", text)], &found);
+    // At this moment nothing has the name, and the list of the table can be complete without it.
+    let again = "drop table if exists a;\ncreate table a (id int);\ndrop table a;\n";
+    check(&[("1_a.sql", again)], &[("exists |a", "External"), ("drop table |a", "1_a.sql:2:14 a")]);
+}
+
+/// The parser puts an empty name where T-SQL has brackets.
+#[test]
+fn a_name_that_the_parser_made_up_declares_nothing() {
+    let text = "create table [dbo].[orders] ( [id] int );\nselect id from [dbo].[orders];\n";
+    let now = Fixture::new(&[("1_a.sql", text)]).now();
+    let facts = now.facts(now.listed()[0]).unwrap();
+    let names: Vec<_> = facts.decls.iter().map(|(_, decl)| facts.text(decl.name)).collect();
+    assert!(names.iter().all(|name| !name.is_empty()), "{names:?}");
+}
+
+/// A row that two tables could give its name to is none of them.
+#[test]
+fn a_row_has_one_name_and_a_drop_needs_no_types() {
+    let first = "create table one.t (id int);\ncreate table two.t (id int);\ncreate function f(a int) returns int language sql as $$ select a $$;\n";
+    let text = "select t.id from one.t;\nselect t.id from one.t, two.t;\ndrop function f;\n";
+    let found = [("select |t.id from one.t;", "1_a.sql:1:18 one.t"), ("function |f", "1_a.sql:3:17 f")];
+    check(&[("1_a.sql", first), ("2_a.sql", text)], &found);
+    let now = Fixture::new(&[("1_a.sql", first), ("2_a.sql", text)]).now();
+    let both = ask(&now, "2_a.sql", text, "select |t.id from one.t, two.t").join("");
+    assert!(both.starts_with("Unresolved"), "{both}");
+}
+
+/// A file depends on the one with the table, and the columns of it say nothing more.
+#[test]
+fn a_dependency_is_named_after_the_table() {
+    let files = [
+        ("1_a.sql", "create table users (id int);\n"),
+        ("2_b.sql", "alter table users add column mail text;\n"),
+        ("3_c.sql", "select u.id, mail from users u;\n"),
+    ];
+    let found = super::support::depends(&Fixture::new(&files), "3_c.sql");
+    assert_eq!(found, ["2_b.sql mail", "1_a.sql users"]);
+}
+
+/// A trigger of SQLite has a body that the parser cannot read. It changes no table that it names.
+#[test]
+fn a_trigger_that_nobody_reads_leaves_its_tables_alone() {
+    let table = "create table a (id int);\n";
+    let body = "after insert on a for each row begin insert into b (id) values (new.id); end;\n";
+    for (start, found) in [
+        ("create trigger t ", "1_a.sql:1:14 a"),
+        ("create temp trigger t ", "1_a.sql:1:14 a"),
+        ("create procedure p() begin rename table a to c; end; create trigger t ", "one of 1_a.sql:1:14 a"),
+    ] {
+        let text = format!("{start}{body}");
+        check(&[("1_a.sql", table), ("2_a.sql", &text), ("3_a.sql", "select id from a;\n")], &[("from |a", found)]);
+    }
+}
+
+/// The parser places some words of a statement that it does not know. A comment renames nothing.
+#[test]
+fn a_statement_that_takes_a_name_leaves_a_doubt() {
+    let table = "create table a (id int);\n";
+    for (text, found) in [
+        ("rename table a to b;\n", "one of 1_a.sql:1:14 a"),
+        ("exec sp_rename 'a', 'b';\n", "one of 1_a.sql:1:14 a"),
+        ("drop table a b cascade;\n", "one of 1_a.sql:1:14 a"),
+        ("drop index i on a;\n", "1_a.sql:1:14 a"),
+        ("alter table a drop key id;\n", "1_a.sql:1:14 a"),
+        ("alter table a drop key k;\n", "1_a.sql:1:14 a"),
+        ("alter table a add n varchar(9) after id;\n", "1_a.sql:1:14 a"),
+        ("alter table a add n varchar(9) /* rename a */ after id;\n", "1_a.sql:1:14 a"),
+    ] {
+        check(&[("1_a.sql", table), ("2_a.sql", text), ("3_a.sql", "select id from a;\n")], &[("from |a", found)]);
+    }
+    let now = Fixture::new(&[("1_a.sql", table), ("2_a.sql", "rename table a to b;\n"), ("3_a.sql", "select id from b;\n")]).now();
+    assert!(ask(&now, "3_a.sql", "select id from b;\n", "from |b").join("").starts_with("Unresolved"));
+}
+
+/// A project can keep what its migrations start from in a file beside their folder.
+#[test]
+fn migrations_start_from_the_schema_beside_them() {
+    let (table, change) = ("create table a (id int);\n", "alter table a add n int;\n");
+    check(&[("schema.sql", table), ("migrations/1_a.sql", change)], &[("table |a", "schema.sql:1:14 a")]);
+    check(&[("old/schema.sql", table), ("migrations/1_a.sql", change)], &[("table |a", "one of old/schema.sql:1:14 a")]);
+    let two = [("schema.sql", table), ("migrations/1_a.sql", table), ("migrations/2_a.sql", change)];
+    check(&two, &[("table |a", "migrations/1_a.sql:1:14 a")]);
+}
+
+/// T-SQL needs nothing between two statements. The parser makes one of them, with the tables of both.
+#[test]
+fn nothing_is_certain_in_a_statement_with_a_mistake() {
+    let tables = "create table a (id int);\ncreate table b (id int);\n";
+    let text = "select x.id from a x\nupdate x set id = 1 from b x;\nselect b.id from b;\n";
+    let now = Fixture::new(&[("1_a.sql", tables), ("2_a.sql", text)]).now();
+    for quote in ["select |x", "x.|id", "from |a", "update |x", "set |id", "from |b x"] {
+        let found = ask(&now, "2_a.sql", text, quote).join("");
+        assert!(found.starts_with("one of") || found.starts_with("Unresolved"), "{quote}: {found}");
+    }
+    check(&[("1_a.sql", tables), ("2_a.sql", text)], &[("from |b;", "1_a.sql:2:14 b"), ("b.|id", "1_a.sql:2:17 id")]);
+}
+
+/// What the parser makes of other dialects declares neither a column `KEY` nor a constraint `INT`.
+#[test]
+fn a_word_of_another_dialect_declares_nothing() {
+    let names = |text: &str| {
+        let now = Fixture::new(&[("1_a.sql", text)]).now();
+        let facts = now.facts(now.listed()[0]).unwrap();
+        let shown = facts.decls.iter().filter(|(_, decl)| decl.span.end > 0);
+        shown.map(|(_, decl)| facts.text(decl.name).to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(names("create table a (id int, KEY by_id (id), INDEX also (id));\n"), ["a", "id"]);
+    assert_eq!(names("create table a (key text, index int, at geometry(point, 4326));\n"), ["a", "key", "index", "at"]);
+    let server = "alter table b add constraint [c] default (getdate()) for n\ngo\n\
+                  create index i on a(n)\ngo\n\
+                  create table a (\n  id int not null identity ,\n  n varchar(50) not null,\n  primary key nonclustered (id)\n)\ngo\n\
+                  alter table a add constraint [d] default (getdate()) for n\ngo\n";
+    assert!(!names(server).iter().any(|name| name == "int"), "{:?}", names(server));
 }

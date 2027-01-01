@@ -326,9 +326,15 @@ impl Sql<'_, '_> {
     fn row_named(&self, node: Node, env: &Env) -> Option<(Row, &'static str)> {
         let text = self.text(node);
         let names = ["alias", "table"].map(|space| Name::new(&format!("{space}.{text}")));
-        let all = env.outwards().flat_map(|env| env.rows.iter());
-        let row = all.filter(|row| row.name.is_some_and(|name| names.contains(&name))).next();
-        row.map(|row| (row.clone(), "alias")).or_else(|| {
+        let named = |env: &Env| -> Vec<Row> {
+            env.rows.iter().filter(|row| row.name.is_some_and(|name| names.contains(&name))).cloned().collect()
+        };
+        let rows = env.outwards().map(named).find(|rows| !rows.is_empty()).unwrap_or_default();
+        // `from one.t, two.t` has two rows of one name, and no database takes it without the schema.
+        if rows.len() > 1 {
+            return None;
+        }
+        rows.into_iter().next().map(|row| (row, "alias")).or_else(|| {
             let var = env.var(Name::new(&format!("column.{text}")), |var| var.row.is_some())?;
             let row = var.row.clone()?;
             Some((Row { name: None, alias: var.decl, is_given: var.decl.is_none(), ..row }, var.space))
@@ -526,7 +532,7 @@ impl Sql<'_, '_> {
             node,
             name,
             DeclKind::Variable,
-            if self.is_template { Flags::OPEN_USES } else { Flags::default() } | marks::NONE,
+            Flags::OUTLINE_HIDDEN | if self.is_template { Flags::OPEN_USES } else { Flags::default() } | marks::NONE,
             scope,
             container,
         );

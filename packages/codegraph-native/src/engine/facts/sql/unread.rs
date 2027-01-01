@@ -52,6 +52,9 @@ pub(crate) fn mended(source: &str, root: Node) -> Option<Mended> {
 /// Without one of these words a text changes nothing that a name means: `GRANT`, `ALTER TABLE .. OWNER TO`.
 const CHANGING: [&str; 5] = ["create", "drop", "rename", "add", "schema"];
 
+/// These take a name from something: `RENAME TABLE a TO b` in MySQL, `EXEC sp_rename 'a', 'b'` in T-SQL.
+const RENAMING: [&str; 2] = ["rename", "sp_rename"];
+
 impl Sql<'_, '_> {
     /// Takes note of what the parser could not place. Most of its own words can be names there as well, such as `name`.
     pub(super) fn broken(&mut self, node: Node) {
@@ -67,11 +70,41 @@ impl Sql<'_, '_> {
             return;
         }
         let text = self.b.source[node.byte_range()].to_lowercase();
-        if !words(&text).any(|word| CHANGING.contains(&&text[word])) {
+        // Only PostgreSQL can read its own triggers. One of SQLite or MySQL takes no name from anything else.
+        let said: Vec<_> = words(&text).map(|word| &text[word]).collect();
+        let makes_trigger =
+            |at: usize| said[at] == "create" && said[at..].iter().take(4).any(|word| *word == "trigger");
+        if !said.iter().enumerate().any(|(at, word)| CHANGING.contains(word) && !makes_trigger(at)) {
             return;
         }
+        self.doubt_words(&text);
+    }
+
+    /// The same for all that stands between two `;`, if something in it has no place. In `RENAME TABLE a TO b` the parser
+    /// places some of the words, and none of them as what it is.
+    pub(super) fn unread_between(&mut self, nodes: &[Node]) {
+        let ([first, ..], [.., last]) = (nodes, nodes) else { return };
+        if !nodes.iter().any(Node::has_error) {
+            return;
+        }
+        let start = first.start_byte();
+        let mut text = self.b.source.as_bytes()[start..last.end_byte()].to_vec();
+        for comment in nodes.iter().flat_map(|node| leaves(*node)).filter(|leaf| leaf.kind() == "comment") {
+            text[comment.start_byte() - start..comment.end_byte() - start].fill(b' ');
+        }
+        let text = String::from_utf8_lossy(&text).to_lowercase();
+        if words(&text).any(|word| RENAMING.contains(&&text[word])) {
+            self.doubt_words(&text);
+        } else if words(&text).next().is_some_and(|word| &text[word] == "drop") {
+            // The table of `DROP INDEX i ON a` stays. So does the one that `ALTER TABLE a DROP KEY k` changes.
+            let end = words(&text).find(|word| &text[word.clone()] == "on").map_or(text.len(), |word| word.start);
+            self.doubt_words(&text[..end]);
+        }
+    }
+
+    fn doubt_words(&mut self, text: &str) {
         let mut before = 0..0;
-        for word in words(&text) {
+        for word in words(text) {
             let is_behind = text[before.end..word.start].trim_matches('"') == ".";
             let place = if is_behind { schema_path(&text[before]) } else { self.search_path[0] };
             for space in ["table", "type", "function"] {

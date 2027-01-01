@@ -26,6 +26,7 @@ pub(super) static RULES: Rules = Rules {
     known_as: Some(sql::known_as),
     unproven: |_, _, decl| answers::sql::unproven(decl),
     new_name_obstacle: answers::sql::new_name_obstacle,
+    depends: crate::engine::resolve::sql::depends,
     key: |resolver, id, name, of| resolver.sql_key(id, name, of),
     ..Rules::OPEN
 };
