@@ -154,6 +154,7 @@ export const languageDefinitionFingerprintCoverage: Readonly<Record<keyof Langua
   unreadScriptSharesNames: true,
   isTextHidden: true, // Covered by the chunker version of the query index.
   rustEngineManifests: true, // Which engine indexes a file is a part of the engine selection.
+  trialManifests: true, // The trial choice is already in the engine identity.
   hasOlderRules: true, // Chooses between the engines, which keep their indexes apart.
   bloomUnprobeableIdentifiers: true,
   alternateUseNames: true,

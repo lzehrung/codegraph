@@ -309,6 +309,8 @@ export interface LanguageDefinition {
    * call a list of uses complete although another file uses the name too.
    */
   rustEngineManifests?: "csharp-project" | "go-module" | "node-package" | "python-project" | "cargo" | "none";
+  /** Manifests to read only when the language is explicitly on trial. */
+  trialManifests?: LanguageDefinition["rustEngineManifests"];
 
   /** Set for a language of the Rust engine that the TypeScript engine can read as well (`CODEGRAPH_ENGINE=typescript`). */
   hasOlderRules?: true;

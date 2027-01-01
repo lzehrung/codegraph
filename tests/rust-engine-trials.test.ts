@@ -185,6 +185,62 @@ describe("a language on trial in the Rust engine", () => {
     const { symbols } = await workspaceSymbols({ root, query: "region", buildOptions: BUILD });
     expect(symbols.map(({ name }) => name)).toEqual(["region", "region", "region"]);
   });
+  it("opens a literal CSS Module class, not a shadow, id, global or computed name", async () => {
+    for (const ext of ["css", "scss", "less"]) {
+      await fsp.writeFile(
+        at("x.module." + ext),
+        ".card {}\n.card {}\n.card-title {}\n#badge {}\n:global(.foreign) {}\n",
+      );
+      await fsp.writeFile(
+        at(ext + ".ts"),
+        'import s, { card as named } from "./x.module.' +
+          ext +
+          '";\ns.card;\ns["card"];\nnamed;\ns.cardTitle;\ns.foreign;\ns.badge;\ns[key];\nfunction f(s: unknown) { return s.card; }\n',
+      );
+    }
+    const off = await build("");
+    const trial = await build("SCSS");
+    for (const ext of ["css", "scss", "less"]) {
+      const file = ext + ".ts";
+      expect(await targetOf(off, file, 2, "card")).toBe("not_found");
+      for (const [line, name] of [
+        [2, "card"],
+        [3, "card"],
+        [4, "named"],
+      ] as const) {
+        expect(await targetOf(trial, file, line, name)).toBe("x.module." + ext + ":1");
+      }
+      const found = await goToDefinition(trial, { file: at(file), line: 5, column: 3 });
+      if (found.status !== "ok") throw new Error(found.status);
+      expect(found.provenance?.confidence).toBe("low");
+      expect(path.basename(found.definition.file)).toBe("x.module." + ext);
+      expect(found.definition.range.start.line).toBe(3);
+      for (const [line, name] of [
+        [6, "foreign"],
+        [7, "badge"],
+        [8, "key"],
+        [9, "card"],
+      ] as const) {
+        expect(await targetOf(trial, file, line, name)).toBe("not_found");
+      }
+    }
+  });
+
+  it("lists selector patterns and imports the names of legacy partials into the graph", async () => {
+    await fsp.writeFile(at("_lib.scss"), "$space: 2;\n@mixin spacing {}\n");
+    await fsp.writeFile(at("page.scss"), '@import "lib";\n.p-#{$space} { @include spacing; }\n');
+    const index = await build("SCSS");
+    expect(namesIn(index, "page.scss")).toContain("p-#{$space}");
+    expect(await targetOf(index, "page.scss", 2, "$space")).toBe("_lib.scss:1");
+    const graph = await buildSymbolGraphDetailed(index, { scope: "imported" });
+    const labels = graph.edges
+      .filter(
+        ({ from, to }) =>
+          graph.nodes.get(from)?.file === at("page.scss") && graph.nodes.get(to)?.file === at("_lib.scss"),
+      )
+      .map(({ label }) => label);
+    expect(labels).toEqual(expect.arrayContaining(["$space", "spacing"]));
+  });
 
   it("keeps stylesheet selectors open and resolves Sass in the order written", async () => {
     const trial = await build("SCSS");
@@ -194,9 +250,52 @@ describe("a language on trial in the Rust engine", () => {
       const uses = await findReferences(trial, { def });
       if (uses.status !== "ok") throw new Error(uses.reason);
       expect(uses.referenceCoverage.state).toBe("partial");
+      expect(uses.referenceCoverage.reasons).toContain("untracked_selector_uses");
       const rename = await previewRename({ root, handle: symbolId(def), newName: "panel", buildOptions: BUILD });
       expect(rename.safe).toBe(false);
     }
+  });
+
+  it("opens the sheet beside a declaration shim and keeps public package Sass names open", async () => {
+    await fsp.writeFile(at("package.json"), '{"sass":"theme.scss"}');
+    await fsp.writeFile(at("use.ts"), 'import a from "./x.module.scss";\na.card;\n');
+    await fsp.writeFile(at("x.module.scss"), ".card {}\n");
+    await fsp.writeFile(at("x.module.scss.d.ts"), "declare const a: { card: string }; export default a;\n");
+    await fsp.writeFile(at("other.scss"), '@use "theme";\n.a { color: theme.$ink-color; }\n');
+    const trial = await build("SCSS");
+    expect(await targetOf(trial, "use.ts", 2, "card")).toBe("x.module.scss:1");
+    const def = trial.byFile
+      .get(fileIdentityKey(at("theme.scss")))!
+      .locals.find(({ localName }) => localName === "$ink_color")!;
+    const uses = await findReferences(trial, { def });
+    if (uses.status !== "ok") throw new Error(uses.reason);
+    expect(uses.referenceCoverage.state).toBe("partial");
+    expect(uses.references.map(({ file }) => path.basename(file))).toContain("other.scss");
+  });
+
+  it("lists explicit and interpolated Sass uses and refuses selector renames", async () => {
+    await fsp.writeFile(at("_ink.scss"), "$pen_color: red;\n");
+    await fsp.writeFile(at("palette.scss"), '@forward "ink" as ui-* show $ui-pen-color;\n');
+    await fsp.writeFile(
+      at("app.scss"),
+      '@use "palette";\n.#{palette.$ui-pen_color} { color: palette.$ui-pen-color; }\n',
+    );
+    const trial = await build("SCSS");
+    const def = trial.byFile
+      .get(fileIdentityKey(at("_ink.scss")))!
+      .locals.find(({ localName }) => localName === "$pen_color")!;
+    const list = await findReferences(trial, { def });
+    if (list.status !== "ok") throw new Error(list.reason);
+    expect(list.referenceCoverage.state).toBe("complete");
+    expect(list.references.map(({ file }) => path.basename(file)).sort()).toEqual([
+      "_ink.scss",
+      "app.scss",
+      "app.scss",
+      "palette.scss",
+    ]);
+    const rename = await previewRename({ root, handle: symbolId(def), newName: "$tip", buildOptions: BUILD });
+    expect(rename.safe).toBe(true);
+    expect(rename.edits.map(({ newText }) => newText).sort()).toEqual(["$tip", "$ui-tip", "$ui-tip", "$ui-tip"]);
   });
 
   it("knows which SQL object had a name when a file ran", async () => {

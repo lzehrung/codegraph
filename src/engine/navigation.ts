@@ -71,12 +71,13 @@ const OPEN_REASONS: readonly string[] = [
 const LINKED = 3;
 
 /** The kinds of a doubt below 32; from 32 on it is an open use with a reason. */
-const DOUBT_REASONS: readonly ReferenceCoverageReason[] = [
-  "parser_degraded",
-  "parse_error",
-  "unresolved_import",
-  "strategy_unavailable",
-];
+const DOUBT_REASONS: Readonly<Record<number, ReferenceCoverageReason>> = {
+  0: "parser_degraded",
+  1: "parse_error",
+  2: "unresolved_import",
+  3: "strategy_unavailable",
+  25: "untracked_selector_uses",
+};
 
 /** Something that can depend on the name of a declaration without being a use of it. */
 export type RenameObstacle = {

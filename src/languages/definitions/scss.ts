@@ -26,6 +26,7 @@ const sassLocalQueries = `
 
 export const SCSS_DEF: LanguageDefinition = {
   id: "scss",
+  trialManifests: "node-package",
   extensions: [".scss"],
   capturesDocstrings: true,
   identifierValidation: SCSS_IDENTIFIER_VALIDATION,

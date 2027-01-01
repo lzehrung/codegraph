@@ -247,7 +247,7 @@ export function decodeModules(
     };
     for (const end = importAt + files[at + 2]! * IMPORT_WORDS; importAt < end; importAt += IMPORT_WORDS) {
       const kind = columns.imports[importAt]!;
-      if (isRust && kind === 3) hasGlobs = true;
+      if (marks & 256 && kind === 3) hasGlobs = true;
       const written = strings[columns.imports[importAt + 1]!]!;
       if (takesText) {
         const { from, form } = writtenInclude(written);
