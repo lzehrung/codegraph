@@ -10,6 +10,7 @@ use super::docs::Docs;
 use super::flow::Flow;
 use super::lexical::{self, Bindings, Chain};
 use super::spelling::canonical;
+use super::tokens::Tokens;
 use super::*;
 use crate::engine::name::{hash_of, HashedMap, HashedSet};
 use crate::engine::rules::{At, Reach, Sharing};
@@ -46,6 +47,8 @@ pub(crate) struct Builder<'s> {
     pub facts: FileFacts,
     pub(super) names: HashedMap<Name, NameId>,
     pub(super) docs: Docs,
+    /// The names in parts of the text that the rules have parsed by themselves: the body of a function between quotes.
+    pub(super) inner: Vec<Tokens>,
     pub(super) bindings: Bindings,
     pub(crate) flow: Flow,
     path_counts: HashedMap<TypePath, u32>,
@@ -108,6 +111,7 @@ impl<'s> Builder<'s> {
             flow: Flow::default(),
             path_counts: HashedMap::default(),
             lacking: HashedMap::default(),
+            inner: Vec::new(),
             scope,
             part: None,
             made: HashedSet::default(),
@@ -600,8 +604,9 @@ impl<'s> Builder<'s> {
         let in_calls = self.facts.tags.iter().filter_map(|(_, tag)| tag.parameter).map(Binder::Decl);
         // A scope between a captured local and a use can hide it. Even without
         // a second lexical binding, the open candidate set uses its stable ID.
+        // The same goes for a name that only counts if no other file has one.
         let captures = self.facts.uses.iter().filter_map(|(_, each)| match each.lexical {
-            Lexical::Local(id) if each.opened.is_some() => Some(Binder::Decl(id)),
+            Lexical::Local(id) if each.opened.is_some() || matches!(each.place, Place::Key(_) | Place::KeyOrName(_)) => Some(Binder::Decl(id)),
             _ => None,
         });
         let named: HashSet<_> = in_sets.chain(in_calls).chain(captures).collect();

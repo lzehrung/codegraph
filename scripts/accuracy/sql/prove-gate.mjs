@@ -51,6 +51,8 @@ export const RENAMES = {
     { id: "inner_x", leave: "queries.sql", verdict: "falseSafe" },
     { id: "note", leave: "migrations/003_code.sql", verdict: "falseSafe" },
     { id: "hidden", verdict: "equivalent" },
+    // The judge cannot explain the other `key`. It is a word of the language, and the new name is none.
+    { id: "set_key", also: { file: "migrations/003_code.sql", text: "key >" }, verdict: "unknown" },
     // The new name needs no quotes any more.
     { id: "quoted_type", verdict: "equivalent" },
   ],
@@ -63,12 +65,17 @@ export const RENAMES = {
   ],
 };
 
-export function plannedRename(data, texts, { id, leave, next = "renamed_for_proof" }) {
+export function plannedRename(data, texts, { id, leave, also, next = "renamed_for_proof" }) {
   const at = markedDeclarations(data, markersOf(data.files, texts)).get(id);
   const { name } = data.sites.find((site) => positionKey(site.at) === positionKey(at));
   const record = data.declarations.find((each) => positionKey(each.at) === positionKey(at));
   const kept = (place) => positionKey(place) !== positionKey(at) && data.files[place[0]] === leave;
   const places = [...expectedEdits(usesByDeclaration(data.sites), record, name, next).values()];
+  if (also) {
+    const lines = texts.get(also.file).split("\n");
+    const line = lines.findIndex((each) => each.includes(also.text));
+    places.push([data.files.indexOf(also.file), line + 1, lines[line].indexOf(also.text) + 1]);
+  }
   const edits = places
     .filter((place) => !kept(place))
     .map(([file, line, column]) => {
