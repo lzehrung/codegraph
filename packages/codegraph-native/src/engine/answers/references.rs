@@ -83,6 +83,10 @@ pub(crate) enum DoubtKind {
     Reserved,
     /// Something that has run the code keeps the name, and an edit of the text does not reach it there.
     Kept,
+    /// The program reads this spelling as data.
+    Observed,
+    /// A jump and its block share a namespace separate from values.
+    Label,
     /// A selector also matches names outside the indexed source files.
     Selector,
 }
@@ -124,7 +128,9 @@ impl DoubtKind {
             Self::FileName => 21,
             Self::Reserved => 22,
             Self::Kept => 23,
-            Self::Selector => 25,
+            Self::Observed => 24,
+            Self::Label => 25,
+            Self::Selector => 26,
             Self::OpenUse(reason) => 32 + reason as u32,
         }
     }

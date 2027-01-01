@@ -1,0 +1,1 @@
+Terraform dependency paths can name a module output, and generated configuration can set a variable.

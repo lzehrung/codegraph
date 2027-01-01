@@ -6,6 +6,6 @@ file main.zig -> helpers.zig raw=./helpers.zig
 file main.zig -> math.zig raw=./math.zig
 symbol main.zig::helpers@import -[helper]-> helpers.zig::helper@1:8
 symbol main.zig::math@import -[Number]-> math.zig::Number@1:11
-symbol main.zig::run@4:8 -[calls]-> helpers.zig::helper@1:8 site=5:32
+symbol main.zig::run@4:8 -[calls]-> helpers.zig::helper@1:8 site=5:40
 symbol main.zig::run@4:8 -[uses]-> helpers.zig::helper@1:8
 symbol main.zig::run@4:8 -[uses]-> math.zig::Number@1:11

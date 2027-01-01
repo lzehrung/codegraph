@@ -22,7 +22,7 @@ use super::resolve::{
 use super::rules::Sharing;
 use super::tables::{
     ChangedKeys, Contribution, FileId, FileState, KeyHash, Modules, News, Passed, Passes, PathKey, PathRules, Reader,
-    Row, Tables, UnitId,
+    Row, Tables, ThingKey, UnitId,
 };
 use super::work::{count, Work};
 
@@ -83,6 +83,12 @@ pub(crate) struct SourceFile {
 }
 
 impl SourceFile {
+    /// The same leads must be checked when carrying a mentions index over as when making it.
+    fn needs_leads(facts: &FileFacts) -> bool {
+        let rules = facts.rules();
+        rules.renames_imports || rules.takes_text || facts.imports.len() != 0
+    }
+
     /// About how many bytes a generation holds for the file when everything was asked: facts, rows and results.
     /// Measured on projects of 460 to 10,000 files.
     fn weight(&self) -> usize {
@@ -177,6 +183,14 @@ pub(crate) enum ChangeKind {
     Gone,
 }
 
+/// A name a program reads as data, with one witness for each type or unresolved reader.
+#[derive(Default)]
+pub(crate) struct Observations {
+    pub named: HashedMap<ThingKey, (FileId, UseId)>,
+    pub local: HashedMap<FileId, (FileId, UseId)>,
+    pub public: Option<(FileId, UseId)>,
+}
+
 /// One immutable state of the project, in which all files are closed: most of what they say is only there as bytes.
 pub(crate) struct State {
     pub number: u64,
@@ -199,6 +213,8 @@ pub(crate) struct State {
     passed: Passed,
     importers: OnceLock<Importers>,
     mentions: OnceLock<Mentions>,
+    /// Runtime name reads depend on resolved type paths. Recompute after any edit.
+    pub observed: OnceLock<Observations>,
     /// What an earlier generation had there.
     outdated: Option<Outdated>,
 }
@@ -352,6 +368,7 @@ impl Generation {
             passed: Passed::default(),
             importers: OnceLock::new(),
             mentions: OnceLock::new(),
+            observed: OnceLock::new(),
             outdated: None,
         };
         Self::new(state, Open::new(0), room)
@@ -437,6 +454,7 @@ impl Generation {
             passed: Passed::default(),
             importers: OnceLock::new(),
             mentions: OnceLock::new(),
+            observed: OnceLock::new(),
             outdated: None,
         };
         let mut next = Self::new(state, open, self.room);
@@ -498,9 +516,8 @@ impl Generation {
             if file.language.is_none() && old.is_none_or(|old| old.language.is_none()) {
                 continue;
             }
-            let has_leads = |facts: &FileFacts| {
-                !(facts.rules().renames_imports || facts.rules().takes_text) || is_kept(&self.imports, &next.imports, index)
-            };
+            let has_leads =
+                |facts: &FileFacts| !SourceFile::needs_leads(facts) || is_kept(&self.imports, &next.imports, index);
             let is_same = file.has_facts_of(old)
                 && old.is_some_and(|old| old.is_utf8 == file.is_utf8)
                 && file.facts.as_ref().is_some_and(|facts| has_leads(facts));
@@ -514,8 +531,7 @@ impl Generation {
     /// What decides about a file in [`Self::mentions`], or nothing for one that this engine does not read.
     fn source(&self, id: FileId) -> Option<Source> {
         let SourceFile { language, facts, said, is_utf8, .. } = self.files.get(id.index())?;
-        let has_clauses = facts.as_ref().map(|facts| facts.rules());
-        let has_clauses = has_clauses.is_some_and(|rules| rules.renames_imports || rules.takes_text);
+        let has_clauses = facts.as_deref().is_some_and(SourceFile::needs_leads);
         let leads = if has_clauses { self.imports(id).cloned() } else { None };
         let (facts, said) = (facts.clone(), said.clone());
         Some(Source { family: (*language)?.family(), facts, said, leads, is_utf8: *is_utf8 })

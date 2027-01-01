@@ -78,7 +78,7 @@ const DOUBT_REASONS: Readonly<Record<number, ReferenceCoverageReason>> = {
   1: "parse_error",
   2: "unresolved_import",
   3: "strategy_unavailable",
-  25: "untracked_selector_uses",
+  26: "untracked_selector_uses",
 };
 
 /** Something that can depend on the name of a declaration without being a use of it. */
@@ -141,6 +141,8 @@ const OBSTACLES: Readonly<Record<number, Omit<RenameObstacle, "file" | "range">>
     message:
       "A database that has run this file keeps the name, and programs can use it. Rename it there with a statement of its own.",
   },
+  24: { reason: "dynamic_access", message: "The program reads this name here while it runs." },
+  25: { reason: "unsupported_syntax", message: "Renaming a block label is not supported." },
 };
 
 /** By the kind of a doubt: why the new name itself does not fit. */

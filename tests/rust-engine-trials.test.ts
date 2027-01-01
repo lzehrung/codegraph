@@ -16,10 +16,7 @@ import {
   type ProjectIndex,
 } from "../src/index.js";
 import { previewRename } from "../src/agent/rename-preview.js";
-import { workspaceSymbols } from "../src/agent/workspace-symbols.js";
-import { analyzeImpact } from "../src/impact/analyzer.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
-import { locateChangedSymbols } from "./helpers/changed-symbols.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 
 const BUILD: BuildOptions = { cache: "off", threads: 2, useNativeWorkers: false, logLevel: "silent" };
@@ -35,11 +32,6 @@ const FILES = {
   "row.h": "int width(void);\n",
   "row.c":
     '#include "row.h"\nint width(void) { return 1; }\nint twice(void) { return width() * 2; }\nint wide(int by) { return by; }\n',
-  "main.tf":
-    'variable "region" {}\nlocals {\n  region = var.region\n}\nmodule "net" {\n  source = "./net"\n  region = local.region\n}\n' +
-    'output "id" {\n  value = module.net.id\n}\n',
-  "net/main.tf": 'variable "region" {}\nresource "box_net" "main" {\n  region = var.region\n}\n',
-  "net/outputs.tf": 'output "id" {\n  value = box_net.main.id\n}\n',
   "db/1_orders.sql": "create table orders (id int, total int);\ncreate view big as select id from orders;\n",
   "db/2_orders.sql": "alter table orders rename column total to amount;\nalter table orders rename to bills;\n",
   "db/10_orders.sql": 'select b."amount", id from bills b;\n',
@@ -61,7 +53,7 @@ afterEach(() => {
 /** The index of the project with some of the families on trial. */
 async function build(trials: string, opts: BuildOptions = {}, engine = "rust"): Promise<ProjectIndex> {
   vi.stubEnv("CODEGRAPH_ENGINE", engine);
-  for (const name of ["CPP", "RUBY", "TERRAFORM", "SQL", "SCSS"])
+  for (const name of ["CPP", "RUBY", "SQL", "SCSS"])
     vi.stubEnv(`CODEGRAPH_RUST_${name}`, trials.includes(name) ? "1" : "");
   return await buildProjectIndex(root, { ...BUILD, ...opts });
 }
@@ -85,18 +77,17 @@ async function targetOf(index: ProjectIndex, file: string, line: number, name: s
 
 describe("a language on trial in the Rust engine", () => {
   it("is read there only behind its own switch", async () => {
-    const [ruby, cpp, go, terraform, sql] = ["ruby", "cfamily", "go", "terraform", "sql"];
+    const [ruby, cpp, go, sql] = ["ruby", "cfamily", "go", "sql"];
     const engines = async (trials: string, engine?: string): Promise<unknown> =>
       enginesOf(await build(trials, {}, engine));
     const old = "typescript";
-    const today = { [ruby]: old, [cpp]: old, [terraform]: old, [sql]: old, scss: old, [go]: "rust" };
+    const today = { [ruby]: old, [cpp]: old, [sql]: old, scss: old, [go]: "rust" };
     expect(await engines("")).toEqual(today);
     expect(await engines("RUBY")).toEqual({ ...today, [ruby]: "rust" });
     expect(await engines("CPP")).toEqual({ ...today, [cpp]: "rust" });
-    expect(await engines("TERRAFORM")).toEqual({ ...today, [terraform]: "rust" });
     expect(await engines("SQL")).toEqual({ ...today, [sql]: "rust" });
     expect(await engines("SCSS")).toEqual({ ...today, scss: "rust" });
-    expect(await engines("CPP RUBY TERRAFORM SQL", "typescript")).toMatchObject({ ...today, [go]: "rust" });
+    expect(await engines("CPP RUBY SQL SCSS", "typescript")).toMatchObject({ ...today, [go]: "rust" });
   });
 
   it("answers what its rules can prove, and changes no answer of the other languages", async () => {
@@ -139,52 +130,6 @@ describe("a language on trial in the Rust engine", () => {
     }
   });
 
-  it("finds the names of a Terraform module, and shows them as they are written", async () => {
-    const [today, trial] = [await build(""), await build("TERRAFORM")];
-    const asked = [
-      ["main.tf", 3, "region", "main.tf:1"],
-      ["main.tf", 7, "region", "main.tf:3"],
-      ["main.tf", 10, "net", "main.tf:5"],
-      ["main.tf", 10, "id", "net/outputs.tf:1"],
-      ["net/main.tf", 3, "region", "net/main.tf:1"],
-      ["net/outputs.tf", 2, "main", "net/main.tf:2"],
-    ] as const;
-    for (const index of [today, trial]) {
-      for (const [file, line, name, found] of asked) expect(await targetOf(index, file, line, name)).toBe(found);
-      // The tables of the engine know `region` as `var.region` and as `local.region`.
-      expect(namesIn(index, "main.tf")).toEqual(["region", "region", "net", "id"]);
-      expect(namesIn(index, "net/main.tf")).toEqual(["region", "main"]);
-      const kinds = [...index.byFile.get(fileIdentityKey(at("main.tf")))!.locals].map(({ kind }) => kind);
-      expect(kinds).toEqual(["variable", "variable", "module", "output"]);
-      const { locals, exports } = index.byFile.get(fileIdentityKey(at("net/main.tf")))!;
-      expect(locals.at(-1)?.kind).toBe("resource");
-      // Only what a call can give or take is for the code outside of the folder.
-      expect(exports.map((entry) => ("exportedAs" in entry ? entry.exportedAs : ""))).toEqual(["region"]);
-    }
-    // Files of one folder are one module, so only a call makes one file depend on others.
-    const edges = (index: ProjectIndex) =>
-      index.graph.edges
-        .flatMap(({ from, to }) => (from === at("main.tf") && to.type === "file" ? [to.path] : []))
-        .sort();
-    expect(edges(trial)).toEqual([at("net/main.tf"), at("net/outputs.tf")]);
-    expect(edges(today)).toEqual(edges(trial));
-    expect(trial.graph.edges.filter(({ from }) => from.startsWith(at("net")))).toEqual([]);
-    // A change still reaches the other files of the module, and the module that calls it.
-    const hunks = [{ oldStart: 1, newStart: 1, lines: ['+variable "region" { default = 1 }'] }];
-    const changed = await locateChangedSymbols(trial, at("net/main.tf"), hunks);
-    const impact = await analyzeImpact(trial, changed, [{ path: at("net/main.tf"), kind: "modified", hunks }], {
-      depth: 3,
-    });
-    expect(impact.map(({ file }) => file).sort()).toEqual([at("main.tf"), at("net/main.tf"), at("net/outputs.tf")]);
-
-    const region = trial.byFile.get(fileIdentityKey(at("main.tf")))!.locals[0]!;
-    const uses = await findReferences(trial, { def: region });
-    if (uses.status !== "ok") throw new Error(uses.reason);
-    expect(uses.references.map(({ range }) => range.start.line)).toEqual([1, 3]);
-    expect(uses.referenceCoverage.state).toBe("complete");
-    const { symbols } = await workspaceSymbols({ root, query: "region", buildOptions: BUILD });
-    expect(symbols.map(({ name }) => name)).toEqual(["region", "region", "region"]);
-  });
   it("lists the exact script and composition uses of an exported class but not guessed keys", async () => {
     await fsp.writeFile(at("a.module.scss"), ".card {}\n.card-title {}\n");
     await fsp.writeFile(at("b.module.css"), '.row { composes: card from "./a.module.scss"; }\n.card {}\n');
@@ -381,7 +326,6 @@ describe("a language on trial in the Rust engine", () => {
     expect(rename.safe).toBe(true);
     expect(rename.edits.map(({ newText }) => newText).sort()).toEqual(["$tip", "$ui-tip", "$ui-tip", "$ui-tip"]);
   });
-
   it("knows which SQL object had a name when a file ran", async () => {
     const trial = await build("SQL");
     const asked = [

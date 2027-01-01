@@ -13,7 +13,15 @@ import { containsNode, toRange } from "../../util/ast.js";
  * every cross-file decision.
  */
 
-export type TerraformDeclarationKind = "variable" | "local" | "output" | "module" | "resource" | "data";
+export type TerraformDeclarationKind =
+  | "variable"
+  | "local"
+  | "output"
+  | "module"
+  | "resource"
+  | "data"
+  | "ephemeral"
+  | "action";
 
 export type TerraformDeclaration = {
   kind: TerraformDeclarationKind;
@@ -221,32 +229,36 @@ function bareIdentifierValue(attribute: SyntaxNodeLike): string | undefined {
   return identifier?.type === "identifier" ? identifier.text : undefined;
 }
 
-/**
- * The Terraform declaration a name node declares, or null. Shared by symbol classification and
- * reference resolution so both read one declaration rule. Only top-level blocks with quoted,
- * uninterpolated labels declare names.
- */
+/** The name node of a bare or uninterpolated quoted block label. Escaped labels are not indexed. */
+function blockLabelName(label: SyntaxNodeLike | undefined): SyntaxNodeLike | null {
+  if (label?.type === "identifier") return label;
+  const text = literalStringText(label);
+  return text && !text.text.includes("\\") ? text : null;
+}
+
+/** The Terraform declaration a name node declares, or null. */
 export function terraformDeclarationForNameNode(
   node: SyntaxNodeLike,
 ): { kind: TerraformDeclarationKind; type?: string } | null {
-  if (node.type === "identifier") {
-    const attribute = node.parent;
-    if (attribute?.type !== "attribute" || !sameNode(attributeNameNode(attribute), node)) return null;
+  const attribute = node.parent;
+  if (node.type === "identifier" && attribute?.type === "attribute") {
+    if (!sameNode(attributeNameNode(attribute), node)) return null;
     const block = attribute.parent?.parent;
     if (block?.type !== "block" || !isTopLevelBlock(block)) return null;
     if (blockTypeName(block) !== "locals" || blockLabels(block).length) return null;
     return { kind: "local" };
   }
-  if (node.type !== "template_literal") return null;
-  const label = node.parent;
+  const label = node.type === "identifier" ? node : node.parent;
   const block = label?.parent;
-  if (!label || block?.type !== "block" || !isTopLevelBlock(block)) return null;
-  if (!sameNode(literalStringText(label), node)) return null;
+  if (block?.type !== "block" || !isTopLevelBlock(block)) return null;
   const labels = blockLabels(block);
+  if (!sameNode(blockLabelName(labels.at(-1)), node)) return null;
   const kind = blockTypeName(block);
   if ((kind === "variable" || kind === "output" || kind === "module") && labels.length === 1) return { kind };
-  if ((kind === "resource" || kind === "data") && labels.length === 2 && sameNode(labels[1], label)) {
-    const type = literalStringText(labels[0]);
+  // Rename also needs the block kind of a resource that Terraform does not store in state.
+  const typed = kind === "resource" || kind === "data" || kind === "ephemeral" || kind === "action";
+  if (typed && labels.length === 2) {
+    const type = blockLabelName(labels[0]);
     return type ? { kind, type: type.text } : null;
   }
   return null;
@@ -266,10 +278,8 @@ function declarationNameNodes(block: SyntaxNodeLike): SyntaxNodeLike[] {
       return name ? [name] : [];
     });
   }
-  const labels = blockLabels(block);
-  const label = labels.at(-1);
-  const text = literalStringText(label);
-  return text ? [text] : [];
+  const name = blockLabelName(blockLabels(block).at(-1));
+  return name ? [name] : [];
 }
 
 function collectDeclarations(root: SyntaxNodeLike, facts: TerraformFileFacts): void {
@@ -435,7 +445,7 @@ function isCheckScopedData(variable: SyntaxNodeLike, type: string, name: string)
 function checkScopedDataSources(checkBlock: SyntaxNodeLike): string[] {
   return (blockBody(checkBlock)?.namedChildren.filter(isSyntaxNode) ?? []).flatMap((child) => {
     if (child.type !== "block" || blockTypeName(child) !== "data") return [];
-    const [type, name] = blockLabels(child).map((label) => literalStringText(label)?.text);
+    const [type, name] = blockLabels(child).map((label) => blockLabelName(label)?.text);
     return type && name ? [`${type}.${name}`] : [];
   });
 }

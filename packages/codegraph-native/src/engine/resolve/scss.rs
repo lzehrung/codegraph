@@ -118,7 +118,7 @@ impl<'g> Resolver<'g> {
             return Lead::only(relative);
         }
         let (directory, _) = sheet_name(from);
-        let mut paths = self.reader.qualified_module(published(from)).filter(|file| {
+        let mut paths = self.reader.qualified_module(self.facts.language.family(), published(from)).filter(|file| {
             let path = self.reader.path_of(*file);
             let (dir, _) = sheet_name(path);
             let matches = directory.is_empty() || dir == directory || dir.strip_suffix(directory).is_some_and(|s| s.ends_with('/'));
@@ -227,7 +227,7 @@ impl<'g> Resolver<'g> {
                 let simple = base.strip_prefix('_').unwrap_or(base);
                 let rules = self.reader.rules();
                 let mut look = |dir: &str, name: &str| {
-                    let loads = self.reader.sources(rules.key(dir), rules.key(name));
+                    let loads = self.reader.sources(self.facts.language.family(), rules.key(dir), rules.key(name));
                     for (parent, import) in loads {
                         // A missing relative URL can still find this sheet through a search
                         // root. An existing file beside the caller always wins.

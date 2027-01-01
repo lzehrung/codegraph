@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { judgeSources, runTerraformJudge } from "../../maintainer/compile-corpus.mjs";
+import { terraformForms } from "../combos/terraform-forms.mjs";
 import { terraformPlaces } from "../combos/terraform-places.mjs";
 import {
   normalizedText,
@@ -44,6 +45,7 @@ export async function projects(directory, only = "all") {
     { id: "samples", files: fixture("tests/samples/terraform") },
     { id: "edge-corpus", files: fixture("tests/edge-corpus/terraform/core") },
     ...terraformPlaces(),
+    ...terraformForms,
   ];
   const group = ({ commit, run }) => (commit ? "real" : run ? "programs" : "small");
   const real = pinned().filter(({ id }) => ["all", "real", id].includes(only));

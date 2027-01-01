@@ -5,7 +5,7 @@ use std::rc::Rc;
 use super::go_builtins::go_origin;
 use super::ty::{Module, Origin};
 use super::*;
-use crate::engine::facts::{ImportKind, ImportShape};
+use crate::engine::facts::{Family, ImportKind, ImportShape};
 use crate::engine::tables::{directory_of, go_manifest::Module as GoModule, join, Manifest};
 
 /// One import of one file.
@@ -185,7 +185,7 @@ impl<'g> Resolver<'g> {
 
     fn go_package_of(&self, path: &str) -> Option<GoTarget> {
         let (file, _) = self.reader.file_at(path)?;
-        let (_, unit, name, _) = self.reader.importable(directory_of(path)?).find(|(each, ..)| *each == file)?;
+        let (_, unit, name, _) = self.reader.importable(Family::Go, directory_of(path)?).find(|(each, ..)| *each == file)?;
         Some(GoTarget::Package(unit, name, file))
     }
 
@@ -193,7 +193,7 @@ impl<'g> Resolver<'g> {
     /// ignored generator, so the files that every build has decide, and then the clause that most files agree on.
     fn go_package_at(&self, directory: &str) -> Option<GoTarget> {
         let mut packages: Vec<(UnitId, Name, FileId, (u32, u32))> = Vec::new();
-        for (file, unit, name, is_conditional) in self.reader.importable(directory) {
+        for (file, unit, name, is_conditional) in self.reader.importable(Family::Go, directory) {
             let at = packages.iter().position(|(known, ..)| *known == unit).unwrap_or_else(|| {
                 packages.push((unit, name, file, (0, 0)));
                 packages.len() - 1
@@ -206,7 +206,7 @@ impl<'g> Resolver<'g> {
         match (best.next(), best.next()) {
             (Some((unit, name, file, _)), None) => Some(GoTarget::Package(unit, name, file)),
             (Some(_), Some(_)) => Some(GoTarget::Missing),
-            _ => self.reader.has_unread(directory).then_some(GoTarget::Missing),
+            _ => self.reader.has_unread(Family::Go, directory).then_some(GoTarget::Missing),
         }
     }
 

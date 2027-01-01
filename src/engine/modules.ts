@@ -35,7 +35,7 @@ export type EngineModule = {
 };
 
 /** Which rules of its own the index has for the family of a file. */
-type FamilyMarks = { isEcma: boolean; isPython: boolean; isProgram: boolean };
+type FamilyMarks = { hasExports: boolean; isPython: boolean; isProgram: boolean; exportsOnly: boolean };
 
 /** Why a file has no symbols, by the number of its outcome (`Outcome::code`). */
 export const FAILURES: Readonly<Record<number, string>> = {
@@ -555,13 +555,18 @@ export function decodeDeclarations(
     // The marks of a file with export clauses, of one whose imports can give a name, and of one that shares its names with
     // all others.
     const marks = files[at + 3]!;
-    const family = { isEcma: (marks & 1) !== 0, isPython: marks === 2, isProgram: marks === 4 };
+    const family = {
+      hasExports: (marks & 1) !== 0,
+      isPython: marks === 2,
+      isProgram: marks === 4,
+      exportsOnly: marks === 1,
+    };
     add(files[at]!, new EngineDeclarations(pathOf(files[at]!), family, strings, own, exported, pathOf));
   }
 }
 
-function shownKind(word: number, isPython: boolean, isProgram: boolean): SymbolKind {
-  const blockKind = isPython ? 0 : word >>> 16;
+function shownKind(word: number, hasReceiverMarks: boolean, isProgram: boolean): SymbolKind {
+  const blockKind = hasReceiverMarks ? 0 : word >>> 16;
   if (blockKind) return BLOCK_KINDS[blockKind - 1]!;
   const declaredKind = word & DECL_KIND_MASK;
   return isProgram && declaredKind === INTERFACE ? SymbolKind.Interface : KINDS[declaredKind]!;
@@ -572,23 +577,25 @@ function decodeDeclaration(
   at: number,
   strings: readonly string[],
   file: string,
-  { isEcma, isPython, isProgram }: FamilyMarks,
+  { hasExports, isPython, isProgram, exportsOnly }: FamilyMarks,
 ): SymbolDef {
   const flags = words[at + 3]!;
   const localName = strings[words[at + 1]!]!;
-  const kind = shownKind(words[at + 2]!, isPython, isProgram);
+  const kind = shownKind(words[at + 2]!, isPython || exportsOnly, isProgram);
   const range = readRange(words, at + 4);
   const def: SymbolDef = { file, localName, kind, range, lineSpan: 1 };
   const isFunction = kind === SymbolKind.Function;
   const callableField = !!(flags & FLAG.member) && !!(flags & FLAG.callable) && !!words[at + 10];
   if (isFunction || callableField) {
-    if (isEcma) def.callable = decodeEcmaCallable(words, at, strings, def);
+    // Zig publishes its own declarations but not its imports. There are no overload sets.
+    if (exportsOnly) def.callable = decodeCallable(words, at, strings, def, !!(words[at + 2]! >>> 16));
+    else if (hasExports) def.callable = decodeEcmaCallable(words, at, strings, def);
     else if (isPython) def.callable = decodePythonCallable(words, at, def);
     else def.callable = decodeCallable(words, at, strings, def);
   }
   if (isFunction || kind === SymbolKind.Class) def.complexity = 1;
   // The index marks the members of a type, but among Go's only the methods of an interface.
-  if (flags & FLAG.member && (isEcma || isPython || isProgram || flags & FLAG.signature)) def.isMember = true;
+  if (flags & FLAG.member && (hasExports || isPython || isProgram || flags & FLAG.signature)) def.isMember = true;
   if (isProgram && flags & FLAG.static) {
     const owner = strings[words[at + 12]! - 1];
     if (owner?.startsWith("member:")) {
@@ -610,13 +617,15 @@ function decodeCallable(
   at: number,
   strings: readonly string[],
   { file, localName, range }: SymbolDef,
+  hasReceiver = false,
 ): CallableIdentity {
   const number = words[at + 12]!;
   const owner = number ? strings[number - 1]! : "";
   const key = `${file}\0${localName}\0${range.start.index}\0${range.end.index}`;
   const arity = decodeArity(words, at);
   const flags = words[at + 3]!;
-  if (flags & FLAG.extension && flags & FLAG.static && arity) return instanceArity(arity, owner, key);
+  const extension = flags & FLAG.extension && flags & FLAG.static;
+  if ((hasReceiver || extension) && arity) return instanceArity(arity, owner, key);
   if (flags & FLAG.static) return { kind: "static-method", arity, owner, key };
   return { kind: owner ? "instance-method" : "function", arity, owner, key };
 }
