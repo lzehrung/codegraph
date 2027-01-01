@@ -430,6 +430,26 @@ impl Zig<'_, '_> {
         Builder::unknown()
     }
 
+    /// A method can be written as a plain function too. A static helper can have parameters
+    /// without taking an instance, so arity needs more than a non-empty list.
+    fn takes_instance(&self, parameter: Node) -> bool {
+        let Some(mut ty) = parameter.child_by_field_name("type") else { return false };
+        if ty.kind() == "pointer_type" {
+            let Some(to) = parts(ty).last() else { return false };
+            ty = to;
+        }
+        let facts = &self.b.facts;
+        let owner = &facts.scopes[self.b.scope()];
+        if !matches!(owner.kind, ScopeKind::Type | ScopeKind::Module) {
+            return false;
+        }
+        let name = self.b.text(ty);
+        if matches!(name, "@This()" | "Self") {
+            return true;
+        }
+        owner.decl.is_some_and(|id| facts.text(facts.decls[id].name) == name)
+    }
+
     fn item(&mut self, node: Node, word: Node, kind: DeclKind) -> DeclId {
         let public = node.child(0).is_some_and(|c| c.kind() == "pub");
         let mut flags = if public { Flags::EXPORTED } else { Flags::default() };
@@ -437,13 +457,16 @@ impl Zig<'_, '_> {
         if member {
             flags |= Flags::MEMBER | Flags::STATIC;
         }
-        if kind == DeclKind::Function {
-            let takes_receiver = parts(node).find(|p| p.kind() == "parameters").and_then(first_part).is_some();
-            if takes_receiver {
-                flags |= Flags::METHOD;
-            }
+        let first = (kind == DeclKind::Function)
+            .then(|| parts(node).find(|p| p.kind() == "parameters").and_then(first_part))
+            .flatten();
+        if first.is_some() {
+            flags |= Flags::METHOD;
         }
         let id = self.b.declare(word, kind, flags);
+        if first.is_some_and(|param| self.takes_instance(param)) {
+            self.b.facts.decls[id].flags |= marks::RECEIVER;
+        }
         let mut cursor = node.walk();
         let mut head = node.children(&mut cursor).take_while(|child| child.start_byte() < word.start_byte());
         if head.any(|child| matches!(child.kind(), "extern" | "export")) {

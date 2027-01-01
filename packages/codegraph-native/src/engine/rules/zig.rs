@@ -9,7 +9,7 @@ pub(super) static RULES: Rules = Rules {
     presentation: Some(|decl| super::DeclPresentation {
         kind: if marks::type_value(decl.flags) { DeclKind::Type } else { decl.kind },
         expression_local: false,
-        own: 0,
+        own: u16::from(marks::receiver(decl.flags)),
     }),
     kinds: &[
         // Ordinary text never binds a name. Reflective builtins account for their own keys.

@@ -156,6 +156,8 @@ export type GraphParameterShapes = Readonly<{
 export interface CallableArityLanguageProfile {
   /** Binding used by resolved member calls; absent means bound. */
   readonly memberLookupBinding?: CallableBinding;
+  /** A member call through the container passes the receiver explicitly, unlike a call on a value. */
+  readonly containerCalleeType?: string;
   /** Callee node types whose call passes the receiver as an argument (an unbound call form); absent means none. */
   readonly unboundCalleeTypes?: Readonly<Record<string, true>>;
   /** Detailed-graph parameter shapes; absent keeps generic declaration counting. */
@@ -477,6 +479,7 @@ export const CALLABLE_ARITY_LANGUAGE_PROFILES: Record<CallableArityLanguageId, C
   // Callsites expose no argument-list node; scan for the call parentheses instead.
   zig: {
     ...GENERIC_PROFILE,
+    containerCalleeType: "field_expression",
     receiver: { ...GENERIC_PROFILE.receiver, firstParameterTypedPrefixes: ["self:", "self :"] },
     parameterNodeTypes: ["parameter"],
     callsiteParenthesesFallback: true,
