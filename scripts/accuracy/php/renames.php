@@ -50,6 +50,18 @@ function lint(string $root, array $paths): array {
 
 function bindingIndex(array $data): array { return array_column(array_map(fn($s) => [Census::key($s['at']), $s], $data['sites']), 1, 0); }
 
+function sameRuntime(array $run, array $before, array $after, array $group): bool {
+    if ($after === $before) return true;
+    if ($run[0] !== 'unit' || $before[0] || $after[0] || $before[2] !== $after[2]) return false;
+    // Successful PHPUnit 9 runs may print a test name in the no-assertions report.
+    // The same report under a new name is not a different test result.
+    $pattern = '/^(\d+\) [\w\\\\]+::)(\w+)(\r?\nThis test did not perform any assertions\r?$)/m';
+    $names = array_column($group, 'name', 'next');
+    $normalized = preg_replace_callback($pattern,
+        fn($match) => $match[1] . ($names[$match[2]] ?? $match[2]) . $match[3], $after[1]);
+    return $before[1] === $normalized;
+}
+
 function verifyRenames(array $project, string $root, array $before, ?array $execution): array {
     $index = bindingIndex($before);
     $uncertain = [];
@@ -74,9 +86,9 @@ function verifyRenames(array $project, string $root, array $before, ?array $exec
             $runnable = $execution && !array_filter($execution, fn($r) => $r[0]);
             [$after, $afterRun] = collect($modified, $copy, false, (bool)$runnable);
             if ($runnable && $afterRun !== $execution) {
-                foreach ($afterRun as $i => [$status, $out, $err]) {
-                    if ([$status, $out, $err] !== $execution[$i]) {
-                        return rejected('PHP program or tests changed', ['before' => $execution[$i], 'after' => [$status, $out, $err]]);
+                foreach ($afterRun as $i => $run) {
+                    if (!sameRuntime($project['runs'][$i], $execution[$i], $run, $group)) {
+                        return rejected('PHP program or tests changed', ['before' => $execution[$i], 'after' => $run]);
                     }
                 }
             }

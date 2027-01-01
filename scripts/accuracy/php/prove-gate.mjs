@@ -93,15 +93,38 @@ async function proveRenames() {
     files: { "main.php": "<?php\nfunction report(int $other): int {\n    $total = 9;\n    return $other;\n}\n" },
   });
   const capture = { at: [0, 3, 5], name: "$total", next: "$other", edits: [edit(0, 3, 5, "$total", "$other")] };
+  const testOutput = projectInput({
+    id: "unit-output-proof",
+    files: {
+      "RowTest.php": `<?php
+class RowTest extends \\PHPUnit\\Framework\\TestCase {
+    /** @test */
+    public function risky(): void {}
+    /** @test */
+    public function countRows(): void { print __FUNCTION__; $this->assertSame(17, 17); }
+}
+`,
+    },
+    runs: [["unit", "RowTest.php"]],
+  });
+  const unitRename = (line, name) => ({
+    at: [0, line, 21],
+    name,
+    next: "renamed",
+    edits: [edit(0, line, 21, name, "renamed")],
+  });
   const { result } = await runJudge("rename", [
     { ...input, renames: [[good], [{ ...good, edits: good.edits.slice(0, 1) }]] },
     { ...psr, renames: [[psrRename]] },
     { ...lexical, renames: [[capture]] },
+    { ...testOutput, renames: [[unitRename(4, "risky")], [unitRename(6, "countRows")]] },
   ]);
   assert.equal(result[0][0][0].verdict, "equivalent");
   assert.equal(result[0][1][0].why, "PHP program or tests changed");
   assert.match(result[1][0][0].after[2], /Class "App\\Parcel" not found/);
   assert.equal(result[2][0][0].why, "written PHP binding changed");
+  assert.notEqual(result[3][0][0].verdict, "falseSafe");
+  assert.equal(result[3][1][0].why, "PHP program or tests changed");
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

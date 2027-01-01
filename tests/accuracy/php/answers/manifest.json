@@ -3,7 +3,7 @@
   "tools": {
     "versions": "PHP 8.3.38 / PHP-Parser v5.10.0 / PHPStan 2.4.1"
   },
-  "judgeSha256": "54c55c4639a4ead2ab2837aa888a7e2f0fe480f2fe300df9d8d55120fb1f0088",
+  "judgeSha256": "1f700be3213db2bce75ed6503b6bd84327897c166ed62753327e1b51ae22ce40",
   "sets": [
     {"id":"demo","commit":"850536cf3439526b91bf5fba8aefa960ffd7cae8","inputSha256":"33bbb7ccc71fc0783b241ece788b714e080fdd15a501b96e29821d0a77cedbfe","answerSha256":"bf3adb1da9ff8bc6b8ec9836b591a6e80c2d2c5e16dd25056a5603c3f49f3ff3","files":36,"names":3301,"declarations":603,"unknown":532,"outside":1249,"disagreements":0,"errors":0},
     {"id":"edge-braced-string-variable","inputSha256":"78063addf72a80da0fef8987227fedbfe3eec3f39a31b81874e6ee7ab4bffe31","answerSha256":"a501317ac0ab17eeae54cad24d0063c85b59312e0f541d69571e90c127ac0e68","files":1,"names":8,"declarations":4,"unknown":0,"outside":2,"disagreements":0,"errors":0},
