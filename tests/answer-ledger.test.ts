@@ -11,6 +11,7 @@ import {
   targetCache,
 } from "../scripts/answer-ledger-lib.mjs";
 import { boundLedgerRow, REPORT_LIST_LIMIT } from "../scripts/answer-ledger-report.mjs";
+import { inspectLock } from "../scripts/maintainer/merge-pr-runtime.mjs";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 
 const roots = createTempRootRegistry();
@@ -118,11 +119,45 @@ describe("answer ledger inputs", () => {
       headDist: dist,
       sample: 0,
     };
-    expect(ledgerInputs(options).map(({ target }) => target.line)).toEqual([1]);
-    const sample = ledgerInputs({ ...options, sample: 1 });
+    expect(ledgerInputs(options).entries.map(({ target }) => target.line)).toEqual([1]);
+    const { entries: sample } = ledgerInputs({ ...options, sample: 1 });
     expect(sample.map(({ selection }) => selection)).toEqual(["changed", "sample"]);
     expect([2, 3]).toContain(sample[1].target.line);
-    expect(ledgerInputs({ ...options, sample: 1 })).toEqual(sample);
+    expect(ledgerInputs({ ...options, sample: 1 }).entries).toEqual(sample);
+  });
+
+  it("gives each project a replay budget without taking it from a small neighbor", async () => {
+    const baseAnswers = await roots.create("cg-ledger-cap-base-");
+    const headAnswers = await roots.create("cg-ledger-cap-head-");
+    const out = await roots.create("cg-ledger-cap-out-");
+    for (const [project, ext, count] of [
+      ["go", "go", 2],
+      ["python", "py", 3],
+    ] as const) {
+      const records = (status: string) =>
+        sorted(...Array.from({ length: count }, (_, i) => `goto main.${ext}:${i + 1}:1 "x" -> ${status}`));
+      fs.writeFileSync(path.join(baseAnswers, `${project}.txt`), records("ok"));
+      fs.writeFileSync(path.join(headAnswers, `${project}.txt`), records("not_found"));
+    }
+    const { entries, coverage } = ledgerInputs({
+      baseAnswers,
+      headAnswers,
+      out,
+      cacheDir: path.join(out, "cache"),
+      baseDist: dist,
+      headDist: dist,
+      sample: 0,
+      maxTargets: 2,
+    });
+    expect(entries.map(({ project }) => project.label)).toEqual([
+      "tests/samples/go",
+      "tests/samples/go",
+      "tests/samples/python",
+      "tests/samples/python",
+    ]);
+    expect(coverage).toEqual([
+      { project: "tests/samples/python", asked: 2, changed: 3, omittedByKind: { "goto-lost": 1 } },
+    ]);
   });
 
   it("reuses answers but invalidates them on dist bytes, corpus content, or timeout changes", async () => {
@@ -147,7 +182,7 @@ describe("answer ledger inputs", () => {
       baseDist: buildDist,
       headDist: buildDist,
     };
-    const [{ revision, target }] = ledgerInputs(options);
+    const [{ revision, target }] = ledgerInputs(options).entries;
     const build = await distIdentity(buildDist);
     const cache = targetCache(options.cacheDir);
     const key = answerCacheKey(build, revision, target, 30_000, "solo", undefined);
@@ -168,7 +203,7 @@ describe("answer ledger inputs", () => {
     const newBuild = await distIdentity(buildDist);
     expect(cache.read(answerCacheKey(newBuild, revision, target, 30_000, "solo", undefined))).toBeUndefined();
     fs.writeFileSync(source, "x = 2\n");
-    const [edited] = ledgerInputs(options);
+    const [edited] = ledgerInputs(options).entries;
     expect(cache.read(answerCacheKey(build, edited.revision, target, 30_000, "solo", undefined))).toBeUndefined();
   });
 });
@@ -281,6 +316,9 @@ async function fakeSnapshotReplay(source: string) {
     "answer-ledger-worker.mjs",
     "answer-snapshot-lib.mjs",
     "benchmarks/paired-benchmark-lib.mjs",
+    "maintainer/heavy-lock.mjs",
+    "maintainer/merge-pr-lib.mjs",
+    "maintainer/merge-pr-runtime.mjs",
     "review-evidence-cache.mjs",
     "snapshot-paths-lib.mjs",
   ]) {
@@ -310,6 +348,8 @@ async function fakeSnapshotReplay(source: string) {
     fs.writeFileSync(
       path.join(dist, "index.js"),
       `
+import { appendFileSync } from "node:fs";
+import { inspectLock } from ${JSON.stringify(new URL("../scripts/maintainer/merge-pr-runtime.mjs", import.meta.url).href)};
 const position = ({ line, column }) => line + ":" + column;
 const definitions = ${JSON.stringify(definitions)};
 const byPosition = new Map(definitions.map((def) => [position(def.range.start), def]));
@@ -413,6 +453,80 @@ async function confirmationFixture(count: number, beforeGoto: string) {
   const head = build("head", definitions, bindings, references, snapshot("not_found"), "fixture", beforeGoto);
   return { replay: (label: string, ...args: string[]) => replay(label, base, head, "--jobs", "4", ...args), summary };
 }
+
+it("replays rare stored changes, counts the omitted targets, and releases the lock between phases", async () => {
+  const fake = await fakeSnapshotReplay("x = 1\ny = 2\n");
+  const scratch = await roots.create("cg-ledger-turn-proof-");
+  const lock = path.join(scratch, "heavy.lock");
+  const tickets = path.join(scratch, "tickets.txt");
+  const first = 'main.py:1:1-1:2 variable "x"';
+  const second = 'main.py:2:1-2:2 variable "y"';
+  const most = Array.from({ length: 8 }, (_, i) => `goto main.py:1:${i + 11} "x" -> `);
+  const gained = 'goto main.py:1:21 "x" -> ';
+  const moved = 'goto main.py:1:22 "x" -> ';
+  const coverage = (state: string) =>
+    `refs ${first} -> ok ${first} coverage=${state} scope=indexed_candidates reasons=[] affected=[] count=1`;
+  const reference = (column: number) => `ref ${second} -> main.py:2:${column}-2:${column + 1} order=0`;
+  const definitions = [fakeDefinition([1, 1], "x", "variable"), fakeDefinition([2, 1], "y", "variable")];
+  const references: Record<string, Anchor[]> = { "1:1": [[1, 1]], "2:1": [[2, 1]] };
+  const base = fake.build(
+    "base",
+    definitions,
+    {},
+    references,
+    sorted(
+      ...most.map((prefix) => `${prefix}ok ${first}`),
+      `${gained}not_found`,
+      `${moved}ok ${first}`,
+      coverage("complete"),
+      reference(2),
+    ),
+    "fixture",
+  );
+  const head = fake.build(
+    "head",
+    definitions,
+    {},
+    references,
+    sorted(
+      ...most.map((prefix) => `${prefix}not_found`),
+      `${gained}ok ${first}`,
+      `${moved}ok ${second}`,
+      coverage("partial"),
+      reference(3),
+    ),
+    "fixture",
+    `const [holder] = inspectLock(${JSON.stringify(lock)}).holders;
+    if (holder?.mode === "shared") appendFileSync(${JSON.stringify(tickets)}, holder.id + "\\n");`,
+  );
+  const locked = fake.replay("locked", base, head, "--max-targets", "5", "--heavy-lock", lock);
+  const coverageResult = {
+    project: "tests/samples/python",
+    asked: 5,
+    changed: 12,
+    message: "asked 5 of 12 changed answers in tests/samples/python",
+    omittedByKind: { "goto-lost": 7 },
+  };
+  expect(locked.summary.replayCoverage).toEqual([coverageResult]);
+  expect(fake.summary("locked")).toContain(coverageResult.message);
+  expect(fake.summary("locked")).toContain("| goto-lost | 7 |");
+  expect(locked.targets.map(({ target }: { target: { column: number } }) => target.column)).toEqual([
+    expect.any(Number),
+    21,
+    22,
+    1,
+    1,
+  ]);
+  expect(locked.targets[0].target.column).toBeGreaterThanOrEqual(11);
+  expect(locked.targets[0].target.column).toBeLessThanOrEqual(18);
+  expect(new Set(fs.readFileSync(tickets, "utf8").trim().split("\n")).size).toBe(3);
+  expect(inspectLock(lock).state).toBe("free");
+  const repeat = fake.replay("repeat", base, head, "--max-targets", "5");
+  expect(repeat.targets).toEqual(locked.targets);
+  const all = fake.replay("all", base, head, "--max-targets", "0");
+  expect(all.targets).toHaveLength(12);
+  expect(all.summary.replayCoverage).toBeUndefined();
+}, 20_000);
 
 it("resolves a companion-dependent answer with solo replay and keeps other confirmations batched", async () => {
   const fake = await confirmationFixture(

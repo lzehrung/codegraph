@@ -1822,6 +1822,12 @@ async function compareSnapshots(produced, outputRoot, priorEntries) {
 async function reviewLedgerInputs(kind) {
   return ledgerKeyInputs(kind, snapshotKeys[kind], inputIdentity.scripts.ledger, await evidenceInputs.python());
 }
+let ledgerHelp;
+function ledgerSupportsLockTurns() {
+  return (ledgerHelp ??= runChild(nodeExecutable, [ledgerScript, "--help"], { cwd: source, env: snapshotEnv }).then(
+    ({ code, stdout }) => code === 0 && /^\s*--heavy-lock\s/m.test(stdout),
+  ));
+}
 // The ledger reads the exact pair of snapshots. Cache the reports as well as the CLI's individual queries.
 async function replayAnswerDiffs(comparisons) {
   const ledgers = [];
@@ -1836,6 +1842,7 @@ async function replayAnswerDiffs(comparisons) {
     // One ledger runs at a time and each query process holds one small index.
     const ledgerJobs = snapshotJobs ?? 6;
     log(`Answer ledger key (${kind}): ${identityKey(keyInputs) ?? "unavailable"}`);
+    let replayCoverage;
     const entry = await produceEntry(
       keyInputs.kind,
       "pair",
@@ -1860,11 +1867,17 @@ async function replayAnswerDiffs(comparisons) {
         ];
         if (kind === "pinned-answers") command.push("--corpus-dir", pinnedCorpusDir);
         try {
-          const run = await runQuiet(command, log);
+          // An older source checkout may not yet support taking its own lock turns.
+          const turnFlag = heavyLock && (await ledgerSupportsLockTurns());
+          if (turnFlag) command.push("--heavy-lock", heavyLock);
+          const run = turnFlag
+            ? await runChild(nodeExecutable, command, { cwd: source, env: snapshotEnv, logFile: log })
+            : await runQuiet(command, log);
           if (run.code !== 0) return run;
           if (LEDGER_FILES.some((name) => !fs.existsSync(nodePath.join(out, name))))
             return { ...run, problem: "The answer ledger did not write both reports." };
           const ledger = JSON.parse(fs.readFileSync(nodePath.join(out, "ledger.json"), "utf8"));
+          replayCoverage = ledger.summary.replayCoverage ?? [];
           return { ...run, uncacheable: ledgerCacheProblem(ledger) || undefined };
         } catch (error) {
           return { problem: error.message };
@@ -1876,14 +1889,17 @@ async function replayAnswerDiffs(comparisons) {
       ledgers.push({ kind, status: "failed", log: entry.log, reason: entry.reason });
       break;
     }
+    const ledger = nodePath.join(entry.output, LEDGER_FILES[0]);
+    replayCoverage ??= JSON.parse(fs.readFileSync(ledger, "utf8")).summary.replayCoverage ?? [];
     ledgers.push({
       kind,
       status: "complete",
       cache: entry.status,
       key: entry.key,
-      ledger: nodePath.join(entry.output, LEDGER_FILES[0]),
+      ledger,
       summary: nodePath.join(entry.output, LEDGER_FILES[1]),
       log: entry.log,
+      ...(replayCoverage.length ? { replayCoverage } : {}),
     });
   }
   return ledgers;
@@ -2449,8 +2465,8 @@ The deterministic base-to-head comparison keeps every fixture project and the ap
 }
 function regressionFocus(directory) {
   return `Always run this lane, including when the diff is empty. Read the deterministic answer and graph-edge diffs and the npm run answers:ledger results: ${JSON.stringify(snapshotContext())}
-The snapshots compare both builds on identical input bytes: fixture-answers covers tests/samples and tests/edge-corpus at the head fixture revision, pinned-answers covers ${pinnedAnswers.corpora.join(", ")} (${pinnedAnswers.reason}), and graph-edges covers file and detailed-symbol edges in the fixture projects. The .diff files contain added and removed records; the .files.json files give counts. The answer ledgers (ledger.json and summary.md) reran changed targets on both builds, including goto, reference sites and coverage, and rename previews. Read their solo/batch evidence and the Python AST oracle where present. An unchanged comparison has no targets to replay.
-Investigate and classify every ledger row marked regression or unclear. Reuse the ledger's other classifications and equivalence evidence; do not rerun the ledger, snapshot jobs, or API enumeration for recorded answers. Classify graph-edge changes directly from the graph diffs. Record your rulings and any new probe evidence in scratch, without copying the supplied ledger.
+The snapshots compare both builds on identical input bytes: fixture-answers covers tests/samples and tests/edge-corpus at the head fixture revision, pinned-answers covers ${pinnedAnswers.corpora.join(", ")} (${pinnedAnswers.reason}), and graph-edges covers file and detailed-symbol edges in the fixture projects. The .diff files contain added and removed records; the .files.json files give counts. The answer ledgers (ledger.json and summary.md) reran selected changed targets on both builds, including goto, reference sites and coverage, and rename previews. If replayCoverage is present, its message and counts describe the cap: omitted changes were counted from the snapshots, not replayed or checked for rename safety. Do not treat those counts as proof about individual answers. Read the solo/batch evidence and the Python AST oracle where present. An unchanged comparison has no targets to replay.
+Investigate and classify every ledger row marked regression or unclear. Reuse the ledger's other classifications and equivalence evidence; do not rerun the ledger, snapshot jobs, or API enumeration for recorded answers. For unasked targets, use the stored change kinds to investigate groups; say where a group remains unverified rather than claiming that the sample proved every answer. Classify graph-edge changes directly from the graph diffs. Record your rulings and any new probe evidence in scratch, without copying the supplied ledger.
 For affected behavior the snapshots cannot record, add only targeted probes, such as a base-only fixture form, a needed graph edge outside the fixture projects, or a shared resolution consumer with an unrecorded call form and same-named decoy. Compare both builds on identical bytes and state the input revision. Keep unsupported, unavailable, or failed API outcomes distinct from an empty answer; matching unsupported outcomes are baseline limits. Supplemental interpreters are optional. A required comparison without evidence makes the lane incomplete.
 ${extraCorpusFocus(directory)}
 Report edgeChanges and answerChanges as added/removed snapshot records (not ledger target totals), plus added/removed changes from supplemental probes. Use the diff counts and ledger evidence to classify the records as fix | regression | conservative-loss | unclear; separate equivalent metadata changes from semantic regressions in your evidence. In each summary byClass must sum to added + removed. Every material regression or remaining unclear difference is a candidate. In refactor mode ANY output difference is a finding. Report the projects and forms actually checked and what was not covered.
@@ -3471,7 +3487,7 @@ const report = [
   `- Snapshot cache ${deterministic.cache.directory}: ${Object.entries(deterministic.cache.entries).map(formatCacheEntry).join("; ")}; ${deterministic.cache.bytes} bytes kept, ${deterministic.cache.evicted} entries evicted, cap ${deterministic.cache.maxBytes} bytes.`,
   ...deterministic.ledgers.map(
     (entry) =>
-      `- Answer ledger (${entry.kind}): ${entry.status}${entry.cache ? ` (${entry.cache})` : ""}. ${entry.summary ?? "No changed records."}`,
+      `- Answer ledger (${entry.kind}): ${entry.status}${entry.cache ? ` (${entry.cache})` : ""}. ${entry.summary ?? "No changed records."}${(entry.replayCoverage ?? []).map(({ message }) => ` ${message}.`).join("")}`,
   ),
   work
     ? `- Work matrix (${work.wallMs} ms, at most ${WORK_JOBS} processes at once, ${WORK_REPEATS} runs per corpus and build): ${work.candidates.length} work candidates, ${work.lower.length} counts lower on head, ${work.unstable.length} counts that vary between runs. Cache: ${Object.entries(work.entries).map(formatCacheEntry).join("; ")}. Table: ${work.table}.`

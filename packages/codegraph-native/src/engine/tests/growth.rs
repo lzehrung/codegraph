@@ -35,7 +35,29 @@ fn file(path: &str, text: impl Into<String>) -> (String, String) {
     (path.into(), text.into())
 }
 
-const SHAPES: [Shape; 52] = [
+const SHAPES: [Shape; 54] = [
+    Shape {
+        name: "SQL: migrations that replace one function, and a call for each",
+        edited: "1_a.sql",
+        files: |n| {
+            let body = |at| format!("$$ begin return p + {at}; end $$");
+            let make = |at| format!("create or replace function f(p int) returns int language plpgsql as {};\n", body(at));
+            let call = |at| (format!("q{at}.sql"), "select f(1);\n".to_string());
+            each(n, |at| (format!("{}_a.sql", at + 1), make(at))).chain(each(n, call)).collect()
+        },
+        // Each call looks at every version of the function.
+        faster: &[("resolve", Work::TableReads), ("resolve", Work::RowsSeen)],
+    },
+    Shape {
+        name: "SQL: a body with many variables and queries",
+        edited: "2_b.sql",
+        files: |n| {
+            let (vars, steps) = (many(n, |at| format!("v{at} int;\n")), many(n, |at| format!("select id into v{at} from a where id = p;\n")));
+            let body = format!("create function f(p int) returns int language plpgsql as $$ declare {vars}begin\n{steps}return p;\nend $$;\n");
+            vec![file("1_a.sql", "create table a (id int);\n"), file("2_b.sql", body)]
+        },
+        faster: &[],
+    },
     Shape {
         name: "SQL: migrations of one table, and a query for each",
         edited: "1_a.sql",

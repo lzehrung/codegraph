@@ -11,9 +11,11 @@ import {
   findReferences,
   goToDefinition,
   listSymbols,
+  symbolId,
   type BuildOptions,
   type ProjectIndex,
 } from "../src/index.js";
+import { previewRename } from "../src/agent/rename-preview.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
 
@@ -142,8 +144,31 @@ describe("a language on trial in the Rust engine", () => {
     const orders = trial.byFile.get(fileIdentityKey(at("db/1_orders.sql")))!.locals[0]!;
     const uses = await findReferences(trial, { def: orders });
     if (uses.status !== "ok") throw new Error(uses.reason);
-    // Nobody reads the bodies of functions yet.
-    expect(uses.referenceCoverage.state).toBe("partial");
+    // The view and both changes name the table, and the query names it as it is called at the end.
+    expect(uses.references.map(({ file, range }) => `${path.basename(file)}:${range.start.line}`)).toEqual([
+      "1_orders.sql:1",
+      "1_orders.sql:2",
+      "2_orders.sql:1",
+      "2_orders.sql:2",
+    ]);
+    expect(uses.referenceCoverage.state).toBe("complete");
+  });
+
+  it("gives another name in SQL only to what ends with its statement", async () => {
+    const trial = await build("SQL");
+    const rename = async (file: string, line: number, name: string) => {
+      const text = await fsp.readFile(at(file), "utf8");
+      const column = text.split("\n")[line - 1]!.lastIndexOf(name) + 1;
+      const found = await goToDefinition(trial, { file: at(file), line, column });
+      if (found.status !== "ok") throw new Error(found.reason);
+      return await previewRename({ root, handle: symbolId(found.definition), newName: "fresh", buildOptions: BUILD });
+    };
+    const alias = await rename("db/10_orders.sql", 1, "b");
+    expect([alias.safe, alias.edits.length]).toEqual([true, 2]);
+    // A database that has run the file still has the old name.
+    const table = await rename("db/1_orders.sql", 2, "orders");
+    expect(table.safe).toBe(false);
+    expect(table.unsafeSites.map(({ provenance }) => provenance.reason).join()).toContain("database");
   });
 
   it("neither takes nor leaves a stored index of the usual rules", async () => {

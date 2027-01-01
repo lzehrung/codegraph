@@ -6,9 +6,9 @@
     "parser": "v7.25",
     "driver": "2.9.10"
   },
-  "judgeSha256": "23283488cca9a5fda01e6de83afe0cedec85f2f4991d26b96858b82c84d6f5b3",
+  "judgeSha256": "25b014cfc3d36da449d5bb0af365374756a12caddf860d60c0c845c6bac84fd1",
   "sets": [
-    {"id":"handwritten","inputSha256":"da1fc4f2baabc8799b9768973a5434d636f74853ff8ff3aea4a75f3c931f74f3","answerSha256":"a12726d50b23f8121a2245b956a6d126b59520218744064db74bb04f09ddec1e","file":"handwritten.json.gz","files":4,"names":338,"declarations":85,"unknown":7,"outside":24,"disagreements":0,"errors":1},
+    {"id":"handwritten","inputSha256":"cc9dc736f5f42910b33598c61fec863aa049caa95757ab23eaf8b26c140b2916","answerSha256":"f1f0c10da37b83313974d260c4a43912ee1cc845f68866354603e072a02c0f70","file":"handwritten.json.gz","files":4,"names":346,"declarations":88,"unknown":9,"outside":25,"disagreements":0,"errors":1},
     {"id":"handwritten-sqlite","inputSha256":"a4eb0b8d1862a847a3b835439d1d3dbbf4ec5fe09dd51218803832a110b35fa9","answerSha256":"3b5440f98a61c5ee9bdfc45711586e5f4abee735e1700b53fa6c194de80a200b","files":2,"names":96,"declarations":24,"unknown":2,"outside":11,"disagreements":0,"errors":0},
     {"id":"jaffle-shop","commit":"fd7bfacae4f497ff044a6a0275268676bf1b64c3","inputSha256":"1578d57e99f447ad1c67b268fdd0118f742654da59d9d5bee7086e271764e4a2","answerSha256":"b16ecaf29bdefd97d8969353e78df3e9173083895c14703ebd9f3cf871a3dad1","files":5,"names":118,"declarations":28,"unknown":0,"outside":28,"disagreements":0,"errors":0},
     {"id":"pagila","commit":"fef9675714cfba1756df4719b5e36075a7ddf90e","inputSha256":"a73873d60d5a56b627919ac04767da26bed9bac8f23080fa61f5bf7098adc049","answerSha256":"708949566f90dfc525febe5f5059359fd76fcba89623c238c22e022e344e1c87","files":2,"names":1805,"declarations":371,"unknown":44,"outside":567,"disagreements":0,"errors":2},

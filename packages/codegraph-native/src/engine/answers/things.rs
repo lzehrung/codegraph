@@ -31,7 +31,7 @@ fn makes_one(facts: &FileFacts) -> bool {
 }
 
 /// Says that a declaration can be one thing with another one.
-fn linked(generation: &Generation, with: Declared) -> Doubt {
+pub(super) fn linked(generation: &Generation, with: Declared) -> Doubt {
     let at = generation.facts(with.file).and_then(|facts| facts.declaring_use(with.decl));
     Doubt { kind: DoubtKind::Linked, file: with.file, at }
 }

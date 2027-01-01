@@ -16,6 +16,8 @@ const POSITION = String.raw`(.+?):(\d+):(\d+)`;
 const QUOTED = String.raw`("(?:[^"\\]|\\.)*")`;
 const GOTO = new RegExp(`^goto ${POSITION} ${QUOTED} -> `, "u");
 const REFERENCE = new RegExp(`^refs? ${POSITION}-(\\d+):(\\d+) (\\S+) ${QUOTED} -> `, "u");
+const DEFINITION = new RegExp(`^${POSITION}-\\d+:\\d+ \\S+ ${QUOTED}`, "u");
+export const DEFAULT_MAX_TARGETS = 3000;
 
 function decodeSnapshotText(text, json = false) {
   return text.replace(/(\\+)u\{([0-9a-f]+)\}/gu, (escaped, slashes, hex) => {
@@ -56,37 +58,127 @@ export function targetKey({ file, line, column, declaration }) {
   return JSON.stringify([file, line, column, declaration]);
 }
 
-// Snapshot records are sorted by the snapshot writer. Merge the two lists so duplicate records
-// cancel one for one. A changed ref row and its refs summary select the same declaration.
-export function diffSnapshotTargets(before, after, collectUnchanged = false) {
+function* lines(text) {
+  for (let start = 0; start < text.length; ) {
+    const end = text.indexOf("\n", start);
+    const stop = end < 0 ? text.length : end;
+    yield text.slice(start, text.charCodeAt(stop - 1) === 13 ? stop - 1 : stop);
+    start = stop + 1;
+  }
+}
+
+function answerKind(query, [base, head]) {
+  const succeeded = (answer) => answer === "ok" || answer?.startsWith("ok ");
+  if (succeeded(head) && !succeeded(base)) return `${query}-gained`;
+  if (succeeded(base) && !succeeded(head)) return `${query}-lost`;
+  if (!base || !head) return `${query}-record-${head ? "added" : "removed"}`;
+  if (!succeeded(base)) return `${query}-unavailable-changed`;
+  return `${query}-metadata`;
+}
+
+function definitionOf(answer) {
+  return DEFINITION.exec(answer?.slice(3))?.[0];
+}
+
+function changeKinds({ goto, refs, sites }) {
+  const kinds = [];
+  for (const [query, pair] of [
+    ["goto", goto],
+    ["refs", refs],
+  ]) {
+    if (!pair) continue;
+    const kind = answerKind(query, pair);
+    if (kind === `${query}-metadata` && definitionOf(pair[0]) !== definitionOf(pair[1])) {
+      kinds.push(`${query}-moved`);
+    } else {
+      kinds.push(kind);
+    }
+    if (query === "refs" && pair.every((value) => value?.startsWith("ok "))) {
+      const coverage = (value) =>
+        / coverage=.*?(?= count=\d+(?: |$))/u.exec(value.slice(3 + (definitionOf(value)?.length ?? 0)))?.[0];
+      if (coverage(pair[0]) !== coverage(pair[1])) kinds.push("refs-coverage");
+    }
+  }
+  if (sites & 1) kinds.push("reference-site-removed");
+  if (sites & 2) kinds.push("reference-site-added");
+  if (sites & 4) kinds.push("reference-site-metadata");
+  return kinds;
+}
+
+// Merge in snapshot order. A declaration can have many adjacent ref rows; parse its target once.
+export function diffSnapshotTargets(before, after, collectUnchanged = false, classify = false) {
   const changed = new Map();
   const unchanged = new Map();
   if (!collectUnchanged && before === after) return { changed: [], unchanged: [] };
-  const left = before.split(/\r?\n/u);
-  const right = before === after ? left : after.split(/\r?\n/u);
-  let a = 0;
-  let b = 0;
-  while (a < left.length || b < right.length) {
-    const l = left[a];
-    const r = right[b];
+  const left = lines(before);
+  const right = lines(after);
+  let l = left.next().value;
+  let r = right.next().value;
+  let prefix;
+  let entry;
+  let site;
+  let balance = 0;
+  function finishSite() {
+    if (site !== undefined) {
+      if (balance < 0) entry.sites |= 1;
+      else if (balance > 0) entry.sites |= 2;
+      else entry.sites |= 4;
+    }
+    site = undefined;
+    balance = 0;
+  }
+  while (l !== undefined || r !== undefined) {
     if (l === r) {
       if (collectUnchanged && l.startsWith("refs ")) {
         const target = snapshotTarget(l);
         unchanged.set(targetKey(target), target);
       }
-      a += 1;
-      b += 1;
+      l = left.next().value;
+      r = right.next().value;
       continue;
     }
-    const record = r === undefined || (l !== undefined && l < r) ? left[a++] : right[b++];
-    const target = snapshotTarget(record);
-    if (target) changed.set(targetKey(target), target);
+    const side = Number(r !== undefined && (l === undefined || r < l));
+    const record = side ? r : l;
+    if (side) r = right.next().value;
+    else l = left.next().value;
+    const isSite = record.startsWith("ref ");
+    if (!isSite || !prefix || !record.startsWith(prefix)) {
+      finishSite();
+      const match = (record.startsWith("goto ") ? GOTO : REFERENCE).exec(record);
+      if (!match) {
+        snapshotTarget(record); // Preserve malformed-record diagnostics.
+        continue;
+      }
+      prefix = match[0];
+      const target = snapshotTarget(record);
+      const key = targetKey(target);
+      entry = changed.get(key);
+      if (!entry) {
+        entry = { target, sites: 0 };
+        changed.set(key, entry);
+      }
+    }
+    if (!classify) continue;
+    const answer = record.slice(prefix.length);
+    if (isSite) {
+      const identity = answer.slice(0, answer.indexOf(" order="));
+      if (identity !== site) finishSite();
+      site = identity;
+      balance += side ? 1 : -1;
+    } else {
+      const query = record.startsWith("goto ") ? "goto" : "refs";
+      (entry[query] ??= [undefined, undefined])[side] = answer;
+    }
   }
-  if (!collectUnchanged) return { changed: [...changed.values()], unchanged: [] };
-  const changedPositions = new Set([...changed.values()].map(positionKey));
+  finishSite();
+  const targets = [...changed.values()].map(({ target }) => target);
+  const changedPositions = collectUnchanged ? new Set(targets.map(positionKey)) : undefined;
   return {
-    changed: [...changed.values()],
-    unchanged: [...unchanged.values()].filter((target) => !changedPositions.has(positionKey(target))),
+    changed: targets,
+    unchanged: changedPositions
+      ? [...unchanged.values()].filter((target) => !changedPositions.has(positionKey(target)))
+      : [],
+    ...(classify ? { kinds: [...changed.values()].map(changeKinds) } : {}),
   };
 }
 
@@ -261,6 +353,39 @@ export function ledgerSnapshotRoots(corpusDir, names) {
   );
 }
 
+// Share the budget evenly among kinds until the smaller kinds run out. A target can
+// satisfy multiple kinds, so count it once and refill from the remaining ranked targets.
+function sampleChanged(entries, max) {
+  const buckets = new Map();
+  const ranked = entries.map((entry) => ({
+    entry,
+    rank: digest(JSON.stringify(["snapshot-replay-v1", entry.project.label, targetKey(entry.target)])),
+  }));
+  ranked.sort((a, b) => compare(a.rank, b.rank));
+  for (const { entry } of ranked) {
+    for (const kind of entry.kinds) {
+      if (!buckets.has(kind)) buckets.set(kind, []);
+      buckets.get(kind).push(entry);
+    }
+  }
+  const selected = new Set();
+  const ordered = [...buckets.values()].sort((a, b) => a.length - b.length);
+  for (let i = 0; selected.size < max; i += 1) {
+    for (const bucket of ordered) {
+      if (i < bucket.length) selected.add(bucket[i]);
+      if (selected.size === max) break;
+    }
+  }
+  const omittedByKind = {};
+  const kept = entries.filter((entry) => {
+    if (selected.has(entry)) return true;
+    for (const kind of entry.kinds) omittedByKind[kind] = (omittedByKind[kind] ?? 0) + 1;
+    return false;
+  });
+  const project = entries[0].project.label;
+  return { kept, coverage: { project, asked: kept.length, changed: entries.length, omittedByKind } };
+}
+
 function snapshotSelections(options) {
   const names = snapshotNames(options.baseAnswers);
   if (!names.length || JSON.stringify(names) !== JSON.stringify(snapshotNames(options.headAnswers))) {
@@ -269,7 +394,9 @@ function snapshotSelections(options) {
   const roots = ledgerSnapshotRoots(options.corpusDir, names);
   const byName = new Map(roots.map((root) => [root.name, root]));
   const selections = [];
+  const coverage = [];
   const sample = [];
+  const max = options.maxTargets ?? DEFAULT_MAX_TARGETS;
   for (const name of names) {
     const root = byName.get(name);
     if (!root) throw new Error(`Unknown ${options.corpusDir ? "pinned" : "fixture"} answer snapshot: ${name}.txt`);
@@ -279,7 +406,7 @@ function snapshotSelections(options) {
       options.baseAnswers === options.headAnswers
         ? before
         : fs.readFileSync(path.join(options.headAnswers, `${name}.txt`), "utf8");
-    const diff = diffSnapshotTargets(before, after, Boolean(options.sample));
+    const diff = diffSnapshotTargets(before, after, Boolean(options.sample), Boolean(max));
     const pinned = options.corpusDir ? root.description : undefined;
     function select(target, selection) {
       const project = root.projects.find(({ prefix }) => target.file.startsWith(prefix));
@@ -291,7 +418,26 @@ function snapshotSelections(options) {
         target: validateTarget({ ...target, file: target.file.slice(project.prefix.length) }),
       };
     }
-    for (const target of diff.changed) selections.push(select(target, "changed"));
+    const changed = diff.changed.map((target, i) => ({ ...select(target, "changed"), kinds: diff.kinds?.[i] }));
+    const groups = new Map();
+    if (max && changed.length > max) {
+      for (const entry of changed) {
+        if (!groups.has(entry.project)) groups.set(entry.project, []);
+        groups.get(entry.project).push(entry);
+      }
+    }
+    const limited = new Map();
+    for (const [project, group] of groups) {
+      if (group.length <= max) continue;
+      const sampled = sampleChanged(group, max);
+      coverage.push(sampled.coverage);
+      limited.set(project, new Set(sampled.kept));
+    }
+    // The old replay order also determines first-batch companions and report order.
+    for (const entry of changed) {
+      const kept = limited.get(entry.project);
+      if (!kept || kept.has(entry)) selections.push(entry);
+    }
     for (const target of diff.unchanged) {
       const entry = select(target, "sample");
       sample.push({ entry, rank: digest(JSON.stringify([entry.project.label, targetKey(entry.target)])) });
@@ -299,7 +445,7 @@ function snapshotSelections(options) {
   }
   sample.sort((a, b) => compare(a.rank, b.rank));
   for (const { entry } of sample.slice(0, options.sample)) selections.push(entry);
-  return { projects: roots.flatMap((root) => root.projects), selections };
+  return { projects: roots.flatMap((root) => root.projects), selections, coverage };
 }
 
 export function ledgerInputs(options) {
@@ -348,5 +494,5 @@ export function ledgerInputs(options) {
     }
     entry.revision = revisions.get(project);
   }
-  return inputs.selections;
+  return { entries: inputs.selections, coverage: inputs.coverage ?? [] };
 }

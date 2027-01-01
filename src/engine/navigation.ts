@@ -133,7 +133,12 @@ const OBSTACLES: Readonly<Record<number, Omit<RenameObstacle, "file" | "range">>
     message: "A tool may generate accessors. A field and its getter are not renamed together.",
   },
   21: { reason: "unsupported_syntax", message: "The public type must have the same name as its source file." },
-  23: { reason: "dynamic_access", message: "The program reads this name here while it runs." },
+  23: {
+    reason: "unaccounted_occurrence",
+    message:
+      "A database that has run this file keeps the name, and programs can use it. Rename it there with a statement of its own.",
+  },
+  24: { reason: "dynamic_access", message: "The program reads this name here while it runs." },
 };
 
 /** By the kind of a doubt: why the new name itself does not fit. */

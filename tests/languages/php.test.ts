@@ -3033,9 +3033,12 @@ describe("PHP guarded declarations beside an unrelated Composer autoload set", (
     },
     { name: "psr-0 entries", autoload: { "psr-0": { Vendor_: "vendor/lib/" } } },
   ];
-  const guards = ["if (false)", "if (!class_exists('Lib\\\\Gadget'))"];
+  const guards = [
+    ["if (false)", "complete"],
+    ["if (!class_exists('Lib\\\\Gadget'))", "partial"],
+  ] as const;
 
-  for (const guard of guards) {
+  for (const [guard, coverage] of guards) {
     it.each(unrelatedAutoloads)(`keeps the required declaration, not one under \`${guard}\`: $name`, async (set) => {
       const files = {
         "composer.json": JSON.stringify({ autoload: set.autoload }),
@@ -3066,14 +3069,22 @@ describe("PHP guarded declarations beside an unrelated Composer autoload set", (
           return result;
         };
         const requiredRefs = await classReferences(paths["z/Gadget.php"]!, plain, 3);
-        expect(requiredRefs.referenceCoverage.state).toBe("complete");
+        expect(requiredRefs.referenceCoverage.state).toBe(coverage);
         expect(
           requiredRefs.references
             .filter((site) => fileIdentityKey(site.file) === fileIdentityKey(use))
             .map((site) => site.range.start.line),
         ).toEqual([4, 5, 6]);
         const guardedRefs = await classReferences(paths["a/Gadget.php"]!, guarded(guard), 4);
-        expect(guardedRefs.referenceCoverage.state).toBe("complete");
+        expect(guardedRefs.referenceCoverage.state).toBe(coverage);
+        if (coverage === "partial") {
+          for (const { referenceCoverage } of [requiredRefs, guardedRefs]) {
+            expect(referenceCoverage.unaccountedOccurrence?.range.start.line).toBe(3);
+            expect(fileIdentityKey(referenceCoverage.unaccountedOccurrence!.file)).toBe(
+              fileIdentityKey(paths["a/Gadget.php"]!),
+            );
+          }
+        }
         expect(guardedRefs.references.map((site) => fileIdentityKey(site.file))).toEqual([
           fileIdentityKey(paths["a/Gadget.php"]!),
         ]);
