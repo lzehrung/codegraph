@@ -15,7 +15,7 @@ const data = await loadAnswers(manifest, row, input, undefined);
 it("keeps a typed call, a capture, and a dependent call separate", () => {
   expect(verify(input, data)).toEqual([]);
   const wanted = data.sites.filter(({ name }) => name === "measure");
-  const unresolved = wanted.filter(({ unknown }) => unknown);
+  const unresolved = wanted.filter((site) => site.unknown);
   expect(unresolved).toHaveLength(1);
   expect(unresolved[0].reason).toBe("anytype-receiver-context");
   expect(unresolved[0].targets).toEqual([]);
