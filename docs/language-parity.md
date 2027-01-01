@@ -1070,7 +1070,7 @@ The following limits apply when the [TypeScript engine](#engines) reads Rust ins
 - Found: tables, views, indexes, types, functions, procedures, triggers, constraints, columns, parameters, variables, aliases, and queries in `WITH`, also inside function bodies in SQL and PL/pgSQL.
 - A definition is the statement that gave an object its name. After `ALTER TABLE orders RENAME TO bills`, `bills` leads to that statement and not to `CREATE TABLE orders`.
 - Files of one directory whose names start with a number run in the order of these numbers, `2_users.sql` before `10_orders.sql`, and each such directory is a database of its own. A name means what has it at that moment. In `DROP TABLE IF EXISTS a; CREATE TABLE a (...)`, the first `a` therefore means nothing.
-- Files without a number run after them in an unknown order. If two of them define a table, the answer is only likely (confidence `low`).
+- Files without a number run after them in an unknown order. If such a file repeats a table of the migrations, as a dump of the schema does, go-to-definition opens the migration with confidence `low`. If two such files define a table, there is no answer. References are `partial` in both cases.
 - What a migration takes back counts only inside its own undo part: `*.down.sql`, or the text below `-- +goose Down`.
 - A function is found by its name and its number of arguments. If several take that number, there is no answer, and their references are `partial`.
 - References are `partial` if something that nobody can read holds the name: a statement with a syntax error, or SQL that a function puts together from strings.

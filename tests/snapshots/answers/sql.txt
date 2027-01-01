@@ -17,12 +17,12 @@ file graph/qualified_schema.sql language=sql identifiers=3 declarations=2 syntax
 file graph/report.sql language=sql identifiers=3 declarations=0 syntax=available
 goto facts/dump.sql:1:13 "archived_users" -> not_found "Declared outside the project"
 goto facts/dump.sql:1:29 "id" -> not_found "Declared outside the project"
-goto facts/migration.sql:1:13 "users" -> not_found "Several members have this name"
+goto facts/migration.sql:1:13 "users" -> ok graph/001_create_users.sql:1:14-1:19 table "users" prov={"backend":"native","confidence":"low","resolution":"exact"}
 goto facts/migration.sql:1:30 "email" -> ok facts/migration.sql:1:30-1:35 variable "email" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto facts/migration.sql:2:12 "legacy_users" -> not_found "Declared outside the project"
 goto facts/nested_ctes.sql:10:8 "first_user_ids" -> ok facts/nested_ctes.sql:3:8-3:22 variable "first_user_ids" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto facts/nested_ctes.sql:11:27 "second_user_ids" -> ok facts/nested_ctes.sql:6:3-6:18 variable "second_user_ids" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto facts/nested_ctes.sql:11:43 "id" -> not_found "Several members have this name"
+goto facts/nested_ctes.sql:11:43 "id" -> ok graph/001_create_users.sql:1:21-1:23 variable "id" prov={"backend":"native","confidence":"low","resolution":"member-access"}
 goto facts/nested_ctes.sql:11:48 "first_user_ids" -> ok facts/nested_ctes.sql:3:8-3:22 variable "first_user_ids" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto facts/nested_ctes.sql:11:63 "id" -> not_found "Declared outside the project"
 goto facts/nested_ctes.sql:11:8 "second_user_ids" -> ok facts/nested_ctes.sql:6:3-6:18 variable "second_user_ids" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -31,16 +31,16 @@ goto facts/nested_ctes.sql:3:8 "first_user_ids" -> ok facts/nested_ctes.sql:3:8-
 goto facts/nested_ctes.sql:4:12 "id" -> not_found "Declared outside the project"
 goto facts/nested_ctes.sql:4:20 "accounts" -> not_found "Declared outside the project"
 goto facts/nested_ctes.sql:6:3 "second_user_ids" -> ok facts/nested_ctes.sql:6:3-6:18 variable "second_user_ids" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto facts/nested_ctes.sql:7:12 "id" -> not_found "Several members have this name"
-goto facts/nested_ctes.sql:7:20 "users" -> not_found "Several members have this name"
+goto facts/nested_ctes.sql:7:12 "id" -> ok graph/001_create_users.sql:1:21-1:23 variable "id" prov={"backend":"native","confidence":"low","resolution":"member-access"}
+goto facts/nested_ctes.sql:7:20 "users" -> ok graph/001_create_users.sql:1:14-1:19 table "users" prov={"backend":"native","confidence":"low","resolution":"exact"}
 goto facts/nested_ctes.sql:9:10 "first_user_ids" -> ok facts/nested_ctes.sql:3:8-3:22 variable "first_user_ids" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto facts/nested_ctes.sql:9:25 "id" -> not_found "Declared outside the project"
-goto facts/query.sql:1:10 "id" -> not_found "Several members have this name"
+goto facts/query.sql:1:10 "id" -> ok graph/001_create_users.sql:1:21-1:23 variable "id" prov={"backend":"native","confidence":"low","resolution":"member-access"}
 goto facts/query.sql:1:14 "o" -> ok facts/query.sql:3:20-3:21 variable "o" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto facts/query.sql:1:16 "name" -> not_found "Declared outside the project"
 goto facts/query.sql:1:8 "u" -> ok facts/query.sql:2:12-2:13 variable "u" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto facts/query.sql:2:12 "u" -> ok facts/query.sql:2:12-2:13 variable "u" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto facts/query.sql:2:6 "users" -> not_found "Several members have this name"
+goto facts/query.sql:2:6 "users" -> ok graph/001_create_users.sql:1:14-1:19 table "users" prov={"backend":"native","confidence":"low","resolution":"exact"}
 goto facts/query.sql:3:20 "o" -> ok facts/query.sql:3:20-3:21 variable "o" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto facts/query.sql:3:25 "o" -> ok facts/query.sql:3:20-3:21 variable "o" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto facts/query.sql:3:27 "id" -> not_found "Declared outside the project"
@@ -60,9 +60,9 @@ goto facts/schema.sql:7:12 "organization_id" -> ok facts/schema.sql:3:3-3:18 var
 goto facts/schema.sql:7:8 "id" -> ok facts/schema.sql:2:3-2:5 variable "id" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto facts/schema.sql:8:6 "users" -> ok facts/schema.sql:1:14-1:19 table "users" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto facts/schema.sql:9:7 "active" -> not_found "Declared outside the project"
-goto facts/seed.sql:1:13 "users" -> not_found "Several members have this name"
-goto facts/seed.sql:1:20 "id" -> not_found "Several members have this name"
-goto facts/seed.sql:1:24 "email" -> ok facts/migration.sql:1:30-1:35 variable "email" prov={"backend":"native","confidence":"low","resolution":"member-access"}
+goto facts/seed.sql:1:13 "users" -> ok graph/001_create_users.sql:1:14-1:19 table "users" prov={"backend":"native","confidence":"low","resolution":"exact"}
+goto facts/seed.sql:1:20 "id" -> ok graph/001_create_users.sql:1:21-1:23 variable "id" prov={"backend":"native","confidence":"low","resolution":"member-access"}
+goto facts/seed.sql:1:24 "email" -> ok graph/002_alter_users.sql:1:30-1:35 variable "email" prov={"backend":"native","confidence":"low","resolution":"member-access"}
 goto facts/tsql_batches.sql:1:14 "source_users" -> ok facts/tsql_batches.sql:1:14-1:26 table "source_users" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto facts/tsql_batches.sql:1:28 "id" -> ok facts/tsql_batches.sql:1:28-1:30 variable "id" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto facts/tsql_batches.sql:4:15 "audit_users" -> not_found "The syntax around the name is not supported"
@@ -79,14 +79,14 @@ goto graph/002_alter_users.sql:1:13 "users" -> ok graph/001_create_users.sql:1:1
 goto graph/002_alter_users.sql:1:30 "email" -> ok graph/002_alter_users.sql:1:30-1:35 variable "email" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto graph/app.ts:1:14 "marker" -> ok graph/app.ts:1:14-1:20 variable "marker" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto graph/qualified_report.sql:1:16 "public" -> not_found "The type of the receiver is not known"
-goto graph/qualified_report.sql:1:23 "users" -> not_found "Several members have this name"
-goto graph/qualified_report.sql:1:8 "id" -> not_found "Several members have this name"
+goto graph/qualified_report.sql:1:23 "users" -> ok graph/001_create_users.sql:1:14-1:19 table "users" prov={"backend":"native","confidence":"low","resolution":"exact"}
+goto graph/qualified_report.sql:1:8 "id" -> ok graph/001_create_users.sql:1:21-1:23 variable "id" prov={"backend":"native","confidence":"low","resolution":"member-access"}
 goto graph/qualified_schema.sql:1:14 "public" -> not_found "The type of the receiver is not known"
 goto graph/qualified_schema.sql:1:21 "users" -> ok graph/qualified_schema.sql:1:21-1:26 table "public.users" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto graph/qualified_schema.sql:1:28 "id" -> ok graph/qualified_schema.sql:1:28-1:30 variable "id" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto graph/report.sql:1:12 "email" -> ok facts/migration.sql:1:30-1:35 variable "email" prov={"backend":"native","confidence":"low","resolution":"member-access"}
-goto graph/report.sql:1:23 "users" -> not_found "Several members have this name"
-goto graph/report.sql:1:8 "id" -> not_found "Several members have this name"
+goto graph/report.sql:1:12 "email" -> ok graph/002_alter_users.sql:1:30-1:35 variable "email" prov={"backend":"native","confidence":"low","resolution":"member-access"}
+goto graph/report.sql:1:23 "users" -> ok graph/001_create_users.sql:1:14-1:19 table "users" prov={"backend":"native","confidence":"low","resolution":"exact"}
+goto graph/report.sql:1:8 "id" -> ok graph/001_create_users.sql:1:21-1:23 variable "id" prov={"backend":"native","confidence":"low","resolution":"member-access"}
 project tests/samples/sql files=13 goto=72 declarations=19 referenceTargets=19
 ref facts/migration.sql:1:30-1:35 variable "email" -> facts/migration.sql:1:30-1:35 order=0
 ref facts/nested_ctes.sql:12:3-12:14 variable "nested_ctes" -> facts/nested_ctes.sql:12:3-12:14 order=0
@@ -140,7 +140,7 @@ refs facts/tsql_batches.sql:1:14-1:26 table "source_users" -> ok facts/tsql_batc
 refs facts/tsql_batches.sql:1:28-1:30 variable "id" -> ok facts/tsql_batches.sql:1:28-1:30 variable "id" coverage=partial scope=indexed_candidates reasons=["parse_error","unaccounted_occurrence"] affected=["facts/tsql_batches.sql"] at=facts/tsql_batches.sql:4:28-4:30 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs graph/001_create_users.sql:1:14-1:19 table "users" -> ok graph/001_create_users.sql:1:14-1:19 table "users" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable","unaccounted_occurrence"] affected=["graph/qualified_schema.sql","facts/migration.sql","facts/nested_ctes.sql","facts/query.sql","facts/seed.sql","graph/qualified_report.sql","graph/report.sql"] at=facts/migration.sql:1:13-1:18 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs graph/001_create_users.sql:1:21-1:23 variable "id" -> ok graph/001_create_users.sql:1:21-1:23 variable "id" coverage=partial scope=indexed_candidates reasons=["parse_error","strategy_unavailable","unaccounted_occurrence"] affected=["graph/qualified_schema.sql","facts/nested_ctes.sql","facts/query.sql","facts/seed.sql","facts/tsql_batches.sql","graph/qualified_report.sql","graph/report.sql"] at=facts/nested_ctes.sql:7:12-7:14 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs graph/002_alter_users.sql:1:30-1:35 variable "email" -> ok graph/002_alter_users.sql:1:30-1:35 variable "email" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs graph/002_alter_users.sql:1:30-1:35 variable "email" -> ok graph/002_alter_users.sql:1:30-1:35 variable "email" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=["facts/seed.sql","graph/report.sql"] at=facts/seed.sql:1:24-1:29 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs graph/app.ts:1:14-1:20 variable "marker" -> ok graph/app.ts:1:14-1:20 variable "marker" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs graph/qualified_schema.sql:1:21-1:26 table "public.users" -> ok graph/qualified_schema.sql:1:21-1:26 table "public.users" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable","unaccounted_occurrence"] affected=["graph/001_create_users.sql","facts/migration.sql","facts/nested_ctes.sql","facts/query.sql","facts/seed.sql","graph/qualified_report.sql","graph/report.sql"] at=facts/migration.sql:1:13-1:18 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs graph/qualified_schema.sql:1:28-1:30 variable "id" -> ok graph/qualified_schema.sql:1:28-1:30 variable "id" coverage=partial scope=indexed_candidates reasons=["parse_error","strategy_unavailable","unaccounted_occurrence"] affected=["graph/001_create_users.sql","facts/nested_ctes.sql","facts/query.sql","facts/seed.sql","facts/tsql_batches.sql","graph/qualified_report.sql","graph/report.sql"] at=facts/nested_ctes.sql:7:12-7:14 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

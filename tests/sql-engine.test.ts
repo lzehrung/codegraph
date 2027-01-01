@@ -94,6 +94,33 @@ describe.runIf(PREFERS_RUST)("SQL in the Rust engine", () => {
     expect(uses.referenceCoverage.state).toBe("complete");
   });
 
+  it("opens the migration where a dump of the schema repeats its table", async () => {
+    const files = {
+      "migrations/1_users.sql": "create table users (id int);\n",
+      "migrations/2_users.sql": "alter table users add column mail text;\n",
+      "schemas/dump.sql": "create table users (id int, mail text);\n",
+      "queries/users.sql": "select u.mail from users u;\n",
+    };
+    const all = await project(files);
+    expect(await definition(all, "queries/users.sql", "from |users")).toBe("migrations/1_users.sql:1 users likely");
+    expect(await definition(all, "queries/users.sql", "u.|mail")).toBe("migrations/2_users.sql:1 mail likely");
+    // The query can mean either of them, so no list says that it is complete.
+    const lists = [
+      ["migrations/1_users.sql", "table |users"],
+      ["migrations/2_users.sql", "column |mail"],
+      ["schemas/dump.sql", "table |users"],
+      ["schemas/dump.sql", ", |mail"],
+    ] as const;
+    for (const [file, quote] of lists) {
+      const uses = await findReferences(all.index, place(all, file, quote));
+      expect(uses.status === "ok" && uses.referenceCoverage.state, `${file} ${quote}`).toBe("partial");
+    }
+    // Nothing says which of two dumps is right.
+    const dumps = { "a/dump.sql": files["schemas/dump.sql"], "b/dump.sql": files["schemas/dump.sql"] };
+    const unordered = await project({ ...dumps, "queries/users.sql": files["queries/users.sql"] });
+    expect(await definition(unordered, "queries/users.sql", "from |users")).toBe("not_found");
+  });
+
   it("gives another name only to what ends with its statement", async () => {
     const all = await project(MIGRATIONS);
     const rename = async (file: string, quote: string) => {

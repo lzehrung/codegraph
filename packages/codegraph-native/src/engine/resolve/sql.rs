@@ -424,8 +424,20 @@ impl<'g> Resolver<'g> {
             [] if is_doubted => Said::Unread(Reason::Unsupported),
             [] => Said::No,
             [only] if !is_doubted => Said::Here(Resolution::Target(*only)),
-            _ => Said::Perhaps(self.at_most(found.into_iter(), Reason::SeveralMembers)),
+            _ => match self.sql_migrated(&found) {
+                Some(only) => Said::Here(Resolution::Target(only)),
+                None => Said::Perhaps(self.at_most(found.into_iter(), Reason::SeveralMembers)),
+            },
         }
+    }
+
+    /// The likely one of several: a dump of the schema repeats what the migrations have made, so a reader is best off with
+    /// the migration.
+    fn sql_migrated(&self, found: &[Symbol]) -> Option<Symbol> {
+        let is_made = |symbol: &&Symbol| Moment::of(self.reader.path_of(symbol.file)).phase == Phase::Up;
+        let mut made = found.iter().filter(is_made);
+        let first = made.next().filter(|_| self.reader.is_trusting);
+        first.filter(|_| made.next().is_none()).copied()
     }
 
     /// Whether an index went with its table, which has another one in its place now. Nothing if nobody can say.
@@ -520,6 +532,15 @@ impl<'g> Resolver<'g> {
             // A likely table has likely columns. If it has none, another one can still be meant.
             Resolution::OneOf(set) => {
                 let tables = self.sets.borrow()[set as usize].targets.to_vec();
+                let symbols = tables.iter().filter_map(|table| match table {
+                    Target::Declaration(symbol) => Some(*symbol),
+                    _ => None,
+                });
+                let migrated = self.sql_migrated(&symbols.collect::<Vec<_>>());
+                let said = migrated.map(|table| self.sql_member_of(Resolution::Target(table), name, at, names));
+                if let Some(said @ (Said::Here(_) | Said::Perhaps(_))) = said {
+                    return said;
+                }
                 let said = tables.into_iter().map(|table| self.sql_member_of(table.into(), name, at, names));
                 let found = said.filter_map(|said| {
                     if let Said::Here(found) | Said::Perhaps(found) = said {
@@ -566,7 +587,10 @@ impl<'g> Resolver<'g> {
         let (states, apart): (Vec<_>, Vec<_>) =
             apart.into_iter().partition(|row| marks::gone(row.flags) || marks::doubted(row.flags));
         let mut left = Left::default();
-        apart.into_iter().chain(ordered).for_each(|row| left.take(row));
+        ordered.into_iter().for_each(|row| left.take(row));
+        if left.each.is_empty() && !left.is_gone {
+            apart.into_iter().for_each(|row| left.take(row));
+        }
         if let [only] = &left.each[..] {
             let is_doubted = left.is_doubted || !states.is_empty() || is_apart(only) && !marks::soft(only.flags);
             let found = if marks::passed(only.flags) {
