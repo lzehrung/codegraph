@@ -1,7 +1,7 @@
 {
   "schemaVersion": 3,
   "source": "tests/languages/*.test.ts via vitest",
-  "numTotalTests": 1908,
+  "numTotalTests": 1909,
   "numFailedTests": 0,
   "languages": [
     {
