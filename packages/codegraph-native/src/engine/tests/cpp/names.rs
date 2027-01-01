@@ -272,8 +272,9 @@ template <typename Out, int N, typename Base = Traits<Out, N>> class Shelf : pub
   Out last[N];
 };
 using Bytes = Buffer<char>;
+using Letter = unsigned char;
 void fill() {
-  auto bytes = Bytes();
+  auto bytes = Bytes(); auto letter = Letter(2);
   int wide = Box(1, 2).size;
   Map::open = 1;
 }
@@ -305,6 +306,7 @@ void fill() {
         ("main.cpp", "= |Box(1", "struct |Box { int size"),
         ("main.cpp", "Box(1, 2).|size", "struct Box { int |size"),
         ("main.cpp", "|Bytes();", "~using |Bytes"),
+        ("main.cpp", "|Letter(2)", "using |Letter"),
         ("main.cpp", "Map::|open = 1", "Map::|open = 3"),
     ]);
 }

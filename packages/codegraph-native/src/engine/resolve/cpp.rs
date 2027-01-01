@@ -1123,9 +1123,10 @@ impl<'g> Resolver<'g> {
                     _ => found,
                 }
             }
-            // A constructor of what the other name stands for.
+            // A constructor of what the other name stands for, if that is a class of the project: `Bytes(3)`.
             None if matches!(ask.usage, Usage::Call(_))
-                && self.item_behind(found).is_some_and(|item| item.flags.has(Flags::ALIAS)) =>
+                && self.item_behind(found).is_some_and(|item| item.flags.has(Flags::ALIAS))
+                && !matches!(self.type_of(found).value().unapplied(), Ty::Plain | Ty::Outside(_)) =>
             {
                 self.perhaps(found)
             }
