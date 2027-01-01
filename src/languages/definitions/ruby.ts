@@ -19,7 +19,6 @@ import { RUBY_FILE_NAMES } from "./ruby-template.js";
 
 export const RUBY_DEF: LanguageDefinition = {
   id: "ruby",
-  ...(engineChoice().trials.has("ruby") ? { fileNames: RUBY_FILE_NAMES } : {}),
   usesQueryDrivenLocals: true,
   identifierValidation: {
     callablePattern: /^[_\p{ID_Start}][_\p{ID_Continue}]*[?!]?$/u,
@@ -30,7 +29,13 @@ export const RUBY_DEF: LanguageDefinition = {
     // Minitest requires `test_`; test-unit also recognizes `test` followed by another character.
     discoveredTestNames: [{ files: /(?:^|\/)(?:test_[^/]*|[^/]*_test)\.rb$/, methods: /^test(?:_|(?=.))/ }],
   },
-  extensions: [".rb", ".rbw", ".rake", ".gemspec"],
+  extensions: [
+    ".rb",
+    ".rbw",
+    ".rake",
+    ".gemspec",
+    ...(engineChoice().trials.has("ruby") ? RUBY_FILE_NAMES.map((name) => name.toLowerCase()) : []),
+  ],
   structure: {
     blocks: [
       {

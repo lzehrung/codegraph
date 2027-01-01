@@ -106,8 +106,6 @@ export type ImpactDefinitionShapes = Readonly<{
 export interface LanguageDefinition {
   id: string;
   extensions: string[];
-  /** Files of the language that have no extension, by their whole names. */
-  fileNames?: readonly string[];
 
   /** Rename spelling rules; absent uses the conservative generic identifier pattern. */
   identifierValidation?: IdentifierValidation;
@@ -299,6 +297,9 @@ export interface LanguageDefinition {
 
   /** Whether such script names what other files declare without an import: markup of .NET, and templates of Ruby. */
   unreadScriptSharesNames?: true;
+
+  /** Set for files whose text can hold secrets. Search finds them by path and neither stores nor shows their text. */
+  isTextHidden?: true;
 
   /**
    * Set for a language the Rust engine can index: the kind of manifest that places its imports, or "none". A family has it

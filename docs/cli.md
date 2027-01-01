@@ -991,6 +991,7 @@ A `conflicts` entry says why the new name does not fit, and where:
 - `name_collision`: the scope, the type, or another file of the same package, namespace or module already declares it.
 - `duplicate_export`: the file already exports it, or a file that passes the old name on with `export *` or a Python star import does. Behind a star, TypeScript types and names that a file re-exports one by one are not checked.
 - `shadowing`: a declaration nearer to an edited use would take that use over, or the renamed declaration would take over a use of the new name.
+- `recreates_resource`: a Terraform resource or module call. Terraform deletes what it created under the old name and creates it again, unless you add a `moved` block. The message names both addresses for that block. Every new name has this conflict.
 
 This test-name check does not read runner configuration or class hierarchies. It does not cover the markers, declarations, or registration calls used by modern JUnit, NUnit, xUnit, Kotlin, Rust, Zig, or JavaScript tests.
 
