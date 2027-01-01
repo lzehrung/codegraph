@@ -1897,11 +1897,11 @@ describe("a manifest edited without a change to its size or modification time, a
       editedBytes: composer("Lib", "../deploy/new/"),
       seeded: {
         gotos: gadgetGotos(NESTED_VIEWS, nestedBinding(NESTED_OLD)),
-        answers: gadgetAnswers(NESTED_TARGETS, NESTED_VIEWS, nestedBinding(NESTED_OLD)),
+        answers: gadgetAnswers(NESTED_TARGETS, NESTED_VIEWS, nestedBinding(NESTED_OLD), false),
       },
       edited: {
         gotos: gadgetGotos(NESTED_VIEWS, nestedBinding(NESTED_NEW)),
-        answers: gadgetAnswers(NESTED_TARGETS, NESTED_VIEWS, nestedBinding(NESTED_NEW)),
+        answers: gadgetAnswers(NESTED_TARGETS, NESTED_VIEWS, nestedBinding(NESTED_NEW), false),
       },
     },
     {
