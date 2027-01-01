@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { loadAnswers, readManifest, verify } from "../../../scripts/accuracy/swift/answers.mjs";
 import { projectInput, projects } from "../../../scripts/accuracy/swift/projects.mjs";
 import { mutants } from "../../../scripts/accuracy/swift/prove-gate.mjs";
-import { scoreCalls } from "../../../scripts/accuracy/cpp/views.mjs";
+import { namesWithPrefixes, scoreCalls } from "../../../scripts/accuracy/cpp/views.mjs";
 import { usesByDeclaration } from "../../../scripts/accuracy/shared/answers.mjs";
 import { positionKey } from "../../../scripts/accuracy/shared/scorer.mjs";
 
@@ -26,6 +26,17 @@ it("keeps the receiver property distinct from its shadow and includes both writt
     "title",
   ]);
   expect(uses.get(positionKey(local.at))?.map((at: number[]) => spellings.get(positionKey(at)))).toEqual(["title"]);
+});
+
+it("does not move a projected reference onto the plain name later on the line", () => {
+  const sites = [
+    { at: [0, 2, 62], name: "_score" },
+    { at: [0, 2, 70], name: "$score" },
+    { at: [0, 2, 78], name: "score" },
+  ];
+  const at = namesWithPrefixes(sites);
+  expect(sites.map((site) => at(site.at, "score"))).toEqual(sites.map((site) => site.at));
+  expect(at([0, 2, 60], "score")).toEqual([0, 2, 78]);
 });
 
 it.each(Object.entries(mutants(data)))("rejects the planted Swift defect: %s", (_, altered) => {

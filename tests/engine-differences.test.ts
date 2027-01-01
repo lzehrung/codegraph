@@ -20,6 +20,7 @@ describe("the engines differ on purpose", () => {
     for (const engine of ["typescript", "rust"] as const) {
       if (!program[engine]) continue;
       vi.stubEnv("CODEGRAPH_ENGINE", engine);
+      if (Object.keys(program.files).some((file) => file.endsWith(".swift"))) vi.stubEnv("CODEGRAPH_RUST_SWIFT", "1");
       const root = await createTempProjectRoot("cg-engine-difference-");
       expect(await answersOf(root, program), engine).toEqual(program[engine]);
     }

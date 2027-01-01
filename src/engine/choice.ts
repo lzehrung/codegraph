@@ -12,6 +12,7 @@ const TRIALS: Readonly<Record<string, string>> = {
   cfamily: "CODEGRAPH_RUST_CPP",
   ruby: "CODEGRAPH_RUST_RUBY",
   sql: "CODEGRAPH_RUST_SQL",
+  swift: "CODEGRAPH_RUST_SWIFT",
 };
 
 /**

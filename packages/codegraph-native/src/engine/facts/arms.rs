@@ -17,16 +17,40 @@ use crate::engine::text::{Span, Utf16Offsets};
 /// How deep the parts of a condition can stand in each other. Nobody here can tell whether a deeper one holds.
 const MAX_DEPTH: u32 = 64;
 
+/// A line of a string or a comment can look like a directive, but its token starts further up.
+fn at_line<'s>(line: &'s str, root: Node, at: usize) -> Option<&'s str> {
+    let rest = directive(line)?;
+    let mark = at + line.find('#')?;
+    let token = root.descendant_for_byte_range(mark, mark + 1);
+    (!token.is_some_and(|token| token.child_count() == 0 && token.start_byte() < mark)).then_some(rest)
+}
+
+/// For grammars that keep both arms in the tree, identify the arm containing each position
+/// without guessing a set of build flags. Nested arms return to their enclosing arm.
+pub(super) fn boundaries(source: &str, root: Node, mut enter: impl FnMut(usize, Option<usize>)) {
+    if !source.contains("#if") {
+        return;
+    }
+    let (mut at, mut arms) = (0, Vec::new());
+    for line in source.split_inclusive('\n') {
+        let rest = at_line(line, root, at);
+        at += line.len();
+        let Some(rest) = rest else { continue };
+        match rest.split(|c: char| !c.is_alphabetic()).next() {
+            Some("if") => arms.push(at),
+            Some("elif" | "elseif" | "else") if !arms.is_empty() => *arms.last_mut().unwrap() = at,
+            Some("endif") => { arms.pop(); }
+            _ => continue,
+        }
+        enter(at, arms.last().copied());
+    }
+}
+
 /// The text of the build that has the symbols, and the words that it leaves out. Nothing for a text that is all one build.
 pub(super) fn active(source: &str, root: Node, has: &dyn Fn(&str) -> bool) -> Option<(String, Vec<Beside>)> {
     if !source.lines().any(|line| directive(line).is_some_and(|rest| rest.starts_with("if"))) {
         return None;
     }
-    // A line of a string or a comment can look like one, but its token starts further up.
-    let is_text = |at: usize| {
-        let token = root.descendant_for_byte_range(at, at + 1);
-        token.is_some_and(|token| token.child_count() == 0 && token.start_byte() < at)
-    };
     let offsets = Utf16Offsets::new(source);
     let (mut text, mut left_out) = (String::with_capacity(source.len()), Vec::new());
     // What the text itself says about symbols.
@@ -36,7 +60,7 @@ pub(super) fn active(source: &str, root: Node, has: &dyn Fn(&str) -> bool) -> Op
     let is_read = |arms: &[(bool, bool, u32)]| arms.last().is_none_or(|(is_read, ..)| *is_read);
     let mut at = 0;
     for line in source.split_inclusive('\n') {
-        let rest = directive(line).filter(|_| !is_text(at + line.find('#').unwrap_or_default())).unwrap_or_default();
+        let rest = at_line(line, root, at).unwrap_or_default();
         let (word, condition) = rest.split_at(rest.find(|each: char| !each.is_alphabetic()).unwrap_or(rest.len()));
         let is_on = is_read(&arms);
         let holds = |own: &HashMap<&str, bool>| {

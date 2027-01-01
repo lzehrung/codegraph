@@ -69,12 +69,13 @@ function fromPin(directory, pin) {
       directory,
       pin,
       (file) =>
+        file === "Package.swift" ||
         supplies(file) ||
         (swift(file) && (search ? search.test(file) : pin.modules.some((module) => file.startsWith(module.path)))),
     ),
   ];
   const files = Object.fromEntries(
-    all.filter(([file]) => swift(file)).map(([file, blob]) => [file, normalizedText(blob)]),
+    all.filter(([file]) => swift(file) && file !== "Package.swift").map(([file, blob]) => [file, normalizedText(blob)]),
   );
   const support = Object.fromEntries(
     all.filter(([file]) => supplies(file)).map(([file, blob]) => [file, normalizedText(blob)]),
@@ -87,7 +88,11 @@ function fromPin(directory, pin) {
     if (!members.length) throw new Error(`No files for ${pin.id}/${name}`);
     return { name, files: members.sort(), version };
   });
-  return { ...pin, files, support, modules };
+  // SwiftPM's manifest is editor input, not a source of any compiled module.
+  const indexedSupport = Object.fromEntries(
+    all.filter(([file]) => file === "Package.swift").map(([file, blob]) => [file, normalizedText(blob)]),
+  );
+  return { ...pin, files, support, indexedSupport, modules };
 }
 
 export async function projects(directory, only = "all") {
