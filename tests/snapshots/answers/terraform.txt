@@ -21,7 +21,7 @@ goto main.tf:14:25 "local" -> not_found "No name to resolve at position"
 goto main.tf:14:3 "tags" -> not_found "No name to resolve at position"
 goto main.tf:14:31 "tags" -> ok main.tf:3:3-3:7 variable "tags" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto main.tf:14:39 "Index" -> not_found "No name to resolve at position"
-goto main.tf:14:47 "count" -> not_found "The syntax around the name is not supported"
+goto main.tf:14:47 "count" -> not_found "No name to resolve at position"
 goto main.tf:14:53 "index" -> not_found "No name to resolve at position"
 goto main.tf:15:19 "module" -> not_found "No name to resolve at position"
 goto main.tf:15:26 "network" -> ok main.tf:27:9-27:16 module "network" prov={"backend":"native","confidence":"high","resolution":"exact"}
