@@ -434,3 +434,29 @@ end
         ("foreign { |size", "main.rb:3:7 size"),
     ]);
 }
+
+#[test]
+fn a_block_of_a_module_can_define_for_whoever_includes_it() {
+    let main = "module Mail
+  included do
+    scope :open, -> { 1 }
+    def self.all = 2
+    def one = 3
+  end
+end
+class User; include Mail; end
+class Lid; end
+User.open
+User.all
+User.new.one
+Mail.open
+Lid.open
+";
+    check(&[], main, &[
+        ("User.|open", "main.rb:3:12 open"),
+        ("User.|all", "main.rb:4:14 all"),
+        ("new.|one", "main.rb:5:9 one"),
+        ("Mail.|open", "External"),
+        ("Lid.|open", "External"),
+    ]);
+}

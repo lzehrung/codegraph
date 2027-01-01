@@ -145,6 +145,7 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         is_in_branch: false,
         is_made: false,
         callee: None,
+        is_for_includers: false,
     };
     // Nothing says what a value is, so whoever has one can mean any member of the name.
     builder.facts.is_untyped = true;
@@ -233,6 +234,8 @@ enum Itself {
 /// What a place belongs to.
 #[derive(Clone, Copy)]
 struct Around {
+    /// Whether the code runs for the class that includes the module around it: `included do`.
+    is_for_includers: bool,
     /// The module that methods and `@name` belong to, and the scope that has them.
     class: TypePath,
     home: ScopeId,
@@ -786,7 +789,9 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             _ if is_class_body => Itself::Either,
             _ => around.itself,
         };
-        Around { itself, is_body: around.is_body && itself == around.itself, is_made: false, callee: None, ..around }
+        let is_for_includers = around.is_for_includers || is_class_body && matches!(name, "included" | "prepended");
+        let is_body = around.is_body && itself == around.itself;
+        Around { itself, is_body, is_made: false, callee: None, is_for_includers, ..around }
     }
 
     /// Reads a block. The method of a `call` can run it for another object than the one around it.

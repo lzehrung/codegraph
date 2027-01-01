@@ -184,7 +184,12 @@ impl Ruby<'_, '_, '_> {
     fn define_as(&mut self, token: Node, name: NameId, method: Name, is_of_class: bool, is_plain: bool) -> DeclId {
         let is_of_class = is_of_class || self.around.is_meta;
         let class = self.around.class;
-        let (container, level) = if is_of_class { (of_name(class), Flags::STATIC) } else { (class, Flags::default()) };
+        let (container, level) = match is_of_class {
+            // The class that includes the module gets it, as it gets those of `ClassMethods`.
+            true if self.around.is_for_includers => (of_values(path_of(class, Name::new(CLASS_METHODS))), Flags::default()),
+            true => (of_name(class), Flags::STATIC),
+            false => (class, Flags::default()),
+        };
         let flags = Flags::MEMBER | Flags::METHOD | level;
         let decl = self.b.declare_at(token, name, DeclKind::Function, flags, self.around.home, container);
         let path = path_of(container, method) | container & 1;

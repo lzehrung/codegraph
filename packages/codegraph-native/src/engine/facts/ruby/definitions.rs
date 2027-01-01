@@ -132,7 +132,7 @@ impl Ruby<'_, '_, '_> {
     fn body(&mut self, node: Node, scope: ScopeId, around: Around) {
         let code = self.b.stand_in(scope);
         self.b.enter(ScopeKind::Block, self.b.span(node));
-        let outer = self.stand_for(around);
+        let outer = self.stand_for(Around { is_for_includers: false, ..around });
         self.b.enter_value(around.class);
         self.field(node, "body");
         self.end_texts(node.end_byte());
