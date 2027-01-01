@@ -998,6 +998,47 @@ fn swift_labels_are_not_locals_and_overloads_do_not_share_references() {
 }
 
 #[test]
+fn swift_overload_static_and_instance_members_follow_the_enclosing_member() {
+    let src = r#"struct Card {
+    static let size = 1
+    let size = 2
+    static func display() -> Int { size }
+    func render() -> Int { size }
+}
+extension Card {
+    static var width: Int { size }
+    var height: Int { size }
+}
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let get = |quote| ask(&now, "A.swift", src, quote);
+    for quote in ["display() -> Int { |size", "width: Int { |size"] {
+        assert_eq!(get(quote), get("static let |size"), "{quote}");
+    }
+    for quote in ["render() -> Int { |size", "height: Int { |size"] {
+        assert_eq!(get(quote), get("let |size = 2"), "{quote}");
+    }
+}
+
+#[test]
+fn swift_a_nested_type_sees_outer_static_members_but_has_no_outer_instance() {
+    let src = r#"struct Outer {
+    static func paint() {}
+    func paint() {}
+    struct Inner { func run() { paint() } }
+}
+extension Outer {
+    static func draw() {}
+    struct Child { func run() { draw() } }
+}
+"#;
+    let now = Fixture::new(&[("A.swift", src)]).now();
+    let get = |quote| ask(&now, "A.swift", src, quote);
+    assert_eq!(get("{ |paint()"), get("static func |paint"));
+    assert_eq!(get("{ |draw()"), get("static func |draw"));
+}
+
+#[test]
 fn swift_nested_extension_does_not_use_the_outer_instance_as_self() {
     let src = "struct S<T> { let base: T }\nextension S where T: Hashable { struct Index { let base: T } }\nextension S.Index where T: Hashable { func run() { use(base) } }\n";
     let now = Fixture::new(&[("A.swift", src)]).now();

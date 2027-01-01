@@ -173,6 +173,34 @@ describe("a language on trial in the Rust engine", () => {
     expect(rename.unsafeSites.some((site) => site.provenance.reason?.includes(extension))).toBe(true);
   });
 
+  it("uses the enclosing Swift type for a default and the instance for a bare read", async () => {
+    const file = at("Card.swift");
+    const lines = [
+      "struct Card {",
+      "    static let size = 1",
+      "    let size = 2",
+      "    func show(size: Int = size) -> Int { size }",
+      "    func read() -> Int { size }",
+      "}",
+    ];
+    await fsp.writeFile(file, lines.join("\n"));
+    const trial = await build("SWIFT");
+    const line = lines[3]!;
+    const argument = line.indexOf("size");
+    const value = line.indexOf("size", argument + 1);
+    const body = line.lastIndexOf("size");
+    for (const [column, start] of [
+      [value, { line: 2 }],
+      [body, { line: 4, column: argument + 1 }],
+    ] as const) {
+      expect(await goToDefinition(trial, { file, line: 4, column: column + 1 })).toMatchObject({
+        status: "ok",
+        definition: { range: { start } },
+      });
+    }
+    expect(await targetOf(trial, "Card.swift", 5, "size")).toBe("Card.swift:3");
+  });
+
   it("distinguishes Swift return types from suggestions about closure arguments", async () => {
     const file = at("Library.swift");
     const callback = "  books.forEach { $0.read(from: 0) }";

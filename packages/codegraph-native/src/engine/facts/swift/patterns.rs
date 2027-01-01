@@ -109,7 +109,14 @@ impl Swift<'_, '_> {
                 end = self.b.span(part).end;
                 let expected = if let Typing::Written(value) = ty { value } else { Builder::unknown() };
                 let previous = std::mem::replace(&mut self.result, expected);
+                let accessor = matches!(part.kind(), "computed_property" | "willset_didset_block");
+                let member_body = accessor && flags.has(Flags::MEMBER) && past == first + 1;
+                if member_body {
+                    let scope = self.scope(part, ScopeKind::Block);
+                    self.b.facts.scopes[scope].decl = Some(DeclId::new(first));
+                }
                 let value = self.expecting(part, expected);
+                if member_body { self.b.leave(); }
                 self.result = previous;
                 match part.kind() {
                     "type_annotation" => {
