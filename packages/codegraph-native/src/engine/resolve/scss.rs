@@ -135,12 +135,15 @@ impl<'g> Resolver<'g> {
         let (from, _, _) = at.import(id);
         match self.sheet(at.file(), from, false) {
             ImportTarget::File(file) => Ty::Module(Module::File(file)),
+            // Sass itself brings these modules, so a name in them is never one of the project.
+            _ if from.starts_with("sass:") => Ty::Outside(Origin::Closed),
             _ => Ty::Unknown,
         }
     }
 
     pub(crate) fn sass_member(&self, ask: &Ask, ty: &Ty<'g>) -> Said {
         let ty = if let Ty::TypeName(inner) = ty { inner.as_ref() } else { ty };
+        if matches!(ty, Ty::Outside(_)) { return Said::Given; }
         let (Some(id), Ty::Module(Module::File(file))) = (ask.id, ty) else { return Said::No };
         let site = &self.facts.uses[id];
         // A composition reads a class directly from a loaded sheet. A Sass member goes through a namespace.

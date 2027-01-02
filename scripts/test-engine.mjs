@@ -39,13 +39,16 @@ const WITHOUT_ENGINE = [
   "release-script.test.ts",
 ];
 
-// That engine still has older rules for C, C++, C#, Java, Kotlin, Ruby, Rust, Terraform and Zig. They change no more, so these suites are enough:
+// That engine still has older rules for C, C++, C#, CSS, Java, Kotlin, Less, Ruby, Rust, SCSS, Terraform and Zig. They change no more, so these suites are enough:
 // definitions, references, renames, calls, imports, and updates of a cache and a session.
 const GUARD = [
   "c-cpp-swift-navigation",
   "call-form-matrix.cpp",
   "languages/c",
   "languages/cpp",
+  "languages/css",
+  "languages/less",
+  "languages/scss",
   "languages/cpp-module-incremental",
   "call-form-matrix.csharp",
   "call-form-matrix.java",
@@ -136,6 +139,9 @@ try {
     "route.py": "def script(): return 1\n",
     "route.rb": "def route = 1\n",
     "route.rs": "pub fn route() -> i32 { 1 }\n",
+    "route.css": ".route { color: red; }\n",
+    "route.less": ".route { color: red; }\n",
+    "route.scss": "$route: 1;\n",
     "route.tf": 'variable "route" {}\n',
     "route.zig": "pub fn route() i32 { return 1; }\n",
   };
@@ -143,7 +149,7 @@ try {
   const files = Object.keys(sources).map((name) => path.join(probe, name));
   const index = await api.buildProjectIndexFromFiles(probe, files, { cache: "off", threads: 1, logLevel: "silent" });
   api.checkEngine(index, files, "test-engine positive control");
-  for (const family of ["cfamily", "js", "go", "python", "csharp", "jvm", "ruby", "rust", "terraform", "zig"]) {
+  for (const family of ["cfamily", "js", "go", "python", "csharp", "jvm", "ruby", "rust", "scss", "terraform", "zig"]) {
     if (index.buildReport.engine.families[family].fallback) {
       throw new Error(`ENGINE_ROUTE test-engine positive control fell back for ${family}`);
     }

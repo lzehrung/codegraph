@@ -1,5 +1,23 @@
 /** The markers of the edge corpus that the Rust engine answers otherwise, by the reason why that is right. */
 export const RUST_ENGINE_MARKERS: Readonly<Record<string, readonly string[]>> = {
+  "Every read and write of these Sass variables is listed, through @use, @import and the control blocks.": [
+    "scss/modules/_lib.import.scss:1 @coverage importSource: expected partial, observed complete",
+    "scss/modules/_lib.scss:1 @coverage useSource: expected partial, observed complete",
+    "scss/modules/_lib.scss:2 @coverage moduleSize: expected partial, observed complete",
+    "scss/modules/_theme/_index.scss:1 @coverage themeSurface: expected partial, observed complete",
+    "scss/modules/_vars-use.scss:1 @coverage usedY: expected partial, observed complete",
+    "scss/modules/_vars.scss:1 @coverage importedX: expected partial, observed complete",
+    "scss/modules/edge-cases.scss:15 @coverage moduleX: expected partial, observed complete",
+  ],
+  "meta.module-mixins and call() can reach a mixin or function whose name is not written there, so no such list is complete.":
+    [
+      "scss/modules/_tools.scss:1 @coverage center: expected complete, observed partial",
+      "scss/modules/_tools.scss:2 @coverage scale: expected complete, observed partial",
+    ],
+  "Sass reads $foo-bar and $foo_bar as one name.": [
+    "scss/modules/edge-cases.scss:35 @ref innerFoo @known-gap sass_hyphen_underscore_reference: expected observed=none, got innerFoo",
+    "scss/modules/edge-cases.scss:35 @ref innerFoo @known-gap sass_hyphen_underscore_reference: gap disappeared",
+  ],
   "The argument types pick one overload. Its list includes that call and the other lists do not.": [
     "cpp/navigation/api.cpp:17 @not-ref step: expected no reference, observed 1",
     "cpp/navigation/api.cpp:18 @not-ref step: expected no reference, observed 1",

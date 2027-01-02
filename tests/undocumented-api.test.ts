@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildProjectIndexFromFiles, getUndocumentedApiSurface } from "../src/index.js";
+import { buildProjectIndexFromFiles, getUndocumentedApiSurface, goToDefinition } from "../src/index.js";
 import { captureCli } from "./helpers/cli.js";
 import { byEngine } from "./helpers/engine.js";
 
@@ -113,6 +113,27 @@ const fixtures = [
 ] as const;
 
 describe("undocumented public API", () => {
+  it("leaves out the classes of a CSS module, which only the project's own scripts import", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "cg-undocumented-css-"));
+    try {
+      const [sheet, script] = ["card.module.scss", "card.ts"].map((name) => path.join(root, name)) as [string, string];
+      await writeFile(sheet, ".card { color: red; }\n%base { color: red; }\n@mixin round { border-radius: 1px; }\n");
+      await writeFile(script, 'import styles from "./card.module.scss";\nexport const card = styles.card;\n');
+      const index = await buildProjectIndexFromFiles(root, [sheet, script], { cache: "off" });
+      expect(
+        getUndocumentedApiSurface(index)
+          .symbols.map(({ name }) => name)
+          .sort(),
+      ).toEqual(["base", "card", "round"]);
+      const found = await goToDefinition(index, { file: script, line: 2, column: 28 });
+      expect(found.status === "ok" && path.basename(found.definition.file)).toBe(
+        byEngine("a default import of a CSS Module class", false, "card.module.scss"),
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it.each(fixtures)("classifies $language exports", async (fixture) => {
     const { extension, source, captures } = fixture;
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-undocumented-"));

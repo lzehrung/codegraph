@@ -496,7 +496,7 @@ fn exported<'g>(
         // Every package-level name and method can be reached from other files of the package, and in a program whatever does
         // not keep to its type.
         let shared = |decl: &Decl| {
-            let hidden = decl.flags.has(Flags::LOCAL) || decl.flags.has(Flags::TYPE_PARAMETER);
+            let hidden = [Flags::LOCAL, Flags::TYPE_PARAMETER, Flags::IMPLICIT_PRIVATE].iter().any(|flag| decl.flags.has(*flag));
             let is_internal = decl.flags.has(Flags::INTERNAL) && !decl.flags.has(Flags::MEMBER);
             let kept = if is_internal {
                 true

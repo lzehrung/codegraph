@@ -695,6 +695,36 @@ $menu: (shade: blue);
 }
 
 #[test]
+fn a_comment_before_a_declaration_documents_it() {
+    let text = "/** Centers it. */\n@mixin center { color: red; }\n// Twice.\n// Of a length.\n@function twice($x) { @return $x * 2; }\n\
+        // The gap.\n$gap: 1px; // about the gap\n$other: 2px;\n";
+    let g = Fixture::new(&[("a.scss", text)]).now();
+    let facts = g.facts(super::support::file_id(&g, "a.scss")).unwrap();
+    let docs: Vec<_> = facts.decls.iter().map(|(_, decl)| (facts.text(decl.name), decl.doc.as_deref())).collect();
+    let wanted = [("center", Some("Centers it.")), ("twice", Some("Twice.\nOf a length.")), ("$x", None), ("$gap", Some("The gap.")), ("$other", None)];
+    assert_eq!(docs, wanted);
+}
+
+#[test]
+fn a_function_of_sass_itself_is_no_use_of_an_own_one() {
+    use super::support::declared_in;
+    use crate::engine::answers::{references, Purpose};
+    let own = "@function div($n) { @return $n; }\n@function get($n) { @return $n; }\n";
+    for (source, complete) in [
+        ("@use 'sass:math';\n@use 'sass:map';\n.a { width: math.div(1, 2); height: map.get((a: 1), a); }", true),
+        ("@use 'sass:math' as m;\n@use 'sass:map' as n;\n.a { width: m.div(1, 2); height: n.get((a: 1), a); }", true),
+        // A package that nobody has read can forward them.
+        ("@use 'vendor/kit';\n.a { width: kit.div(1); height: kit.get(1); }", false),
+    ] {
+        let g = Fixture::new(&[("_own.scss", own), ("a.scss", source)]).now();
+        for at in ["@function |div", "@function |get"] {
+            let found = references(&g, declared_in(&g, "_own.scss", own, at), Purpose::Read, 1);
+            assert_eq!((found.is_complete(), found.sites.len()), (complete, 0), "{at} beside {source}");
+        }
+    }
+}
+
+#[test]
 fn only_executed_reflection_can_observe_a_local() {
     use super::support::declared_in;
     use crate::engine::answers::{references, Purpose};

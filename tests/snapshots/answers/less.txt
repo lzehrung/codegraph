@@ -9,14 +9,14 @@ file secondary.less language=less identifiers=1 declarations=0 syntax=available
 file theme.less language=less identifiers=1 declarations=0 syntax=available
 file theme.ts language=ts identifiers=1 declarations=1 syntax=available
 file variables.less language=less identifiers=1 declarations=0 syntax=available
-goto css-mode.less:1:2 "css-mode" -> not_found "No matching local or imported definition"
-goto main.less:11:2 "box" -> not_found "No matching local or imported definition"
-goto main.less:7:2 "container" -> not_found "No matching local or imported definition"
-goto reference.less:1:2 "reference" -> not_found "No matching local or imported definition"
-goto secondary.less:4:2 "secondary" -> not_found "No matching local or imported definition"
-goto theme.less:1:2 "app" -> not_found "No matching local or imported definition"
+goto css-mode.less:1:2 "css-mode" -> not_found "The syntax around the name is not supported"
+goto main.less:11:2 "box" -> not_found "The syntax around the name is not supported"
+goto main.less:7:2 "container" -> not_found "The syntax around the name is not supported"
+goto reference.less:1:2 "reference" -> not_found "The syntax around the name is not supported"
+goto secondary.less:4:2 "secondary" -> not_found "The syntax around the name is not supported"
+goto theme.less:1:2 "app" -> not_found "The syntax around the name is not supported"
 goto theme.ts:1:14 "theme" -> ok theme.ts:1:14-1:19 variable "theme" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto variables.less:3:2 "button" -> not_found "No matching local or imported definition"
+goto variables.less:3:2 "button" -> not_found "The syntax around the name is not supported"
 project tests/samples/less files=7 goto=8 declarations=1 referenceTargets=1
 ref theme.ts:1:14-1:19 variable "theme" -> theme.ts:1:14-1:19 order=0
 refs theme.ts:1:14-1:19 variable "theme" -> ok theme.ts:1:14-1:19 variable "theme" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

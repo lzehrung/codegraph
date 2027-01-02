@@ -4,12 +4,9 @@ import fsp from "node:fs/promises";
 import { expect, it } from "vitest";
 import { collectGraph, collectModuleSpecifiersFromSource } from "../../src/graphs.js";
 import { supportById } from "../../src/languages.js";
-import { byStylesheetEngine } from "../helpers/engine.js";
 import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
 
-const selector = { file: "variables.less", line: 3 };
-const selectorDifference = "a Less selector declaration";
 const definition: LanguageTestDefinition = {
   id: "less",
   samples: [
@@ -63,29 +60,21 @@ const definition: LanguageTestDefinition = {
       ],
       references: [
         {
-          name: "lists the Less selector declaration",
-          ...selector,
+          name: "find references is not available",
+          file: "variables.less",
+          line: 3,
           column: 2,
-          ...byStylesheetEngine(selectorDifference, { expectedStatus: "not_found" } as const, {
-            expectedStatus: "ok",
-            references: [selector],
-          } as const satisfies { expectedStatus: "ok"; references: [typeof selector] }),
+          expectedStatus: "not_found",
         },
       ],
     },
     goToDefinition: [
       {
-        name: "opens the Less selector declaration",
-        ...selector,
+        name: "go to definition is not available",
+        file: "variables.less",
+        line: 3,
         column: 2,
-        ...byStylesheetEngine(
-          selectorDifference,
-          { expectedStatus: "not_found" } as const,
-          {
-            expectedStatus: "ok",
-            expectedDefinition: selector,
-          } as const,
-        ),
+        expectedStatus: "not_found",
       },
     ],
     absentDependencyGraph: [

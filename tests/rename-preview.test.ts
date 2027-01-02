@@ -22,7 +22,7 @@ import * as navigationModule from "../src/indexer/navigation.js";
 import { buildProjectIndexFromFiles } from "../src/indexer/build-index.js";
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
 import { expectRenameDoubt } from "./helpers/coverage-witness.js";
-import { byEngine, byStylesheetEngine, useTypeScriptEngine, isInRust } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine, isInRust } from "./helpers/engine.js";
 import { isSymlinkUnavailable, mkTmpDir } from "./helpers/filesystem.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { setAfterConfinedPathVerifiedForTests } from "../src/util/confined-file.js";
@@ -3559,7 +3559,7 @@ describe("rename preview", () => {
       const renamed = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "inset" });
       expect(renamed.safe).toBe(false);
       expect(renamed.conflicts.map(({ file, reason, location }) => [file, reason, location?.range.start.line])).toEqual(
-        [["main.scss", "shadowing", 4]],
+        [["main.scss", "shadowing", byEngine("a Sass callable rename blocked by a nearer binding", 4, 3)]],
       );
       expect(renamed.edits.map((edit) => edit.range.start.line)).toEqual([1, 4, 6]);
     } finally {
@@ -3602,9 +3602,7 @@ describe("rename preview", () => {
           const renamed = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "in-set" });
           expect(renamed.safe, `${kind} ${prefix}`).toBe(false);
           // A prefixed capture is reported at the use; an ordinary one at the nearer declaration.
-          const captureLine = prefix
-            ? 5
-            : byStylesheetEngine("a Sass callable rename blocked by a nearer binding", 5, 4);
+          const captureLine = prefix ? 5 : byEngine("a Sass callable rename blocked by a nearer binding", 5, 4);
           expect(
             renamed.conflicts.map(({ file, reason, location }) => [file, reason, location?.range.start.line]),
           ).toEqual([["main.scss", "shadowing", captureLine]]);
@@ -3834,15 +3832,21 @@ describe("rename preview", () => {
           .map(({ file, reason, message, location }) => [file, reason, location?.range.start.line, message])
           .sort((left, right) => Number(left[2]) - Number(right[2])),
         kind,
-      ).toEqual([
-        ["main.scss", "shadowing", 5, 'A scoped callable renamed to "inset" would capture this unqualified call.'],
-        [
-          "main.scss",
-          "shadowing",
-          9,
-          'A different scoped callable named "inset" would capture this reference after the rename.',
-        ],
-      ]);
+      ).toEqual(
+        byEngine(
+          "a Sass callable rename blocked by a nearer binding",
+          [
+            ["main.scss", "shadowing", 5, 'A scoped callable renamed to "inset" would capture this unqualified call.'],
+            [
+              "main.scss",
+              "shadowing",
+              9,
+              'A different scoped callable named "inset" would capture this reference after the rename.',
+            ],
+          ],
+          [["main.scss", "shadowing", 5, '"inset" already has a meaning here.']],
+        ),
+      );
       expect(
         renamed.edits.map((edit) => [edit.kind, edit.range.start.line, edit.oldText, edit.newText]),
         kind,
@@ -3884,7 +3888,7 @@ describe("rename preview", () => {
         expect(
           renamed.conflicts.map(({ file, reason, location }) => [file, reason, location?.range.start.line]),
           label,
-        ).toEqual([["main.scss", "shadowing", 6]]);
+        ).toEqual([["main.scss", "shadowing", byEngine("a Sass callable rename blocked by a nearer binding", 6, 5)]]);
         expect(
           renamed.edits.map((edit) => [edit.kind, edit.range.start.line, edit.oldText, edit.newText]),
           label,

@@ -8,7 +8,7 @@ import {
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
 import { TERRAFORM_DEPENDENCY } from "./helpers/terraform-dependency-fixture.js";
-import { byStylesheetEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { expectRustSuperReferences, RUST_PARENT_PATHS, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
 import {
   RUST_BLOCK_PARENT_GLOB_SOURCES,
@@ -9913,7 +9913,7 @@ describe("Find References: SCSS Sass modules", () => {
       if (result.status !== "ok") throw new Error(result.reason);
       const difference = "a Sass assignment to a star import";
       expect(result.references.map(({ file, range }) => [file, range.start.line, range.start.column])).toEqual(
-        byStylesheetEngine(
+        byEngine(
           difference,
           [[paths["_vars.scss"], 1, 1]],
           [
@@ -9923,10 +9923,8 @@ describe("Find References: SCSS Sass modules", () => {
           ],
         ),
       );
-      expect(result.referenceCoverage.state).toBe(byStylesheetEngine(difference, "partial", "complete"));
-      expect(result.referenceCoverage.affectedFiles).toEqual(
-        byStylesheetEngine(difference, [paths["main.scss"]], undefined),
-      );
+      expect(result.referenceCoverage.state).toBe(byEngine(difference, "partial", "complete"));
+      expect(result.referenceCoverage.affectedFiles).toEqual(byEngine(difference, [paths["main.scss"]], undefined));
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -9962,7 +9960,7 @@ describe("Find References: SCSS Sass modules", () => {
       if (result.status !== "ok") return;
       const difference = "an import inside a Sass rule";
       expect(result.references.map(({ file, range }) => [file, range.start.column])).toEqual(
-        byStylesheetEngine(
+        byEngine(
           difference,
           [[paths["_vars.scss"], 1]],
           [
@@ -9971,10 +9969,8 @@ describe("Find References: SCSS Sass modules", () => {
           ],
         ),
       );
-      expect(result.referenceCoverage.state).toBe(byStylesheetEngine(difference, "partial", "complete"));
-      expect(result.referenceCoverage.affectedFiles).toEqual(
-        byStylesheetEngine(difference, [paths["main.scss"]], undefined),
-      );
+      expect(result.referenceCoverage.state).toBe(byEngine(difference, "partial", "complete"));
+      expect(result.referenceCoverage.affectedFiles).toEqual(byEngine(difference, [paths["main.scss"]], undefined));
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }

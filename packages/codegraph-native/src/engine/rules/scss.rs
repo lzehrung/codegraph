@@ -45,6 +45,7 @@ pub(super) static RULES: Rules = Rules {
     quoted: scss::selector_name,
     kinds: &[
         (Kind::NO_NAME, scss::VALUES),
+        (Kind::OF_PARENT, &["function_name", "variable_name"]),
         // Literal pieces around interpolation or dots are not separate names.
         (Kind::HOLES, &["class_selector", "id_selector", "placeholder_selector", "dotted_value", "color_value"]),
         (Kind::STRING, &["class_selector", "id_selector", "placeholder_selector", "string_content"]),

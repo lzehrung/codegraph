@@ -149,6 +149,10 @@ impl Sheet<'_, '_> {
         let flags = if flags.has(Flags::INTERNAL) { flags }
             else if private { flags | Flags::PRIVATE }
             else { flags | Flags::EXPORTED };
+        // A script can import the class of a CSS module. It is no part of what the project offers to others.
+        let is_placeholder = self.b.facts.name(name) == Name::new(&format!("%{}", self.b.facts.text(name)));
+        let is_class = kind == DeclKind::Class && !is_placeholder;
+        let flags = if is_class { flags | Flags::IMPLICIT_PRIVATE } else { flags };
         self.b.declare_at(word, name, kind, flags, scope, self.b.container())
     }
 
@@ -207,6 +211,11 @@ impl Sheet<'_, '_> {
         let class = self.module && node.kind() == "class_selector" && !self.extends;
         if self.extends {
             self.b.add_use_as(word, name, Place::Key(Builder::unknown()), Usage::Read);
+            return;
+        }
+        // Compiled sheets hold thousands of classes that nobody looks up. Only a CSS module hands its own to scripts.
+        if !sass && !class {
+            self.b.add_use_as(word, name, Place::Unplaced, Usage::Perhaps);
             return;
         }
         if (class || node.kind() == "placeholder_selector") && self.b.meant(Builder::module_scope(), name).0.is_some() {

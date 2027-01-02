@@ -72,7 +72,7 @@ function explainChoice(logLevel: BuildOptions["logLevel"]): void {
   if (hasExplained || !shouldLog(logLevel, "warn")) return;
   hasExplained = true;
   const text =
-    "CODEGRAPH_ENGINE=typescript now applies only to C, C++, C#, Java, Kotlin, Ruby, Rust, Terraform and Zig. " +
+    "CODEGRAPH_ENGINE=typescript now applies only to C, C++, C#, CSS, Java, Kotlin, Less, Ruby, Rust, SCSS, Terraform and Zig. " +
     "Go, JavaScript, Python and TypeScript no longer have other rules than those of the Rust engine.";
   logWithLevel(logLevel, "warn", text);
 }
@@ -84,8 +84,8 @@ function warnOfOlderRules(logLevel: BuildOptions["logLevel"]): void {
   if (hasWarnedOfOlderRules || !shouldLog(logLevel, "warn")) return;
   hasWarnedOfOlderRules = true;
   const text =
-    "The native addon of Codegraph is missing or does not match this version, so older rules read C, C++, C#, Java, " +
-    "Kotlin, Ruby, Rust, Terraform and Zig files and can answer differently. Reinstall @lzehrung/codegraph, then run `codegraph doctor`.";
+    "The native addon of Codegraph is missing or does not match this version, so older rules read C, C++, C#, CSS, Java, " +
+    "Kotlin, Less, Ruby, Rust, SCSS, Terraform and Zig files and can answer differently. Reinstall @lzehrung/codegraph, then run `codegraph doctor`.";
   logWithLevel(logLevel, "warn", text);
 }
 

@@ -14,7 +14,7 @@ import {
   __setNativeTreeSitterBindingForTests,
 } from "../src/native/tree-sitter-native.js";
 import { loadBinding } from "../src/native/runtime.js";
-import { byStylesheetEngine } from "./helpers/engine.js";
+import { byEngine } from "./helpers/engine.js";
 import { createStubNativeSyntaxTree } from "./helpers/native.js";
 import * as filePrep from "../src/languages/file-prep.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
@@ -250,7 +250,7 @@ describe("parse-error reference coverage", () => {
     expect(result.status).toBe("ok");
     if (result.status !== "ok") return;
     expect(result.referenceCoverage).toEqual(
-      byStylesheetEngine(
+      byEngine(
         "a Sass parser error at a mixin name",
         { scope: "indexed_candidates", state: "complete" },
         {

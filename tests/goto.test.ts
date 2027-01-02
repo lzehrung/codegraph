@@ -10,7 +10,7 @@ import {
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
 import { TERRAFORM_DEPENDENCY } from "./helpers/terraform-dependency-fixture.js";
-import { byStylesheetEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { expectRustSuperGoto, RUST_PARENT_PATHS, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
 import {
   RUST_BLOCK_PARENT_GLOB_SOURCES,
@@ -7989,7 +7989,7 @@ describe("Go to Definition: SCSS Sass modules", () => {
     const nested = { "_vars.scss": "$x: 1;\n", "main.scss": '.a { @import "vars"; w: $x; }\n' };
     const first = await scssProject(nested);
     try {
-      const [file, line, status] = byStylesheetEngine(
+      const [file, line, status] = byEngine(
         "an import inside a Sass rule",
         [undefined, undefined, "not_found"] as const,
         [first.paths["_vars.scss"]!, 1, "ok"] as const,
@@ -8046,7 +8046,7 @@ describe("Go to Definition: SCSS Sass modules", () => {
         paths["_vars.scss"]!,
         1,
       );
-      const [file, bodyLine, status] = byStylesheetEngine(
+      const [file, bodyLine, status] = byEngine(
         "a Sass parameter with the module variable's name",
         [undefined, undefined, "not_found"] as const,
         [paths["star.scss"]!, 2, "ok"] as const,

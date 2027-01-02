@@ -24,7 +24,10 @@ export const RUST_LANGUAGES: Readonly<Record<string, { hasOlderRules: boolean }>
   kotlin: { hasOlderRules: true },
   python: { hasOlderRules: false },
   ruby: { hasOlderRules: true },
+  css: { hasOlderRules: true },
+  less: { hasOlderRules: true },
   rust: { hasOlderRules: true },
+  scss: { hasOlderRules: true },
   svelte: { hasOlderRules: false },
   terraform: { hasOlderRules: true },
   "terraform-values": { hasOlderRules: true },
@@ -202,15 +205,8 @@ type DifferenceAfterEdit =
   | "a C++ nested type named as a qualifier"
   | "a C++ class declaration with an empty macro"
   /** A call is one relation, and no use besides. What has a name itself, as a local or a parameter of a macro, uses none of it. */
-  | "what a C or C++ function uses";
-
-/** What a test expects of the engine that answers in this run, for a language that both engines read. */
-export function byEngine<T, R = T>(_difference: EngineDifference | DifferenceAfterEdit, typescript: T, rust: R): T | R {
-  return PREFERS_RUST ? rust : typescript;
-}
-
-/** Public stylesheet decisions not represented by the definition/list/rename-safety table. */
-type StylesheetDecision =
+  | "what a C or C++ function uses"
+  /** What a stylesheet rename or list says, beyond the table. */
   | "the spelling of an explicit Sass extension"
   | "an isolated Sass load cannot contribute references"
   | "a forwarding prefix included in the rename span"
@@ -220,13 +216,9 @@ type StylesheetDecision =
   | "a Sass block variable rename blocked by a same-scope binding"
   | "a Sass callable rename blocked by a nearer binding";
 
-/** The stylesheet tests use Rust only while its trial switch is enabled. */
-export function byStylesheetEngine<T, R = T>(
-  _difference: EngineDifference | StylesheetDecision,
-  typescript: T,
-  rust: R,
-): T | R {
-  return engineChoice().trials.has("scss") ? rust : typescript;
+/** What a test expects of the engine that answers in this run, for a language that both engines read. */
+export function byEngine<T, R = T>(_difference: EngineDifference | DifferenceAfterEdit, typescript: T, rust: R): T | R {
+  return PREFERS_RUST ? rust : typescript;
 }
 
 export const SWIFT_TRIAL = PREFERS_RUST && engineChoice().trials.has("swift");
