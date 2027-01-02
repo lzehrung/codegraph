@@ -1,5 +1,7 @@
 import type { LanguageDefinition } from "../types.js";
 import { registerLanguage } from "../registry.js";
+import { engineChoice } from "../../engine/choice.js";
+import { sqlObjectBaseName } from "../sql/lex.js";
 
 export const SQL_DEF: LanguageDefinition = {
   id: "sql",
@@ -32,6 +34,19 @@ export const SQL_DEF: LanguageDefinition = {
     importBindings: "",
   },
   supportsCrossModuleSymbols: false,
+  // An object is listed with its schema, as in `public.users`, and its uses can leave that out or write other cases.
+  normalizeIdentifier(name) {
+    if (!engineChoice().isRust) return name;
+    return sqlObjectBaseName(name)
+      .replace(/["`[\]]/g, "")
+      .toLowerCase();
+  },
+  get renameMatchesNormalizedIdentifiers() {
+    return engineChoice().isRust;
+  },
+  rustEngineManifests: "none",
+  hasOlderRules: true,
+  hasDescriptions: true,
 };
 
 registerLanguage(SQL_DEF);

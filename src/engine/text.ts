@@ -25,7 +25,7 @@ import { isJsTsTypeOnlySpecifierStatement, type ModuleSpecifier } from "../util/
 import { parseSyntaxTree, type SyntaxTreeResult } from "../util/syntax-tree.js";
 import { loadWorkspaceConfig } from "../util/workspace.js";
 import { readWithEngine } from "./build.js";
-import { scriptOf } from "./components.js";
+import { scriptOf, scriptsOf } from "./components.js";
 import type { EngineScopeColumns } from "./contracts.js";
 import { familyAround, signatureOfText, type LanguageFamily } from "./families.js";
 import {
@@ -73,7 +73,8 @@ function readText(file: string, source: string, language: string, writtenSpecifi
   const update = engine.EngineGeneration.empty(path.dirname(file), false).update([
     { path: file, language: script?.language ?? language },
   ]);
-  const generation = update.finish([source], [script], [false], [true], [], 1);
+  const scripts = script ? [script] : scriptsOf(update, [{ file, language }], [source], 1);
+  const generation = update.finish([source], scripts, [false], [true], [], 1);
   const files = generation.files();
   let row: EngineModule | undefined;
   decodeModules(

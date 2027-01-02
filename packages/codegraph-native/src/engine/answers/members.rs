@@ -213,6 +213,8 @@ pub(super) struct Kin<'g> {
     generation: &'g Generation,
     family: Family,
     is_static: bool,
+    /// Whether a type has the members of what it embeds as its own.
+    embeds: bool,
     threads: usize,
     /// Each type, and whether all that gives it the member is tied. Without that only one of its bases is.
     seen: HashMap<Holder, bool>,
@@ -224,11 +226,16 @@ pub(super) struct Kin<'g> {
 impl<'g> Kin<'g> {
     pub(super) fn new(generation: &'g Generation, family: Family) -> Self {
         let (seen, open, above) = (HashMap::new(), Vec::new(), RefCell::default());
-        Self { generation, family, is_static: false, threads: 1, seen, open, above }
+        let embeds = family.rules().embeds == super::EdgeLabel::Mixin;
+        Self { generation, family, is_static: false, embeds, threads: 1, seen, open, above }
     }
 
     pub(super) fn with(self, threads: usize) -> Self {
         Self { threads, ..self }
+    }
+
+    fn gives(&self, base: &Base) -> bool {
+        gives(base, self.is_static) || self.embeds && base.kind == BaseKind::Embeds
     }
 
     /// The next of the types that somebody has entered, or of those below them.
@@ -264,7 +271,7 @@ impl<'g> Kin<'g> {
         while let Some(&(file, path)) = all.types.get(at) {
             at += 1;
             let Some(facts) = self.generation.facts(file) else { continue };
-            for base in bases(facts, path).filter(|base| gives(base, self.is_static)) {
+            for base in bases(facts, path).filter(|base| self.gives(base)) {
                 let behind = self.behind(file, base.term, 0);
                 all.types.extend(behind.types.into_iter().filter(|ty| seen.insert(*ty)));
                 all.is_outside |= behind.is_outside;
@@ -274,6 +281,17 @@ impl<'g> Kin<'g> {
         let all = Rc::new(all);
         self.above.borrow_mut().insert(holder, all.clone());
         all
+    }
+
+    /// Whether a type gets members from another one.
+    pub(super) fn is_above(&self, other: Holder, holder: Holder) -> bool {
+        self.above(holder).types.contains(&other)
+    }
+
+    /// The types that a value can have, if all of them are known.
+    pub(super) fn types_behind(&self, file: FileId, term: TermId) -> Option<Vec<Holder>> {
+        let Behind { types, is_outside, is_open } = self.behind(file, term, 0);
+        (!is_outside && !is_open && !types.is_empty()).then_some(types)
     }
 
     /// A class with one of these names and a base that is made when the code runs. That can be any class, so the member of
@@ -396,8 +414,8 @@ impl<'g> Kin<'g> {
                 let here: HashSet<_> = part.iter().map(|site| site.at.index()).collect();
                 let is_meant = |term: TermId| name_in(facts, term).is_some_and(|id| here.contains(&id.index()));
                 count(Work::PartsCompared, facts.bases.len() + facts.decls.len());
-                let is_static = self.is_static;
-                for base in facts.bases.iter().filter(|base| gives(base, is_static) && is_meant(base.term)) {
+                let extending: Vec<_> = facts.bases.iter().filter(|base| self.gives(base) && is_meant(base.term)).collect();
+                for base in extending {
                     self.enter((file, of_values(base.of)), base.kind == BaseKind::Implements);
                 }
                 let is_alias = |decl: &Decl| match decl.typing {

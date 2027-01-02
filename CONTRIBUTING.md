@@ -10,7 +10,7 @@ Linux CI and `npm run check:fixtures` run `npm run docs:examples:check`, rejecti
 
 ## Engine conformance cases
 
-The engine finds definitions, references and graph edges. It moves from TypeScript to Rust, one language family at a time. Go, Python, C#, Java, Kotlin, Rust, Terraform, Zig and the JavaScript family have moved, and Go, Python and the JavaScript family have no rules in TypeScript any more. The conformance cases show whether another engine gives the same answers.
+The engine finds definitions, references and graph edges. It moves from TypeScript to Rust, one language family at a time. C, C++, Go, Python, C#, Java, Kotlin, Rust, SQL, Terraform, Zig and the JavaScript family have moved, and Go, Python and the JavaScript family have no rules in TypeScript any more. The conformance cases show whether another engine gives the same answers.
 
 A recording holds the projects that our language tests build, the edits that they make, and what the TypeScript engine answered, or the Rust engine where no other one is left. It has two layers of questions:
 

@@ -15,6 +15,7 @@ mod key;
 mod manifest;
 mod passed;
 mod paths;
+pub(crate) mod php_composer;
 mod reader;
 mod row;
 mod store;

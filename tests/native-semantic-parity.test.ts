@@ -2841,6 +2841,8 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it("resolves a schema-qualified SQL source when another schema shares the basename", async () => {
+    useTypeScriptEngine("the text of a SQL dependency");
+    useTypeScriptEngine("the text of a SQL dependency");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-sql-qualified-basename-"));
     tempDirs.push(root);
     const schemaFile = path.join(root, "schema.sql");
@@ -2898,6 +2900,8 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it("keeps a genuinely ambiguous SQL basename as an explicit non-result", async () => {
+    useTypeScriptEngine("the text of a SQL dependency");
+    useTypeScriptEngine("the text of a SQL dependency");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-sql-ambiguous-"));
     tempDirs.push(root);
     const schemaFile = path.join(root, "schema.sql");

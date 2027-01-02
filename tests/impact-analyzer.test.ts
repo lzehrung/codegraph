@@ -1,3 +1,4 @@
+import { byEngine } from "./helpers/engine.js";
 import { describe, it, expect } from "vitest";
 import path from "node:path";
 import os from "node:os";
@@ -3304,7 +3305,7 @@ describe("SQL object-level impact mapping", () => {
         }),
       );
       expect(users?.range.start.line).toBe(1);
-      expect(users?.range.end.line).toBeGreaterThanOrEqual(3);
+      expect(users?.range.end.line).toBe(byEngine("the range of a SQL definition", 4, 1));
       expect(users?.changedLines).toEqual(expect.arrayContaining([3]));
 
       const reportItem = result.impacted.find((item) => item.file === "db/report.sql");

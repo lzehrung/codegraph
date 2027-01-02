@@ -21,7 +21,7 @@ fn a_query_in_a_function_sees_its_parameters_behind_the_columns() {
             ("f.|total", "2_a.sql:1:19 total"),
             ("o.|total", "1_a.sql:1:34 total"),
             ("o.id = |wanted", "2_a.sql:1:30 wanted"),
-            ("returns app.|orders", "1_a.sql:1:18 orders"),
+            ("returns app.|orders", "1_a.sql:1:18 app.orders"),
             ("where id = |wanted'", "2_a.sql:4:19 wanted"),
             ("where id = |wanted; end", "2_a.sql:5:19 wanted"),
         ],
@@ -39,7 +39,7 @@ fn a_variable_means_the_nearest_one_around_it() {
         &[
             (":= |a;", "2_a.sql:1:19 a"),
             ("orders.|total%", "1_a.sql:1:34 total"),
-            ("app.|orders.total%", "1_a.sql:1:18 orders"),
+            ("app.|orders.total%", "1_a.sql:1:18 app.orders"),
             ("|n := a + 1", "2_a.sql:3:22 n"),
             ("begin |n = 2", "2_a.sql:7:11 n"),
             ("if |n > 1", "2_a.sql:3:22 n"),
@@ -134,8 +134,8 @@ fn a_block_runs_at_once_and_what_it_asks_about_first_is_in_doubt() {
             ("table |users", "1_a.sql:2:14 users"),
             ("from |people", "2_a.sql:1:41 people"),
             ("select |name", "1_a.sql:2:29 name"),
-            ("(select 1 from app.|orders", "1_a.sql:1:18 orders"),
-            ("total, x from app.|orders", "one of 1_a.sql:1:18 orders"),
+            ("(select 1 from app.|orders", "1_a.sql:1:18 app.orders"),
+            ("total, x from app.|orders", "one of 1_a.sql:1:18 app.orders"),
             (", |more", "2_a.sql:3:91 more"),
         ],
     );

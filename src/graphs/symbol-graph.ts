@@ -24,6 +24,7 @@ export type SymbolNodeKind =
   | "default"
   | "table"
   | "view"
+  | "column"
   | "index"
   | "constraint"
   | "routine"
@@ -102,6 +103,7 @@ function normalizeSymbolNodeKind(kind: string): SymbolNodeKind {
   if (kind === "default") return "default";
   if (kind === "table") return "table";
   if (kind === "view") return "view";
+  if (kind === "column") return "column";
   if (kind === "index") return "index";
   if (kind === "constraint") return "constraint";
   if (kind === "routine") return "routine";

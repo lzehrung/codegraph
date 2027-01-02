@@ -28,17 +28,17 @@ These runs use the sample project from the [CLI reference](./cli.md#sample-proje
   "2 no change": {
     "manifest": { "used": true, "reused": true },
     "files": { "total": 10, "cached": 10, "parsed": 0, "changed": 0 },
-    "cache": { "mode": "disk", "hits": 8, "misses": 0 }
+    "cache": { "mode": "disk", "hits": 9, "misses": 0 }
   },
   "3 one file edited": {
     "manifest": { "used": true, "reused": true },
     "files": { "total": 10, "cached": 9, "parsed": 1, "changed": 1 },
-    "cache": { "mode": "disk", "hits": 7, "misses": 1 }
+    "cache": { "mode": "disk", "hits": 8, "misses": 1 }
   },
   "4 one export renamed": {
     "manifest": { "used": true, "reused": true },
     "files": { "total": 10, "cached": 9, "parsed": 1, "changed": 1 },
-    "cache": { "mode": "disk", "hits": 7, "misses": 1 }
+    "cache": { "mode": "disk", "hits": 8, "misses": 1 }
   }
 }
 ```

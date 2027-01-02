@@ -24,7 +24,7 @@ export async function openEngine(dist, { released } = {}) {
     const { loadedEngineAddon, isOnlyInRust } = await load("engine/selection.js");
     const addon = loadedEngineAddon();
     if (!addon?.digest || !addon.layout) throw new Error("The release did not load its native addon.");
-    const onlyInRust = ["csharp", "go", "js", "java", "python", "rust", "terraform", "zig"].filter((id) =>
+    const onlyInRust = ["csharp", "go", "js", "java", "python", "rust", "sql", "terraform", "zig"].filter((id) =>
       isOnlyInRust?.(id),
     );
     if (onlyInRust.includes("java")) onlyInRust.push("jvm");
@@ -69,7 +69,7 @@ export async function openEngine(dist, { released } = {}) {
 export function withEngine(engine, source, { table, files, support, nameAt = (at) => at }, callback) {
   return withTempTree(async (root) => {
     copyInput(source, root, [...files, ...support]);
-    const read = engine.reads ? files.filter(engine.reads) : files;
+    const read = engine.reads ? files.filter((file) => engine.reads(path.join(root, file))) : files;
     const index = await engine.buildProjectIndexFromFiles(
       root,
       read.map((file) => path.join(root, file)),

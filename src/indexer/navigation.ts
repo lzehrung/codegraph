@@ -178,7 +178,8 @@ export async function goToDefinition(
   req: GoToRequest,
   parsedContext?: ParsedFileContext,
 ): Promise<GoToResult> {
-  return engineDefinition(index, req) ?? (await goToDefinitionInternal(index, req, parsedContext));
+  const answer = engineDefinition(index, req);
+  return answer ?? (await goToDefinitionInternal(index, req, parsedContext));
 }
 
 async function goToDefinitionInternal(

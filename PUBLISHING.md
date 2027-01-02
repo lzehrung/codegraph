@@ -37,7 +37,7 @@ npm run release:minor -- --package @lzehrung/codegraph-native
 
 ## GitHub Release Workflow
 
-Use the manually triggered `release` GitHub Actions workflow for a complete certified release. Select `release_type=patch|minor|major`; the workflow publishes the certified packages, then builds, smokes, and attaches the standalone preview assets.
+Use the manually triggered `release` GitHub Actions workflow for a complete certified release. Select `release_type=patch|minor|major`. The native packages follow it unless `native_release_type` names another one. Versions before 3.19.1 install any newer 2.x addon, so an addon that they cannot load needs the next major version. The workflow publishes the certified packages, then builds, smokes, and attaches the standalone preview assets.
 
 The plan job merges every `changes/unreleased/*.md` fragment into the next root-version section and updates the comparison links in a separate artifact, leaving source fragments untouched. Every pull request adds a fragment, so the section lists all changes since the previous release. `Breaking` notes come first, followed by `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`, `Documentation`, and `Internal`; entries within each section sort by filename using code-unit order.
 

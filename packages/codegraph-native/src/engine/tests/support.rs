@@ -44,6 +44,7 @@ pub(super) fn language_of(path: &str) -> Option<Language> {
         "rb" | "rake" | "gemspec" => Some(Language::Ruby),
         "sql" => Some(Language::Sql),
         "swift" => Some(Language::Swift),
+        "php" => Some(Language::Php),
         "zig" => Some(Language::Zig),
         "scss" => Some(Language::Scss),
         "css" => Some(Language::Css),
@@ -91,6 +92,7 @@ fn script_in(path: &str, source: &str) -> Option<Script> {
                     is_own_key,
                     is_set,
                     is_stored,
+                    role: 0,
                     left_out_of: None,
                 });
             }
@@ -109,7 +111,8 @@ fn script_in(path: &str, source: &str) -> Option<Script> {
 }
 
 fn is_manifest(path: &str) -> bool {
-    const NAMES: [&str; 9] = [
+    const NAMES: [&str; 10] = [
+        "composer.json",
         ".build-directory",
         ".csproj",
         "go.mod",

@@ -52,6 +52,7 @@ const GUARD = [
   "graph-navigation-parity",
   "languages/callable-consumer-matrix",
   "languages/ruby",
+  "languages/sql",
   "loop-catch-shadow",
   "module-alias-shadowing",
   "monorepo-navigation",
@@ -99,6 +100,7 @@ try {
     "route.py": "def script(): return 1\n",
     "route.rb": "def route = 1\n",
     "route.rs": "pub fn route() -> i32 { 1 }\n",
+    "route.sql": "create table route (id int);\n",
     "route.tf": 'variable "route" {}\n',
     "route.zig": "pub fn route() i32 { return 1; }\n",
   };
@@ -106,7 +108,7 @@ try {
   const files = Object.keys(sources).map((name) => path.join(probe, name));
   const index = await api.buildProjectIndexFromFiles(probe, files, { cache: "off", threads: 1, logLevel: "silent" });
   api.checkEngine(index, files, "test-engine positive control");
-  for (const family of ["cfamily", "js", "go", "python", "csharp", "jvm", "ruby", "rust", "terraform", "zig"]) {
+  for (const family of ["cfamily", "js", "go", "python", "csharp", "jvm", "ruby", "rust", "sql", "terraform", "zig"]) {
     if (index.buildReport.engine.families[family].fallback) {
       throw new Error(`ENGINE_ROUTE test-engine positive control fell back for ${family}`);
     }

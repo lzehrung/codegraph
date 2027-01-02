@@ -55,7 +55,12 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
   tsx: { engineFindsRelatives: true, engineContract: supertypeContract },
   kotlin: { engineFindsRelatives: true },
   java: { engineFindsRelatives: true },
-  php: { ...phpMemberLookupPolicy, renameCompanions: externalSupertypeRenames.php, graph: graphRulesFor("php") },
+  php: {
+    ...phpMemberLookupPolicy,
+    renameCompanions: externalSupertypeRenames.php,
+    engineFindsRelatives: true,
+    graph: graphRulesFor("php"),
+  },
   python: { engineFindsRelatives: true },
   ruby: { ...rubyMemberLookupPolicy, renameCompanions: externalSupertypeRenames.ruby, graph: graphRulesFor("ruby") },
   rust: { engineFindsRelatives: true },

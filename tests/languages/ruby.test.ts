@@ -20,7 +20,7 @@ import { collectImportsForFile, collectLocalsAndExportsFromSource, parseFile } f
 import { findRenameReferences } from "../../src/indexer/navigation.js";
 import * as navigationResolve from "../../src/indexer/navigation-resolve.js";
 import { buildScopeIndexFromSource } from "../../src/indexer.js";
-import { byEngine } from "../helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "../helpers/engine.js";
 import { exportedNameOf } from "../helpers/narrow.js";
 import { expectReferenceDoubt, referenceDoubtSite } from "../helpers/coverage-witness.js";
 import { createTestIndexFromFiles } from "../test-utils.js";
@@ -29,7 +29,6 @@ import { QUALIFIED_BASE_FIXTURES, expectQualifiedBases } from "../helpers/qualif
 import { writeFixtureFiles } from "./callable-consumer-fixtures.js";
 import { RUBY_MEMBER_SOURCES } from "../helpers/ruby-member-names-fixture.js";
 import { RUBY_SCOPE_SOURCES, expectRubyScopeCalls } from "../helpers/ruby-generated-scope-fixture.js";
-import { useTypeScriptEngine } from "../helpers/engine.js";
 
 const sampleRoot = path.resolve(process.cwd(), "tests", "samples", "ruby");
 

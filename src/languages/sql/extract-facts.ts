@@ -30,7 +30,7 @@ type SqlFactDraft = {
   relatedObjectName: string | null;
 };
 
-type SqlStatementSlice = {
+export type SqlStatementSlice = {
   text: string;
   startLine: number;
   startColumn: number;
@@ -643,7 +643,7 @@ function scanSqlStatements(source: string, nestedComments: boolean): SqlStatemen
  * delimiter, and the text does not say which it is. It reads as nested unless a comment then never
  * closes, which no PostgreSQL or SQL Server text does. Such text reads the way MySQL does.
  */
-function splitSqlStatements(source: string): SqlStatementSlice[] {
+export function splitSqlStatements(source: string): SqlStatementSlice[] {
   const nested = scanSqlStatements(source, true);
   return nested.endsInBlockComment ? scanSqlStatements(source, false).statements : nested.statements;
 }
@@ -770,6 +770,21 @@ function createDefinitionFact(text: string): SqlFactDraft | null {
   if (routineName) return { kind: "defines_routine", objectName: routineName, relatedObjectName: null };
 
   return null;
+}
+
+const DEFINED = {
+  defines_table: "table",
+  defines_view: "view",
+  defines_index: "index",
+  defines_routine: "routine",
+} as const;
+
+/** What kind of object a statement makes, if it makes one. */
+export function extractSqlStatementDefinition(
+  statementText: string,
+): "table" | "view" | "index" | "routine" | undefined {
+  const fact = createDefinitionFact(maskSqlStringsAndComments(statementText, { escapeStrings: true }));
+  return fact && fact.kind in DEFINED ? DEFINED[fact.kind as keyof typeof DEFINED] : undefined;
 }
 
 function extractCreateTableConstraintFacts(text: string, tableName: string | null): SqlFactDraft[] {

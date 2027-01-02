@@ -365,11 +365,15 @@ function resolveTarget(snapshot: AgentProjectSnapshot, target: string): Resolved
     if (resolvedSqlHandle) return resolvedSqlHandle;
   }
 
-  const exactSymbol = findSymbolByName(snapshot, target);
+  const exactSymbol = findSymbolByName(snapshot, target, false);
   if (exactSymbol) return exactSymbol;
 
   const sqlObject = findSqlObjectByName(snapshot, target);
   if (sqlObject) return sqlObject;
+
+  // A table comes before a column or a variable of its name.
+  const sqlSymbol = findSymbolByName(snapshot, target, true);
+  if (sqlSymbol) return sqlSymbol;
 
   return { kind: "not_found", label: target };
 }
@@ -399,14 +403,14 @@ function resolveSymbolHandle(
   return def ? symbolTarget(def, snapshot.symbolGraph.nodes.get(id)) : null;
 }
 
-/** The first definition outside SQL files that a portable symbol handle names, read from its file's definitions. */
+/** The first definition that a portable symbol handle names in its file. SQL objects have handles of their own. */
 function findHandleDefinition(
   snapshot: AgentProjectSnapshot,
   parsed: AgentSymbolHandle,
   file: string,
 ): SymbolDef | null {
   for (const { def } of symbolDefsInFile(snapshot, file)) {
-    if (isSqlFilePath(def.file, snapshot.index.languageExtensions)) continue;
+    if (isAgentSqlObjectNode(def)) continue;
     if (def.localName !== parsed.name) continue;
     if (def.range.start.line !== parsed.line || def.range.start.column !== parsed.column) continue;
     return def;
@@ -430,13 +434,16 @@ function resolveSqlHandle(
   return null;
 }
 
+/** A symbol with a name that is no SQL object, either in SQL files or in all others. */
 function findSymbolByName(
   snapshot: AgentProjectSnapshot,
   name: string,
+  isInSql: boolean,
 ): Extract<ResolvedExplainTarget, { kind: "symbol" }> | null {
   // A Swift extension header carries the type's name but names no symbol: the type it extends is the answer.
   const namesSymbol = (node: SymbolNode): boolean => {
     if (isAgentSqlObjectNode(node) || node.name !== name) return false;
+    if (isSqlFilePath(node.file, snapshot.index.languageExtensions) !== isInSql) return false;
     const def = definitionWithId(snapshot, node.id);
     return !def || isDeclaredSymbol(def);
   };
@@ -449,7 +456,7 @@ function findSymbolByName(
 
   const defMatches: SymbolDef[] = [];
   for (const module of snapshot.index.byFile.values()) {
-    if (isSqlFilePath(module.file, snapshot.index.languageExtensions)) continue;
+    if (isInSql || isSqlFilePath(module.file, snapshot.index.languageExtensions)) continue;
     visitLocals(
       module,
       (def) => {

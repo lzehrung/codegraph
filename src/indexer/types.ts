@@ -25,6 +25,7 @@ export enum SymbolKind {
   Default = "default",
   Table = "table",
   View = "view",
+  Column = "column",
   Index = "index",
   Constraint = "constraint",
   Routine = "routine",

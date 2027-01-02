@@ -2,6 +2,9 @@ import path from "node:path";
 import type { Edge, FileId } from "../types.js";
 import { type ProjectIndex } from "../indexer/types.js";
 import { fileIdentityKey } from "../util/paths.js";
+import { isSqlFilePath } from "../languages/sql/classify-sql-file.js";
+import { engineUserFiles } from "../engine/navigation.js";
+import { changedSymbolToDef } from "./map.js";
 import { sqlChangedSymbolTargets } from "../languages/sql/navigation.js";
 import { sqlEdgeMatchesChangedObjects, type SqlChangedObject } from "../languages/sql/source-graph.js";
 import { compileTestPatterns, createIndexTestFileMatcher } from "./test-patterns.js";
@@ -137,7 +140,7 @@ export async function analyzeImpact(
   const sqlTargets = await sqlChangedSymbolTargets(index, filteredChangedSymbols);
   const reverseDepsForImpact = terraformImpactDependents(
     index,
-    reverseDepsForSqlChangedObjects(reverseDeps, filteredChangedSymbols, sqlTargets),
+    reverseDepsForSqlChangedObjects(index, reverseDeps, filteredChangedSymbols, sqlTargets),
     changedFiles,
   );
   recordReferenceLookupOmitted(workBudget, filteredChangedSymbols.length - budgetedChangedSymbols.length);
@@ -202,6 +205,7 @@ export async function analyzeImpact(
   throwIfImpactAnalysisAborted(signal);
   if (!options.membersOnly && !isImpactDeadlineExceeded(workBudget)) {
     seedSqlObjectDependents(
+      index,
       impacted,
       filteredChangedSymbols,
       sqlTargets,
@@ -343,11 +347,13 @@ function sqlObjectsForChangedSymbols(
 }
 
 function reverseDepsForSqlChangedObjects(
+  index: ProjectIndex,
   reverseDeps: Map<FileId, Edge[]>,
   changedSymbols: readonly ChangedSymbol[],
   sqlTargets: ReadonlyMap<ChangedSymbol, SqlChangedObject>,
 ): Map<FileId, Edge[]> {
-  const objectsByFile = sqlObjectsForChangedSymbols(changedSymbols, sqlTargets);
+  const sqlSymbols = changedSymbols.filter(({ file }) => isSqlFilePath(file, index.languageExtensions));
+  const objectsByFile = sqlObjectsForChangedSymbols(sqlSymbols, sqlTargets);
   if (!objectsByFile.size) return reverseDeps;
 
   const filtered = new Map<FileId, Edge[]>();
@@ -360,15 +366,19 @@ function reverseDepsForSqlChangedObjects(
     filtered.set(
       file,
       edges.filter((edge) => {
-        if (!edge.raw.startsWith("sql:")) return true;
-        return sqlEdgeMatchesChangedObjects(edge.raw, objects);
+        // A script that loads the file runs all of it.
+        if (!isSqlFilePath(edge.from, index.languageExtensions)) return true;
+        // The Rust engine names one object for each file. Who uses the changed ones comes from `seedSqlObjectDependents`.
+        return edge.raw.startsWith("sql:") && sqlEdgeMatchesChangedObjects(edge.raw, objects);
       }),
     );
   }
   return filtered;
 }
 
+/** Adds the files that use a changed SQL object, also those that the limits of the reference lookups have left out. */
 function seedSqlObjectDependents(
+  index: ProjectIndex,
   impacted: Map<FileId, ImpactItem>,
   changedSymbols: readonly ChangedSymbol[],
   sqlTargets: ReadonlyMap<ChangedSymbol, SqlChangedObject>,
@@ -379,12 +389,13 @@ function seedSqlObjectDependents(
   emitImpactItem: (item: ImpactItem, phase: "partial" | "final") => void,
 ): void {
   for (const symbol of changedSymbols) {
-    const incoming = reverseDeps.get(fileIdentityKey(symbol.file)) ?? [];
-    if (!incoming.length) continue;
+    const isSql = isSqlFilePath(symbol.file, index.languageExtensions);
+    const isKnown = (file: FileId): boolean => !!impacted.get(file)?.symbols.includes(symbol.name);
+    const users = isSql ? engineUserFiles(index, changedSymbolToDef(symbol)).filter((file) => !isKnown(file)) : [];
     const target = sqlTargets.get(symbol) ?? { name: symbol.name };
-    for (const edge of incoming) {
-      if (!sqlEdgeMatchesChangedObjects(edge.raw, [target])) continue;
-      const dependent = edge.from;
+    const incoming = reverseDeps.get(fileIdentityKey(symbol.file)) ?? [];
+    const named = incoming.filter((edge) => sqlEdgeMatchesChangedObjects(edge.raw, [target])).map(({ from }) => from);
+    for (const dependent of [...users, ...named]) {
       if (!includeTests && isIndexTestFile(dependent)) continue;
       if (isIgnored(dependent)) continue;
 

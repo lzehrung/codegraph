@@ -1378,6 +1378,7 @@ describe("Find References", () => {
     });
 
     it("reuses SQL source and fact caches across repeated reference lookups", async () => {
+      useTypeScriptEngine("query syntax cache");
       const samplePath = path.resolve(process.cwd(), "tests", "samples", "sql", "graph");
       const schemaFile = path.join(samplePath, "001_create_users.sql").replace(/\\/g, "/");
       const alterFile = path.join(samplePath, "002_alter_users.sql").replace(/\\/g, "/");
@@ -1402,6 +1403,7 @@ describe("Find References", () => {
     });
 
     it("finds schema-qualified SQL object references", async () => {
+      useTypeScriptEngine("the schema in front of a SQL name");
       const samplePath = path.resolve(process.cwd(), "tests", "samples", "sql", "graph");
       const schemaFile = path.join(samplePath, "qualified_schema.sql").replace(/\\/g, "/");
       const reportFile = path.join(samplePath, "qualified_report.sql").replace(/\\/g, "/");
@@ -1418,6 +1420,7 @@ describe("Find References", () => {
     });
 
     it("finds schema-qualified SQL references to unqualified definitions", async () => {
+      useTypeScriptEngine("the schema in front of a SQL name");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-sql-qualified-to-unqualified-refs-"));
       try {
         const schemaFile = path.join(root, "schema.sql").replace(/\\/g, "/");
@@ -1453,6 +1456,7 @@ describe("Find References", () => {
     });
 
     it("uses basename fallback only for unambiguous SQL definitions and returns token ranges", async () => {
+      useTypeScriptEngine("the schema in front of a SQL name");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-sql-schema-reference-"));
       try {
         const schemaFile = path.join(root, "schema.sql").replace(/\\/g, "/");
@@ -1558,6 +1562,7 @@ describe("Find References", () => {
     });
 
     it("finds alias-qualified and table-qualified SQL object references", async () => {
+      useTypeScriptEngine("a column of a SQL table");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-sql-qualified-refs-"));
       try {
         const schemaFile = path.join(root, "schema.sql").replace(/\\/g, "/");
@@ -1598,6 +1603,7 @@ describe("Find References", () => {
     });
 
     it("reports SQL qualified-reference columns from indented statement starts", async () => {
+      useTypeScriptEngine("a column of a SQL table");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-sql-indented-ref-columns-"));
       try {
         const schemaFile = path.join(root, "schema.sql").replace(/\\/g, "/");
@@ -1755,6 +1761,7 @@ describe("Find References", () => {
     });
 
     it("marks a parser-degraded SQL candidate file as partial coverage", async () => {
+      useTypeScriptEngine("parser fault injection");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-sql-degraded-coverage-"));
       try {
         const schemaFile = path.join(root, "schema.sql").replace(/\\/g, "/");

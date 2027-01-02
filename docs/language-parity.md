@@ -52,7 +52,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 
 ### Engines
 
-Two engines read source code. The Rust engine in the native addon reads C, C++, Go, Python, C#, Java, Kotlin, Ruby, Rust, Terraform, Zig, JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components. The TypeScript engine reads every other language. `CODEGRAPH_ENGINE=typescript` brings back the older rules for Ruby. For the other languages of the Rust engine those rules are gone: the answers stay the same, and Codegraph says so once. A native addon without a matching Rust engine is an error for them.
+Two engines read source code. The Rust engine in the native addon reads C, C++, Go, Python, C#, Java, Kotlin, Ruby, Rust, SQL, Terraform, Zig, JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components. The TypeScript engine reads every other language. `CODEGRAPH_ENGINE=typescript` brings back the older rules for Ruby and SQL. For the other languages of the Rust engine those rules are gone: the answers stay the same, and Codegraph says so once. A native addon without a matching Rust engine is an error for them.
 
 [`codegraph doctor`](./cli.md#doctor) names the engine of each language family in your project. A limit that starts with "TypeScript engine:" holds only where that engine reads the file.
 
@@ -747,26 +747,38 @@ On the Zig Language Server (ZLS) project, indexing was three times as fast and b
 
 ### Navigation
 
-- Not a full database analyzer: statement chunks and table, view, index, and routine symbols.
+- Codegraph reads the files and never connects to a database.
 - A file is SQL when the language registry says so: `.sql`, `.ddl`, `.pgsql`, `.mysql`, or a suffix that `languages.extensions` maps to `sql`. Navigation, rename, review context, `explain`, artifacts, `graph`, and duplicate detection treat all of them alike.
-- An exact object name wins; an unqualified basename resolves only when exactly one definition carries it; no schema is inferred.
-- Schema-qualified names and `alias.column`/`table.column` resolve to table and view definitions; column definitions are `not_found`.
-- A qualifier naming a routine in `FROM` belongs to that routine, never a same-named table.
-- A routine and a relation sharing one alias give `not_found` and `partial` (`strategy_unavailable`).
-- Impact is object-level: a changed `CREATE TABLE` reaches readers, a changed routine reaches callers, unmappable statements give `fileLevelChange`.
+- Found: tables, views, indexes, types, functions, procedures, triggers, constraints, columns, parameters, variables, aliases, and queries in `WITH`, also inside function bodies in SQL and PL/pgSQL.
+- A definition is the statement that gave an object its name. After `ALTER TABLE orders RENAME TO bills`, `bills` leads to that statement and not to `CREATE TABLE orders`.
+- Files of one directory whose names start with a number run in the order of these numbers, `2_users.sql` before `10_orders.sql`, and each such directory is a database of its own. A name means what has it at that moment. In `DROP TABLE IF EXISTS a; CREATE TABLE a (...)`, the first `a` therefore means nothing.
+- Files without a number run after them in an unknown order. If such a file repeats a table of the migrations, as a dump of the schema does, go-to-definition opens the migration with confidence `low`. If two such files define a table, there is no answer. References are `partial` in both cases. A `schema.sql` in a folder above the migrations comes before them, so they can change its tables.
+- `public`, `dbo`, and `main` are three schemas. A name without a schema can stand for any of them: if the project has `public.orders` and `dbo.orders`, `orders` alone has no certain definition.
+- PostgreSQL looks at the capitals of a name between quotes, and SQLite does not. If only SQLite would find `"Orders"` under `orders`, go-to-definition has confidence `low`, and references are `partial`.
+- What a migration takes back counts only inside its own undo part: `*.down.sql`, or the text below `-- +goose Down`. Names in the second form are at most likely, because these parts run from the last file to the first.
+- Codegraph does not follow a name through every change. Go-to-definition has confidence `low`, or no answer, and references are `partial` for names changed before a `ROLLBACK`, in a renamed schema or behind `SET SCHEMA`, for a table that a temporary one hides, and, if two schemas have the name, after a second change of `search_path`.
+- A function is found by its name and its number of arguments. If several take that number, there is no answer, and their references are `partial`.
+- References are `partial` if something that nobody can read holds the name: a statement with a syntax error, or SQL that a function puts together from strings.
+- Renaming an alias, a variable, or a query in `WITH` can be `safe`, unless a statement with a syntax error has the same name (`unaccounted_occurrence`) or the alias names a column of the result, as in `SELECT o FROM orders o`. Renaming a table, column, function, or parameter never is (`unaccounted_occurrence`): a database that has run the file keeps the old name.
+- A file depends on the files that define what it names, with one edge for each of them. The edge has the name of one such object.
+- Impact is object-level: a changed `CREATE TABLE` reaches readers, a changed routine reaches callers, a changed `ALTER TABLE` reaches those of the columns on the changed lines, and other statements give `fileLevelChange`.
 - Application-code strings link to SQL objects only through SQL-shaped literals in the review-context bridge.
 
-### Routines
+### Other dialects
 
-- Calls and `DROP`/`ALTER`/`COMMENT ON`/`GRANT` naming a routine are references; rename edits qualified names, bare ones are unsafe.
-- Calls resolve only to indexed `CREATE FUNCTION`/`PROCEDURE`; built-ins resolve only if defined; missing explicit routine syntax is `not_found`.
+- Codegraph reads SQL with the grammar of PostgreSQL, which also fits most of SQLite and much of MySQL. In a statement that it does not fit, such as `CREATE TABLE [dbo].[orders]` in T-SQL, a simpler reader finds tables, views, indexes, and routines and their uses.
+- Nothing that the simpler reader finds is certain: go-to-definition has confidence `low`, references are `partial`, and no rename is `safe`. A column there opens its table.
+- If only a part of a statement does not fit, such as `ENGINE=InnoDB` behind a `CREATE TABLE`, the table and its columns are certain. Their references are still `partial`, and no rename is `safe`.
+- In a dbt file, `{{ ref('orders') }}` and all other template code is blanked out before parsing. Codegraph reads the SQL around it, and the reference itself leads nowhere.
+
+### SQL facts
+
+`--sql-artifacts`, `explain`, `review`, and the SQL functions of the library list facts of each statement, such as `reads_from`. The simpler reader finds them in every dialect, and it also answers with `CODEGRAPH_ENGINE=typescript`. Its limits:
+
+- A qualifier naming a routine in `FROM` belongs to that routine, never a same-named table.
 - Not calls: columns, tables, strings, comments, quoted names, alias lists, T-SQL hints, `INSERT`/`COPY` targets, PL/pgSQL `EXECUTE`.
 - `CAST(... AS type)` and `ON CONFLICT`/`OVER`/`FILTER` are not calls; T-SQL computed columns (`column AS routine(args)`) are.
-- A routine name carried by two definitions is `not_found` and `partial`; overloads are not ranked.
 - Not indexed: `CREATE OR ALTER`, `DEFINER`, temporary functions; dynamic SQL is scanned only for calls in the building expression.
-
-### Scanning limits
-
 - Lexing follows PostgreSQL and SQL Server, so MySQL backslash escapes, `[...]` list literals, and spaced subscripts (`arr [1]`) can be misread.
 - A prepared-statement `EXECUTE name`, `INSERT` without `INTO`, and an unaliased `call`/`exec` column can also be misread.
 - Routine ranges follow bare `BEGIN`/`CASE`; `END IF`/`LOOP`/`WHILE`/`REPEAT`/`FOR` close nothing; `GO` ends a batch.

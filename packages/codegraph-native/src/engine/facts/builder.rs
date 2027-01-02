@@ -8,6 +8,7 @@ use tree_sitter::Node;
 
 use super::docs::Docs;
 use super::flow::Flow;
+use super::lower::Beside;
 use super::lexical::{self, Bindings, Chain};
 use super::spelling::canonical;
 use super::tokens::Tokens;
@@ -49,6 +50,8 @@ pub(crate) struct Builder<'s> {
     pub(super) docs: Docs,
     /// The names in parts of the text that the rules have parsed by themselves: the body of a function between quotes.
     pub(super) inner: Vec<Tokens>,
+    /// What another reader has found, for the rules that take it ([`Rules::takes_found`]).
+    pub(super) given: Vec<Beside>,
     pub(super) bindings: Bindings,
     pub(crate) flow: Flow,
     path_counts: HashedMap<TypePath, u32>,
@@ -112,6 +115,7 @@ impl<'s> Builder<'s> {
             path_counts: HashedMap::default(),
             lacking: HashedMap::default(),
             inner: Vec::new(),
+            given: Vec::new(),
             scope,
             part: None,
             made: HashedSet::default(),
@@ -334,6 +338,22 @@ impl<'s> Builder<'s> {
         if self.source[node.byte_range()].starts_with('@') && !self.facts.text(name).starts_with('@') {
             flags |= Flags::MARKED;
         }
+        let decl = self.declare_span(span, name, kind, flags, scope, container);
+        self.facts.decls[decl].doc = self.docs.text(node.start_byte(), self.source);
+        decl
+    }
+
+    /// [`Self::declare_at`] for a name that no node of the tree stands for.
+    pub(crate) fn declare_span(
+        &mut self,
+        span: Span,
+        name: NameId,
+        kind: DeclKind,
+        flags: impl Into<Properties>,
+        scope: ScopeId,
+        container: TypePath,
+    ) -> DeclId {
+        let mut flags = flags.into();
         if self.facts.scopes[scope].kind == ScopeKind::Namespace {
             // Whoever reaches the namespace can go on to the name.
             flags |= Flags::EXPORTED;
@@ -355,7 +375,7 @@ impl<'s> Builder<'s> {
         let decl = self.facts.decls.push(Decl {
             name,
             span,
-            doc: self.docs.text(node.start_byte(), self.source),
+            doc: None,
             kind,
             meaning,
             flags,
@@ -604,9 +624,13 @@ impl<'s> Builder<'s> {
         let in_calls = self.facts.tags.iter().filter_map(|(_, tag)| tag.parameter).map(Binder::Decl);
         // A scope between a captured local and a use can hide it. Even without
         // a second lexical binding, the open candidate set uses its stable ID.
-        // The same goes for a name that only counts if no other file has one.
+        // The same goes for a name that only counts if no other file has one, and for one that is only likely meant.
+        let is_open = |each: &Use| match each.place {
+            Place::Key(_) | Place::KeyOrName(_) => true,
+            _ => each.opened.is_some() || each.usage == Usage::Perhaps,
+        };
         let captures = self.facts.uses.iter().filter_map(|(_, each)| match each.lexical {
-            Lexical::Local(id) if each.opened.is_some() || matches!(each.place, Place::Key(_) | Place::KeyOrName(_)) => Some(Binder::Decl(id)),
+            Lexical::Local(id) if is_open(each) => Some(Binder::Decl(id)),
             _ => None,
         });
         let named: HashSet<_> = in_sets.chain(in_calls).chain(captures).collect();

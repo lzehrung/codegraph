@@ -32,11 +32,14 @@ const FILES = {
   "row.h": "int width(void);\n",
   "row.c":
     '#include "row.h"\nint width(void) { return 1; }\nint twice(void) { return width() * 2; }\nint wide(int by) { return by; }\n',
-  "db/1_orders.sql": "create table orders (id int, total int);\ncreate view big as select id from orders;\n",
-  "db/2_orders.sql": "alter table orders rename column total to amount;\nalter table orders rename to bills;\n",
-  "db/10_orders.sql": 'select b."amount", id from bills b;\n',
   "Book.swift": "struct Book { let pages: Int }\n",
   "Reader.swift": "extension Book {\n  func read(from index: Int) -> Int { pages - index }\n}\n",
+  "src/Row.php":
+    "<?php\nnamespace App;\nclass Row {\n  public ?Row $next = null;\n  public function read(): void {}\n}\n",
+  "src/go.php": "<?php\nnamespace App;\nfunction go(Row $row): void { $row->next->read(); }\n",
+  "bin/tool": "#!/usr/bin/env php\n<?php\nuse App\\Row;\n(new Row)->read();\n",
+  "bin/other": "#!/bin/sh\nphp bin/tool\n",
+  "composer.json": '{"autoload": {"psr-4": {"App\\\\": "src/"}}}\n',
   "App.swift": "func open(_ b: Book) -> Int { b.read(from: 1) }\n",
 };
 
@@ -56,7 +59,7 @@ afterEach(() => {
 /** The index of the project with some of the families on trial. */
 async function build(trials: string, opts: BuildOptions = {}, engine = "rust"): Promise<ProjectIndex> {
   vi.stubEnv("CODEGRAPH_ENGINE", engine);
-  for (const name of ["SQL", "SCSS", "SWIFT"]) vi.stubEnv(`CODEGRAPH_RUST_${name}`, trials.includes(name) ? "1" : "");
+  for (const name of ["SCSS", "SWIFT", "PHP"]) vi.stubEnv(`CODEGRAPH_RUST_${name}`, trials.includes(name) ? "1" : "");
   return await buildProjectIndex(root, { ...BUILD, ...opts });
 }
 
@@ -79,16 +82,16 @@ async function targetOf(index: ProjectIndex, file: string, line: number, name: s
 
 describe("a language on trial in the Rust engine", () => {
   it("is read there only behind its own switch", async () => {
-    const [ruby, cpp, go, sql] = ["ruby", "cfamily", "go", "sql"];
+    const [ruby, cpp, go] = ["ruby", "cfamily", "go"];
     const engines = async (trials: string, engine?: string): Promise<unknown> =>
       enginesOf(await build(trials, {}, engine));
     const old = "typescript";
-    const today = { [ruby]: "rust", [cpp]: "rust", [sql]: old, scss: old, swift: old, [go]: "rust" };
+    const today = { [ruby]: "rust", [cpp]: "rust", scss: old, swift: old, php: old, [go]: "rust" };
     expect(await engines("")).toEqual(today);
-    expect(await engines("SQL")).toEqual({ ...today, [sql]: "rust" });
     expect(await engines("SCSS")).toEqual({ ...today, scss: "rust" });
     expect(await engines("SWIFT")).toEqual({ ...today, swift: "rust" });
-    expect(await engines("SQL SCSS SWIFT", "typescript")).toMatchObject({ ...today, [ruby]: old });
+    expect(await engines("PHP")).toEqual({ ...today, php: "rust" });
+    expect(await engines("SCSS SWIFT PHP", "typescript")).toMatchObject({ ...today, [ruby]: old });
   });
 
   it.each([
@@ -533,52 +536,6 @@ describe("a language on trial in the Rust engine", () => {
     expect(rename.safe).toBe(true);
     expect(rename.edits.map(({ newText }) => newText).sort()).toEqual(["$tip", "$ui-tip", "$ui-tip", "$ui-tip"]);
   });
-  it("knows which SQL object had a name when a file ran", async () => {
-    const trial = await build("SQL");
-    const asked = [
-      ["db/10_orders.sql", "bills", "db/2_orders.sql:2"],
-      ["db/10_orders.sql", "amount", "db/2_orders.sql:1"],
-      ["db/10_orders.sql", "id", "db/1_orders.sql:1"],
-      ["db/10_orders.sql", "b", "db/10_orders.sql:1"],
-    ] as const;
-    for (const [file, name, found] of asked) expect(await targetOf(trial, file, 1, name), name).toBe(found);
-    const symbols = listSymbols(trial, { file: at("db/1_orders.sql") });
-    expect(symbols.map(({ name, kind }) => [name, kind])).toEqual([
-      ["orders", "table"],
-      ["id", "variable"],
-      ["total", "variable"],
-      ["big", "view"],
-    ]);
-    const orders = trial.byFile.get(fileIdentityKey(at("db/1_orders.sql")))!.locals[0]!;
-    const uses = await findReferences(trial, { def: orders });
-    if (uses.status !== "ok") throw new Error(uses.reason);
-    // The view and both changes name the table, and the query names it as it is called at the end.
-    expect(uses.references.map(({ file, range }) => `${path.basename(file)}:${range.start.line}`)).toEqual([
-      "1_orders.sql:1",
-      "1_orders.sql:2",
-      "2_orders.sql:1",
-      "2_orders.sql:2",
-    ]);
-    expect(uses.referenceCoverage.state).toBe("complete");
-  });
-
-  it("gives another name in SQL only to what ends with its statement", async () => {
-    const trial = await build("SQL");
-    const rename = async (file: string, line: number, name: string) => {
-      const text = await fsp.readFile(at(file), "utf8");
-      const column = text.split("\n")[line - 1]!.lastIndexOf(name) + 1;
-      const found = await goToDefinition(trial, { file: at(file), line, column });
-      if (found.status !== "ok") throw new Error(found.reason);
-      return await previewRename({ root, handle: symbolId(found.definition), newName: "fresh", buildOptions: BUILD });
-    };
-    const alias = await rename("db/10_orders.sql", 1, "b");
-    expect([alias.safe, alias.edits.length]).toEqual([true, 2]);
-    // A database that has run the file still has the old name.
-    const table = await rename("db/1_orders.sql", 2, "orders");
-    expect(table.safe).toBe(false);
-    expect(table.unsafeSites.map(({ provenance }) => provenance.reason).join()).toContain("database");
-  });
-
   it("neither takes nor leaves a stored index of the usual rules", async () => {
     const stored: BuildOptions = { cache: "disk" };
     for (const engine of ["rust", "typescript", "rust", "typescript", "rust"]) {

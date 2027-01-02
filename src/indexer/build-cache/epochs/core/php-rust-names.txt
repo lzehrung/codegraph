@@ -1,0 +1,1 @@
+Read PHP declarations, variables, namespaces and imports when PHP is on trial in Rust.

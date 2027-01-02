@@ -4,16 +4,49 @@
 //! which order. Every folder with numbers is a database of its own.
 
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use super::*;
 use crate::engine::facts::flags::sql as marks;
-use crate::engine::facts::sql::object_path;
-use crate::engine::facts::{Bound, DeclKind, List, Typing};
+use crate::engine::facts::sql::{object_path, temporary, usual_places, ANY, WRITES_USUAL};
+use crate::engine::facts::{Bound, DeclKind, List, NameId, Typing, ROOT_PATH};
 use crate::engine::tables::{Found as Row, Item, ThingKey};
+
+/// Whether a use says that its file depends on another one. A column says nothing that its table has not said, unless a
+/// third file has added it.
+pub(crate) fn depends(facts: &FileFacts, results: &FileResults, id: UseId, decl: &Decl) -> bool {
+    let (Place::Key(of) | Place::KeyOrName(of)) = facts.uses[id].place else { return true };
+    let Resolution::Target(symbol) = results.of(id) else { return true };
+    let is_there = |table: UseId| matches!(results.of(table), Resolution::Target(table) if table.file == symbol.file);
+    !decl.flags.has(Flags::MEMBER) || !names_behind(facts, of, MAX_NAMES).any(is_there)
+}
+
+/// The uses that stand for the tables behind a term.
+fn names_behind(facts: &FileFacts, of: TermId, most: usize) -> Box<dyn Iterator<Item = UseId> + '_> {
+    match facts.terms[of] {
+        _ if most == 0 => Box::new(std::iter::empty()),
+        Term::Name(id) => Box::new(std::iter::once(id)),
+        Term::Union(list) | Term::OneOf(list) => {
+            Box::new(facts.list(list).iter().flat_map(move |each| names_behind(facts, *each, most - 1)))
+        }
+        Term::Either(one, other) => {
+            Box::new(names_behind(facts, one, most - 1).chain(names_behind(facts, other, most - 1)))
+        }
+        _ => Box::new(std::iter::empty()),
+    }
+}
 
 /// Names of a table that leads to another name are followed this often.
 const MAX_NAMES: usize = 32;
+
+/// What is kept while one file is resolved.
+#[derive(Default)]
+pub(crate) struct Memory {
+    /// Whether some file writes `dbo` or `main`, which can be what others leave out.
+    has_usual: std::cell::OnceCell<bool>,
+    /// The names between quotes that have capitals, with the same names in lower case.
+    lower: std::cell::OnceCell<HashMap<NameId, NameId>>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
@@ -98,13 +131,21 @@ fn by_number(one: &str, other: &str) -> Ordering {
     }
 }
 
-/// By folder, then in the order of their run. What has no order follows its path.
+/// Whether a file without a number is what the migrations in a folder below it start from: `schema.sql` beside them.
+fn is_start(moment: &Moment, folder: &str) -> bool {
+    moment.phase == Phase::Rest && folder.strip_prefix(moment.folder).is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// By folder, then in the order of their run. What has no order follows its path. A file that says that a name is gone, and
+/// makes something of the name all the same, makes it later.
 pub(crate) fn in_order(reader: &Reader, mut rows: Vec<Row>) -> Vec<Row> {
     let path = |row: &Row| reader.path_of(row.symbol.file);
     rows.sort_by(|left, right| {
         let (one, other) = (Moment::of(path(left)), Moment::of(path(right)));
         let apart = (one.phase == Phase::Rest, one.folder).cmp(&(other.phase == Phase::Rest, other.folder));
-        apart.then_with(|| one.compare(&other).unwrap_or(Ordering::Equal)).then_with(|| path(left).cmp(path(right)))
+        let in_time = apart.then_with(|| one.compare(&other).unwrap_or(Ordering::Equal));
+        let is_gone = |row: &Row| marks::gone(row.flags);
+        in_time.then_with(|| path(left).cmp(path(right))).then_with(|| is_gone(right).cmp(&is_gone(left)))
     });
     rows
 }
@@ -159,9 +200,27 @@ impl<'g> Resolver<'g> {
             }
             Term::Unknown => own.unwrap_or(Resolution::Unresolved(Reason::Unsupported)),
             Term::Call { callee, .. } => self.sql_parameter(callee, name),
+            // What `u` in `u.id` leads to, as far as another reader can tell.
+            Term::Either(word, places) if matches!(self.facts.terms[word], Term::BuiltIn(_)) => {
+                let Term::BuiltIn(word) = self.facts.terms[word] else { return unknown };
+                match self.sql_object(self.own(places), self.facts.name(word), None, at, self.file) {
+                    Said::Here(found) | Said::Perhaps(found) => found,
+                    _ => unknown,
+                }
+            }
             _ => {
                 let arity = if let Usage::Call(count) = each.usage { count } else { None };
                 let mut said = self.sql_object(self.own(of), name, arity, at, self.file);
+                // Something has happened to the name that nobody follows, or a temporary table hides it for a while.
+                let is_doubted =
+                    matches!(self.facts.terms[of], Term::Either(_, why) if self.facts.terms[why] == Term::Unknown);
+                let is_temporary =
+                    matches!(each.lexical, Lexical::Local(own) if self.facts.decls[own].container == temporary());
+                said = match said {
+                    Said::Here(found) if own.is_some() && (is_doubted || is_temporary) => Said::Perhaps(found),
+                    Said::No if own.is_none() && is_doubted => self.sql_elsewhere(name, self.file),
+                    said => said,
+                };
                 let text = self.facts.text(each.name).to_lowercase();
                 // Every table is a type as well.
                 if matches!(said, Said::No) && name == Name::new(&format!("type.{text}")) {
@@ -169,19 +228,65 @@ impl<'g> Resolver<'g> {
                 }
                 // A word that no rule has read can be one more version of a function, or the only thing of the name.
                 match self.beside_own(said, own, arity.is_some()) {
-                    Resolution::External if self.has_word(id) => Resolution::Unresolved(Reason::Unsupported),
+                    Resolution::External if is_doubted || self.has_word(id) => {
+                        Resolution::Unresolved(Reason::Unsupported)
+                    }
                     found if arity.is_some() && self.has_word(id) => self.perhaps(found),
                     found => found,
                 }
             }
         };
+        let found = if own.is_none() && !found.is_found() {
+            self.sql_in_lower_case(id, of, at).unwrap_or(found)
+        } else {
+            found
+        };
         match found {
+            // Nobody has read the statement as a whole, so the name can still mean something.
+            found if each.usage == Usage::Perhaps && (found.is_missing() || found == Resolution::External) => {
+                Resolution::Unresolved(Reason::Unsupported)
+            }
             // All that could have the name has been read, so it means nothing in the project, unless the word means a row.
             found if found.is_missing() && each.usage != Usage::Qualifier => Resolution::External,
             Resolution::External if each.usage == Usage::Qualifier => Resolution::Unresolved(Reason::UnknownReceiver),
+            Resolution::OneOf(_) => found,
             found if each.usage == Usage::Perhaps => self.perhaps(found),
             found => found,
         }
+    }
+
+    /// What a name between quotes means to SQLite, which does not look at its capitals. PostgreSQL finds nothing.
+    fn sql_in_lower_case(&self, id: UseId, of: TermId, at: Moment) -> Option<Resolution> {
+        let each = &self.facts.uses[id];
+        let lower = self.memory.sql.lower.get_or_init(|| self.facts.use_names.iter().copied().collect());
+        let lower = self.facts.name(*lower.get(&each.name)?);
+        let found = match self.facts.terms[of] {
+            Term::Union(levels) => self.sql_member(id, lower, levels, at, None),
+            Term::Space(_) | Term::OneOf(_) | Term::Either(..) | Term::Map(..) => {
+                let arity = if let Usage::Call(count) = each.usage { count } else { None };
+                match self.sql_object(self.own(of), lower, arity, at, self.file) {
+                    Said::Here(found) | Said::Perhaps(found) => found,
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        match found {
+            Resolution::OneOf(_) => Some(found),
+            _ => found.is_found().then(|| self.perhaps(found)),
+        }
+    }
+
+    /// The declarations that only have the name if nobody looks at capitals.
+    fn sql_cased(&self, rows: impl IntoIterator<Item = Row>) -> Option<Resolution> {
+        let meant = |row: Row| {
+            let item = self.reader.item(row.symbol)?;
+            let Typing::Value(from) = item.typing else { return None };
+            let Term::Space(stable) = item.written(from).term() else { return None };
+            Some(Resolution::Target(Symbol { file: row.symbol.file, stable }))
+        };
+        let found: Vec<_> = rows.into_iter().filter(|row| marks::cased(row.flags)).filter_map(meant).collect();
+        (!found.is_empty()).then(|| self.one_of_these(&found, Reason::SeveralMembers))
     }
 
     /// The parameter that a call names: `f(wanted => 1)`.
@@ -242,6 +347,15 @@ impl<'g> Resolver<'g> {
 
     /// The object that has a name at a moment. `of` says where it is looked for.
     fn sql_object(&self, of: Written<'g>, name: Name, arity: Option<u16>, at: Moment, from: FileId) -> Said {
+        let said = self.sql_exactly(of, name, arity, at, from);
+        if !matches!(said, Said::No) {
+            return said;
+        }
+        let rows = self.reader.names(UnitId::program(self.facts.language.family()), Meaning::VALUE, name).found;
+        self.sql_cased(rows.into_iter().filter(|row| row.symbol.file != from)).map_or(said, Said::Perhaps)
+    }
+
+    fn sql_exactly(&self, of: Written<'g>, name: Name, arity: Option<u16>, at: Moment, from: FileId) -> Said {
         let (of, types) = match of.term() {
             Term::Either(places, types) | Term::Map(places, types) => (of.at(places), Some(of.at(types))),
             _ => (of, None),
@@ -257,20 +371,53 @@ impl<'g> Resolver<'g> {
         let is_written = matches!(of.term(), Term::Space(_));
         let unit = UnitId::program(self.facts.language.family());
         let rows = self.reader.names(unit, Meaning::VALUE, name).found;
-        let rows: Vec<_> = rows.into_iter().filter(|row| row.symbol.file != from).collect();
-        if rows.is_empty() {
-            return Said::No;
-        }
+        let rows: Vec<_> = rows.into_iter().filter(|row| row.symbol.file != from && !marks::cased(row.flags)).collect();
         let item = |row: &Row| self.reader.item(row.symbol);
         let place_of = |row: &Row| item(row).map(|item| item.container);
+        let usual = usual_places();
+        // `a` can be `dbo.a`, and that is not `public.a`.
+        let stands_at = |row: &Row, place: TypePath| {
+            let Some(own) = place_of(row) else { return false };
+            own == place
+                || !is_written && place == ROOT_PATH && usual.contains(&own)
+                || is_written && usual.contains(&place) && own == ROOT_PATH && !marks::public(row.flags)
+        };
+        // A schema with another name than before has what the old one had.
+        let nothing = || {
+            let moved = self.reader.names(unit, Meaning::VALUE, Name::new(ANY)).found;
+            let is_moved = moved.iter().any(|row| place_of(row).is_some_and(|place| places.contains(&place)));
+            if is_moved {
+                self.sql_elsewhere(name, from)
+            } else {
+                Said::No
+            }
+        };
+        if rows.is_empty() {
+            return nothing();
+        }
         for place in &places {
-            let here: Vec<_> = rows.iter().copied().filter(|row| place_of(row) == Some(*place)).collect();
+            let here: Vec<_> = rows.iter().copied().filter(|row| stands_at(row, *place)).collect();
             if here.is_empty() {
                 continue;
+            }
+            let schema = |row: &Row| place_of(row).filter(|own| *own != ROOT_PATH || marks::public(row.flags));
+            let schemas: HashSet<_> = here.iter().filter_map(schema).collect();
+            if schemas.len() > 1 {
+                return self.sql_elsewhere(name, from);
+            }
+            // All that is said of it there is that something has come from another schema.
+            if here.iter().all(|row| marks::doubted(row.flags)) {
+                return self.sql_elsewhere(name, from);
             }
             return self.sql_left(here, types, arity, at);
         }
         if is_written {
+            return nothing();
+        }
+        // The temporary table of another file is not there beside an own one.
+        let is_near = |row: &Row| !at.makes_it || place_of(row) != Some(temporary());
+        let rows: Vec<_> = rows.iter().copied().filter(is_near).collect();
+        if rows.is_empty() {
             return Said::No;
         }
         // Nobody writes the schema if the connection sets where names are looked for.
@@ -281,6 +428,20 @@ impl<'g> Resolver<'g> {
         }
     }
 
+    /// What has a name in some schema, if nobody can say in which one it is by now.
+    fn sql_elsewhere(&self, name: Name, from: FileId) -> Said {
+        let rows = self.reader.names(UnitId::program(self.facts.language.family()), Meaning::VALUE, name).found;
+        let is_state = |row: &Row| marks::gone(row.flags) || marks::doubted(row.flags) || marks::cased(row.flags);
+        // A temporary table ends with the run of its file.
+        let is_kept = |row: &Row| self.reader.item(row.symbol).is_some_and(|item| item.container != temporary());
+        let is_made = |row: &&Row| !is_state(row) && row.symbol.file != from && is_kept(row);
+        let all: Vec<_> = rows.iter().filter(is_made).map(|row| Resolution::Target(row.symbol)).collect();
+        match all.is_empty() {
+            true => Said::Unread(Reason::Unsupported),
+            false => Said::Perhaps(self.one_of_these(&all, Reason::SeveralMembers)),
+        }
+    }
+
     /// What rows of one name leave at a moment. Functions can have several versions.
     fn sql_left(&self, rows: Vec<Row>, types: Option<Written<'g>>, arity: Option<u16>, at: Moment) -> Said {
         let is_function = rows.iter().any(|row| row.kind == DeclKind::Function);
@@ -288,6 +449,8 @@ impl<'g> Resolver<'g> {
             return self.sql_state(rows, at);
         }
         let mut versions = BTreeMap::<u64, Vec<Row>>::new();
+        // A text that nobody reads can have changed each of them.
+        let (doubts, rows): (Vec<_>, Vec<_>) = rows.into_iter().partition(|row| marks::doubted(row.flags));
         for row in rows {
             let Some(item) = self.reader.item(row.symbol) else { continue };
             let written = self.sql_types(&item);
@@ -311,17 +474,15 @@ impl<'g> Resolver<'g> {
                 let each = versions.entry(written.map_or(0, |name| name.0)).or_default();
                 if let (true, Some(version)) = (each.is_empty(), written) {
                     // What ends a version stands below the name of the function.
-                    let unit = UnitId::program(self.facts.language.family());
-                    let ends = self
-                        .reader
-                        .members(ThingKey::new(unit, row.symbol.file, item.path), Meaning::VALUE, version)
-                        .found;
-                    each.extend(ends.into_iter().filter(|end| end.symbol.file != self.file));
+                    each.extend(
+                        self.sql_members(&item, version).into_iter().filter(|end| end.symbol.file != self.file),
+                    );
                 }
                 each.push(row);
             }
         }
-        let said: Vec<_> = versions.into_values().map(|rows| self.sql_state(rows, at)).collect();
+        let said = versions.into_values().map(|rows| self.sql_state([rows, doubts.clone()].concat(), at));
+        let said: Vec<_> = said.collect();
         let found: Vec<_> = said
             .iter()
             .filter_map(|said| if let Said::Here(found) | Said::Perhaps(found) = said { Some(*found) } else { None })
@@ -332,6 +493,29 @@ impl<'g> Resolver<'g> {
             ([only], _) if said.iter().all(|said| !matches!(said, Said::Perhaps(_))) => Said::Here(*only),
             _ => Said::Perhaps(self.one_of_these(&found, Reason::SeveralMembers)),
         }
+    }
+
+    /// What files say about a member of an object. One of them can write `dbo.a` where another only says `a`.
+    fn sql_members(&self, item: &Item<'g>, name: Name) -> Vec<Row> {
+        let (unit, usual) = (UnitId::program(self.facts.language.family()), usual_places());
+        let members = |path: TypePath| {
+            self.reader.members(ThingKey::new(unit, item.symbol.file, path), Meaning::VALUE, name).found
+        };
+        let mut rows: Vec<_> = members(item.path).into_iter().collect();
+        let is_public = marks::public(item.flags);
+        if item.container == ROOT_PATH && !is_public && self.sql_has_usual() {
+            rows.extend(usual.iter().flat_map(|place| members(object_path((*place, item.name)))));
+        } else if usual.contains(&item.container) {
+            let bare = members(object_path((ROOT_PATH, item.name))).into_iter();
+            rows.extend(bare.filter(|row| !marks::public(row.flags)));
+        }
+        rows
+    }
+
+    fn sql_has_usual(&self) -> bool {
+        let unit = UnitId::program(self.facts.language.family());
+        let is_written = || !self.reader.names(unit, Meaning::VALUE, Name::new(WRITES_USUAL)).found.is_empty();
+        *self.memory.sql.has_usual.get_or_init(is_written)
     }
 
     fn sql_types(&self, item: &Item<'g>) -> Option<Name> {
@@ -346,6 +530,7 @@ impl<'g> Resolver<'g> {
 
     /// What the files that run before a moment leave under one name.
     fn sql_state(&self, rows: Vec<Row>, at: Moment) -> Said {
+        let doubted: Vec<_> = rows.iter().filter(|row| marks::doubted(row.flags)).map(|row| row.symbol.file).collect();
         let dated =
             in_order(&self.reader, rows).into_iter().map(|row| (Moment::of(self.reader.path_of(row.symbol.file)), row));
         let mut mine = Left::default();
@@ -359,7 +544,9 @@ impl<'g> Resolver<'g> {
                 _ if at.makes_it && at.phase != Phase::Rest => {}
                 // It takes back what nobody asks about.
                 (_, Phase::Down) => {}
-                (Some(Ordering::Greater), _) if at.phase != Phase::Rest => later.extend((!is_state).then_some(row)),
+                (Some(Ordering::Greater), _) if at.phase != Phase::Rest && !is_start(&moment, at.folder) => {
+                    later.extend((!is_state).then_some(row));
+                }
                 (_, Phase::Up) => match others.last_mut().filter(|(folder, _)| *folder == moment.folder) {
                     Some((_, left)) => left.take(row),
                     None => {
@@ -368,7 +555,11 @@ impl<'g> Resolver<'g> {
                         others.push((moment.folder, left));
                     }
                 },
-                (_, Phase::Rest) if !is_state => others.push(("", Left { each: vec![row], ..Left::default() })),
+                // A file without an order says something about its own objects only.
+                (_, Phase::Rest) if !is_state => {
+                    let is_doubted = doubted.contains(&row.symbol.file);
+                    others.push(("", Left { each: vec![row], is_doubted, is_gone: false }));
+                }
                 _ => {}
             }
         }
@@ -383,16 +574,43 @@ impl<'g> Resolver<'g> {
             return if is_doubted { Said::Perhaps(found) } else { Said::Here(found) };
         }
         if mine.is_gone {
-            return Said::Unread(Reason::UnknownName);
+            // A text that nobody can read may have made another one since.
+            return Said::Unread(if mine.is_doubted { Reason::Unsupported } else { Reason::UnknownName });
         }
         let is_doubted = mine.is_doubted || !later.is_empty() || others.iter().any(|(_, left)| left.is_doubted);
         let found: Vec<_> =
             others.iter().flat_map(|(_, left)| &left.each).chain(&later).map(|row| row.symbol).collect();
         match &found[..] {
+            [] if is_doubted => Said::Unread(Reason::Unsupported),
             [] => Said::No,
             [only] if !is_doubted => Said::Here(Resolution::Target(*only)),
-            _ => Said::Perhaps(self.at_most(found.into_iter(), Reason::SeveralMembers)),
+            _ => match self.sql_migrated(&found) {
+                Some(only) => Said::Here(Resolution::Target(only)),
+                None => Said::Perhaps(self.at_most(found.into_iter(), Reason::SeveralMembers)),
+            },
         }
+    }
+
+    /// The likely one of several. `mysql/` and `sqlite/` can each hold all tables, so those in the nearest folder count. And a
+    /// dump of the schema repeats what the migrations have made, so a reader is best off with the migration.
+    fn sql_migrated(&self, found: &[Symbol]) -> Option<Symbol> {
+        if !self.reader.is_trusting {
+            return None;
+        }
+        let folders = |file: FileId| self.reader.path_of(file).split('/').rev().skip(1).collect::<Vec<_>>();
+        let own = folders(self.file);
+        let shared = |symbol: &&Symbol| {
+            let other = folders(symbol.file);
+            own.iter().rev().zip(other.iter().rev()).take_while(|(one, other)| one == other).count()
+        };
+        let most = found.iter().map(|symbol| shared(&symbol)).max()?;
+        let near: Vec<_> = found.iter().filter(|symbol| shared(symbol) == most).collect();
+        if let [only] = near[..] {
+            return Some(*only);
+        }
+        let is_made = |symbol: &&&Symbol| Moment::of(self.reader.path_of(symbol.file)).phase == Phase::Up;
+        let mut made = near.iter().filter(is_made);
+        made.next().filter(|_| made.next().is_none()).map(|only| **only)
     }
 
     /// Whether an index went with its table, which has another one in its place now. Nothing if nobody can say.
@@ -464,16 +682,22 @@ impl<'g> Resolver<'g> {
     fn sql_member_of_unmade(&self, table: UseId, name: Name) -> Said {
         let Use { place: Place::Key(of), name: known, .. } = self.facts.uses[table] else { return Said::Outside(None) };
         let unit = UnitId::program(self.facts.language.family());
-        let members = |term: &TermId| {
-            let Term::Space(place) = self.facts.terms[*term] else { return Vec::new() };
-            let path = object_path((place, self.facts.name(known)));
+        let place = |term: &TermId| if let Term::Space(place) = self.facts.terms[*term] { Some(place) } else { None };
+        let mut places: Vec<_> = match self.facts.terms[of] {
+            Term::OneOf(places) => self.facts.list(places).iter().filter_map(place).collect(),
+            _ => place(&of).into_iter().collect(),
+        };
+        if places.contains(&ROOT_PATH) && self.sql_has_usual() {
+            places.extend(usual_places());
+        } else if places.iter().any(|place| usual_places().contains(place)) {
+            places.push(ROOT_PATH);
+        }
+        let members = |place: &TypePath| {
+            let path = object_path((*place, self.facts.name(known)));
             self.reader.members(ThingKey::new(unit, self.file, path), Meaning::VALUE, name).found
         };
-        let rows: Vec<_> = match self.facts.terms[of] {
-            Term::OneOf(places) => self.facts.list(places).iter().flat_map(members).collect(),
-            _ => members(&of),
-        };
-        let is_made = |row: &&Row| !marks::gone(row.flags) && !marks::doubted(row.flags);
+        let rows: Vec<_> = places.iter().flat_map(members).collect();
+        let is_made = |row: &&Row| !marks::gone(row.flags) && !marks::doubted(row.flags) && !marks::cased(row.flags);
         let found: Vec<_> = rows.iter().filter(is_made).map(|row| Resolution::Target(row.symbol)).collect();
         match found.is_empty() {
             true => Said::Outside(None),
@@ -487,6 +711,15 @@ impl<'g> Resolver<'g> {
             // A likely table has likely columns. If it has none, another one can still be meant.
             Resolution::OneOf(set) => {
                 let tables = self.sets.borrow()[set as usize].targets.to_vec();
+                let symbols = tables.iter().filter_map(|table| match table {
+                    Target::Declaration(symbol) => Some(*symbol),
+                    _ => None,
+                });
+                let migrated = self.sql_migrated(&symbols.collect::<Vec<_>>());
+                let said = migrated.map(|table| self.sql_member_of(Resolution::Target(table), name, at, names));
+                if let Some(said @ (Said::Here(_) | Said::Perhaps(_))) = said {
+                    return said;
+                }
                 let said = tables.into_iter().map(|table| self.sql_member_of(table.into(), name, at, names));
                 let found = said.filter_map(|said| {
                     if let Said::Here(found) | Said::Perhaps(found) = said {
@@ -509,33 +742,49 @@ impl<'g> Resolver<'g> {
         };
         let Some(item) = self.reader.item(table).filter(|_| names > 0) else { return Said::Unread(Reason::TooFar) };
         let made = Moment::of(self.reader.path_of(table.file));
-        let unit = UnitId::program(self.facts.language.family());
-        let rows = self.reader.members(ThingKey::new(unit, table.file, item.path), Meaning::VALUE, name).found;
+        let (cased, rows): (Vec<_>, Vec<_>) =
+            self.sql_members(&item, name).into_iter().partition(|row| marks::cased(row.flags));
+        // Migrations go on with the `schema.sql` above their folder. Beside one in their own folder, nobody knows.
+        let since = |moment: &Moment| match moment.phase {
+            _ if made.phase != Phase::Rest => made.compare(moment),
+            Phase::Rest => None,
+            _ if is_start(&made, moment.folder) => Some(Ordering::Less),
+            _ if made.folder == moment.folder => None,
+            _ => made.compare(moment),
+        };
         let is_since = |row: &Row| {
             let moment = Moment::of(self.reader.path_of(row.symbol.file));
             row.symbol.file != self.file
-                && (row.symbol.file == table.file || made.compare(&moment) != Some(Ordering::Greater))
+                && (row.symbol.file == table.file || since(&moment) != Some(Ordering::Greater))
                 && (row.symbol.file == table.file || moment.compare(&at) != Some(Ordering::Greater))
                 // It takes back what nobody asks about.
                 && (row.symbol.file == table.file || moment.phase != Phase::Down || at.phase == Phase::Down)
         };
-        let mut rows: Vec<_> = rows.into_iter().filter(is_since).collect();
-        rows.sort_by(|left, right| {
-            let [one, other] = [left, right].map(|row| self.reader.path_of(row.symbol.file));
-            Moment::of(one).compare(&Moment::of(other)).unwrap_or(Ordering::Equal).then(one.cmp(other))
-        });
+        let mut rows = in_order(&self.reader, rows.into_iter().filter(is_since).collect());
+        if made.phase == Phase::Rest {
+            rows.sort_by_key(|row| row.symbol.file != table.file);
+        }
         // A file that runs at some other time can make a table of its own with this name.
         let is_apart = |row: &Row| {
             let moment = Moment::of(self.reader.path_of(row.symbol.file));
-            row.symbol.file != table.file && (moment.phase == Phase::Rest || made.compare(&moment).is_none())
+            row.symbol.file != table.file && (moment.phase == Phase::Rest || since(&moment).is_none())
         };
         let (apart, ordered): (Vec<_>, Vec<_>) = rows.into_iter().partition(is_apart);
+        // `001.sql` beside `schema.sql` can have changed the same column before or after it.
+        let is_unclear = apart.iter().any(|row| {
+            let moment = Moment::of(self.reader.path_of(row.symbol.file));
+            moment.folder == made.folder && moment.phase != made.phase
+        });
         let (states, apart): (Vec<_>, Vec<_>) =
             apart.into_iter().partition(|row| marks::gone(row.flags) || marks::doubted(row.flags));
         let mut left = Left::default();
-        apart.into_iter().chain(ordered).for_each(|row| left.take(row));
+        ordered.into_iter().for_each(|row| left.take(row));
+        if left.each.is_empty() && !left.is_gone {
+            apart.into_iter().for_each(|row| left.take(row));
+        }
         if let [only] = &left.each[..] {
-            let is_doubted = left.is_doubted || !states.is_empty() || is_apart(only) && !marks::soft(only.flags);
+            let is_doubted =
+                left.is_doubted || is_unclear || !states.is_empty() || is_apart(only) && !marks::soft(only.flags);
             let found = if marks::passed(only.flags) {
                 let from = self.reader.item(only.symbol).and_then(|item| {
                     if let Typing::Value(from) = item.typing {
@@ -553,6 +802,9 @@ impl<'g> Resolver<'g> {
                 Resolution::Target(only.symbol)
             };
             return if is_doubted { Said::Perhaps(found) } else { Said::Here(found) };
+        }
+        if let Some(found) = self.sql_cased(cased.into_iter().filter(|row| row.symbol.file != self.file)) {
+            return Said::Perhaps(found);
         }
         if left.is_gone {
             return Said::No;
