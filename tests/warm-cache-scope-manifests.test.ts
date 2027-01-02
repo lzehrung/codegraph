@@ -33,7 +33,7 @@ import {
 } from "../src/util/paths.js";
 import { spyOnDetailedGraphBuilds } from "./helpers/detailed-graph-builds.js";
 import { detailedSidecarPath } from "./helpers/detailed-sidecar.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import {

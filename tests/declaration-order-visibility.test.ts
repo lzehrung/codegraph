@@ -1,5 +1,5 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine } from "./helpers/engine.js";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";

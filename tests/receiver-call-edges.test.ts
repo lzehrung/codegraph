@@ -21,7 +21,7 @@ import * as filePrep from "../src/languages/file-prep.js";
 import { ProjectedSyntaxTree } from "../src/native/projected-tree.js";
 import { getNativeSyntaxTreeExecution, isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine } from "./helpers/engine.js";
 import { cppCells } from "./call-form-matrix/languages/cpp.js";
 import { goCells } from "./call-form-matrix/languages/go.js";
 import { phpCells } from "./call-form-matrix/languages/php.js";

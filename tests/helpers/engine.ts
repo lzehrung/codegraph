@@ -147,8 +147,6 @@ type DifferenceAfterEdit =
   | "the file where a PHP class should be"
   /** The TypeScript engine marks such an edge, which nobody shows. */
   | "a PHP edge that only a name makes"
-  /** `use`, `use function` and `use const` can give one name to three things, which then share a number in an outline. */
-  | "the kind of thing that a PHP clause takes"
   /** A file that another one includes is a part of it, with its `static` functions. */
   | "a static C function in an included file"
   /** A comment before a declaration documents it. */

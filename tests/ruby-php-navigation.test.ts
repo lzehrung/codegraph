@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { buildSymbolGraphDetailed, type DetailedSymbolGraph } from "../src/graphs/symbol-graph-detailed.js";
 import { buildProjectIndex, findReferences, goToDefinition } from "../src/index.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine } from "./helpers/engine.js";
 
 const roots: string[] = [];
 

@@ -18,7 +18,7 @@ import { resolveExport } from "../src/indexer/navigation-resolve.js";
 import { getCompilationUnitPeers } from "../src/indexer/compilation-units.js";
 import { createTestIndexFromFiles } from "./test-utils.js";
 import { mkTmpDir, tryCreateDirectorySymlink } from "./helpers/filesystem.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine } from "./helpers/engine.js";
 
 describe("Import Resolution", () => {
   it("should resolve .js imports to .ts source files", async () => {
