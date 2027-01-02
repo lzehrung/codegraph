@@ -187,7 +187,7 @@ describe("warm builds expand Composer `autoload.files` imports like a cold build
   it.each(WARM_BUILDS)(
     "extracts the files a composer.json governs again once the only file it autoloads returns ($name)",
     async (warm) => {
-    useTypeScriptEngine("importers of an edit");
+      useTypeScriptEngine("importers of an edit");
       const root = await roots.create("cg-star-php-sole-autoload-");
       await writeFiles(root, {
         "composer.json": JSON.stringify({ autoload: { "psr-4": { "App\\": "src/" }, files: ["helpers.php"] } }),
@@ -218,7 +218,7 @@ describe("warm builds expand Composer `autoload.files` imports like a cold build
   it.each(WARM_BUILDS)(
     "imports exactly the files composer.json lists after the list gains, loses, and regains entries ($name)",
     async (warm) => {
-    useTypeScriptEngine("importers of an edit");
+      useTypeScriptEngine("importers of an edit");
       const root = await roots.create("cg-star-php-autoload-list-");
       const manifest = (files: string[]): string => JSON.stringify({ autoload: { files } });
       await writeFiles(root, {
@@ -274,7 +274,7 @@ describe("warm builds expand Composer `autoload.files` imports like a cold build
   it.each(WARM_BUILDS.filter((warm) => !warm.rechecksEveryPhpBinding))(
     "leaves another composer.json's files cached when one package's autoload file returns ($name)",
     async (warm) => {
-    useTypeScriptEngine("importers of an edit");
+      useTypeScriptEngine("importers of an edit");
       const root = await roots.create("cg-star-php-two-packages-");
       await writeFiles(root, {
         "a/composer.json": JSON.stringify({ autoload: { files: ["helpers.php"] } }),

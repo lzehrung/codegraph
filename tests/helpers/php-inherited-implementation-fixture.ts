@@ -11,11 +11,11 @@ import {
 import { byEngine } from "./engine.js";
 
 /**
- * `Child` takes `m` from `Base` and implements `I`, which declares `m` too. Goto follows the class chain, but a rename of
- * either method alone leaves `Child` without an implementation of `I::m`. The Rust engine renames both, and the older rules
- * keep partial references, naming `Child`, and an unsafe rename. `Decoy::m` belongs to no interface, and `Own` declares
- * `J::m` itself, so the implementation lookup links it: both keep complete references and a safe rename. Each variant calls the inherited method through
- * another receiver.
+ * `Child` takes `m` from `Base` and implements `I`, which declares `m` too. Goto follows the class chain, but a
+ * rename of either method alone leaves `Child` without an implementation of `I::m`. The Rust engine renames both,
+ * and the older rules keep partial references, naming `Child`, and an unsafe rename. `Decoy::m` belongs to no
+ * interface, and `Own` declares `J::m` itself, so the implementation lookup links it: both keep complete
+ * references and a safe rename. Each variant calls the inherited method through another receiver.
  */
 export type PhpInheritedImplementationVariant = Readonly<{
   receiver: string;

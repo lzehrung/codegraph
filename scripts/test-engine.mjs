@@ -148,7 +148,20 @@ try {
   const files = Object.keys(sources).map((name) => path.join(probe, name));
   const index = await api.buildProjectIndexFromFiles(probe, files, { cache: "off", threads: 1, logLevel: "silent" });
   api.checkEngine(index, files, "test-engine positive control");
-  for (const family of ["cfamily", "js", "go", "python", "csharp", "jvm", "php", "ruby", "rust", "sql", "terraform", "zig"]) {
+  for (const family of [
+    "cfamily",
+    "js",
+    "go",
+    "python",
+    "csharp",
+    "jvm",
+    "php",
+    "ruby",
+    "rust",
+    "sql",
+    "terraform",
+    "zig",
+  ]) {
     if (index.buildReport.engine.families[family].fallback) {
       throw new Error(`ENGINE_ROUTE test-engine positive control fell back for ${family}`);
     }
