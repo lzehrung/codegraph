@@ -865,7 +865,7 @@ fn a_written_variable_is_where_its_own_name_leads_beside_a_lost_load() {
     let part = "$value: 99 !default;\n.a { w: $value; }";
     let now = Fixture::new(&[("main.scss", "$value: 17; @import 'part';"), ("_part.scss", part)]).now();
     let (file, own) = (file_id(&now, "_part.scss"), declared_in(&now, "_part.scss", part, "|$value"));
-    assert!(matches!(definition(&now, file, 1, 1), Answer::Found(to, ..) if to == own));
+    assert!(matches!(definition(&now, file, 1, 1), Answer::Likely(to, _) if to == own));
     assert!(!references(&now, own, Purpose::Read, 1).is_complete());
 }
 

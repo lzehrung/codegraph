@@ -4464,12 +4464,9 @@ describe("SCSS module navigation: nested callables, legacy call, comments, and e
       },
       async (project) => {
         const refs = await scssRefs(project, "_lib.scss", "url");
-        const difference = "recovery of a Sass function named url";
         expect(refs.sites).toEqual(["_lib.scss:1", "main.scss:3", "main.scss:4"]);
-        expect(refs.coverage.state).toBe(byEngine(difference, "complete", "partial"));
-        expect((await previewScssRename(project, "url", "_lib.scss", "asset")).safe).toBe(
-          byEngine(difference, true, false),
-        );
+        expect(refs.coverage.state).toBe("complete");
+        expect((await previewScssRename(project, "url", "_lib.scss", "asset")).safe).toBe(true);
       },
     );
   });

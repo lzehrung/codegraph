@@ -138,10 +138,13 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
             let found = led.find_map(|role| generation.likely(file, role));
             if let Some(Resolution::Module(Module::File(to))) = found { return Answer::LikelyModule(to); }
             let target = found.and_then(|found| Declared::one(generation, file, found));
-            // A write can reach a slot that stands elsewhere. Until somebody knows which, it is where its own name leads.
+            // A write can reach a slot that stands elsewhere. Its own name leads to it all the same, and only as a likely
+            // answer if somebody else declares the slot too.
             if let (None, Place::Declaration(decl)) = (target, facts.uses[id].place) {
                 let own = Declared { file, decl };
-                if facts.can_rebind(decl) { return Answer::Found(own, How::of(generation, file, id, own), None); }
+                let how = How::of(generation, file, id, own);
+                let is_shared = results.candidates(id).is_some();
+                if facts.can_rebind(decl) { return if is_shared { Answer::Likely(own, how) } else { Answer::Found(own, how, None) }; }
             }
             target.map_or(Answer::Open(reason), |target| Answer::Likely(target, How::of(generation, file, id, target)))
         }

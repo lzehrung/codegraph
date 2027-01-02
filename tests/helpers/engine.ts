@@ -221,7 +221,6 @@ type DifferenceAfterEdit =
   | "an isolated Sass load cannot contribute references"
   | "a forwarding prefix included in the rename span"
   | "the diagnostic file for a Sass defaulted variable"
-  | "recovery of a Sass function named url"
   | "a private Sass configuration key"
   | "a Sass block variable rename blocked by a same-scope binding"
   | "a Sass callable rename blocked by a nearer binding";
