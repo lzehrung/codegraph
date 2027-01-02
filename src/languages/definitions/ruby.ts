@@ -31,7 +31,6 @@ export const RUBY_DEF: LanguageDefinition = {
   },
   extensions: [".rb", ".rbw", ".rake", ".gemspec", ...RUBY_FILE_NAMES.map((name) => name.toLowerCase())],
   rustEngineManifests: "none",
-  hasOlderRules: true,
   structure: {
     blocks: [
       {

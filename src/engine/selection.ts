@@ -45,7 +45,7 @@ function loadedEngine(): EngineBinding | undefined {
 }
 
 /** The languages that have no rules outside of the Rust engine. */
-const ONLY_IN_RUST = "C, C++, C#, Go, Java, JavaScript, Kotlin, Python, Rust, Terraform, TypeScript and Zig";
+const ONLY_IN_RUST = "C, C++, C#, Go, Java, JavaScript, Kotlin, Python, Ruby, Rust, Terraform, TypeScript and Zig";
 
 /** The same for files that nothing else can read. */
 function requiredEngine(): EngineBinding | undefined {

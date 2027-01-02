@@ -23,7 +23,7 @@ export const RUST_LANGUAGES: Readonly<Record<string, { hasOlderRules: boolean }>
   js: { hasOlderRules: false },
   kotlin: { hasOlderRules: false },
   python: { hasOlderRules: false },
-  ruby: { hasOlderRules: true },
+  ruby: { hasOlderRules: false },
   rust: { hasOlderRules: false },
   svelte: { hasOlderRules: false },
   sql: { hasOlderRules: true },
