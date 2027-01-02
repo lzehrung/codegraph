@@ -450,6 +450,7 @@ describe("thin project snapshot", () => {
   });
 
   it("expands star imports after hydrating SQLite module bodies", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await roots.create("cg-thin-snapshot-star-");
     await fsp.writeFile(path.join(root, "shared.php"), "<?php\nfunction widget() { return 1; }\n", "utf8");
     await fsp.writeFile(path.join(root, "consumer.php"), "<?php\nrequire 'shared.php';\nwidget();\n", "utf8");

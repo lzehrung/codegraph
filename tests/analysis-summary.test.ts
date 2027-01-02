@@ -263,6 +263,7 @@ describe("analysis summary", () => {
   });
 
   it("adds a file the build report names that the index holds no module for, and counts an indexed file once", async () => {
+    useTypeScriptEngine("parser fault injection");
     const root = await createProject("cg-analysis-report-only-file-", {
       "src/big.ts": oversizedSource(),
       "src/ready.php": "<?php\nclass Ready {}\n",

@@ -12,6 +12,7 @@ import {
 } from "../src/native/tree-sitter-native.js";
 import { DEFAULT_NATIVE_SOURCE_MAX_BYTES } from "../src/native/source-limits.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const tempDirs: string[] = [];
 async function temporaryProject(): Promise<string> {
@@ -138,6 +139,7 @@ describe("project facts extracted before import resolution", () => {
   }, 60_000);
 
   it("does not send an oversized explicit PHP source to extraction workers", async () => {
+    useTypeScriptEngine("native workers");
     const root = await temporaryProject();
     const files = ["Small.php", "Large.php"];
     await writeProject(root, {

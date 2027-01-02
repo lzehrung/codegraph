@@ -2962,7 +2962,8 @@ async function buildIndexFromFileListInProbeCache(
           return [file, createEmptyModuleIndex(file), [], undefined] as const;
         }
         graphCollectionFailed = true;
-        recordFileFailure(report, file, error);
+        // path-identity: spelling -- See above. The Rust engine has counted a file that it could not read.
+        if (!engineBuild?.rows.get(file)?.failure) recordFileFailure(report, file, error);
         logWithLevel(opts?.logLevel, "warn", `Warning: Failed to process file ${file}:`, error);
         return [file, failedModuleIndex(file), []] as const;
       } finally {
@@ -4702,7 +4703,8 @@ async function buildProjectIndexIncrementalInProbeCache(
       const invalidateCachedDependents = () => {
         const contentSurfaceFiles = new Set<string>();
         for (const file of changedFiles) {
-          if (scopeManifestRebuilds.has(file)) continue;
+          // The Rust engine works out again where the names of an importer lead, without reading it.
+          if (scopeManifestRebuilds.has(file) || isEngineFile(file)) continue;
           if (publicSurfaceKind(file, opts?.languageExtensions) === "content") contentSurfaceFiles.add(file);
         }
         for (const file of collectTrackedFileDependents(trackedEntries, contentSurfaceFiles, reverseDeps)) {
