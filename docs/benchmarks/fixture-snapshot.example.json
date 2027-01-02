@@ -1,7 +1,7 @@
 {
   "schemaVersion": 3,
   "source": "tests/languages/*.test.ts via vitest",
-  "numTotalTests": 1913,
+  "numTotalTests": 1918,
   "numFailedTests": 0,
   "languages": [
     {
@@ -229,8 +229,8 @@
       "files": [
         "tests/languages/scss.test.ts"
       ],
-      "tests": 151,
-      "passed": 151,
+      "tests": 156,
+      "passed": 156,
       "failed": 0,
       "skipped": 0,
       "status": "passing"

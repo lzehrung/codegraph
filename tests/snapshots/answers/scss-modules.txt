@@ -2,23 +2,23 @@
 # Goto and reference answers for tests/samples/scss-modules.
 # Unique identifier and PHP new positions; references for declarations and deduplicated goto targets. 1-based, end-exclusive.
 file basic/_colors.scss language=scss identifiers=19 declarations=11 syntax=available
-file basic/extend.scss language=scss identifiers=2 declarations=2 syntax=available
+file basic/extend.scss language=scss identifiers=2 declarations=1 syntax=available
 file basic/legacy.scss language=scss identifiers=4 declarations=1 syntax=available
-file basic/main.scss language=scss identifiers=5 declarations=3 syntax=available
-file basic/math.scss language=scss identifiers=2 declarations=3 syntax=available
+file basic/main.scss language=scss identifiers=5 declarations=1 syntax=available
+file basic/math.scss language=scss identifiers=2 declarations=1 syntax=available
 file basic/other.scss language=scss identifiers=9 declarations=6 syntax=available
 file basic/star.scss language=scss identifiers=8 declarations=3 syntax=available
-file basic/with.scss language=scss identifiers=2 declarations=1 syntax=available
+file basic/with.scss language=scss identifiers=2 declarations=0 syntax=available
 file forward/_source.scss language=scss identifiers=5 declarations=3 syntax=available
 file forward/agg.scss language=scss identifiers=3 declarations=0 syntax=available
-file forward/hide-user.scss language=scss identifiers=2 declarations=2 syntax=available
+file forward/hide-user.scss language=scss identifiers=2 declarations=1 syntax=available
 file forward/hider.scss language=scss identifiers=0 declarations=0 syntax=available
-file forward/user.scss language=scss identifiers=4 declarations=2 syntax=available
+file forward/user.scss language=scss identifiers=4 declarations=1 syntax=available
 file partial-meta/_colors.scss language=scss identifiers=1 declarations=1 syntax=available
 file partial-meta/_extra.scss language=scss identifiers=2 declarations=1 syntax=available
-file partial-meta/user.scss language=scss identifiers=4 declarations=3 syntax=available
+file partial-meta/user.scss language=scss identifiers=4 declarations=1 syntax=available
 file partial-url/_colors.scss language=scss identifiers=1 declarations=1 syntax=available
-file partial-url/user.scss language=scss identifiers=2 declarations=3 syntax=available
+file partial-url/user.scss language=scss identifiers=2 declarations=1 syntax=available
 goto basic/_colors.scss:10:11 "double" -> ok basic/_colors.scss:10:11-10:17 function "double" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto basic/_colors.scss:10:18 "$n" -> ok basic/_colors.scss:10:18-10:20 variable "$n" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto basic/_colors.scss:11:11 "$n" -> ok basic/_colors.scss:10:18-10:20 variable "$n" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -94,7 +94,7 @@ goto partial-meta/user.scss:6:21 "-" -> not_found "Declared outside the project"
 goto partial-url/_colors.scss:1:1 "$primary" -> ok partial-url/_colors.scss:1:1-1:9 variable "$primary" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto partial-url/user.scss:4:2 "a" -> ok partial-url/user.scss:4:2-4:3 variable "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto partial-url/user.scss:5:3 "color" -> not_found "No name to resolve at position"
-project tests/samples/scss-modules files=18 goto=75 declarations=46 referenceTargets=46
+project tests/samples/scss-modules files=18 goto=75 declarations=34 referenceTargets=38
 ref basic/_colors.scss:10:11-10:17 function "double" -> basic/_colors.scss:10:11-10:17 order=0
 ref basic/_colors.scss:10:11-10:17 function "double" -> basic/main.scss:8:12-8:18 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref basic/_colors.scss:10:18-10:20 variable "$n" -> basic/_colors.scss:10:18-10:20 order=0
@@ -122,19 +122,12 @@ ref basic/_colors.scss:4:8-4:11 function "pad" -> basic/legacy.scss:5:12-5:15 or
 ref basic/_colors.scss:4:8-4:11 function "pad" -> basic/main.scss:7:14-7:17 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref basic/_colors.scss:4:8-4:11 function "pad" -> basic/star.scss:5:12-5:15 order=3 prov={"backend":"native","confidence":"high","resolution":"import-star"}
 ref basic/_colors.scss:7:8-7:15 function "_hidden" -> basic/_colors.scss:7:8-7:15 order=0
-ref basic/extend.scss:1:7-1:13 type "colors" -> basic/extend.scss:1:7-1:13 order=0
 ref basic/extend.scss:3:2-3:3 variable "a" -> basic/extend.scss:3:2-3:3 order=0
 ref basic/legacy.scss:3:2-3:5 variable "old" -> basic/legacy.scss:3:2-3:5 order=0
-ref basic/main.scss:1:7-1:13 type "colors" -> basic/main.scss:1:7-1:13 order=0
-ref basic/main.scss:1:7-1:13 type "colors" -> basic/main.scss:5:10-5:16 order=1
-ref basic/main.scss:1:7-1:13 type "colors" -> basic/main.scss:6:15-6:21 order=2
 ref basic/main.scss:2:18-2:19 type "c" -> basic/main.scss:2:18-2:19 order=0
 ref basic/main.scss:2:18-2:19 type "c" -> basic/main.scss:7:12-7:13 order=1
 ref basic/main.scss:2:18-2:19 type "c" -> basic/main.scss:8:10-8:11 order=2
 ref basic/main.scss:4:2-4:8 variable "button" -> basic/main.scss:4:2-4:8 order=0
-ref basic/math.scss:1:7-1:13 type "colors" -> basic/math.scss:1:7-1:13 order=0
-ref basic/math.scss:2:7-2:16 type "math" -> basic/math.scss:2:7-2:16 order=0
-ref basic/math.scss:2:7-2:16 type "math" -> basic/math.scss:5:10-5:14 order=1
 ref basic/math.scss:4:2-4:6 variable "calc" -> basic/math.scss:4:2-4:6 order=0
 ref basic/other.scss:1:1-1:9 variable "$primary" -> basic/other.scss:1:1-1:9 order=0
 ref basic/other.scss:2:1-2:15 variable "$primary-color" -> basic/other.scss:2:1-2:15 order=0
@@ -147,7 +140,6 @@ ref basic/star.scss:3:2-3:6 variable "star" -> basic/star.scss:3:2-3:6 order=0
 ref basic/star.scss:8:14-8:22 variable "$primary" -> basic/star.scss:8:14-8:22 order=0
 ref basic/star.scss:8:14-8:22 variable "$primary" -> basic/star.scss:9:10-9:18 order=1
 ref basic/star.scss:8:8-8:13 function "local" -> basic/star.scss:8:8-8:13 order=0
-ref basic/with.scss:1:7-1:13 type "colors" -> basic/with.scss:1:7-1:13 order=0
 ref forward/_source.scss:1:1-1:5 variable "$ink" -> forward/_source.scss:1:1-1:5 order=0
 ref forward/_source.scss:1:1-1:5 variable "$ink" -> forward/agg.scss:1:35-1:45 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref forward/_source.scss:1:1-1:5 variable "$ink" -> forward/user.scss:4:14-4:24 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
@@ -169,14 +161,9 @@ ref partial-meta/_colors.scss:1:1-1:9 variable "$primary" -> partial-meta/user.s
 ref partial-meta/_extra.scss:1:2-1:7 variable "extra" -> partial-meta/_extra.scss:1:2-1:7 order=0
 ref partial-meta/user.scss:1:7-1:16 type "meta" -> partial-meta/user.scss:1:7-1:16 order=0
 ref partial-meta/user.scss:1:7-1:16 type "meta" -> partial-meta/user.scss:6:12-6:16 order=1
-ref partial-meta/user.scss:2:7-2:13 type "colors" -> partial-meta/user.scss:2:7-2:13 order=0
-ref partial-meta/user.scss:2:7-2:13 type "colors" -> partial-meta/user.scss:5:10-5:16 order=1
 ref partial-meta/user.scss:4:2-4:3 variable "a" -> partial-meta/user.scss:4:2-4:3 order=0
 ref partial-url/_colors.scss:1:1-1:9 variable "$primary" -> partial-url/_colors.scss:1:1-1:9 order=0
 ref partial-url/_colors.scss:1:1-1:9 variable "$primary" -> partial-url/user.scss:5:17-5:25 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
-ref partial-url/user.scss:1:7-1:13 type "colors" -> partial-url/user.scss:1:7-1:13 order=0
-ref partial-url/user.scss:1:7-1:13 type "colors" -> partial-url/user.scss:5:10-5:16 order=1
-ref partial-url/user.scss:2:7-2:14 type "missing" -> partial-url/user.scss:2:7-2:14 order=0
 ref partial-url/user.scss:4:2-4:3 variable "a" -> partial-url/user.scss:4:2-4:3 order=0
 refs basic/_colors.scss:10:11-10:17 function "double" -> ok basic/_colors.scss:10:11-10:17 function "double" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs basic/_colors.scss:10:18-10:20 variable "$n" -> ok basic/_colors.scss:10:18-10:20 variable "$n" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -189,14 +176,10 @@ refs basic/_colors.scss:2:1-2:15 variable "$primary-color" -> ok basic/_colors.s
 refs basic/_colors.scss:3:1-3:9 variable "$-secret" -> ok basic/_colors.scss:3:1-3:9 variable "$-secret" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs basic/_colors.scss:4:8-4:11 function "pad" -> ok basic/_colors.scss:4:8-4:11 function "pad" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs basic/_colors.scss:7:8-7:15 function "_hidden" -> ok basic/_colors.scss:7:8-7:15 function "_hidden" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs basic/extend.scss:1:7-1:13 type "colors" -> ok basic/extend.scss:1:7-1:13 type "colors" coverage=partial scope=indexed_candidates reasons=["unresolved_import"] affected=["basic/extend.scss","basic/main.scss","basic/math.scss","basic/with.scss","partial-meta/user.scss","partial-url/user.scss"] at=basic/extend.scss:1:7-1:13 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs basic/extend.scss:3:2-3:3 variable "a" -> ok basic/extend.scss:3:2-3:3 variable "a" coverage=partial scope=indexed_candidates reasons=["untracked_selector_uses"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs basic/legacy.scss:3:2-3:5 variable "old" -> ok basic/legacy.scss:3:2-3:5 variable "old" coverage=partial scope=indexed_candidates reasons=["untracked_selector_uses"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs basic/main.scss:1:7-1:13 type "colors" -> ok basic/main.scss:1:7-1:13 type "colors" coverage=partial scope=indexed_candidates reasons=["unresolved_import"] affected=["basic/extend.scss","basic/main.scss","basic/math.scss","basic/with.scss","partial-meta/user.scss","partial-url/user.scss"] at=basic/extend.scss:1:7-1:13 count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs basic/main.scss:2:18-2:19 type "c" -> ok basic/main.scss:2:18-2:19 type "c" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs basic/main.scss:4:2-4:8 variable "button" -> ok basic/main.scss:4:2-4:8 variable "button" coverage=partial scope=indexed_candidates reasons=["untracked_selector_uses"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs basic/math.scss:1:7-1:13 type "colors" -> ok basic/math.scss:1:7-1:13 type "colors" coverage=partial scope=indexed_candidates reasons=["unresolved_import"] affected=["basic/extend.scss","basic/main.scss","basic/math.scss","basic/with.scss","partial-meta/user.scss","partial-url/user.scss"] at=basic/extend.scss:1:7-1:13 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs basic/math.scss:2:7-2:16 type "math" -> ok basic/math.scss:2:7-2:16 type "math" coverage=partial scope=indexed_candidates reasons=["unresolved_import"] affected=["basic/math.scss"] at=basic/math.scss:2:7-2:16 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs basic/math.scss:4:2-4:6 variable "calc" -> ok basic/math.scss:4:2-4:6 variable "calc" coverage=partial scope=indexed_candidates reasons=["untracked_selector_uses"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs basic/other.scss:1:1-1:9 variable "$primary" -> ok basic/other.scss:1:1-1:9 variable "$primary" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs basic/other.scss:2:1-2:15 variable "$primary-color" -> ok basic/other.scss:2:1-2:15 variable "$primary-color" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -207,7 +190,6 @@ refs basic/other.scss:9:15-9:17 variable "$n" -> ok basic/other.scss:9:15-9:17 v
 refs basic/star.scss:3:2-3:6 variable "star" -> ok basic/star.scss:3:2-3:6 variable "star" coverage=partial scope=indexed_candidates reasons=["untracked_selector_uses"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs basic/star.scss:8:14-8:22 variable "$primary" -> ok basic/star.scss:8:14-8:22 variable "$primary" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs basic/star.scss:8:8-8:13 function "local" -> ok basic/star.scss:8:8-8:13 function "local" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs basic/with.scss:1:7-1:13 type "colors" -> ok basic/with.scss:1:7-1:13 type "colors" coverage=partial scope=indexed_candidates reasons=["unresolved_import"] affected=["basic/extend.scss","basic/main.scss","basic/math.scss","basic/with.scss","partial-meta/user.scss","partial-url/user.scss"] at=basic/extend.scss:1:7-1:13 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs forward/_source.scss:1:1-1:5 variable "$ink" -> ok forward/_source.scss:1:1-1:5 variable "$ink" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs forward/_source.scss:2:8-2:11 function "pad" -> ok forward/_source.scss:2:8-2:11 function "pad" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs forward/_source.scss:5:8-5:12 function "skip" -> ok forward/_source.scss:5:8-5:12 function "skip" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -218,9 +200,6 @@ refs forward/user.scss:3:2-3:3 variable "a" -> ok forward/user.scss:3:2-3:3 vari
 refs partial-meta/_colors.scss:1:1-1:9 variable "$primary" -> ok partial-meta/_colors.scss:1:1-1:9 variable "$primary" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs partial-meta/_extra.scss:1:2-1:7 variable "extra" -> ok partial-meta/_extra.scss:1:2-1:7 variable "extra" coverage=partial scope=indexed_candidates reasons=["untracked_selector_uses"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs partial-meta/user.scss:1:7-1:16 type "meta" -> ok partial-meta/user.scss:1:7-1:16 type "meta" coverage=partial scope=indexed_candidates reasons=["unresolved_import"] affected=["partial-meta/user.scss"] at=partial-meta/user.scss:1:7-1:16 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs partial-meta/user.scss:2:7-2:13 type "colors" -> ok partial-meta/user.scss:2:7-2:13 type "colors" coverage=partial scope=indexed_candidates reasons=["unresolved_import"] affected=["basic/extend.scss","basic/main.scss","basic/math.scss","basic/with.scss","partial-meta/user.scss","partial-url/user.scss"] at=basic/extend.scss:1:7-1:13 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs partial-meta/user.scss:4:2-4:3 variable "a" -> ok partial-meta/user.scss:4:2-4:3 variable "a" coverage=partial scope=indexed_candidates reasons=["untracked_selector_uses"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs partial-url/_colors.scss:1:1-1:9 variable "$primary" -> ok partial-url/_colors.scss:1:1-1:9 variable "$primary" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs partial-url/user.scss:1:7-1:13 type "colors" -> ok partial-url/user.scss:1:7-1:13 type "colors" coverage=partial scope=indexed_candidates reasons=["unresolved_import"] affected=["basic/extend.scss","basic/main.scss","basic/math.scss","basic/with.scss","partial-meta/user.scss","partial-url/user.scss"] at=basic/extend.scss:1:7-1:13 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs partial-url/user.scss:2:7-2:14 type "missing" -> ok partial-url/user.scss:2:7-2:14 type "missing" coverage=partial scope=indexed_candidates reasons=["unresolved_import"] affected=["partial-url/user.scss"] at=partial-url/user.scss:2:7-2:14 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs partial-url/user.scss:4:2-4:3 variable "a" -> ok partial-url/user.scss:4:2-4:3 variable "a" coverage=partial scope=indexed_candidates reasons=["untracked_selector_uses"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}

@@ -2,10 +2,10 @@
 # Goto and reference answers for tests/edge-corpus/scss (one index per scenario directory).
 # Unique identifier and PHP new positions; references for declarations and deduplicated goto targets. 1-based, end-exclusive.
 file configuration/_vars.scss language=scss identifiers=2 declarations=1 syntax=available
-file configuration/use.scss language=scss identifiers=0 declarations=1 syntax=available
+file configuration/use.scss language=scss identifiers=0 declarations=0 syntax=available
 file escape-trivia/edge-cases.scss language=scss identifiers=4 declarations=2 syntax=available
 file meta-shadow/_meta.scss language=scss identifiers=1 declarations=1 syntax=available
-file meta-shadow/use.scss language=scss identifiers=2 declarations=2 syntax=available
+file meta-shadow/use.scss language=scss identifiers=2 declarations=1 syntax=available
 file modules/_barrel.scss language=scss identifiers=2 declarations=0 syntax=available
 file modules/_helpers.scss language=scss identifiers=0 declarations=0 syntax=available
 file modules/_lib.import.scss language=scss identifiers=1 declarations=1 syntax=available
@@ -16,8 +16,8 @@ file modules/_tokens.scss language=scss identifiers=3 declarations=3 syntax=avai
 file modules/_tools.scss language=scss identifiers=7 declarations=4 syntax=available
 file modules/_vars-use.scss language=scss identifiers=1 declarations=1 syntax=available
 file modules/_vars.scss language=scss identifiers=1 declarations=1 syntax=available
-file modules/app.scss language=scss identifiers=29 declarations=19 syntax=available
-file modules/edge-cases.scss language=scss identifiers=85 declarations=40 syntax=available
+file modules/app.scss language=scss identifiers=29 declarations=16 syntax=available
+file modules/edge-cases.scss language=scss identifiers=85 declarations=35 syntax=available
 file url-trivia/hex-escape.scss language=scss identifiers=5 declarations=2 syntax=available
 file url-trivia/import.scss language=scss identifiers=1 declarations=1 syntax=available
 file url-trivia/interpolation.scss language=scss identifiers=2 declarations=2 syntax=available
@@ -180,22 +180,19 @@ goto url-trivia/hex-escape.scss:2:6 "content" -> not_found "No name to resolve a
 goto url-trivia/import.scss:1:1 "$importAsset" -> ok url-trivia/import.scss:1:1-1:13 variable "$importAsset" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto url-trivia/interpolation.scss:1:1 "$urlLater" -> ok url-trivia/interpolation.scss:1:1-1:10 variable "$urlLater" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto url-trivia/interpolation.scss:2:2 "a" -> ok url-trivia/interpolation.scss:2:2-2:3 variable "a" prov={"backend":"native","confidence":"high","resolution":"exact"}
-project tests/edge-corpus/scss/configuration files=2 goto=2 declarations=2 referenceTargets=2
+project tests/edge-corpus/scss/configuration files=2 goto=2 declarations=1 referenceTargets=1
 project tests/edge-corpus/scss/escape-trivia files=1 goto=4 declarations=2 referenceTargets=2
-project tests/edge-corpus/scss/meta-shadow files=2 goto=3 declarations=3 referenceTargets=3
-project tests/edge-corpus/scss/modules files=12 goto=142 declarations=78 referenceTargets=78
+project tests/edge-corpus/scss/meta-shadow files=2 goto=3 declarations=2 referenceTargets=2
+project tests/edge-corpus/scss/modules files=12 goto=142 declarations=70 referenceTargets=73
 project tests/edge-corpus/scss/url-trivia files=3 goto=8 declarations=5 referenceTargets=5
 ref configuration/_vars.scss:1:1-1:3 variable "$x" -> configuration/_vars.scss:1:1-1:3 order=0
 ref configuration/_vars.scss:1:1-1:3 variable "$x" -> configuration/_vars.scss:2:1-2:3 order=1
 ref configuration/_vars.scss:1:1-1:3 variable "$x" -> configuration/use.scss:1:19-1:21 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
-ref configuration/use.scss:1:7-1:11 type "vars" -> configuration/use.scss:1:7-1:11 order=0
 ref escape-trivia/edge-cases.scss:1:1-1:14 variable "$escapeTarget" -> escape-trivia/edge-cases.scss:1:1-1:14 order=0
 ref escape-trivia/edge-cases.scss:1:1-1:14 variable "$escapeTarget" -> escape-trivia/edge-cases.scss:6:10-6:23 order=1
 ref escape-trivia/edge-cases.scss:2:2-2:9 variable "escaped" -> escape-trivia/edge-cases.scss:2:2-2:9 order=0
 ref meta-shadow/_meta.scss:1:1-1:7 variable "$local" -> meta-shadow/_meta.scss:1:1-1:7 order=0
 ref meta-shadow/_meta.scss:1:1-1:7 variable "$local" -> meta-shadow/use.scss:2:18-2:24 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
-ref meta-shadow/use.scss:1:16-1:20 type "meta" -> meta-shadow/use.scss:1:16-1:20 order=0
-ref meta-shadow/use.scss:1:16-1:20 type "meta" -> meta-shadow/use.scss:2:13-2:17 order=1
 ref meta-shadow/use.scss:2:2-2:3 variable "a" -> meta-shadow/use.scss:2:2-2:3 order=0
 ref modules/_lib.import.scss:1:1-1:8 variable "$source" -> modules/_lib.import.scss:1:1-1:8 order=0
 ref modules/_lib.import.scss:1:1-1:8 variable "$source" -> modules/edge-cases.scss:31:10-31:17 order=1 prov={"backend":"native","confidence":"high","resolution":"import-star"}
@@ -259,15 +256,6 @@ ref modules/_vars.scss:1:1-1:3 variable "$x" -> modules/_vars.scss:1:1-1:3 order
 ref modules/_vars.scss:1:1-1:3 variable "$x" -> modules/edge-cases.scss:104:3-104:5 order=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref modules/_vars.scss:1:1-1:3 variable "$x" -> modules/edge-cases.scss:105:3-105:5 order=2 prov={"backend":"native","confidence":"high","resolution":"import-star"}
 ref modules/_vars.scss:1:1-1:3 variable "$x" -> modules/edge-cases.scss:108:10-108:12 order=3 prov={"backend":"native","confidence":"high","resolution":"import-star"}
-ref modules/app.scss:1:18-1:25 type "palette" -> modules/app.scss:1:18-1:25 order=0
-ref modules/app.scss:1:18-1:25 type "palette" -> modules/app.scss:24:11-24:18 order=3
-ref modules/app.scss:1:18-1:25 type "palette" -> modules/app.scss:35:10-35:17 order=4
-ref modules/app.scss:1:18-1:25 type "palette" -> modules/app.scss:36:11-36:18 order=5
-ref modules/app.scss:1:18-1:25 type "palette" -> modules/app.scss:37:12-37:19 order=6
-ref modules/app.scss:1:18-1:25 type "palette" -> modules/app.scss:43:12-43:19 order=7
-ref modules/app.scss:1:18-1:25 type "palette" -> modules/app.scss:47:10-47:17 order=8
-ref modules/app.scss:1:18-1:25 type "palette" -> modules/app.scss:7:10-7:17 order=1
-ref modules/app.scss:1:18-1:25 type "palette" -> modules/app.scss:9:12-9:19 order=2
 ref modules/app.scss:24:3-24:9 variable "$again" -> modules/app.scss:24:3-24:9 order=0
 ref modules/app.scss:2:17-2:18 type "t" -> modules/app.scss:11:12-11:13 order=1
 ref modules/app.scss:2:17-2:18 type "t" -> modules/app.scss:13:10-13:11 order=2
@@ -329,10 +317,6 @@ ref modules/edge-cases.scss:15:1-15:6 variable "$flow" -> modules/edge-cases.scs
 ref modules/edge-cases.scss:18:11-18:14 function "has" -> modules/edge-cases.scss:18:11-18:14 order=0
 ref modules/edge-cases.scss:18:15-18:21 variable "$value" -> modules/edge-cases.scss:18:15-18:21 order=0
 ref modules/edge-cases.scss:18:15-18:21 variable "$value" -> modules/edge-cases.scss:19:11-19:17 order=1
-ref modules/edge-cases.scss:1:7-1:10 type "lib" -> modules/edge-cases.scss:1:7-1:10 order=0
-ref modules/edge-cases.scss:1:7-1:10 type "lib" -> modules/edge-cases.scss:22:28-22:31 order=1
-ref modules/edge-cases.scss:1:7-1:10 type "lib" -> modules/edge-cases.scss:32:10-32:13 order=2
-ref modules/edge-cases.scss:1:7-1:10 type "lib" -> modules/edge-cases.scss:52:10-52:13 order=3
 ref modules/edge-cases.scss:22:11-22:14 function "box" -> modules/edge-cases.scss:22:11-22:14 order=0
 ref modules/edge-cases.scss:22:11-22:14 function "box" -> modules/edge-cases.scss:46:10-46:13 order=1
 ref modules/edge-cases.scss:22:15-22:22 variable "$values" -> modules/edge-cases.scss:22:15-22:22 order=0
@@ -345,20 +329,9 @@ ref modules/edge-cases.scss:30:2-30:3 variable "a" -> modules/edge-cases.scss:30
 ref modules/edge-cases.scss:34:3-34:11 variable "$foo_bar" -> modules/edge-cases.scss:34:3-34:11 order=0
 ref modules/edge-cases.scss:34:3-34:11 variable "$foo_bar" -> modules/edge-cases.scss:35:10-35:18 order=1
 ref modules/edge-cases.scss:38:3-38:17 variable "$dynamicMixins" -> modules/edge-cases.scss:38:3-38:17 order=0
-ref modules/edge-cases.scss:3:19-3:26 type "helpers" -> modules/edge-cases.scss:3:19-3:26 order=0
-ref modules/edge-cases.scss:3:19-3:26 type "helpers" -> modules/edge-cases.scss:47:10-47:17 order=1
-ref modules/edge-cases.scss:3:19-3:26 type "helpers" -> modules/edge-cases.scss:48:10-48:17 order=2
-ref modules/edge-cases.scss:3:19-3:26 type "helpers" -> modules/edge-cases.scss:50:63-50:70 order=3
-ref modules/edge-cases.scss:3:19-3:26 type "helpers" -> modules/edge-cases.scss:94:10-94:17 order=4
 ref modules/edge-cases.scss:40:10-40:13 function "pad" -> modules/edge-cases.scss:40:10-40:13 order=0
 ref modules/edge-cases.scss:40:10-40:13 function "pad" -> modules/edge-cases.scss:43:12-43:15 order=1
 ref modules/edge-cases.scss:49:3-49:23 variable "$dynamicProbeLookups" -> modules/edge-cases.scss:49:3-49:23 order=0
-ref modules/edge-cases.scss:4:21-4:25 type "meta" -> modules/edge-cases.scss:38:19-38:23 order=1
-ref modules/edge-cases.scss:4:21-4:25 type "meta" -> modules/edge-cases.scss:38:50-38:54 order=2
-ref modules/edge-cases.scss:4:21-4:25 type "meta" -> modules/edge-cases.scss:4:21-4:25 order=0
-ref modules/edge-cases.scss:4:21-4:25 type "meta" -> modules/edge-cases.scss:51:5-51:9 order=3
-ref modules/edge-cases.scss:5:20-5:25 type "theme" -> modules/edge-cases.scss:36:10-36:15 order=1
-ref modules/edge-cases.scss:5:20-5:25 type "theme" -> modules/edge-cases.scss:5:20-5:25 order=0
 ref modules/edge-cases.scss:61:2-61:5 variable "btn" -> modules/edge-cases.scss:44:12-44:15 order=0
 ref modules/edge-cases.scss:61:2-61:5 variable "btn" -> modules/edge-cases.scss:61:2-61:5 order=1
 ref modules/edge-cases.scss:64:1-64:8 variable "$suffix" -> modules/edge-cases.scss:64:1-64:8 order=0
@@ -385,11 +358,9 @@ ref url-trivia/interpolation.scss:1:1-1:10 variable "$urlLater" -> url-trivia/in
 ref url-trivia/interpolation.scss:1:1-1:10 variable "$urlLater" -> url-trivia/interpolation.scss:2:58-2:67 order=1
 ref url-trivia/interpolation.scss:2:2-2:3 variable "a" -> url-trivia/interpolation.scss:2:2-2:3 order=0
 refs configuration/_vars.scss:1:1-1:3 variable "$x" -> ok configuration/_vars.scss:1:1-1:3 variable "$x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs configuration/use.scss:1:7-1:11 type "vars" -> ok configuration/use.scss:1:7-1:11 type "vars" coverage=partial scope=indexed_candidates reasons=["unresolved_import"] affected=["configuration/use.scss"] at=configuration/use.scss:1:7-1:11 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs escape-trivia/edge-cases.scss:1:1-1:14 variable "$escapeTarget" -> ok escape-trivia/edge-cases.scss:1:1-1:14 variable "$escapeTarget" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs escape-trivia/edge-cases.scss:2:2-2:9 variable "escaped" -> ok escape-trivia/edge-cases.scss:2:2-2:9 variable "escaped" coverage=partial scope=indexed_candidates reasons=["untracked_selector_uses"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs meta-shadow/_meta.scss:1:1-1:7 variable "$local" -> ok meta-shadow/_meta.scss:1:1-1:7 variable "$local" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs meta-shadow/use.scss:1:16-1:20 type "meta" -> ok meta-shadow/use.scss:1:16-1:20 type "meta" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs meta-shadow/use.scss:2:2-2:3 variable "a" -> ok meta-shadow/use.scss:2:2-2:3 variable "a" coverage=partial scope=indexed_candidates reasons=["untracked_selector_uses"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/_lib.import.scss:1:1-1:8 variable "$source" -> ok modules/_lib.import.scss:1:1-1:8 variable "$source" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/_lib.scss:13:8-13:12 function "show" -> ok modules/_lib.scss:13:8-13:12 function "show" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["modules/edge-cases.scss"] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -410,7 +381,6 @@ refs modules/_tools.scss:2:17-2:23 variable "$value" -> ok modules/_tools.scss:2
 refs modules/_tools.scss:3:2-3:9 variable "surface" -> ok modules/_tools.scss:3:2-3:9 variable "surface" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/_vars-use.scss:1:1-1:3 variable "$y" -> ok modules/_vars-use.scss:1:1-1:3 variable "$y" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/_vars.scss:1:1-1:3 variable "$x" -> ok modules/_vars.scss:1:1-1:3 variable "$x" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs modules/app.scss:1:18-1:25 type "palette" -> ok modules/app.scss:1:18-1:25 type "palette" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=9 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/app.scss:24:3-24:9 variable "$again" -> ok modules/app.scss:24:3-24:9 variable "$again" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/app.scss:2:17-2:18 type "t" -> ok modules/app.scss:2:17-2:18 type "t" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=10 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/app.scss:32:4-32:10 variable "nested" -> ok modules/app.scss:32:4-32:10 variable "nested" coverage=partial scope=indexed_candidates reasons=["untracked_selector_uses"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -444,7 +414,6 @@ refs modules/edge-cases.scss:14:1-14:9 variable "$foo-bar" -> ok modules/edge-ca
 refs modules/edge-cases.scss:15:1-15:6 variable "$flow" -> ok modules/edge-cases.scss:15:1-15:6 variable "$flow" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/edge-cases.scss:18:11-18:14 function "has" -> ok modules/edge-cases.scss:18:11-18:14 function "has" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["modules/edge-cases.scss"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/edge-cases.scss:18:15-18:21 variable "$value" -> ok modules/edge-cases.scss:18:15-18:21 variable "$value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs modules/edge-cases.scss:1:7-1:10 type "lib" -> ok modules/edge-cases.scss:1:7-1:10 type "lib" coverage=partial scope=indexed_candidates reasons=["unresolved_import"] affected=["modules/edge-cases.scss"] at=modules/edge-cases.scss:1:7-1:10 count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/edge-cases.scss:22:11-22:14 function "box" -> ok modules/edge-cases.scss:22:11-22:14 function "box" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["modules/edge-cases.scss"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/edge-cases.scss:22:15-22:22 variable "$values" -> ok modules/edge-cases.scss:22:15-22:22 variable "$values" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/edge-cases.scss:26:8-26:11 function "pad" -> ok modules/edge-cases.scss:26:8-26:11 function "pad" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["modules/edge-cases.scss"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -452,11 +421,8 @@ refs modules/edge-cases.scss:2:16-2:23 type "showApi" -> ok modules/edge-cases.s
 refs modules/edge-cases.scss:30:2-30:3 variable "a" -> ok modules/edge-cases.scss:30:2-30:3 variable "a" coverage=partial scope=indexed_candidates reasons=["untracked_selector_uses"] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/edge-cases.scss:34:3-34:11 variable "$foo_bar" -> ok modules/edge-cases.scss:34:3-34:11 variable "$foo_bar" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/edge-cases.scss:38:3-38:17 variable "$dynamicMixins" -> ok modules/edge-cases.scss:38:3-38:17 variable "$dynamicMixins" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs modules/edge-cases.scss:3:19-3:26 type "helpers" -> ok modules/edge-cases.scss:3:19-3:26 type "helpers" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=5 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/edge-cases.scss:40:10-40:13 function "pad" -> ok modules/edge-cases.scss:40:10-40:13 function "pad" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/edge-cases.scss:49:3-49:23 variable "$dynamicProbeLookups" -> ok modules/edge-cases.scss:49:3-49:23 variable "$dynamicProbeLookups" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs modules/edge-cases.scss:4:21-4:25 type "meta" -> ok modules/edge-cases.scss:4:21-4:25 type "meta" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs modules/edge-cases.scss:5:20-5:25 type "theme" -> ok modules/edge-cases.scss:5:20-5:25 type "theme" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/edge-cases.scss:61:2-61:5 variable "btn" -> ok modules/edge-cases.scss:61:2-61:5 variable "btn" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["modules/edge-cases.scss"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/edge-cases.scss:64:1-64:8 variable "$suffix" -> ok modules/edge-cases.scss:64:1-64:8 variable "$suffix" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/edge-cases.scss:66:2-66:11 variable "btn-large" -> ok modules/edge-cases.scss:66:2-66:11 variable "btn-large" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["modules/edge-cases.scss"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
