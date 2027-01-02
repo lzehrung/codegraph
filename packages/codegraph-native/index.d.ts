@@ -27,9 +27,10 @@ export declare class EngineGeneration {
   beside(files: Array<string>, closed: Array<string>, manifests: Array<EngineManifest>): EngineGeneration | null
   /**
    * The contents of the module index of these files, without what their declarations say, and without the files that
-   * say what they said in `base`. Those that spell `word` get a mark.
+   * say what they said in `base`. Those that spell `word` get a mark. Without `has_edges` the dependencies that only the
+   * file graph shows are missing.
    */
-  modules(files: Uint32Array, word: string, base?: EngineGeneration | undefined | null): ModuleColumns
+  modules(files: Uint32Array, word: string, hasEdges: boolean, base?: EngineGeneration | undefined | null): ModuleColumns
   /** The declarations of these files and what they export. */
   declarations(files: Uint32Array): DeclarationColumns
   /** The scopes of a file with what they bind. Nothing for a file without facts. */
