@@ -357,13 +357,6 @@ function addGemspecs(directory: string, declaredPackages: Set<string>): boolean 
   return found;
 }
 
-export function rubyManifestUsesAutoloader(root: string): boolean {
-  const gems = new Set<string>();
-  addGemfileDependencies(path.join(root, "Gemfile"), gems);
-  addGemspecs(root, gems);
-  return gems.has("zeitwerk") || gems.has("rails") || gems.has("railties");
-}
-
 function addDotnetProjectFiles(directory: string, declaredPackages: Set<string>): boolean {
   if (!directoryExists(directory)) return false;
   let found = false;

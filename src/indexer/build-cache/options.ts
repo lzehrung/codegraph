@@ -11,8 +11,6 @@ import { getNativeRuntimeFingerprint } from "../../native/tree-sitter-native.js"
 import { engineChoice } from "../../engine/choice.js";
 import type { BuildOptions } from "../types.js";
 import { compareCodeUnits } from "../../util/collections.js";
-import { callableIdentityPolicyFor } from "../callable-identity-policies/index.js";
-import type { CallableIdentityPolicy } from "../callable-identity-policy-types.js";
 import { CORE_ALGORITHM_EPOCH, LANGUAGE_BEHAVIOR_EPOCH } from "./epochs.generated.js";
 export { CORE_ALGORITHM_EPOCH, LANGUAGE_BEHAVIOR_EPOCH } from "./epochs.generated.js";
 export { normalizeLanguageExtensions } from "../../languages.js";
@@ -50,10 +48,8 @@ type LanguageDefinitionFingerprintDescriptor = {
     usesQueryDrivenLocals: boolean;
     membersAreImplicitlyInScope: boolean;
     supportsExportFromReferences: boolean;
-    callableKeyShape?: CallableIdentityPolicy["keyShape"];
     exportedNamePattern?: string;
     capturesDocstrings: boolean;
-    bloomUnprobeableIdentifiers: boolean;
     renameMatchesNormalizedIdentifiers: boolean;
     exportScopeBlockers: string[];
   };
@@ -89,10 +85,8 @@ function languageDefinitionFingerprintDescriptor(
       usesQueryDrivenLocals: definition.usesQueryDrivenLocals ?? false,
       membersAreImplicitlyInScope: definition.membersAreImplicitlyInScope ?? false,
       supportsExportFromReferences: false,
-      callableKeyShape: callableIdentityPolicyFor(definition.id).keyShape,
       ...(definition.exportedNamePattern ? { exportedNamePattern: definition.exportedNamePattern.toString() } : {}),
       capturesDocstrings: definition.capturesDocstrings ?? false,
-      bloomUnprobeableIdentifiers: definition.bloomUnprobeableIdentifiers ?? false,
       renameMatchesNormalizedIdentifiers: definition.renameMatchesNormalizedIdentifiers ?? false,
       exportScopeBlockers: [...(definition.exportScopeBlockers ?? [])].sort(),
       ...(scopeDeclarationNames ? { scopeDeclarationNames } : {}),
@@ -132,6 +126,7 @@ export const languageDefinitionFingerprintCoverage: Readonly<Record<keyof Langua
   scopeDeclarationNames: true,
   normalizeIdentifier: true,
   renameMatchesNormalizedIdentifiers: true,
+  alternateUseNames: true,
   createsBlockScope: true,
   createsFunctionScope: true,
   membersAreImplicitlyInScope: true,
@@ -139,25 +134,14 @@ export const languageDefinitionFingerprintCoverage: Readonly<Record<keyof Langua
   isTypeOnly: true,
   nodeTypes: true,
   native: true,
-  generatedMembers: true,
-  generatedMembersMarker: true,
-  generatedMemberVisibleAt: true,
-  methodVisibleAt: true,
   siteCallsMemberPair: true,
-  selfIsInstanceAt: true,
-  invokedMemberName: true,
-  useSiteMemberName: true,
-  isDeclarationSpelling: true,
   referenceSpelling: true, // Query-only reference candidates; no extracted, Bloom, or persisted detailed-graph data.
-  referenceRange: true, // Function-valued reference edit ranges are covered by the language behavior epoch.
   bloomProbeName: true,
   unreadScriptFamily: true, // Query-only reference coverage.
   unreadScriptSharesNames: true,
   isTextHidden: true, // Covered by the chunker version of the query index.
   rustEngineManifests: true, // Which engine indexes a file is a part of the engine selection.
   hasOlderRules: true, // Chooses between the engines, which keep their indexes apart.
-  bloomUnprobeableIdentifiers: true,
-  alternateUseNames: true,
 };
 
 /**

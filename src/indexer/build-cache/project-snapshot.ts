@@ -1,7 +1,5 @@
 import fsp from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { isRubyLoadForm } from "../../util/specifiers.js";
-import { isOptionalRubyConstant } from "../../util/ruby-tree.js";
 import { isAngularJsFileFacts } from "../../languages/frameworks/angularjs.js";
 import { brotliCompressSync, brotliDecompressSync, constants as zlibConstants } from "node:zlib";
 import path from "node:path";
@@ -24,9 +22,6 @@ import { getNativeRuntimeFingerprint } from "../../native/tree-sitter-native.js"
 import { logWithLevel } from "../../logging.js";
 import { SymbolKind } from "../types.js";
 import { isCallableIdentity } from "../callable-identity.js";
-import { isCsharpNamespaceFacts } from "../../util/csharp-tree.js";
-import { isJvmFileFacts } from "../../util/jvm-tree.js";
-import { isOptionalInheritedMethodFacts } from "../inherited-method-facts.js";
 import type {
   BackendReport,
   BuildOptions,
@@ -64,14 +59,6 @@ import { recordCacheCorruption } from "./reports.js";
 import type { IndexManifest, ManifestFileEntry } from "./manifest.js";
 import { compareCodeUnits } from "../../util/collections.js";
 import { expandStarImports, unexpandedModule } from "../expand-star-imports.js";
-import {
-  isCsharpProjectUsing,
-  isCsharpProjectUsingFacts,
-  readCsharpProjectUsingFacts,
-  csharpProjectUsingFactsIdentity,
-  sameCsharpProjectUsingFacts,
-  type CsharpProjectUsingFacts,
-} from "../../util/csharp-project-usings.js";
 
 const SNAPSHOT_SYMBOL_KINDS = new Set<SymbolKind>(Object.values(SymbolKind));
 // The project snapshot embeds the filters that the bloom sidecar also holds, so a change to how a filter tokenizes
@@ -197,7 +184,6 @@ type ProjectIndexSnapshotPayload = {
   nativeRuntimeFingerprint: string;
   implementationFingerprint: string;
   projectFiles?: ProjectFileInfo[];
-  csharpProjectUsings?: ProjectIndex["csharpProjectUsings"];
   bloomFilters?: Record<string, SerializedBloomFilter>;
   fileSignatures: Record<string, SnapshotFileSignature>;
   analysis?: AnalysisSummary;
@@ -210,8 +196,6 @@ type ProjectIndexSnapshotPayload = {
   /** See `LoadedProjectIndexSnapshot.inputs`. */
   inputs?: string;
 };
-
-const refreshedSnapshotUsings = new WeakMap<ProjectIndexSnapshotPayload, CsharpProjectUsingFacts[]>();
 
 /** What a files signature reads of a manifest entry. */
 type SignedManifestEntry = { sig: string; gitSig?: string; sqlCorpusSig?: string };
@@ -277,7 +261,6 @@ function snapshotScopeManifestsIdentity(
 export function createProjectSnapshotIdentity(
   filesSignature: string,
   opts: BuildOptions | undefined,
-  csharpProjectUsings?: ProjectIndex["csharpProjectUsings"],
   scopeManifestsIdentity = "",
   resolverEnvironmentFingerprint?: string | null,
   inputs?: string,
@@ -286,8 +269,6 @@ export function createProjectSnapshotIdentity(
   hash.update("project-index-snapshot-identity-v3");
   hash.update("\0");
   hash.update(filesSignature);
-  hash.update("\0");
-  hash.update(csharpProjectUsingFactsIdentity(csharpProjectUsings));
   hash.update("\0");
   if (scopeManifestsIdentity) {
     hash.update(scopeManifestsIdentity);
@@ -678,25 +659,6 @@ export async function tryLoadProjectIndexSnapshot(
       return null;
     }
     const modules = orderSnapshotModules(snapshotPath, hydratedModules, payload);
-    let csharpProjectUsings = refreshedSnapshotUsings.get(payload) ?? payload.csharpProjectUsings;
-    const csharpFiles: string[] = [];
-    for (const mod of modules.values()) {
-      if (mod.csharpNamespaceFacts) csharpFiles.push(mod.file);
-    }
-    if (csharpFiles.length) {
-      const currentUsings = await readCsharpProjectUsingFacts(
-        projectRoot,
-        csharpFiles,
-        opts?.languageExtensions,
-        csharpProjectUsings,
-      );
-      if (!sameCsharpProjectUsingFacts(currentUsings, csharpProjectUsings ?? [])) {
-        recordSnapshotInvalidation(snapshotPath, "C# project Using items changed", opts?.logLevel);
-        return null;
-      }
-      refreshedSnapshotUsings.set(payload, currentUsings);
-      csharpProjectUsings = currentUsings;
-    }
     const shouldHydrateBloomFilters = opts?.useBloomFilters ?? true;
     const index: ProjectIndex = {
       graph,
@@ -711,14 +673,12 @@ export async function tryLoadProjectIndexSnapshot(
         ? { bloomFilters: deserializeBloomFilterCache(payload.bloomFilters, projectRoot) }
         : {}),
       ...(payload.projectFiles ? { projectFiles: payload.projectFiles } : {}),
-      ...(csharpProjectUsings ? { csharpProjectUsings } : {}),
       referenceCandidates: buildReferenceCandidateIndex(modules),
       ...(opts?.cache ? { cacheMode: opts.cache, cacheRootDir: cacheRoot(projectRoot, opts) } : {}),
       manifestEntries: projectIndexManifestEntries(manifestEntries),
       projectSnapshotIdentity: createProjectSnapshotIdentity(
         filesSignature,
         opts,
-        csharpProjectUsings,
         snapshotScopeManifestsIdentity(payload.fileSignatures, projectRoot),
         resolverEnvironmentFingerprint,
         payload.inputs,
@@ -1201,7 +1161,6 @@ export async function writeProjectIndexSnapshot(
   const projectSnapshotIdentity = createProjectSnapshotIdentity(
     filesSignature,
     opts,
-    index.csharpProjectUsings,
     snapshotScopeManifestsIdentity(fileSignatures, projectRoot),
     options.resolverEnvironmentFingerprint,
     options.inputs,
@@ -1231,7 +1190,6 @@ export async function writeProjectIndexSnapshot(
       fileSignatures,
       ...(index.languageExtensions ? { languageExtensions: index.languageExtensions } : {}),
       ...(index.projectFiles ? { projectFiles: index.projectFiles } : {}),
-      ...(index.csharpProjectUsings ? { csharpProjectUsings: index.csharpProjectUsings } : {}),
       ...(serializedBloomFilters ? { bloomFilters: serializedBloomFilters } : {}),
       ...(snapshotAnalysis ? { analysis: snapshotAnalysis } : {}),
       ...(snapshotAnalysisReport ? { analysisReport: snapshotAnalysisReport } : {}),
@@ -1371,8 +1329,6 @@ function isProjectIndexSnapshotPayload(value: unknown): value is ProjectIndexSna
     (payload.bloomFilters === undefined || isSerializedBloomFilterRecord(payload.bloomFilters)) &&
     (payload.analysis === undefined || isAnalysisSummary(payload.analysis)) &&
     (payload.analysisReport === undefined || isSnapshotAnalysisReport(payload.analysisReport)) &&
-    (payload.csharpProjectUsings === undefined ||
-      (Array.isArray(payload.csharpProjectUsings) && payload.csharpProjectUsings.every(isCsharpProjectUsingFacts))) &&
     (payload.rowKeyEnvironment === undefined || typeof payload.rowKeyEnvironment === "string") &&
     (payload.projectFiles === undefined ||
       (Array.isArray(payload.projectFiles) && payload.projectFiles.every(isProjectFileInfo)))
@@ -1574,7 +1530,6 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
     isOptionalBoolean(moduleIndex.docstringsChecked) &&
     isOptionalNativeOutcome(moduleIndex.nativeOutcome) &&
     isOptionalBoolean(moduleIndex.parserDegraded) &&
-    isOptionalBoolean(moduleIndex.importLookupIncomplete) &&
     isOptionalSyntaxProjectionLimit(
       moduleIndex.syntaxTreeUnavailableReason,
       moduleIndex.syntaxTreeUnavailableFingerprint,
@@ -1585,13 +1540,7 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
     moduleIndex.imports.every(isImportBinding) &&
     Array.isArray(moduleIndex.exports) &&
     moduleIndex.exports.every(isExportEntry) &&
-    isOptionalBoolean(moduleIndex.cppNamespaceUsingDirectiveAbsent) &&
-    (moduleIndex.csharpNamespaceFacts === undefined || isCsharpNamespaceFacts(moduleIndex.csharpNamespaceFacts)) &&
-    (moduleIndex.jvmFacts === undefined || isJvmFileFacts(moduleIndex.jvmFacts)) &&
     (moduleIndex.goBuildTag === undefined || typeof moduleIndex.goBuildTag === "string") &&
-    (moduleIndex.moduleResolutionSignature === undefined ||
-      typeof moduleIndex.moduleResolutionSignature === "string") &&
-    isOptionalInheritedMethodFacts(moduleIndex.inheritedMethodOwners) &&
     isOptionalPythonStarNames(moduleIndex.pythonStarNames) &&
     (moduleIndex.phpDeclarationNames === undefined ||
       (Array.isArray(moduleIndex.phpDeclarationNames) &&
@@ -1612,17 +1561,10 @@ function isSymbolDef(value: unknown): value is SymbolDef {
     (symbol.kind === SymbolKind.Function
       ? isCallableIdentity(symbol.callable)
       : symbol.callable === undefined || isCallableIdentity(symbol.callable)) &&
-    (symbol.cTag === undefined ||
-      symbol.cTag === "declaration" ||
-      symbol.cTag === "forward" ||
-      symbol.cTag === "reference") &&
     isOptionalBoolean(symbol.javaPackagePrivate) &&
-    isOptionalBoolean(symbol.javaProtectedMember) &&
     (symbol.jvmTypeOwnerStartIndex === undefined || typeof symbol.jvmTypeOwnerStartIndex === "number") &&
     isOptionalBoolean(symbol.jvmStaticMember) &&
     isOptionalBoolean(symbol.swiftExtensionOwner) &&
-    (symbol.csharpGenericArity === undefined ||
-      (Number.isSafeInteger(symbol.csharpGenericArity) && symbol.csharpGenericArity > 0)) &&
     isOptionalBoolean(symbol.typeParameter) &&
     isOptionalBoolean(symbol.functionScoped) &&
     (symbol.docstring === undefined || typeof symbol.docstring === "string") &&
@@ -1638,21 +1580,11 @@ function isImportBinding(value: unknown): value is ImportBinding {
     typeof binding.from !== "string" ||
     !isResolvedImportTarget(binding.resolved) ||
     !isOptionalBoolean(binding.typeOnly) ||
-    (binding.csharpGlobal !== undefined && !isCsharpProjectUsing(binding.csharpGlobal)) ||
     !isImportMechanism(binding.mechanism) ||
     !isResolvedType(binding.resolvedType) ||
     !isOptionalNumber(binding.confidence)
   ) {
     return false;
-  }
-  if (binding.kind === "star" || binding.kind === "named") {
-    if (
-      (binding.jvmPackageLanguageId !== undefined &&
-        binding.jvmPackageLanguageId !== "java" &&
-        binding.jvmPackageLanguageId !== "kotlin") ||
-      !isOptionalBoolean(binding.jvmPackageIncomplete)
-    )
-      return false;
   }
   if (binding.kind === "default") {
     return typeof binding.local === "string" && isOptionalRange(binding.localRange);
@@ -1667,7 +1599,6 @@ function isImportBinding(value: unknown): value is ImportBinding {
       (binding.jvmTypeOwnerStartIndex === undefined || typeof binding.jvmTypeOwnerStartIndex === "number") &&
       (binding.jvmStaticWildcardName === undefined || typeof binding.jvmStaticWildcardName === "string") &&
       isOptionalBoolean(binding.jvmSamePackage) &&
-      (binding.cNamespace === undefined || binding.cNamespace === "tag" || binding.cNamespace === "ordinary") &&
       (binding.phpImportType === undefined ||
         binding.phpImportType === "class" ||
         binding.phpImportType === "function" ||
@@ -1683,14 +1614,10 @@ function isImportBinding(value: unknown): value is ImportBinding {
   }
   return (
     binding.kind === "star" &&
-    (binding.staticMembersOf === undefined || typeof binding.staticMembersOf === "string") &&
-    (binding.csharpDirectiveStartIndex === undefined || typeof binding.csharpDirectiveStartIndex === "number") &&
-    (binding.jvmTypeWildcardName === undefined || typeof binding.jvmTypeWildcardName === "string") &&
     (binding.jvmStaticWildcardName === undefined || typeof binding.jvmStaticWildcardName === "string") &&
     (binding.jvmPackageFiles === undefined ||
       (Array.isArray(binding.jvmPackageFiles) && binding.jvmPackageFiles.every((file) => typeof file === "string"))) &&
-    isOptionalBoolean(binding.jvmSamePackage) &&
-    (binding.rubyLoadForm === undefined || isRubyLoadForm(binding.rubyLoadForm))
+    isOptionalBoolean(binding.jvmSamePackage)
   );
 }
 
@@ -1698,9 +1625,7 @@ function isExportEntry(value: unknown): value is ExportEntry {
   if (!value || typeof value !== "object") return false;
   const entry = value as Partial<ExportEntry>;
   if (entry.type === "local") {
-    return (
-      typeof entry.exportedAs === "string" && isSymbolDef(entry.target) && isOptionalRubyConstant(entry.rubyConstant)
-    );
+    return typeof entry.exportedAs === "string" && isSymbolDef(entry.target);
   }
   if (entry.type === "reexport") {
     return (

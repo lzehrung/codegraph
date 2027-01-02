@@ -1,3 +1,4 @@
+import { byEngine } from "./helpers/engine.js";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import path from "node:path";
 import os from "node:os";
@@ -14,7 +15,7 @@ import {
   __setNativeTreeSitterBindingForTests,
 } from "../src/native/tree-sitter-native.js";
 import { loadBinding } from "../src/native/runtime.js";
-import { byEngine, byStylesheetEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { byStylesheetEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { createStubNativeSyntaxTree } from "./helpers/native.js";
 import * as filePrep from "../src/languages/file-prep.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";

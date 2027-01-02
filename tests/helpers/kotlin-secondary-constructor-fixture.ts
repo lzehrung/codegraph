@@ -3,11 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { expect } from "vitest";
 import { buildSymbolGraphDetailed } from "../../src/graphs/symbol-graph-detailed.js";
-import type { SymbolGraph, SymbolNode } from "../../src/graphs/symbol-graph.js";
 import { buildProjectIndex, findReferences, goToDefinition } from "../../src/index.js";
-import { findImplementations, findTypeHierarchy } from "../../src/indexer/type-hierarchy.js";
-import type { ProjectIndex } from "../../src/indexer/types.js";
-import { normalizePath } from "../../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "../languages/callable-consumer-fixtures.js";
 
 /**
@@ -19,7 +15,7 @@ import { columnOf, writeFixtureFiles } from "../languages/callable-consumer-fixt
  *
  * The sources compile with kotlinc 2.4.21.
  */
-export const KOTLIN_SECONDARY_CONSTRUCTOR_FILES: Readonly<Record<string, string>> = {
+const KOTLIN_SECONDARY_CONSTRUCTOR_FILES: Readonly<Record<string, string>> = {
   "a/Base.kt": [
     "package a",
     "",
@@ -129,26 +125,6 @@ export const KOTLIN_SECONDARY_CONSTRUCTOR_FILES: Readonly<Record<string, string>
   ].join("\n"),
 };
 
-/** Every `extends` and `implements` edge of the project, keyed `Name@file`; the decoy chain stays apart. */
-const RELATIONS: readonly string[] = [
-  "Branch@a/Token.kt extends Token@a/Token.kt",
-  "Circle@b/Subs.kt extends Shape@a/Base.kt",
-  "DecoyChild@z/Decoy.kt extends Base@z/Decoy.kt",
-  "DecoyImpl@z/Decoy.kt implements Marker@z/Decoy.kt",
-  "Leaf@a/Token.kt extends Token@a/Token.kt",
-  "Square@b/Subs.kt extends Shape@a/Base.kt",
-  "V@b/Subs.kt extends Base@a/Base.kt",
-  "W@b/Subs.kt extends Base@a/Base.kt",
-  "X@b/Subs.kt extends Base@a/Base.kt",
-  "X@b/Subs.kt implements Marker@a/Base.kt",
-  "Y@b/Subs.kt extends Base@a/Base.kt",
-  "Y@b/Subs.kt implements Marker@a/Base.kt",
-  "Z@b/Subs.kt extends Base@a/Base.kt",
-  "Z@b/Subs.kt implements Marker@a/Base.kt",
-];
-
-const TYPE_NODE_KINDS = new Set<string>(["class", "interface", "type"]);
-
 /** The 1-based lines of `needle` in a fixture file. */
 function linesContaining(file: string, needle: string): number[] {
   return KOTLIN_SECONDARY_CONSTRUCTOR_FILES[file]!.split("\n").flatMap((text, index) =>
@@ -163,86 +139,6 @@ async function withProject(run: (root: string, files: Record<string, string>) =>
   } finally {
     await fsp.rm(root, { recursive: true, force: true });
   }
-}
-
-/**
- * A class with only secondary constructors extends its base exactly as a constructor-call subclass does: the same
- * graph relation, supertypes, and implementations, whatever the base kind and wherever the class sits in the list.
- */
-export function expectKotlinSecondaryConstructorHierarchy(
-  root: string,
-  index: ProjectIndex,
-  graph: SymbolGraph,
-  label: string,
-): void {
-  const normalizedRoot = normalizePath(root);
-  const nodeKey = (node: SymbolNode | undefined): string =>
-    node ? `${node.name}@${path.posix.relative(normalizedRoot, normalizePath(node.file))}` : "<missing>";
-  const nodeAt = (name: string, file: string): SymbolNode => {
-    const found = [...graph.nodes.values()].filter(
-      (node) => TYPE_NODE_KINDS.has(node.kind) && nodeKey(node) === `${name}@${file}`,
-    );
-    if (found.length !== 1)
-      throw new Error(`${label}: expected one type node for ${name}@${file}, found ${found.length}`);
-    return found[0]!;
-  };
-  const relations = graph.edges
-    .filter((edge) => edge.label === "extends" || edge.label === "implements")
-    .map((edge) => `${nodeKey(graph.nodes.get(edge.from))} ${edge.label} ${nodeKey(graph.nodes.get(edge.to))}`)
-    .sort();
-  expect(relations, `${label}: extends and implements edges`).toEqual([...RELATIONS].sort());
-
-  const supertypes = (name: string, file: string): string[] => {
-    const result = findTypeHierarchy(graph, nodeAt(name, file).id, "super", { depth: 3 });
-    if (result.status !== "ok") throw new Error(`${label}: expected supertypes of ${name}`);
-    return result.relations
-      .map((relation) => `${nodeKey(graph.nodes.get(relation.targetId))} ${relation.relation}@${relation.depth}`)
-      .sort();
-  };
-  expect(supertypes("V", "b/Subs.kt"), `${label}: supertypes of V`).toEqual(["Base@a/Base.kt extends@1"]);
-  expect(supertypes("W", "b/Subs.kt"), `${label}: supertypes of W`).toEqual(["Base@a/Base.kt extends@1"]);
-  for (const name of ["X", "Y", "Z"]) {
-    expect(supertypes(name, "b/Subs.kt"), `${label}: supertypes of ${name}`).toEqual([
-      "Base@a/Base.kt extends@1",
-      "Marker@a/Base.kt implements@1",
-    ]);
-  }
-  expect(supertypes("DecoyChild", "z/Decoy.kt"), `${label}: supertypes of the decoy child`).toEqual([
-    "Base@z/Decoy.kt extends@1",
-  ]);
-
-  const implementations = (name: string, file: string): string[] | "unsupported_target" => {
-    const result = findImplementations(index, graph, nodeAt(name, file).id);
-    if (result.status === "unsupported_target") return result.status;
-    if (result.status !== "ok") throw new Error(`${label}: expected implementations of ${name}, got ${result.status}`);
-    expect(result.ambiguous, `${label}: ${name} ambiguity`).toBe(0);
-    return result.implementations
-      .map((match) => `${nodeKey(graph.nodes.get(match.symbolId))} ${match.relation}`)
-      .sort();
-  };
-  // A concrete or sealed class is no contract, so a secondary-constructor subclass cannot make it one.
-  expect(implementations("Base", "a/Base.kt"), `${label}: implementations of a concrete class`).toBe(
-    "unsupported_target",
-  );
-  expect(implementations("Token", "a/Token.kt"), `${label}: implementations of a sealed class`).toBe(
-    "unsupported_target",
-  );
-  expect(implementations("Base", "z/Decoy.kt"), `${label}: implementations of the decoy class`).toBe(
-    "unsupported_target",
-  );
-  // An abstract class lists both forms as extending it, and only the interface lists its implementers.
-  expect(implementations("Shape", "a/Base.kt"), `${label}: implementations of an abstract class`).toEqual([
-    "Circle@b/Subs.kt extends",
-    "Square@b/Subs.kt extends",
-  ]);
-  expect(implementations("Marker", "a/Base.kt"), `${label}: implementations of the interface`).toEqual([
-    "X@b/Subs.kt implements",
-    "Y@b/Subs.kt implements",
-    "Z@b/Subs.kt implements",
-  ]);
-  expect(implementations("Marker", "z/Decoy.kt"), `${label}: implementations of the decoy interface`).toEqual([
-    "DecoyImpl@z/Decoy.kt implements",
-  ]);
 }
 
 /**
@@ -312,13 +208,5 @@ export async function expectKotlinSecondaryConstructorSuperReferences(): Promise
     expect(await referenceSites("z/Decoy.kt")).toEqual(
       [`z/Decoy.kt:${decoyDeclaration}`, `z/Decoy.kt:${linesContaining("z/Decoy.kt", "super.run()")[0]}`].sort(),
     );
-  });
-}
-
-/** Builds the fixture project and runs the hierarchy expectation through the public index and graph. */
-export async function expectKotlinSecondaryConstructorHierarchyInProject(): Promise<void> {
-  await withProject(async (root) => {
-    const index = await buildProjectIndex(root, { cache: "off" });
-    expectKotlinSecondaryConstructorHierarchy(root, index, await buildSymbolGraphDetailed(index), "cold");
   });
 }

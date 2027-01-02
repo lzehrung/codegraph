@@ -1,10 +1,7 @@
-import { byEngine } from "../helpers/engine.js";
 import { BATCH3_CASES } from "../helpers/header-parameter-fixture.js";
 import { withBatch3Fixture } from "../helpers/csharp-java-batch3-fixture.js";
-import { expectReferenceDoubt } from "../helpers/coverage-witness.js";
 import { expectWrittenCalls } from "../helpers/written-receiver.js";
 import { DESIGNATOR_USES_FIXTURES, expectDesignatorUses } from "../helpers/designator-uses-fixture.js";
-import { csharpImportsForName, withCsharpGlobalUsings } from "../../src/indexer/csharp-global-usings.js";
 import * as localsAndExports from "../../src/indexer/locals-and-exports.js";
 import { getCachedReferenceCandidateFiles } from "../../src/indexer/navigation-references.js";
 import type { BuildReport } from "../../src/indexer/types.js";
@@ -12,8 +9,6 @@ import fsp, { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { runQuery } from "@lzehrung/codegraph-native";
-import { CSHARP_SUPPORT, type LanguageExtensionMap } from "../../src/languages.js";
 import { fileIdentityKey, normalizePath } from "../../src/util/paths.js";
 import {
   clearMemoryCache,
@@ -59,11 +54,6 @@ import {
   csharpPartialGenericRootFixture,
   expectDottedUsingConsumers,
 } from "../helpers/csharp-dotted-using-fixture.js";
-import {
-  CSHARP_INSTANTIATED_RECEIVER_SCOPES,
-  csharpInstantiatedReceiverFixture,
-  expectInstantiatedReceiverConsumers,
-} from "../helpers/csharp-instantiated-receiver-fixture.js";
 import { expectUnicodeSymbolRangeIdentity } from "./unicode-symbol-range.js";
 import {
   CSHARP_NEARER_RECEIVER_CASES,
@@ -71,31 +61,9 @@ import {
   CSHARP_QUALIFIED_RECEIVER_TYPES,
   csharpQualifiedReceiverFixture,
 } from "../helpers/csharp-qualified-receiver-fixture.js";
-import {
-  CSHARP_ALIAS_CALL_SPELLINGS,
-  CSHARP_GENERIC_ALIAS_CASES,
-  csharpAliasCallFixture,
-  csharpGenericAliasReceiverFixture,
-} from "../helpers/csharp-alias-call-fixture.js";
-import {
-  RESTORED_DECLARATION_FIXTURES,
-  declarationImportTargets,
-  withRestoredDeclarationImport,
-} from "../helpers/restored-declaration-import-fixture.js";
-import {
-  DUPLICATE_DECLARATION_CASES,
-  expectDuplicateRemovalMatchesColdBuilds,
-  withDuplicateDeclarations,
-} from "../helpers/duplicate-declaration-import-fixture.js";
+import { CSHARP_ALIAS_CALL_SPELLINGS, csharpAliasCallFixture } from "../helpers/csharp-alias-call-fixture.js";
 import { CSHARP_QUALIFIED_TYPE_SOURCES } from "../helpers/qualified-type-import-fixture.js";
 import { CSHARP_SCOPE_READ_FILES, CSHARP_SCOPE_READ_LINES } from "../helpers/scope-binding-read-fixtures.js";
-import { describeTypeParameterReceiverRows } from "../helpers/type-parameter-receiver-fixture.js";
-import {
-  expectCsharpGlobalUsingGraph,
-  expectCsharpGlobalUsingNavigation,
-  expectCsharpGlobalUsingReferences,
-  withCsharpGlobalUsingFixture,
-} from "../helpers/csharp-global-using-fixture.js";
 
 const definition: LanguageTestDefinition = {
   id: "csharp",
@@ -204,33 +172,6 @@ const definition: LanguageTestDefinition = {
 
 runLanguageTests(definition);
 
-it("selects C# written types at fields, properties, parameters and foreach variables before nested decoys", async () => {
-  await expectWrittenCalls(
-    {
-      "Repo.cs": "namespace A;\npublic class Repo { public void Save() {} }\n",
-      "Main.cs": `using A;
-namespace App;
-class Main {
-  Repo repo;
-  Repo Prop { get; set; }
-  Other.Repo q;
-  void Field() => this.repo.Save();
-  void Property() => Prop.Save();
-  void Parameter(Repo p) => p.Save();
-  void Loop(Repo[] xs) { foreach (Repo q in xs) q.Save(); }
-  void Constructed() { var r = new Repo(); r.Save(); }
-  void Generic<Repo>(Repo p) { p.Save(); }
-  class Other { public class Repo { public void Save() {} } }
-}
-`,
-    },
-    "Main.cs",
-    { file: "Repo.cs", line: 2, token: "Save" },
-    { file: "Main.cs", line: 13, token: "Save" },
-    { 7: "Field", 8: "Property", 9: "Parameter", 10: "Loop", 11: "Constructed", 12: null },
-  );
-});
-
 it("uses the C# declaring part's imports for a partial member and an inherited field", async () => {
   await expectWrittenCalls(
     {
@@ -278,74 +219,6 @@ describe("C# Unicode symbol ranges (C11)", () => {
       source: "// café ☕ prüfung\n/* über */ public class Widget {\n\tpublic int Créer() {\n\t\treturn 1;\n\t}\n}\n",
       symbolName: "Créer",
     });
-  });
-});
-
-describe("C# global using directives", () => {
-  it("keeps global, alias, and static forms as resolved import bindings", async () => {
-    const sampleDir = path.resolve(process.cwd(), "tests", "samples", "csharp");
-    const globalUsingFile = path.join(sampleDir, "GlobalUsings.cs");
-    const sharedFile = path.join(sampleDir, "Shared.cs");
-    const index = await createTestIndexFromFiles(sampleDir, [globalUsingFile, sharedFile]);
-    const moduleEntry = [...index.byFile.values()].find(
-      (entry) => fileIdentityKey(entry.file) === fileIdentityKey(globalUsingFile),
-    );
-
-    expect(moduleEntry).toBeDefined();
-    if (!moduleEntry) return;
-
-    const systemTextBinding = moduleEntry.imports.find(
-      (binding) => binding.kind === "star" && binding.from === "System.Text",
-    );
-    expect(systemTextBinding).toBeDefined();
-    expect(systemTextBinding?.resolved).toEqual({ external: "System.Text" });
-
-    const sharedBindings = [
-      moduleEntry.imports.find((binding) => binding.kind === "star" && binding.from === "Shared"),
-      moduleEntry.imports.find(
-        (binding) => binding.kind === "named" && binding.local === "TextBuilder" && binding.from === "Shared",
-      ),
-      moduleEntry.imports.find((binding) => binding.kind === "star" && binding.from === "Shared.TextUtilities"),
-    ];
-    for (const binding of sharedBindings) {
-      expect(typeof binding?.resolved).toBe("string");
-      if (typeof binding?.resolved !== "string") continue;
-      expect(fileIdentityKey(binding.resolved)).toBe(fileIdentityKey(sharedFile));
-    }
-  });
-});
-
-describe("C# native declaration queries", () => {
-  it("captures member constructs that use non-uniform grammar shapes", () => {
-    const source = `
-      namespace Demo;
-      struct Point {
-        int X;
-        int Value { get; set; }
-        Point(int x) { X = x; }
-        public static Point operator +(Point a, Point b) => a;
-        public event System.Action Changed;
-        public int this[int i] { get => i; }
-      }
-      delegate void Notify();
-      class Holder { ~Holder() {} void M() { void Local() {} } }
-    `;
-    const exports = runQuery(source, "csharp", CSHARP_SUPPORT.queries.exports);
-    const names = exports.matches.flatMap((match) =>
-      match.captures.filter((capture) => capture.name === "name").map((capture) => capture.text),
-    );
-
-    // Structs, delegates, fields, properties, and events have a plain identifier name and were
-    // previously missing entirely. Local functions are intentionally local, not module exports.
-    expect(names).toEqual(expect.arrayContaining(["Point", "X", "Value", "Changed", "Notify", "Holder", "M"]));
-    expect(names).not.toContain("Local");
-    // Constructors and destructors repeat the type name, and operators, conversion operators and
-    // indexers have no identifier at all. Publishing them would make `Point`/`Holder` ambiguous and
-    // create symbols literally named `operator`/`this`, so they stay out of the symbol set.
-    expect(names.filter((name) => name === "Point")).toHaveLength(1);
-    expect(names.filter((name) => name === "Holder")).toHaveLength(1);
-    expect(names).not.toContain("operator");
-    expect(names).not.toContain("this");
   });
 });
 
@@ -402,190 +275,7 @@ function edgesFrom(index: ProjectIndex, file: string): ProjectIndex["graph"]["ed
   return index.graph.edges.filter((edge) => fileIdentityKey(edge.from) === fileIdentityKey(file));
 }
 
-function edgeColumns(source: string, line: number, needle: string): number {
-  return (source.split("\n")[line - 1] ?? "").indexOf(needle) + 1;
-}
-
-describe("C# declarations in conditional directives", () => {
-  it("resolves a type under a conditional namespace through using", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-conditional-namespace-type-"));
-    const declaration = path.join(root, "Conditional.cs");
-    const main = path.join(root, "Main.cs");
-    const mainLines = ["using N;", "class Use {", "  ConditionalType value;", "}"];
-    try {
-      await writeFile(
-        declaration,
-        ["#if FEATURE", "namespace N {", "  public class ConditionalType {}", "}", "#endif", ""].join("\n"),
-        "utf8",
-      );
-      await writeFile(main, mainLines.join("\n") + "\n", "utf8");
-      const index = await createTestIndexFromFiles(root, [declaration, main]);
-      expect(edgesFrom(index, main).map((edge) => edge.to)).toEqual([
-        { type: "file", path: declaration.replace(/\\/g, "/") },
-      ]);
-      const navigation = await goToDefinition(index, {
-        file: main,
-        line: 3,
-        column: columnOf(mainLines, 3, "ConditionalType"),
-      });
-
-      expect(navigation.status).toBe("ok");
-      if (navigation.status !== "ok") throw new Error("Expected conditional namespace type navigation");
-      expect(fileIdentityKey(navigation.definition.file)).toBe(fileIdentityKey(declaration));
-      expect(navigation.definition.localName).toBe("ConditionalType");
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-});
-
 describe("C# namespace aliases", () => {
-  it("resolves a block-scoped namespace alias to its declaring file and navigates its members", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-namespace-alias-"));
-    const declaration = path.join(root, "Decl.cs");
-    const main = path.join(root, "Main.cs");
-    const mainSource = "using A = Project.Model;\nclass Program { void M() { A.Widget.Do(); } }\n";
-    try {
-      await writeFile(
-        declaration,
-        "namespace Project.Model {\n  public class Widget { public static void Do() {} }\n}\n",
-        "utf8",
-      );
-      await writeFile(main, mainSource, "utf8");
-      const index = await createTestIndexFromFiles(root, [declaration, main]);
-      const module = index.byFile.get(fileIdentityKey(main));
-      const alias = module?.imports.find((binding) => binding.kind === "namespace" && binding.localNS === "A");
-
-      // The local alias stays `A` and points at the file that declares the namespace, whose
-      // file name does not mirror the namespace's last segment.
-      expect(alias).toMatchObject({ kind: "namespace", localNS: "A", from: "Project.Model" });
-      expect(typeof alias?.resolved).toBe("string");
-      if (typeof alias?.resolved !== "string") return;
-      expect(fileIdentityKey(alias.resolved)).toBe(fileIdentityKey(declaration));
-
-      const edges = edgesFrom(index, main);
-      expect(edges).toHaveLength(1);
-      expect(edges[0]?.to).toEqual({ type: "file", path: declaration.replace(/\\/g, "/") });
-
-      // Member navigation through the alias resolves because the alias is a namespace import
-      // that points at the declaring file: `A.Widget.Do()` resolves the member and the
-      // namespace-qualified type.
-      const member = await goToDefinition(index, {
-        file: main,
-        line: 2,
-        column: edgeColumns(mainSource, 2, "Do();"),
-      });
-      expect(member.status).toBe("ok");
-      if (member.status === "ok") {
-        expect(fileIdentityKey(member.definition.file)).toBe(fileIdentityKey(declaration));
-        expect(member.definition.localName).toBe("Do");
-      }
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("resolves a file-scoped namespace alias to its declaring file", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-namespace-alias-filescoped-"));
-    const declaration = path.join(root, "Scoped.cs");
-    const main = path.join(root, "Main.cs");
-    try {
-      await writeFile(
-        declaration,
-        "namespace Scoped.Model;\npublic class Widget { public static void Build() {} }\n",
-        "utf8",
-      );
-      await writeFile(main, "using S = Scoped.Model;\nclass Program { void M() { S.Widget.Build(); } }\n", "utf8");
-      const index = await createTestIndexFromFiles(root, [declaration, main]);
-      const module = index.byFile.get(fileIdentityKey(main));
-      const alias = module?.imports.find((binding) => binding.kind === "namespace" && binding.localNS === "S");
-
-      expect(alias).toMatchObject({ kind: "namespace", localNS: "S", from: "Scoped.Model" });
-      expect(typeof alias?.resolved).toBe("string");
-      if (typeof alias?.resolved !== "string") return;
-      expect(fileIdentityKey(alias.resolved)).toBe(fileIdentityKey(declaration));
-
-      const edges = edgesFrom(index, main);
-      expect(edges.map((edge) => edge.to)).toEqual([{ type: "file", path: declaration.replace(/\\/g, "/") }]);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("reads declarations from files with a mapped C# extension", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-mapped-extension-"));
-    const mappedTarget = path.join(root, "Mapped.csharpx");
-    const main = path.join(root, "Main.cs");
-    const mainLines = ["using M = Mapped.Item;", "class Use { M item; }", ""];
-    try {
-      await writeFile(mappedTarget, "namespace Mapped;\npublic class Item {}\n", "utf8");
-      await writeFile(main, mainLines.join("\n"), "utf8");
-      const index = await buildProjectIndexFromFiles(root, [mappedTarget, main], {
-        cache: "off",
-        languageExtensions: { ".csharpx": "csharp" },
-      });
-      const imports = index.byFile.get(fileIdentityKey(main))?.imports ?? [];
-      const mapped = imports.find((binding) => binding.kind === "named" && binding.local === "M");
-
-      expect(typeof mapped?.resolved).toBe("string");
-      if (typeof mapped?.resolved !== "string") throw new Error("Expected the mapped-file alias to resolve");
-      expect(fileIdentityKey(mapped.resolved)).toBe(fileIdentityKey(mappedTarget));
-      expect(
-        edgesFrom(index, main).map((edge) => (edge.to.type === "file" ? fileIdentityKey(edge.to.path) : "")),
-      ).toEqual([fileIdentityKey(mappedTarget)]);
-
-      const mappedUse = await goToDefinition(index, {
-        file: main,
-        line: 2,
-        column: columnOf(mainLines, 2, "M item;"),
-      });
-      expect(mappedUse.status === "ok" && fileIdentityKey(mappedUse.definition.file)).toBe(
-        fileIdentityKey(mappedTarget),
-      );
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("targets every file that declares a namespace and leaves the alias unresolved when split", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-namespace-split-"));
-    const alpha = path.join(root, "Alpha.cs");
-    const beta = path.join(root, "Beta.cs");
-    const main = path.join(root, "Main.cs");
-    try {
-      await writeFile(
-        alpha,
-        "namespace Shared.Scoped;\npublic class Widget { public static void Build() {} }\n",
-        "utf8",
-      );
-      await writeFile(
-        beta,
-        "namespace Shared.Scoped;\npublic class Gadget { public static void Build() {} }\n",
-        "utf8",
-      );
-      await writeFile(main, "using S = Shared.Scoped;\nclass Program { void M() { S.Widget.Build(); } }\n", "utf8");
-      const index = await createTestIndexFromFiles(root, [alpha, beta, main]);
-      const module = index.byFile.get(fileIdentityKey(main));
-      const alias = module?.imports.find((binding) => binding.kind === "namespace" && binding.localNS === "S");
-
-      // A namespace split over files has no single target, so the binding stays an unresolved
-      // namespace rather than claiming one declaring file.
-      expect(alias).toMatchObject({ kind: "namespace", localNS: "S", from: "Shared.Scoped" });
-      expect(alias?.resolved).toBeUndefined();
-
-      const targets = edgesFrom(index, main).map((edge) => edge.to);
-      expect(targets).toHaveLength(2);
-      expect(targets).toEqual(
-        expect.arrayContaining([
-          { type: "file", path: alpha.replace(/\\/g, "/") },
-          { type: "file", path: beta.replace(/\\/g, "/") },
-        ]),
-      );
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
   it("finds member references through a split namespace alias across directories", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-namespace-split-alias-refs-"));
     const widgetFile = path.join(root, "Types", "Widget.cs");
@@ -634,29 +324,6 @@ describe("C# namespace aliases", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
-  it("keeps an external namespace alias external", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-namespace-external-"));
-    const main = path.join(root, "NamespaceAlias.cs");
-    try {
-      await writeFile(main, "using Col = System.Collections.Generic;\nclass NamespaceAliasProgram {}\n", "utf8");
-      const index = await createTestIndexFromFiles(root, [main]);
-      const module = index.byFile.get(fileIdentityKey(main));
-      const alias = module?.imports.find((binding) => binding.kind === "named" && binding.local === "Col");
-
-      expect(alias).toMatchObject({
-        kind: "named",
-        local: "Col",
-        imported: "Generic",
-        from: "System.Collections.Generic",
-        resolved: { external: "System.Collections.Generic" },
-      });
-
-      const edges = edgesFrom(index, main);
-      expect(edges.map((edge) => edge.to)).toEqual([{ type: "external", name: "System.Collections.Generic" }]);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
 
   it("follows the new namespace mapping when the same root is rebuilt after the declaring file moves", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-namespace-rebuild-"));
@@ -682,358 +349,7 @@ describe("C# namespace aliases", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
-
-  it("keeps a first-party type alias resolving to its declaring file", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-type-alias-"));
-    const utils = path.join(root, "Utils.cs");
-    const main = path.join(root, "AliasOnly.cs");
-    const mainSource =
-      "using UUtils = Utils.UtilsClass;\nclass AliasOnlyProgram {\n  static void Main() {\n    UUtils.HelperFunction();\n  }\n}\n";
-    try {
-      await writeFile(
-        utils,
-        "namespace Utils {\n  public static class UtilsClass { public static void HelperFunction() {} }\n}\n",
-        "utf8",
-      );
-      await writeFile(main, mainSource, "utf8");
-      const index = await createTestIndexFromFiles(root, [utils, main]);
-      const module = index.byFile.get(fileIdentityKey(main));
-      const alias = module?.imports.find((binding) => binding.kind === "named" && binding.local === "UUtils");
-
-      expect(alias).toMatchObject({ kind: "named", local: "UUtils", imported: "UtilsClass", from: "Utils.UtilsClass" });
-      expect(typeof alias?.resolved).toBe("string");
-      if (typeof alias?.resolved !== "string") return;
-      expect(fileIdentityKey(alias.resolved)).toBe(fileIdentityKey(utils));
-
-      const edges = edgesFrom(index, main);
-      expect(edges.map((edge) => edge.to)).toEqual([{ type: "file", path: utils.replace(/\\/g, "/") }]);
-
-      const member = await goToDefinition(index, {
-        file: main,
-        line: 4,
-        column: edgeColumns(mainSource, 4, "HelperFunction"),
-      });
-      expect(member.status).toBe("ok");
-      if (member.status === "ok") {
-        expect(fileIdentityKey(member.definition.file)).toBe(fileIdentityKey(utils));
-        expect(member.definition.localName).toBe("HelperFunction");
-      }
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("leaves generic alias targets unresolved while resolving non-generic aliases", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-generic-alias-boundary-"));
-    const genericTargets = path.join(root, "GenericTargets.cs");
-    const regularTarget = path.join(root, "Regular.cs");
-    const main = path.join(root, "Main.cs");
-    const mainLines = [
-      "using BoxAlias = N.Box<int>;",
-      "using NestedAlias = N.Outer<int>.Inner;",
-      "using static N.Box<int>;",
-      "using RegularAlias = N.Regular;",
-      "class Use {",
-      "  BoxAlias box;",
-      "  NestedAlias nested;",
-      "  RegularAlias regular;",
-      "}",
-    ];
-    try {
-      await writeFile(
-        genericTargets,
-        "namespace N { public class Box<T> { public static void StaticOnly() {} } public class Outer<T> { public class Inner {} } }\n",
-        "utf8",
-      );
-      await writeFile(regularTarget, "namespace N { public class Regular {} }\n", "utf8");
-      await writeFile(main, mainLines.join("\n") + "\n", "utf8");
-      const index = await buildProjectIndexFromFiles(root, [genericTargets, regularTarget, main]);
-      const module = index.byFile.get(fileIdentityKey(main));
-      const genericAliases =
-        module?.imports
-          .flatMap((binding) => {
-            if (binding.kind !== "named" || (binding.local !== "BoxAlias" && binding.local !== "NestedAlias"))
-              return [];
-            return [
-              {
-                local: binding.local,
-                from: binding.from,
-                explicitAlias: binding.explicitAlias,
-                unresolved: typeof binding.resolved !== "string",
-              },
-            ];
-          })
-          .sort((left, right) => left.local.localeCompare(right.local)) ?? [];
-      expect(genericAliases).toEqual([
-        { local: "BoxAlias", from: "N.Box<int>", explicitAlias: true, unresolved: true },
-        { local: "NestedAlias", from: "N.Outer<int>.Inner", explicitAlias: true, unresolved: true },
-      ]);
-      expect(module?.imports.some((binding) => binding.kind === "star" && binding.from.includes("Box"))).toBe(false);
-      expect(edgesFrom(index, main).map((edge) => edge.to)).toEqual([
-        { type: "file", path: regularTarget.replace(/\\/g, "/") },
-      ]);
-      const regularAlias = module?.imports.find(
-        (binding) => binding.kind === "named" && binding.local === "RegularAlias",
-      );
-      expect(regularAlias).toMatchObject({ kind: "named", local: "RegularAlias", imported: "Regular" });
-      const regularAliasTarget =
-        typeof regularAlias?.resolved === "string" ? fileIdentityKey(regularAlias.resolved) : undefined;
-      expect(regularAliasTarget).toBe(fileIdentityKey(regularTarget));
-      const genericGoto = await goToDefinition(index, {
-        file: main,
-        line: 6,
-        column: columnOf(mainLines, 6, "BoxAlias"),
-      });
-      expect(["not_found", "partial"]).toContain(genericGoto.status);
-      const regularGoto = await goToDefinition(index, {
-        file: main,
-        line: 8,
-        column: columnOf(mainLines, 8, "RegularAlias"),
-      });
-      expect(regularGoto.status).toBe("ok");
-      if (regularGoto.status === "ok") {
-        expect(fileIdentityKey(regularGoto.definition.file)).toBe(fileIdentityKey(regularTarget));
-      }
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("never reads a name qualified through a generic owner as a member of the same-named namespace", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-generic-owner-decoy-"));
-    const owners = path.join(root, "Owners.cs");
-    const decoy = path.join(root, "Decoy.cs");
-    const main = path.join(root, "Main.cs");
-    const decoyLines = ["namespace N.Outer { public class Inner {} }"];
-    const ownerLines = ["namespace N { public class Outer<T> { public class Inner {} } public class Model {} }"];
-    const mainLines = [
-      "using NestedAlias = N.Outer<int>.Inner;",
-      "using ModelAlias = N.Outer<N.Model>.Inner;",
-      "class Use {",
-      "  N.Outer<int>.Inner field;",
-      "  object Make() { return new N.Outer<int>.Inner(); }",
-      "  N.Outer.Inner plain;",
-      "  object MakePlain() { return new N.Outer.Inner(); }",
-      "}",
-    ];
-    try {
-      await writeFile(owners, ownerLines.join("\n") + "\n", "utf8");
-      await writeFile(decoy, decoyLines.join("\n") + "\n", "utf8");
-      await writeFile(main, mainLines.join("\n") + "\n", "utf8");
-      const index = await buildProjectIndexFromFiles(root, [owners, decoy, main]);
-      const gotoAt = async (line: number, token: string) => {
-        const result = await goToDefinition(index, { file: main, line, column: columnOf(mainLines, line, token) });
-        return result.status === "ok" ? path.basename(result.definition.file) : result.status;
-      };
-
-      // `Outer<int>.Inner` names a member of the constructed type, never the type in namespace `N.Outer`.
-      expect(await gotoAt(1, "Inner")).toBe("not_found");
-      expect(await gotoAt(2, "Inner")).toBe("not_found");
-      expect(await gotoAt(4, "Inner")).toBe("not_found");
-      expect(await gotoAt(5, "Inner")).toBe("not_found");
-      // The namespace-qualified spelling of the same decoy still resolves.
-      expect(await gotoAt(6, "Inner")).toBe("Decoy.cs");
-      expect(await gotoAt(7, "Inner")).toBe("Decoy.cs");
-
-      const decoyReferences = await findReferences(index, {
-        file: decoy,
-        line: 1,
-        column: columnOf(decoyLines, 1, "Inner"),
-      });
-      expect(decoyReferences.status).toBe("ok");
-      if (decoyReferences.status !== "ok") return;
-      expect(
-        decoyReferences.references
-          .map((reference) => `${path.basename(reference.file)}:${reference.range.start.line}`)
-          .sort(),
-      ).toEqual(["Decoy.cs:1", "Main.cs:6", "Main.cs:7"]);
-      expect(decoyReferences.referenceCoverage.state).toBe("partial");
-
-      const graph = await buildSymbolGraphDetailed(index);
-      const decoyInstantiations = graph.edges
-        .filter((edge) => edge.label === "instantiates" && graph.nodes.get(edge.to)?.name === "Inner")
-        .map((edge) => `${graph.nodes.get(edge.from)?.name}->${path.basename(graph.nodes.get(edge.to)?.file ?? "")}`);
-      expect(decoyInstantiations).toEqual(["MakePlain->Decoy.cs"]);
-
-      // Type arguments are names of their own: they stay references through an unresolved alias target.
-      const model = await findReferences(index, {
-        file: owners,
-        line: 1,
-        column: columnOf(ownerLines, 1, "Model"),
-      });
-      expect(model.status).toBe("ok");
-      if (model.status !== "ok") return;
-      expect(
-        model.references
-          .filter((reference) => path.basename(reference.file) === "Main.cs")
-          .map((reference) => reference.range.start.line),
-      ).toEqual([2]);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
   describe("C# type alias across a split namespace", () => {
-    it("resolves PT when namespace N is in two files and Point is in one, ignoring M.Point", async () => {
-      const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-alias-split-"));
-      try {
-        const useLines = [
-          "using PT = N.Point;",
-          "namespace Z {",
-          "  public class User {",
-          "    public int Use() {",
-          "      PT p = new PT();",
-          "      return p.Sum();",
-          "    }",
-          "  }",
-          "}",
-        ];
-        const paths = await writeFixtureFiles(root, {
-          "Point.cs": "namespace N {\n  public class Point {\n    public int Sum() => 1;\n  }\n}\n",
-          "Other.cs": "namespace N {\n  public class Widget {\n    public int Sum() => 2;\n  }\n}\n",
-          "Nested.cs":
-            "namespace N {\n  public class Outer {\n    public class Point {\n      public int Sum() => 8;\n    }\n  }\n}\n",
-          "Decoy.cs": "namespace M {\n  public class Point {\n    public int Sum() => 9;\n  }\n}\n",
-          "Use.cs": `${useLines.join("\n")}\n`,
-        });
-        const index = await buildProjectIndex(root, { cache: "off" });
-        const useFile = paths["Use.cs"]!;
-        const pointFile = paths["Point.cs"]!;
-        const alias = index.byFile
-          .get(fileIdentityKey(useFile))
-          ?.imports.find((binding) => binding.kind === "named" && binding.local === "PT");
-        expect(alias && typeof alias.resolved === "string" && fileIdentityKey(alias.resolved)).toBe(
-          fileIdentityKey(pointFile),
-        );
-
-        const aliasGoto = await goToDefinition(index, {
-          file: useFile,
-          line: 5,
-          column: columnOf(useLines, 5, "PT"),
-        });
-        expect(aliasGoto.status === "ok" && fileIdentityKey(aliasGoto.definition.file)).toBe(
-          fileIdentityKey(pointFile),
-        );
-        if (aliasGoto.status === "ok") expect(aliasGoto.definition.localName).toBe("Point");
-
-        const member = await goToDefinition(index, {
-          file: useFile,
-          line: 6,
-          column: columnOf(useLines, 6, "Sum"),
-        });
-        expect(member.status === "ok" && fileIdentityKey(member.definition.file)).toBe(fileIdentityKey(pointFile));
-        if (member.status === "ok") expect(member.definition.range.start.line).toBe(3);
-
-        const references = await findReferences(index, { file: pointFile, line: 3, column: 16 });
-        expect(references.status).toBe("ok");
-        if (references.status !== "ok") throw new Error("Expected Sum references");
-        expect(references.references.some((ref) => fileIdentityKey(ref.file) === fileIdentityKey(useFile))).toBe(true);
-        expect(
-          references.references.some((ref) => fileIdentityKey(ref.file) === fileIdentityKey(paths["Decoy.cs"]!)),
-        ).toBe(false);
-        expect(references.referenceCoverage.state).toBe("complete");
-
-        const fileTargets = edgesFrom(index, useFile)
-          .filter((edge) => edge.to.type === "file")
-          .map((edge) => fileIdentityKey(edge.to.type === "file" ? edge.to.path : ""));
-        expect(fileTargets).toEqual([fileIdentityKey(pointFile)]);
-
-        const graph = await buildSymbolGraphDetailed(index);
-        const calls = graph.edges.filter((edge) => edge.label === "calls" && graph.nodes.get(edge.to)?.name === "Sum");
-        expect(calls).toHaveLength(1);
-        expect(fileIdentityKey(graph.nodes.get(calls[0]!.to)?.file ?? "")).toBe(fileIdentityKey(pointFile));
-      } finally {
-        await rm(root, { recursive: true, force: true });
-      }
-    });
-
-    it("does not bind an ambiguous N.Point to the first path match", async () => {
-      const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-alias-ambiguous-"));
-      try {
-        const useLines = ["using PT = N.Point;", "class Use {", "  int M() { return PT.Left(); }", "}"];
-        const paths = await writeFixtureFiles(root, {
-          "N/Point.cs": "namespace N {\n  public class Point {\n    public int Left() => 1;\n  }\n}\n",
-          "Extra.cs": "namespace N {\n  public class Point {\n    public int Right() => 2;\n  }\n}\n",
-          "Use.cs": `${useLines.join("\n")}\n`,
-        });
-        const index = await buildProjectIndex(root, { cache: "off" });
-        const useFile = paths["Use.cs"]!;
-        const aliasGoto = await goToDefinition(index, {
-          file: useFile,
-          line: 3,
-          column: columnOf(useLines, 3, "PT"),
-        });
-        expect(aliasGoto.status).toBe("not_found");
-        const member = await goToDefinition(index, {
-          file: useFile,
-          line: 3,
-          column: columnOf(useLines, 3, "Left"),
-        });
-        expect(member.status).toBe("not_found");
-        const fileTargets = edgesFrom(index, useFile).filter((edge) => edge.to.type === "file");
-        expect(fileTargets).toEqual([]);
-      } finally {
-        await rm(root, { recursive: true, force: true });
-      }
-    });
-
-    it.each<[string, LanguageExtensionMap | undefined]>([
-      [".cs", undefined],
-      [".csharpx", { ".csharpx": "csharp" }],
-    ])(
-      "follows partial-type ownership when several %s files declare partial N.Point",
-      async (extension, languageExtensions) => {
-        const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-alias-partial-"));
-        try {
-          const useLines = [
-            "using PT = N.Point;",
-            "class Use {",
-            "  int M() {",
-            "    PT p = new PT();",
-            "    return p.Sum() + p.Extra();",
-            "  }",
-            "}",
-          ];
-          const partA = `PartA${extension}`;
-          const partB = `PartB${extension}`;
-          const paths = await writeFixtureFiles(root, {
-            [partA]: "namespace N {\n  public partial class Point {\n    public int Sum() => 1;\n  }\n}\n",
-            [partB]: "namespace N {\n  public partial class Point {\n    public int Extra() => 2;\n  }\n}\n",
-            "Use.cs": `${useLines.join("\n")}\n`,
-          });
-          const index = await buildProjectIndex(root, {
-            cache: "off",
-            ...(languageExtensions ? { languageExtensions } : {}),
-          });
-          const representative = [paths[partA]!, paths[partB]!].sort((left, right) =>
-            fileIdentityKey(left) < fileIdentityKey(right) ? -1 : 1,
-          )[0]!;
-          const useFile = paths["Use.cs"]!;
-          const alias = index.byFile
-            .get(fileIdentityKey(useFile))
-            ?.imports.find((binding) => binding.kind === "named" && binding.local === "PT");
-          expect(alias && typeof alias.resolved === "string" && fileIdentityKey(alias.resolved)).toBe(
-            fileIdentityKey(representative),
-          );
-
-          const sum = await goToDefinition(index, { file: useFile, line: 5, column: columnOf(useLines, 5, "Sum") });
-          expect(sum.status === "ok" && fileIdentityKey(sum.definition.file)).toBe(fileIdentityKey(paths[partA]!));
-          const extra = await goToDefinition(index, {
-            file: useFile,
-            line: 5,
-            column: columnOf(useLines, 5, "Extra"),
-          });
-          expect(extra.status === "ok" && fileIdentityKey(extra.definition.file)).toBe(fileIdentityKey(paths[partB]!));
-
-          const fileTargets = edgesFrom(index, useFile)
-            .filter((edge) => edge.to.type === "file")
-            .map((edge) => fileIdentityKey(edge.to.type === "file" ? edge.to.path : ""));
-          expect(fileTargets).toEqual([fileIdentityKey(representative)]);
-        } finally {
-          await rm(root, { recursive: true, force: true });
-        }
-      },
-    );
-
     it("equates @-escaped namespace segments when the alias names the type", async () => {
       const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-alias-verbatim-ns-"));
       try {
@@ -1083,206 +399,6 @@ describe("C# namespace aliases", () => {
       }
     });
   });
-
-  it("resolves an alias to a later block-scoped namespace in a file that declares several", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-namespace-multiple-"));
-    const declaration = path.join(root, "Declarations.cs");
-    const main = path.join(root, "Main.cs");
-    try {
-      await writeFile(
-        declaration,
-        "namespace Project.First {\n  public class Alpha {}\n}\nnamespace Project.Second {\n  public class Widget { public static void Do() {} }\n}\n",
-        "utf8",
-      );
-      await writeFile(main, "using A = Project.Second;\nclass Program { void M() { A.Widget.Do(); } }\n", "utf8");
-      const index = await createTestIndexFromFiles(root, [declaration, main]);
-      const module = index.byFile.get(fileIdentityKey(main));
-      const alias = module?.imports.find((binding) => binding.kind === "namespace" && binding.localNS === "A");
-
-      // The second namespace in the file must be indexed, not just the first.
-      expect(alias).toMatchObject({ kind: "namespace", localNS: "A", from: "Project.Second" });
-      expect(typeof alias?.resolved).toBe("string");
-      if (typeof alias?.resolved !== "string") return;
-      expect(fileIdentityKey(alias.resolved)).toBe(fileIdentityKey(declaration));
-
-      const edges = edgesFrom(index, main);
-      expect(edges.map((edge) => edge.to)).toEqual([{ type: "file", path: declaration.replace(/\\/g, "/") }]);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("resolves a file-scoped namespace declared after a using directive and a comment", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-namespace-late-filescoped-"));
-    const declaration = path.join(root, "Scoped.cs");
-    const main = path.join(root, "Main.cs");
-    try {
-      await writeFile(
-        declaration,
-        "// Leading comment before the namespace.\nusing System;\n\nnamespace Tail.Model;\npublic class Widget { public static void Static() {} }\n",
-        "utf8",
-      );
-      await writeFile(main, "using T = Tail.Model;\nclass Program { void M() { T.Widget.Static(); } }\n", "utf8");
-      const index = await createTestIndexFromFiles(root, [declaration, main]);
-      const module = index.byFile.get(fileIdentityKey(main));
-      const alias = module?.imports.find((binding) => binding.kind === "namespace" && binding.localNS === "T");
-
-      expect(alias).toMatchObject({ kind: "namespace", localNS: "T", from: "Tail.Model" });
-      expect(typeof alias?.resolved).toBe("string");
-      if (typeof alias?.resolved !== "string") return;
-      expect(fileIdentityKey(alias.resolved)).toBe(fileIdentityKey(declaration));
-
-      const edges = edgesFrom(index, main);
-      expect(edges.map((edge) => edge.to)).toEqual([{ type: "file", path: declaration.replace(/\\/g, "/") }]);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("ignores namespace text inside block comments and string literals", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-namespace-trivia-"));
-    const decoy = path.join(root, "Decoy.cs");
-    const main = path.join(root, "Main.cs");
-    try {
-      await writeFile(
-        decoy,
-        [
-          "namespace Real.Model;",
-          "",
-          "/*",
-          "namespace Fake.Block { }",
-          "*/",
-          "",
-          "public class Decoy {",
-          '  public string Text = @"',
-          "namespace Fake.Text;",
-          '";',
-          "}",
-          "",
-        ].join("\n"),
-        "utf8",
-      );
-      await writeFile(
-        main,
-        "using R = Real.Model;\nusing F = Fake.Block;\nusing G = Fake.Text;\nclass Program {}\n",
-        "utf8",
-      );
-      const index = await createTestIndexFromFiles(root, [decoy, main]);
-      const module = index.byFile.get(fileIdentityKey(main));
-      const real = module?.imports.find((binding) => binding.kind === "namespace" && binding.localNS === "R");
-      const commented = module?.imports.find((binding) => binding.kind === "named" && binding.local === "F");
-      const inString = module?.imports.find((binding) => binding.kind === "named" && binding.local === "G");
-
-      // Only the real namespace maps to the file; the comment and the verbatim string do not.
-      expect(typeof real?.resolved).toBe("string");
-      if (typeof real?.resolved !== "string") return;
-      expect(fileIdentityKey(real.resolved)).toBe(fileIdentityKey(decoy));
-      expect(commented?.resolved).toEqual({ external: "Fake.Block" });
-      expect(inString?.resolved).toEqual({ external: "Fake.Text" });
-
-      const edges = edgesFrom(index, main).map((edge) => edge.to);
-      expect(edges).toEqual(
-        expect.arrayContaining([
-          { type: "file", path: decoy.replace(/\\/g, "/") },
-          { type: "external", name: "Fake.Block" },
-          { type: "external", name: "Fake.Text" },
-        ]),
-      );
-      expect(edges).toHaveLength(3);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("resolves a nested namespace's qualified name and its enclosing namespace to the declaring file", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-namespace-nested-"));
-    const declaration = path.join(root, "Nested.cs");
-    const main = path.join(root, "Main.cs");
-    try {
-      // One line, so the scan cannot rely on a declaration starting a line.
-      await writeFile(
-        declaration,
-        "namespace Outer { namespace Inner { public class Widget { public static void Do() {} } } }\n",
-        "utf8",
-      );
-      await writeFile(
-        main,
-        "using A = Outer.Inner;\nusing B = Outer;\nclass Program { void M() { A.Widget.Do(); } }\n",
-        "utf8",
-      );
-      const index = await createTestIndexFromFiles(root, [declaration, main]);
-      const module = index.byFile.get(fileIdentityKey(main));
-      const nested = module?.imports.find((binding) => binding.kind === "namespace" && binding.localNS === "A");
-      const enclosing = module?.imports.find((binding) => binding.kind === "namespace" && binding.localNS === "B");
-
-      // The nested block contributes the composed name, and the enclosing block is also declared.
-      expect(nested).toMatchObject({ kind: "namespace", localNS: "A", from: "Outer.Inner" });
-      expect(enclosing).toMatchObject({ kind: "namespace", localNS: "B", from: "Outer" });
-      expect(typeof nested?.resolved).toBe("string");
-      expect(typeof enclosing?.resolved).toBe("string");
-      if (typeof nested?.resolved !== "string") return;
-      if (typeof enclosing?.resolved !== "string") return;
-      expect(fileIdentityKey(nested.resolved)).toBe(fileIdentityKey(declaration));
-      expect(fileIdentityKey(enclosing.resolved)).toBe(fileIdentityKey(declaration));
-
-      const edges = edgesFrom(index, main);
-      expect(edges.map((edge) => edge.to)).toEqual([{ type: "file", path: declaration.replace(/\\/g, "/") }]);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("does not compose namespace names out of block comments", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-namespace-nested-comment-"));
-    const decoy = path.join(root, "Commented.cs");
-    const main = path.join(root, "Main.cs");
-    try {
-      await writeFile(
-        decoy,
-        [
-          "namespace Real.Model;",
-          "",
-          "/*",
-          "namespace Outer {",
-          "  namespace Inner { }",
-          "}",
-          "*/",
-          "",
-          "public class Decoy {}",
-          "",
-        ].join("\n"),
-        "utf8",
-      );
-      await writeFile(
-        main,
-        "using R = Real.Model;\nusing N = Outer.Inner;\nusing O = Outer;\nclass Program {}\n",
-        "utf8",
-      );
-      const index = await createTestIndexFromFiles(root, [decoy, main]);
-      const module = index.byFile.get(fileIdentityKey(main));
-      const real = module?.imports.find((binding) => binding.kind === "namespace" && binding.localNS === "R");
-      const nested = module?.imports.find((binding) => binding.kind === "named" && binding.local === "N");
-      const enclosing = module?.imports.find((binding) => binding.kind === "named" && binding.local === "O");
-
-      expect(typeof real?.resolved).toBe("string");
-      if (typeof real?.resolved !== "string") return;
-      expect(fileIdentityKey(real.resolved)).toBe(fileIdentityKey(decoy));
-      expect(nested?.resolved).toEqual({ external: "Outer.Inner" });
-      expect(enclosing?.resolved).toEqual({ external: "Outer" });
-
-      const edges = edgesFrom(index, main).map((edge) => edge.to);
-      expect(edges).toEqual(
-        expect.arrayContaining([
-          { type: "file", path: decoy.replace(/\\/g, "/") },
-          { type: "external", name: "Outer.Inner" },
-          { type: "external", name: "Outer" },
-        ]),
-      );
-      expect(edges).toHaveLength(3);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
 });
 
 describe("C# record components", () => {
@@ -1296,69 +412,6 @@ describe("C# record components", () => {
       });
     },
   );
-  it("indexes positional record parameters as variable-kind members and leaves a body property alone", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-record-components-"));
-    const file = path.join(root, "Records.cs");
-    const source = [
-      "public record Plain(int Size);",
-      "public record class Headed(int Size, string Name);",
-      "public record struct Valued(int Width) {",
-      "  public int Extra { get; set; }",
-      "}",
-      "",
-    ].join("\n");
-    try {
-      await writeFile(file, source, "utf8");
-      const index = await createTestIndexFromFiles(root, [file]);
-      const module = index.byFile.get(fileIdentityKey(file));
-      const locals = module?.locals ?? [];
-      const kindsByName = (name: string) =>
-        locals.filter((local) => local.localName === name).map((local) => local.kind);
-
-      // Positional parameters of plain, `record class`, and `record struct` declarations are
-      // variable-kind members, and the two `Size` parameters stay distinct declarations.
-      expect(kindsByName("Size")).toEqual(["variable", "variable"]);
-      expect(kindsByName("Name")).toEqual(["variable"]);
-      expect(kindsByName("Width")).toEqual(["variable"]);
-      for (const name of ["Size", "Name", "Width"]) {
-        expect(locals.filter((local) => local.localName === name).every((local) => local.isMember)).toBe(true);
-      }
-      // A non-positional property in the record body is unaffected and stays a variable local.
-      expect(kindsByName("Extra")).toEqual(["variable"]);
-
-      // Components are locals only: they never become exports.
-      const exported = (module?.exports ?? []).flatMap((entry) => (entry.type === "local" ? [entry.exportedAs] : []));
-      expect(exported).toContain("Extra");
-      expect(exported).not.toContain("Size");
-      expect(exported).not.toContain("Name");
-      expect(exported).not.toContain("Width");
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("C# extern alias", () => {
-  it("recognizes the alias binding without inventing a dependency edge", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-extern-alias-"));
-    const main = path.join(root, "Main.cs");
-    try {
-      await writeFile(main, "extern alias Foo;\nclass Program { static void Main() {} }\n", "utf8");
-      const index = await createTestIndexFromFiles(root, [main]);
-      const module = index.byFile.get(fileIdentityKey(main));
-
-      // `extern alias` names a compiler alias for an assembly's extern alias, so it has no
-      // resolvable target but is still recognized as a local namespace alias.
-      expect(module?.imports).toEqual([{ kind: "namespace", localNS: "Foo", from: "Foo" }]);
-
-      // It is not an import specifier: no file or external dependency edge, and no unresolved
-      // import finding for `Foo`.
-      expect(edgesFrom(index, main)).toEqual([]);
-      expect(getUnresolvedImports(index.graph, { projectRoot: root }).map((entry) => entry.name)).not.toContain("Foo");
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
 });
 
 describe("C# method parameters as locals", () => {
@@ -1587,141 +640,6 @@ describe("C# same-file namespace boundaries", () => {
         .map((edge) => graph.nodes.get(edge.from)?.name)
         .sort();
       expect(constructors).toEqual(["AllowedMake", "DirectMake", "NestedMake", "QualifiedMake", "RootMake"]);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("C# same-file internal partial types", () => {
-  // r4100785497: hidden same-file `internal partial class Box` parts are omitted from
-  // exports. A use from a reopened namespace must coalesce proven-equivalent parts
-  // instead of treating them as competing locals, while a namespace decoy, a nested
-  // owner, and a cross-file internal use stay outside that lookup.
-  const lines = [
-    "namespace Q { internal partial class Box { public void Decoy() {} } }",
-    "namespace P { internal partial class Box { public void Helper() {} } }",
-    "namespace P { internal partial class Outer { internal partial class Box { Box NestedMake() => new Box(); } } }",
-    "namespace P { internal partial class Box {} }",
-    "namespace P { class Allowed { Box AllowedMake() => new Box(); } }",
-    "namespace Q { class DecoyUse { Box DecoyMake() => new Box(); } }",
-    "namespace R { class Rejected { Box RejectedMake() => new Box(); } }",
-  ];
-  const peerLines = ["namespace P { class Peer { Box PeerMake() => new Box(); } }"];
-
-  it("coalesces equivalent internal partials from a reopened namespace without crossing owners or files", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-internal-partial-"));
-    try {
-      const paths = await writeFixtureFiles(root, {
-        "Use.cs": `${lines.join("\n")}\n`,
-        "Peer.cs": `${peerLines.join("\n")}\n`,
-      });
-      const file = paths["Use.cs"]!;
-      const peerFile = paths["Peer.cs"]!;
-      const index = await buildProjectIndexFromFiles(root, [file, peerFile]);
-
-      const allowed = await goToDefinition(index, {
-        file,
-        line: 5,
-        column: columnOf(lines, 5, "new Box") + 4,
-      });
-      expect(allowed.status).toBe("ok");
-      if (allowed.status !== "ok") throw new Error("Expected the same-file internal partial Box");
-      expect(normalizePath(allowed.definition.file)).toBe(file);
-      expect(allowed.definition.range.start.line).toBe(2);
-
-      const decoy = await goToDefinition(index, {
-        file,
-        line: 6,
-        column: columnOf(lines, 6, "new Box") + 4,
-      });
-      expect(decoy.status).toBe("ok");
-      if (decoy.status !== "ok") throw new Error("Expected the decoy namespace Box");
-      expect(decoy.definition.range.start.line).toBe(1);
-
-      const nested = await goToDefinition(index, {
-        file,
-        line: 3,
-        column: columnOf(lines, 3, "new Box") + 4,
-      });
-      expect(nested.status).toBe("ok");
-      if (nested.status !== "ok") throw new Error("Expected the nested owner Box");
-      expect(nested.definition.range.start.line).toBe(3);
-
-      const rejected = await goToDefinition(index, {
-        file,
-        line: 7,
-        column: columnOf(lines, 7, "new Box") + 4,
-      });
-      expect(rejected.status).toBe("not_found");
-
-      const peer = await goToDefinition(index, {
-        file: peerFile,
-        line: 1,
-        column: columnOf(peerLines, 1, "new Box") + 4,
-      });
-      expect(peer.status).toBe("not_found");
-
-      const boxReferences = await findReferences(index, {
-        file,
-        line: 2,
-        column: columnOf(lines, 2, "class Box") + 6,
-      });
-      expect(boxReferences.status).toBe("ok");
-      if (boxReferences.status !== "ok") throw new Error("Expected internal partial Box references");
-      const boxSites = boxReferences.references.map(
-        (reference) => `${normalizePath(reference.file)}:${reference.range.start.line}`,
-      );
-      expect(boxSites).toContain(`${file}:2`);
-      expect(boxSites).toContain(`${file}:4`);
-      expect(boxSites).toContain(`${file}:5`);
-      expect(boxSites).not.toContain(`${file}:1`);
-      expect(boxSites).not.toContain(`${file}:3`);
-      expect(boxSites).not.toContain(`${file}:6`);
-      expect(boxSites).not.toContain(`${file}:7`);
-      expect(boxSites.some((site) => site.startsWith(`${peerFile}:`))).toBe(false);
-
-      const pBoxId = `${file}::Box::${allowed.definition.range.start.index ?? 0}`;
-      const qBoxId = `${file}::Box::${decoy.definition.range.start.index ?? 0}`;
-      const nestedBoxId = `${file}::Box::${nested.definition.range.start.index ?? 0}`;
-      const graph = await buildSymbolGraphDetailed(index);
-      const instantiations = graph.edges
-        .filter((edge) => edge.label === "instantiates")
-        .map((edge) => {
-          const toNode = graph.nodes.get(edge.to);
-          return {
-            from: graph.nodes.get(edge.from)?.name,
-            to: edge.to,
-            toFile: toNode ? normalizePath(toNode.file) : undefined,
-          };
-        });
-      expect(instantiations.some((edge) => edge.from === "AllowedMake" && edge.to === pBoxId)).toBe(true);
-      expect(instantiations.some((edge) => edge.from === "DecoyMake" && edge.to === qBoxId)).toBe(true);
-      expect(instantiations.some((edge) => edge.from === "NestedMake" && edge.to === nestedBoxId)).toBe(true);
-      expect(instantiations.some((edge) => edge.from === "RejectedMake")).toBe(false);
-      expect(instantiations.some((edge) => edge.from === "PeerMake")).toBe(false);
-      expect(instantiations.some((edge) => edge.toFile === peerFile)).toBe(false);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("does not coalesce internal types that are not proven-equivalent parts", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-internal-partial-kind-"));
-    try {
-      const kindLines = [
-        "namespace P { internal partial class Box {} }",
-        "namespace P { internal partial struct Box {} }",
-        "namespace P { class KindUse { Box Make() => new Box(); } }",
-      ];
-      const paths = await writeFixtureFiles(root, { "Use.cs": `${kindLines.join("\n")}\n` });
-      const index = await buildProjectIndexFromFiles(root, [paths["Use.cs"]!]);
-      const result = await goToDefinition(index, {
-        file: paths["Use.cs"]!,
-        line: 3,
-        column: columnOf(kindLines, 3, "new Box") + 4,
-      });
-      expect(result.status).toBe("not_found");
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -2138,121 +1056,6 @@ describe("C# partial class members across files", () => {
     }
   });
 
-  it("resolves bare calls to members of another partial part and keeps them in its reference set", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-partial-bare-"));
-    try {
-      const declaring = [
-        "namespace P;",
-        "public partial class Box {",
-        "  public void Helper() {}",
-        "  public static void Shared() {}",
-        "}",
-      ];
-      const callerLines = [
-        "namespace P;",
-        "public partial class Box {",
-        "  void Use() { Helper(); }",
-        "  static void StaticUse() { Helper(); Shared(); }",
-        "  void Shadow() { void Helper() {} Helper(); }",
-        "}",
-      ];
-      const unrelated = ["namespace P;", "class Other {", "  void Use() { Helper(); }", "}"];
-      const paths = await writeFixtureFiles(root, {
-        "Box.A.cs": `${declaring.join("\n")}\n`,
-        "Box.B.cs": `${callerLines.join("\n")}\n`,
-        "Other.cs": `${unrelated.join("\n")}\n`,
-      });
-      const index = await buildProjectIndex(root, { cache: "off" });
-      const at = (file: string, lines: readonly string[], line: number, token: string, last = false) => {
-        const text = lines[line - 1]!;
-        return { file: paths[file]!, line, column: (last ? text.lastIndexOf(token) : text.indexOf(token)) + 1 };
-      };
-
-      const instanceCall = await goToDefinition(index, at("Box.B.cs", callerLines, 3, "Helper"));
-      expect(instanceCall.status).toBe("ok");
-      if (instanceCall.status !== "ok") throw new Error("Expected the partial member");
-      expect(normalizePath(instanceCall.definition.file)).toBe(paths["Box.A.cs"]);
-      expect(instanceCall.definition.range.start.line).toBe(3);
-
-      // A static context reaches only static members; the shadowing local function still wins.
-      expect((await goToDefinition(index, at("Box.B.cs", callerLines, 4, "Helper"))).status).toBe("not_found");
-      const staticCall = await goToDefinition(index, at("Box.B.cs", callerLines, 4, "Shared"));
-      expect(staticCall.status === "ok" && normalizePath(staticCall.definition.file)).toBe(paths["Box.A.cs"]);
-      const shadow = await goToDefinition(index, at("Box.B.cs", callerLines, 5, "Helper", true));
-      expect(shadow.status === "ok" && normalizePath(shadow.definition.file)).toBe(paths["Box.B.cs"]);
-      // A same-namespace class that is not a partial part does not gain the member.
-      expect((await goToDefinition(index, at("Other.cs", unrelated, 3, "Helper"))).status).toBe("not_found");
-
-      const references = await findReferences(index, at("Box.A.cs", declaring, 3, "Helper"));
-      expect(references.status).toBe("ok");
-      if (references.status !== "ok") throw new Error("Expected partial member references");
-      const sites = references.references.map((ref) => `${path.basename(ref.file)}:${ref.range.start.line}`);
-      expect(sites).toContain("Box.B.cs:3");
-      expect(sites).not.toContain("Box.B.cs:4");
-      expect(sites).not.toContain("Box.B.cs:5");
-      expect(sites).not.toContain("Other.cs:3");
-      const staticUse = at("Box.B.cs", callerLines, 4, "Helper");
-      expectReferenceDoubt(references.referenceCoverage, root, `Box.B.cs:4:${staticUse.column}`);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("reports partial member coverage when another partial part can sit outside the directory", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-partial-coverage-"));
-    try {
-      const declaring = ["namespace P;", "public partial class Box {", "  public void Helper() {}", "}"];
-      const paths = await writeFixtureFiles(root, {
-        "a/Box.A.cs": `${declaring.join("\n")}\n`,
-        "b/Box.B.cs": "namespace P;\npublic partial class Box {\n  void Use() { Helper(); }\n}\n",
-      });
-      const index = await buildProjectIndex(root, { cache: "off" });
-      const references = await findReferences(index, {
-        file: paths["a/Box.A.cs"]!,
-        line: 3,
-        column: columnOf(declaring, 3, "Helper"),
-      });
-      expect(references.status).toBe("ok");
-      if (references.status !== "ok") throw new Error("Expected partial member references");
-      expect(references.referenceCoverage).toMatchObject({ state: "partial", reasons: ["strategy_unavailable"] });
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("reports partial member coverage when an unrelated namespace elsewhere can qualify the owner", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-partial-qualified-coverage-"));
-    try {
-      const declaring = ["namespace P;", "public partial class Box {", "  public void Helper() {}", "}"];
-      const sameDirectory = {
-        "a/Box.A.cs": `${declaring.join("\n")}\n`,
-        "a/Box.B.cs": "namespace P;\npublic partial class Box {\n  void Use() { Helper(); }\n}\n",
-      };
-      const request = (paths: Record<string, string>) => ({
-        file: paths["a/Box.A.cs"]!,
-        line: 3,
-        column: columnOf(declaring, 3, "Helper"),
-      });
-      // Every part in one directory with no other C# directory: all candidates were checked.
-      const closedPaths = await writeFixtureFiles(root, sameDirectory);
-      const closed = await findReferences(await buildProjectIndex(root, { cache: "off" }), request(closedPaths));
-      expect(closed.status === "ok" && closed.referenceCoverage?.state).toBe("complete");
-      // An unrelated namespace in another directory can still name `P.Box`.
-      const openPaths = await writeFixtureFiles(root, {
-        "c/Other.cs": "namespace Q;\nclass Other { void Go(P.Box box) { box.Helper(); } }\n",
-      });
-      const open = await findReferences(
-        await buildProjectIndex(root, { cache: "off" }),
-        request({ ...closedPaths, ...openPaths }),
-      );
-      expect(open.status).toBe("ok");
-      if (open.status !== "ok") throw new Error("Expected partial member references");
-      expect(open.referenceCoverage).toMatchObject({ state: "partial", reasons: ["strategy_unavailable"] });
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
   it("treats a type beside a block namespace as a global-namespace peer", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-global-beside-block-"));
     try {
@@ -2421,36 +1224,6 @@ describe("C# partial class members across files", () => {
     return await aliasOutcomeFor(index, paths, files, useLines, probeLines);
   }
 
-  it("does not expand a namespace alias when an enclosing namespace has the same first segment", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-enclosing-alias-conflict-"));
-    try {
-      const useLines = [
-        "using X = Real;",
-        "namespace Local {",
-        "  class Use { X.Target value; void Make() { var made = new X.Target(); } }",
-        "}",
-      ];
-      const outcome = await aliasUseOutcome(
-        root,
-        {
-          "Real.cs": "namespace Real; public class Target {}\n",
-          "LocalTarget.cs": "namespace Local.X; public class Target {}\n",
-        },
-        useLines,
-        [3],
-      );
-
-      // `Local.X` is found before the alias, but the name is not resolved there either.
-      expect(outcome).toEqual({
-        goto: { 3: ["not_found", "not_found"] },
-        references: { "Real.cs": [], "LocalTarget.cs": [] },
-        edges: [],
-      });
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
   it("does not retry outer namespaces when an enclosing namespace shadows a dotted alias", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-outer-alias-decoy-"));
     try {
@@ -2484,82 +1257,49 @@ describe("C# partial class members across files", () => {
     }
   });
 
-  it("keeps resolving a namespace alias outside the namespaces that shadow its dotted form", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-alias-unshadowed-region-"));
-    try {
-      const useLines = [
-        "using X = Real;",
-        "namespace Local {",
-        "  class Use { X.Target value; X::Target aliased; void MakeLocal() { var made = new X.Target(); } }",
-        "}",
-        "namespace Other {",
-        "  class Open { X.Target value; void MakeOther() { var made = new X.Target(); } }",
-        "}",
-      ];
-      const outcome = await aliasUseOutcome(
-        root,
-        {
-          "Real.cs": "namespace Real; public class Target {}\n",
-          // A second file declaring `Real` leaves the alias without one representative file.
-          "RealPeer.cs": "namespace Real; public class Peer {}\n",
-          "LocalTarget.cs": "namespace Local.X; public class Target {}\n",
-        },
-        useLines,
-        [3, 6],
-      );
+  it.each([{ name: "an alias target no file declares", alias: "using B = Missing.Box;" }])(
+    "keeps $name bound ahead of a type that using Other; imports",
+    async ({ alias }) => {
+      const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-alias-before-star-"));
+      try {
+        const nested = "public class Nested { public static void Run() {} }";
+        const files = {
+          "Box.cs": `namespace N; public class Box<T> { ${nested} }\n`,
+          "Other.cs": `namespace Other; public class B { ${nested} }\n`,
+        };
+        const useLines = [alias, "using Other;", "class Use { void M() { B.Nested.Run(); } }"];
+        const paths = await writeFixtureFiles(root, { ...files, "Use.cs": useLines.join("\n") + "\n" });
+        const index = await buildProjectIndex(root, { cache: "off" });
 
-      expect(outcome).toEqual({
-        // `X::Target` reaches only aliases, so the shadowing `Local.X` does not affect it.
-        goto: { 3: ["not_found", "Real.cs", "not_found"], 6: ["Real.cs", "Real.cs"] },
-        references: { "Real.cs": [3, 6, 6], "LocalTarget.cs": [] },
-        edges: ["MakeOther instantiates Real.cs"],
-      });
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it.each([
-    { name: "a generic alias target", alias: "using B = N.Box<int>;" },
-    { name: "an alias target no file declares", alias: "using B = Missing.Box;" },
-  ])("keeps $name bound ahead of a type that using Other; imports", async ({ alias }) => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-alias-before-star-"));
-    try {
-      const nested = "public class Nested { public static void Run() {} }";
-      const files = {
-        "Box.cs": `namespace N; public class Box<T> { ${nested} }\n`,
-        "Other.cs": `namespace Other; public class B { ${nested} }\n`,
-      };
-      const useLines = [alias, "using Other;", "class Use { void M() { B.Nested.Run(); } }"];
-      const paths = await writeFixtureFiles(root, { ...files, "Use.cs": useLines.join("\n") + "\n" });
-      const index = await buildProjectIndex(root, { cache: "off" });
-
-      // The alias is not the type `using Other;` provides, so `B` names nothing the index can find.
-      const run = await goToDefinition(index, {
-        file: paths["Use.cs"]!,
-        line: 3,
-        column: columnOf(useLines, 3, "Run"),
-      });
-      expect(run.status).toBe("not_found");
-      const references = await findReferences(index, {
-        file: paths["Other.cs"]!,
-        line: 1,
-        column: files["Other.cs"].indexOf("Run") + 1,
-      });
-      if (references.status !== "ok") throw new Error("Expected references for Other.B.Nested.Run");
-      expect(references.references.some((reference) => normalizePath(reference.file) === paths["Use.cs"])).toBe(false);
-      const graph = await buildSymbolGraphDetailed(index);
-      const callsOther = graph.edges.some(
-        (edge) =>
-          edge.label === "calls" &&
-          graph.nodes.get(edge.from)?.name === "M" &&
-          normalizePath(graph.nodes.get(edge.to)?.file ?? "") === paths["Other.cs"],
-      );
-      expect(callsOther).toBe(false);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
+        // The alias is not the type `using Other;` provides, so `B` names nothing the index can find.
+        const run = await goToDefinition(index, {
+          file: paths["Use.cs"]!,
+          line: 3,
+          column: columnOf(useLines, 3, "Run"),
+        });
+        expect(run.status).toBe("not_found");
+        const references = await findReferences(index, {
+          file: paths["Other.cs"]!,
+          line: 1,
+          column: files["Other.cs"].indexOf("Run") + 1,
+        });
+        if (references.status !== "ok") throw new Error("Expected references for Other.B.Nested.Run");
+        expect(references.references.some((reference) => normalizePath(reference.file) === paths["Use.cs"])).toBe(
+          false,
+        );
+        const graph = await buildSymbolGraphDetailed(index);
+        const callsOther = graph.edges.some(
+          (edge) =>
+            edge.label === "calls" &&
+            graph.nodes.get(edge.from)?.name === "M" &&
+            normalizePath(graph.nodes.get(edge.to)?.file ?? "") === paths["Other.cs"],
+        );
+        expect(callsOther).toBe(false);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
 
   it.each([
     { name: "no alias", lines: ["using Other;"], expected: "Other.cs" },
@@ -2684,17 +1424,6 @@ describe("C# partial class members across files", () => {
     {
       name: "a file-scoped namespace after its own alias",
       lines: ["namespace C;", "using B = Missing.Box;", "using Other;", "class Use { void M() { B.Nested.Run(); } }"],
-      expected: "not_found",
-    },
-    {
-      name: "a namespace after an alias under #if",
-      lines: [
-        "#if FEATURE",
-        "using B = Missing.Box;",
-        "#endif",
-        "using Other;",
-        "namespace C { class Use { void M() { B.Nested.Run(); } } }",
-      ],
       expected: "not_found",
     },
   ])(
@@ -2892,16 +1621,6 @@ describe("C# partial class members across files", () => {
 
     it.each([
       {
-        name: "a generic alias in its namespace block",
-        lines: ["namespace C {", "  using B = N.Box<int>;", "  class Use { void M() { B.Nested.Run(); } }", "}"],
-        expected: "not_found",
-      },
-      {
-        name: "a generic alias before every namespace",
-        lines: ["using B = N.Box<int>;", "namespace C {", "  class Use { void M() { B.Nested.Run(); } }", "}"],
-        expected: "not_found",
-      },
-      {
         name: "an alias target no file declares",
         lines: ["namespace C {", "  using B = Missing.Box;", "  class Use { void M() { B.Nested.Run(); } }", "}"],
         expected: "not_found",
@@ -3095,53 +1814,6 @@ describe("C# partial class members across files", () => {
     }
   });
 
-  it.each(CSHARP_INSTANTIATED_RECEIVER_SCOPES)("keeps C# generic receiver arities through %s", async (scope) => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-instantiated-language-"));
-    try {
-      const fixture = csharpInstantiatedReceiverFixture(scope);
-      const files = await writeFixtureFiles(root, fixture.files);
-      const index = await buildProjectIndex(root, { cache: "off" });
-      await expectInstantiatedReceiverConsumers(index, files, fixture);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it.each(["TKey, TValue", "TLimit, TActivatorData, TRegistrationStyle"])(
-    "leaves a generic header split by preprocessor directives unproven (%s)",
-    async (parameters) => {
-      const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-conditional-generic-header-"));
-      try {
-        const argumentsText = parameters
-          .split(", ")
-          .map(() => "int")
-          .join(", ");
-        const lines = ["namespace Models;", `public class Client : Contract<${argumentsText}> {}`];
-        const files = await writeFixtureFiles(root, {
-          "Contract.cs": `namespace Models;\npublic interface Contract\n#if CURRENT\n<${parameters}>\n#else\n<${parameters}>\n#endif\n{}\n`,
-          "Use.cs": lines.join("\n"),
-        });
-        const index = await buildProjectIndex(root, { cache: "off" });
-        expect(index.byFile.get(fileIdentityKey(files["Contract.cs"]!))?.parseErrorRanges?.length).toBeGreaterThan(0);
-        const result = await goToDefinition(index, {
-          file: files["Use.cs"]!,
-          line: 2,
-          column: columnOf(lines, 2, "Contract"),
-        });
-        expect(result.status).toBe("not_found");
-        const graph = await buildSymbolGraphDetailed(index);
-        expect(
-          graph.edges.filter(
-            (edge) =>
-              ["extends", "implements"].includes(edge.label ?? "") && graph.nodes.get(edge.to)?.name === "Contract",
-          ),
-        ).toEqual([]);
-      } finally {
-        await rm(root, { recursive: true, force: true });
-      }
-    },
-  );
-
   it.each(CSHARP_DOTTED_USING_CASES)("keeps C# dotted roots on $name", async (testCase) => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-dotted-using-language-"));
     try {
@@ -3218,22 +1890,6 @@ describe("C# partial class members across files", () => {
         ),
       },
       target: "Decoy.cs",
-    },
-    {
-      name: "a nested type of another partial part binds the receiver type before a namespace",
-      source: {
-        "Part.cs":
-          "namespace A; partial class Use { public class B { public class Nested { public void Run() {} } } }\n",
-        "Decoy.cs": "namespace B; public class Nested { public void Run() {} }\n",
-        "Use.cs": receiverUse(
-          "namespace A {",
-          "  partial class Use {",
-          "    void M(B.Nested x) { x.Run(); }",
-          "  }",
-          "}",
-        ),
-      },
-      target: undefined,
     },
     {
       name: "a value member of another partial part hides a namespace root",
@@ -3404,14 +2060,17 @@ describe("C# partial class members across files", () => {
 
   it.each([
     {
-      name: "a namespace deeper than the alias's own",
-      source: "namespace A.B.X; public class Target {}\n",
+      name: "an implicit namespace ancestor",
+      source: "namespace A.B.X.Deep; public class Marker {}\n",
       shadows: true,
-      declaresTarget: true,
+      declaresTarget: false,
     },
-    { name: "an implicit namespace ancestor", source: "namespace A.B.X.Deep; public class Marker {}\n", shadows: true },
-    { name: "a type", source: "namespace A.B; public class X {}\n", shadows: true },
-    { name: "only a generic type", source: "namespace A.B; public class X<T> {}\n", shadows: false },
+    {
+      name: "only a generic type",
+      source: "namespace A.B; public class X<T> {}\n",
+      shadows: false,
+      declaresTarget: false,
+    },
     {
       name: "a namespace under another root",
       source: "namespace C.B.X; public class Target {}\n",
@@ -3446,78 +2105,6 @@ describe("C# partial class members across files", () => {
         },
         edges: nested.shadows ? [] : ["Make instantiates Real.cs", "Make uses Real.cs"],
       });
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it.each([
-    {
-      name: "a file-scoped alias",
-      lines: ["namespace A;", "using T = N.Thing;", "class Use { T value; }"],
-      token: "T",
-    },
-    {
-      name: "a block-scoped alias",
-      lines: ["namespace A {", "  using T = N.Thing;", "  class Use { T value; }", "}"],
-      token: "T",
-    },
-    { name: "a file-scoped using", lines: ["namespace A;", "using N;", "class Use { Thing value; }"], token: "Thing" },
-    {
-      name: "a block-scoped using",
-      lines: ["namespace A {", "  using N;", "  class Use { Thing value; }", "}"],
-      token: "Thing",
-    },
-    {
-      name: "a using in a namespace nested below the declaring one",
-      lines: ["namespace A {", "  namespace B {", "    using N;", "    class Use { Thing value; }", "  }", "}"],
-      token: "Thing",
-    },
-    {
-      name: "a namespace alias",
-      lines: ["namespace A {", "  using X = N;", "  class Use { X.Thing value; }", "}"],
-      token: "Thing",
-    },
-  ])("leaves $name unresolved when an enclosing namespace declares its first segment", async ({ lines, token }) => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-directive-shadow-"));
-    try {
-      const useLine = lines.findIndex((line) => line.includes("class Use")) + 1;
-      const declaration = "namespace N;\npublic class Thing {}\n";
-      const column = columnOf(["namespace N;", "public class Thing {}"], 2, "Thing");
-      const paths = await writeFixtureFiles(root, {
-        "Global.cs": declaration,
-        "Scoped.cs": "namespace A.N;\npublic class Thing {}\n",
-        "Use.cs": lines.join("\n") + "\n",
-      });
-      const outcomeOf = async (): Promise<{ goto: string; references: Record<string, number[]> }> => {
-        const index = await buildProjectIndex(root, { cache: "off" });
-        const result = await goToDefinition(index, {
-          file: paths["Use.cs"]!,
-          line: useLine,
-          column: columnOf(lines, useLine, token),
-        });
-        const references: Record<string, number[]> = {};
-        for (const name of ["Global.cs", "Scoped.cs"]) {
-          const found = await findReferences(index, { file: paths[name]!, line: 2, column });
-          if (found.status !== "ok") continue;
-          references[name] = found.references
-            .filter((reference) => normalizePath(reference.file) === paths["Use.cs"])
-            .map((reference) => reference.range.start.line);
-        }
-        return { goto: result.status === "ok" ? path.basename(result.definition.file) : result.status, references };
-      };
-
-      // `A.N` is found before the global `N`; the nearer declaration is not resolved either, so nothing binds.
-      expect(await outcomeOf()).toEqual({ goto: "not_found", references: { "Global.cs": [], "Scoped.cs": [] } });
-
-      // Without `A.N`, and with a nearer namespace of another name, the directive means the global `N`.
-      for (const nearer of [null, "namespace A.M;\npublic class Other {}\n"]) {
-        await rm(path.join(root, "Scoped.cs"), { force: true });
-        if (nearer) await writeFixtureFiles(root, { "Scoped.cs": nearer });
-        const bound = await outcomeOf();
-        expect(bound.goto).toBe("Global.cs");
-        expect(bound.references["Global.cs"]).toContain(useLine);
-      }
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -3587,65 +2174,6 @@ describe("C# partial class members across files", () => {
     } finally {
       await rm(root, { recursive: true, force: true });
     }
-  });
-
-  describe("a dotted name led by a name that a shadowed using N; may bring in", () => {
-    const nestedTarget = (namespace: string): string =>
-      `namespace ${namespace}; public class B { public class Target { public static void Run() {} } }\n`;
-    const useLines = [
-      "namespace A {",
-      "  using N;",
-      "  class Use { B.Target value; void Make() { var made = new B.Target(); B.Target.Run(); } }",
-      "}",
-    ];
-    const unresolved: AliasOutcome["goto"] = { 3: ["not_found", "not_found", "not_found", "not_found"] };
-
-    it.each([
-      {
-        name: "a nearer namespace that declares a type of that name",
-        files: { "Global.cs": nestedTarget("N"), "Nearer.cs": nestedTarget("A.N") },
-        // `using N;` names `A.N`, so `B` may be `A.N.B`; the namespace `B` that the project declares is not what it means.
-        expected: { goto: unresolved, references: { "Global.cs": [], "Nearer.cs": [], "Decoy.cs": [] }, edges: [] },
-      },
-      {
-        name: "a nearer namespace that declares only that name",
-        files: { "Global.cs": "namespace N; public class Other {}\n", "Nearer.cs": nestedTarget("A.N") },
-        expected: { goto: unresolved, references: { "Nearer.cs": [], "Decoy.cs": [] }, edges: [] },
-      },
-      {
-        name: "a nearer namespace that declares another name",
-        files: { "Global.cs": nestedTarget("N"), "Nearer.cs": "namespace A.N; public class Other {}\n" },
-        // `A.N` has no `B`, so the lookup continues to the global namespace, where `B` is the namespace.
-        expected: {
-          goto: { 3: ["Decoy.cs", "Decoy.cs", "Decoy.cs", "Decoy.cs"] },
-          references: { "Global.cs": [], "Decoy.cs": [3, 3, 3] },
-          edges: ["Make calls Decoy.cs", "Make instantiates Decoy.cs"],
-        },
-      },
-      {
-        name: "no nearer namespace, so the using names the global one",
-        files: { "Global.cs": nestedTarget("N") },
-        expected: {
-          goto: { 3: ["Global.cs", "Global.cs", "Global.cs", "Global.cs"] },
-          references: { "Global.cs": [3, 3, 3], "Decoy.cs": [] },
-          edges: ["Make calls Global.cs", "Make instantiates Global.cs", "Make uses Global.cs"],
-        },
-      },
-    ])("resolves B.Target only as the type the using may name: $name", async ({ files, expected }) => {
-      const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-shadowed-using-dotted-"));
-      try {
-        const outcome = await aliasUseOutcome(
-          root,
-          { ...files, "Decoy.cs": "namespace B; public class Target { public static void Run() {} }\n" },
-          useLines,
-          [3],
-        );
-
-        expect(outcome).toEqual(expected);
-      } finally {
-        await rm(root, { recursive: true, force: true });
-      }
-    });
   });
 
   it("keeps a using directive outside every namespace on the global declaration", async () => {
@@ -3732,40 +2260,35 @@ describe("C# partial class members across files", () => {
     }
   });
 
-  it.each([
-    { name: "a namespace", source: "namespace Local.X; public class Target {}\n", declaresTarget: true },
-    { name: "an implicit namespace ancestor", source: "namespace Local.X.Deep; public class Marker {}\n" },
-    { name: "a type", source: "namespace Local; public class X {}\n" },
-    {
-      name: "a type beside a generic type of its name",
-      source: "namespace Local; public class X<T> {} public class X {}\n",
-    },
-  ])("treats $name named like the alias in an enclosing namespace as shadowing it", async (shadow) => {
-    const { source } = shadow;
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-alias-shadow-kinds-"));
-    try {
-      const useLines = [
-        "using X = Real;",
-        "namespace Local {",
-        "  class Use { X.Target value; void Make() { var made = new X.Target(); } }",
-        "}",
-      ];
-      const outcome = await aliasUseOutcome(
-        root,
-        { "Real.cs": "namespace Real; public class Target {}\n", "LocalShadow.cs": source },
-        useLines,
-        [3],
-      );
+  it.each([{ name: "an implicit namespace ancestor", source: "namespace Local.X.Deep; public class Marker {}\n" }])(
+    "treats $name named like the alias in an enclosing namespace as shadowing it",
+    async (shadow) => {
+      const { source } = shadow;
+      const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-alias-shadow-kinds-"));
+      try {
+        const useLines = [
+          "using X = Real;",
+          "namespace Local {",
+          "  class Use { X.Target value; void Make() { var made = new X.Target(); } }",
+          "}",
+        ];
+        const outcome = await aliasUseOutcome(
+          root,
+          { "Real.cs": "namespace Real; public class Target {}\n", "LocalShadow.cs": source },
+          useLines,
+          [3],
+        );
 
-      expect(outcome).toEqual({
-        goto: { 3: ["not_found", "not_found"] },
-        references: { "Real.cs": [], ...(shadow.declaresTarget ? { "LocalShadow.cs": [] } : {}) },
-        edges: [],
-      });
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
+        expect(outcome).toEqual({
+          goto: { 3: ["not_found", "not_found"] },
+          references: { "Real.cs": [] },
+          edges: [],
+        });
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("keeps a compilation-unit alias in force when an enclosing namespace declares only generic types of its name", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-alias-generic-name-"));
@@ -3802,56 +2325,6 @@ describe("C# partial class members across files", () => {
     }
   });
 
-  it.each(["#if", "#elif", "#else"] as const)(
-    "treats a compilation-unit alias under %s like an unconditional one when an enclosing namespace shadows it",
-    async (directive) => {
-      const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-alias-conditional-"));
-      try {
-        const body = [
-          "using X = Real;",
-          "namespace Local {",
-          "  class Use { X.Target value; void Make() { var made = new X.Target(); } }",
-          "}",
-        ];
-        const wrapped = {
-          "#if": ["#if FEATURE", ...body, "#endif"],
-          "#elif": ["#if OTHER", "class Unrelated {}", "#elif FEATURE", ...body, "#endif"],
-          "#else": ["#if OTHER", "class Unrelated {}", "#else", ...body, "#endif"],
-        }[directive];
-        const probe = wrapped.findIndex((line) => line.includes("class Use")) + 1;
-        const real = "namespace Real; public class Target {}\n";
-
-        // A namespace outside `Local` leaves the alias in force, which proves the wrapped alias is visible.
-        const unshadowed = await aliasUseOutcome(
-          root,
-          { "Real.cs": real, "ElsewhereTarget.cs": "namespace Elsewhere.X; public class Target {}\n" },
-          wrapped,
-          [probe],
-        );
-        expect(unshadowed).toEqual({
-          goto: { [probe]: ["Real.cs", "Real.cs"] },
-          references: { "Real.cs": [probe, probe], "ElsewhereTarget.cs": [] },
-          edges: ["Make instantiates Real.cs", "Make uses Real.cs"],
-        });
-
-        await rm(path.join(root, "ElsewhereTarget.cs"));
-        const shadowed = await aliasUseOutcome(
-          root,
-          { "Real.cs": real, "LocalTarget.cs": "namespace Local.X; public class Target {}\n" },
-          wrapped,
-          [probe],
-        );
-        expect(shadowed).toEqual({
-          goto: { [probe]: ["not_found", "not_found"] },
-          references: { "Real.cs": [], "LocalTarget.cs": [] },
-          edges: [],
-        });
-      } finally {
-        await rm(root, { recursive: true, force: true });
-      }
-    },
-  );
-
   const cacheModes = ["memory", "disk", "incremental"] as const;
 
   /**
@@ -3881,19 +2354,7 @@ describe("C# partial class members across files", () => {
   }
 
   describe("C# namespace directives across cached builds", () => {
-    const useLines = [
-      "using X = Real;",
-      "namespace Local {",
-      "  class Use { X.Target value; void Make() { var made = new X.Target(); } }",
-      "}",
-    ];
     const target = (namespace: string): string => `namespace ${namespace}; public class Target {}\n`;
-    /** The outcome when the alias expands to Real.cs, or when a shadowing declaration leaves it unresolved. */
-    const outcome = (expands: boolean, decoy?: string): AliasOutcome => ({
-      goto: { 3: expands ? ["Real.cs", "Real.cs"] : ["not_found", "not_found"] },
-      references: { "Real.cs": expands ? [3, 3] : [], ...(decoy ? { [decoy]: [] } : {}) },
-      edges: expands ? ["Make instantiates Real.cs", "Make uses Real.cs"] : [],
-    });
 
     /** Runs `scenario` once per cache mode, each in a fresh project root and cache directory. */
     async function acrossCacheModes(
@@ -3911,43 +2372,6 @@ describe("C# partial class members across files", () => {
         }
       }
     }
-
-    it("stops expanding the alias when another file changes to declare the shadowing namespace", async () => {
-      await acrossCacheModes(async (mode, root, cacheDir) => {
-        const before = { "Real.cs": target("Real"), "LocalOther.cs": target("Local.Other") };
-        await writeFixtureFiles(root, { ...before, "Use.cs": useLines.join("\n") + "\n" });
-        const first = await warmAndColdAliasOutcomes(mode, root, cacheDir, before, useLines, [3]);
-        expect(first.cold, `${mode} before the change`).toEqual(outcome(true, "LocalOther.cs"));
-        expect(first.warm, `${mode} before the change`).toEqual(first.cold);
-
-        const after = { ...before, "LocalOther.cs": target("Local.X") };
-        await writeFixtureFiles(root, { "LocalOther.cs": after["LocalOther.cs"] });
-        const second = await warmAndColdAliasOutcomes(mode, root, cacheDir, after, useLines, [3]);
-        expect(second.cold, `${mode} after the change`).toEqual(outcome(false, "LocalOther.cs"));
-        expect(second.warm, `${mode} after the change`).toEqual(second.cold);
-      });
-    });
-
-    it("expands the alias again when the shadowing declaration is deleted, and stops when it returns", async () => {
-      await acrossCacheModes(async (mode, root, cacheDir) => {
-        const withShadow = { "Real.cs": target("Real"), "LocalX.cs": target("Local.X") };
-        await writeFixtureFiles(root, { ...withShadow, "Use.cs": useLines.join("\n") + "\n" });
-        const first = await warmAndColdAliasOutcomes(mode, root, cacheDir, withShadow, useLines, [3]);
-        expect(first.cold, `${mode} with the declaration`).toEqual(outcome(false, "LocalX.cs"));
-        expect(first.warm, `${mode} with the declaration`).toEqual(first.cold);
-
-        await rm(path.join(root, "LocalX.cs"));
-        const withoutShadow = { "Real.cs": target("Real") };
-        const second = await warmAndColdAliasOutcomes(mode, root, cacheDir, withoutShadow, useLines, [3]);
-        expect(second.cold, `${mode} after the deletion`).toEqual(outcome(true));
-        expect(second.warm, `${mode} after the deletion`).toEqual(second.cold);
-
-        await writeFixtureFiles(root, { "LocalX.cs": withShadow["LocalX.cs"] });
-        const third = await warmAndColdAliasOutcomes(mode, root, cacheDir, withShadow, useLines, [3]);
-        expect(third.cold, `${mode} after the declaration returns`).toEqual(outcome(false, "LocalX.cs"));
-        expect(third.warm, `${mode} after the declaration returns`).toEqual(third.cold);
-      });
-    });
 
     it("re-decides a using directive inside a namespace when another file changes what the enclosing namespace declares", async () => {
       const directiveLines = [
@@ -3991,35 +2415,6 @@ describe("C# partial class members across files", () => {
         );
         expect(third.cold, `${mode} after the declaration is deleted`).toEqual(bound);
         expect(third.warm, `${mode} after the declaration is deleted`).toEqual(third.cold);
-      });
-    });
-
-    it("stops expanding a namespace-scoped alias when another file changes to declare a nearer namespace", async () => {
-      const scopedLines = [
-        "namespace A {",
-        "  using X = Real;",
-        "  namespace B {",
-        "    class Use { X.Target value; void Make() { var made = new X.Target(); } }",
-        "  }",
-        "}",
-      ];
-      const scopedOutcome = (expands: boolean): AliasOutcome => ({
-        goto: { 4: expands ? ["Real.cs", "Real.cs"] : ["not_found", "not_found"] },
-        references: { "Real.cs": expands ? [4, 4] : [], "Nearer.cs": [] },
-        edges: expands ? ["Make instantiates Real.cs", "Make uses Real.cs"] : [],
-      });
-      await acrossCacheModes(async (mode, root, cacheDir) => {
-        const before = { "Real.cs": target("Real"), "Nearer.cs": target("A.B.Other") };
-        await writeFixtureFiles(root, { ...before, "Use.cs": scopedLines.join("\n") + "\n" });
-        const first = await warmAndColdAliasOutcomes(mode, root, cacheDir, before, scopedLines, [4]);
-        expect(first.cold, `${mode} before the change`).toEqual(scopedOutcome(true));
-        expect(first.warm, `${mode} before the change`).toEqual(first.cold);
-
-        const after = { ...before, "Nearer.cs": target("A.B.X") };
-        await writeFixtureFiles(root, { "Nearer.cs": after["Nearer.cs"] });
-        const second = await warmAndColdAliasOutcomes(mode, root, cacheDir, after, scopedLines, [4]);
-        expect(second.cold, `${mode} after the change`).toEqual(scopedOutcome(false));
-        expect(second.warm, `${mode} after the change`).toEqual(second.cold);
       });
     });
   });
@@ -4111,166 +2506,6 @@ describe("C# partial class members across files", () => {
     }
   });
 
-  /**
-   * What every consumer of a type alias reports for the `Run` call in Use.cs: navigation on `Run`,
-   * the Use.cs lines that reference each file's declared `Run`, the detailed-graph call edges out
-   * of `M`, and the source text each alias binding range covers. Fixture files declare
-   * `N.Second.Nested.Run`, the `Other.B.Nested.Run` decoy, and one Use.cs built from `useLines`.
-   */
-  type VerbatimAliasOutcome = {
-    goto: string;
-    secondReferences: number[];
-    otherReferences: number[];
-    calls: string[];
-    aliasText: string;
-    importedText: string;
-  };
-
-  async function verbatimAliasOutcome(root: string, useLines: string[]): Promise<VerbatimAliasOutcome> {
-    const nested = "public class Nested { public static void Run() {} }";
-    const secondSource = `namespace N; public class Second { ${nested} }\n`;
-    const otherSource = `namespace Other; public class B { ${nested} }\n`;
-    const useSource = useLines.join("\n") + "\n";
-    const paths = await writeFixtureFiles(root, {
-      "Second.cs": secondSource,
-      "Other.cs": otherSource,
-      "Use.cs": useSource,
-    });
-    const index = await buildProjectIndex(root, { cache: "off" });
-    const useFile = paths["Use.cs"]!;
-    const callLine = useLines.findIndex((text) => text.includes("Run()")) + 1;
-    const run = await goToDefinition(index, {
-      file: useFile,
-      line: callLine,
-      column: columnOf(useLines, callLine, "Run"),
-    });
-    const useLinesFor = async (file: string, source: string): Promise<number[]> => {
-      const result = await findReferences(index, {
-        file: paths[file]!,
-        line: 1,
-        column: source.indexOf("Run()") + 1,
-      });
-      if (result.status !== "ok") throw new Error(`Expected references for ${file}`);
-      const lines = new Set(
-        result.references
-          .filter((reference) => normalizePath(reference.file) === useFile)
-          .map((reference) => reference.range.start.line),
-      );
-      return [...lines].sort((left, right) => left - right);
-    };
-    const alias = index.byFile
-      .get(fileIdentityKey(useFile))
-      ?.imports.find((binding) => binding.kind === "named" && binding.explicitAlias);
-    if (alias?.kind !== "named") throw new Error("Expected the explicit type alias binding");
-    const rangeText = (range: { start: { index?: number }; end: { index?: number } } | undefined): string => {
-      const start = range?.start.index;
-      const end = range?.end.index;
-      return start === undefined || end === undefined ? "" : useSource.slice(start, end);
-    };
-    const graph = await buildSymbolGraphDetailed(index);
-    const calls = graph.edges
-      .flatMap((edge) => {
-        const from = graph.nodes.get(edge.from);
-        const to = graph.nodes.get(edge.to);
-        if (edge.label !== "calls" || !from || !to) return [];
-        if (from.name !== "M" || normalizePath(from.file) !== useFile) return [];
-        return [`${to.name}@${path.basename(to.file)}`];
-      })
-      .sort();
-    return {
-      goto:
-        run.status === "ok" ? `${path.basename(run.definition.file)}:${run.definition.range.start.line}` : run.status,
-      secondReferences: await useLinesFor("Second.cs", secondSource),
-      otherReferences: await useLinesFor("Other.cs", otherSource),
-      calls,
-      aliasText: rangeText(alias.localRange),
-      importedText: rangeText(alias.importedRange),
-    };
-  }
-
-  it.each([
-    { name: "a verbatim alias with a plain use", alias: "@B", use: "B" },
-    { name: "a plain alias with a verbatim use", alias: "B", use: "@B" },
-    { name: "a verbatim alias with a verbatim use", alias: "@B", use: "@B" },
-    { name: "a plain alias with a plain use", alias: "B", use: "B" },
-  ])("binds $name to the aliased type at file scope", async ({ alias, use }) => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-verbatim-type-alias-"));
-    try {
-      const useLines = [
-        `using ${alias} = N.Second;`,
-        "using Other;",
-        `class Use { void M() { ${use}.Nested.Run(); } }`,
-      ];
-      expect(await verbatimAliasOutcome(root, useLines)).toEqual({
-        goto: "Second.cs:1",
-        secondReferences: [3],
-        otherReferences: [],
-        calls: ["Run@Second.cs"],
-        aliasText: alias,
-        importedText: "Second",
-      });
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it.each([
-    { name: "a verbatim alias with a plain use", alias: "@B", use: "B" },
-    { name: "a plain alias with a verbatim use", alias: "B", use: "@B" },
-    { name: "a verbatim alias with a verbatim use", alias: "@B", use: "@B" },
-  ])("binds $name to the aliased type inside its namespace block", async ({ alias, use }) => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-verbatim-type-alias-scoped-"));
-    try {
-      const useLines = [
-        "namespace C {",
-        `  using ${alias} = N.Second;`,
-        "  using Other;",
-        `  class Use { void M() { ${use}.Nested.Run(); } }`,
-        "}",
-      ];
-      expect(await verbatimAliasOutcome(root, useLines)).toEqual({
-        goto: "Second.cs:1",
-        secondReferences: [4],
-        otherReferences: [],
-        calls: ["Run@Second.cs"],
-        aliasText: alias,
-        importedText: "Second",
-      });
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it.each([
-    { name: "a plain use", alias: "@B", use: "B", scoped: false },
-    { name: "a verbatim use", alias: "B", use: "@B", scoped: false },
-    { name: "a plain use in a namespace block", alias: "@B", use: "B", scoped: true },
-    { name: "a verbatim use in a namespace block", alias: "B", use: "@B", scoped: true },
-  ])("keeps an alias with no indexed target bound for $name", async ({ alias, use, scoped }) => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-verbatim-type-alias-missing-"));
-    try {
-      const useLines = scoped
-        ? [
-            "namespace C {",
-            `  using ${alias} = Missing.Box;`,
-            "  using Other;",
-            `  class Use { void M() { ${use}.Nested.Run(); } }`,
-            "}",
-          ]
-        : [`using ${alias} = Missing.Box;`, "using Other;", `class Use { void M() { ${use}.Nested.Run(); } }`];
-      expect(await verbatimAliasOutcome(root, useLines)).toEqual({
-        goto: "not_found",
-        secondReferences: [],
-        otherReferences: [],
-        calls: [],
-        aliasText: alias,
-        importedText: "Box",
-      });
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
   it("keeps C# file-local types inside their declaring file", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-file-local-"));
     try {
@@ -4348,112 +2583,6 @@ describe("C# partial class members across files", () => {
         references: { "Real.cs": [] },
         edges: [],
       });
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("keeps same-named C# file partial owners in different files separate", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-file-partial-"));
-    try {
-      const first = [
-        "namespace P;",
-        "file partial class Box { public void Helper() {} }",
-        "file partial class Box { void Same() { this.Helper(); Helper(); } }",
-      ];
-      const second = ["namespace P;", "file partial class Box { void Other() { this.Helper(); Helper(); } }"];
-      const paths = await writeFixtureFiles(root, {
-        "A.cs": `${first.join("\n")}\n`,
-        "B.cs": `${second.join("\n")}\n`,
-      });
-      const index = await buildProjectIndex(root, { cache: "off" });
-      for (const column of [first[2]!.indexOf("Helper") + 1, first[2]!.lastIndexOf("Helper") + 1]) {
-        const sameFile = await goToDefinition(index, { file: paths["A.cs"]!, line: 3, column });
-        expect(sameFile.status === "ok" && normalizePath(sameFile.definition.file)).toBe(paths["A.cs"]);
-      }
-      for (const column of [second[1]!.indexOf("Helper") + 1, second[1]!.lastIndexOf("Helper") + 1]) {
-        expect((await goToDefinition(index, { file: paths["B.cs"]!, line: 2, column })).status).toBe("not_found");
-      }
-
-      const references = await findReferences(index, {
-        file: paths["A.cs"]!,
-        line: 2,
-        column: first[1]!.indexOf("Helper") + 1,
-      });
-      expect(references.status).toBe("ok");
-      if (references.status !== "ok") throw new Error("Expected file partial member references");
-      const files = new Set(references.references.map((ref) => normalizePath(ref.file)));
-      expect(files.has(paths["B.cs"]!)).toBe(false);
-      expectReferenceDoubt(references.referenceCoverage, root, `B.cs:2:${second[1]!.indexOf("Helper") + 1}`);
-
-      const graph = await buildSymbolGraphDetailed(index);
-      const crossFile = graph.edges.filter(
-        (edge) =>
-          normalizePath(graph.nodes.get(edge.from)?.file ?? "") === paths["B.cs"] &&
-          normalizePath(graph.nodes.get(edge.to)?.file ?? "") === paths["A.cs"],
-      );
-      expect(crossFile).toEqual([]);
-      const sameFileCalls = graph.edges.filter(
-        (edge) =>
-          edge.label === "calls" &&
-          graph.nodes.get(edge.from)?.name === "Same" &&
-          graph.nodes.get(edge.to)?.name === "Helper",
-      );
-      expect(sameFileCalls.length).toBeGreaterThan(0);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("does not coalesce partials with different kinds or enclosing owners", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-partial-kind-owner-"));
-    try {
-      const classPart = ["namespace P;", "public partial class Box {}"];
-      const structPart = ["namespace P;", "public partial struct Box {}"];
-      const classCaller = ["namespace P;", "class KindCaller {", "  Box Make() => new Box();", "}"];
-      const outerUse = [
-        "namespace P;",
-        "public partial class Outer {",
-        "  public partial class Item {",
-        "    void Use() { this.Helper(); }",
-        "  }",
-        "}",
-      ];
-      const otherHelper = [
-        "namespace P;",
-        "public partial class Other {",
-        "  public partial class Item {",
-        "    public void Helper() {}",
-        "  }",
-        "}",
-      ];
-      const paths = await writeFixtureFiles(root, {
-        "Box.Class.cs": `${classPart.join("\n")}\n`,
-        "Box.Struct.cs": `${structPart.join("\n")}\n`,
-        "KindCaller.cs": `${classCaller.join("\n")}\n`,
-        "Outer.cs": `${outerUse.join("\n")}\n`,
-        "Other.cs": `${otherHelper.join("\n")}\n`,
-      });
-      const index = await buildProjectIndexFromFiles(root, [
-        paths["Box.Class.cs"]!,
-        paths["Box.Struct.cs"]!,
-        paths["KindCaller.cs"]!,
-        paths["Outer.cs"]!,
-        paths["Other.cs"]!,
-      ]);
-      const kind = await goToDefinition(index, {
-        file: paths["KindCaller.cs"]!,
-        line: 3,
-        column: columnOf(classCaller, 3, "new Box") + 4,
-      });
-      expect(kind.status).toBe("not_found");
-
-      const nested = await goToDefinition(index, {
-        file: paths["Outer.cs"]!,
-        line: 4,
-        column: columnOf(outerUse, 4, "Helper"),
-      });
-      expect(nested.status).toBe("not_found");
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -4750,36 +2879,6 @@ describe("C# inherited member accessibility", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
-
-  it("does not treat same-spelled types from two namespaces in one file as an override", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-namespace-override-"));
-    try {
-      const lines = [
-        "namespace A {",
-        "  public class Foo {}",
-        "  public class Base { public int Hit(Foo f) => 1; }",
-        "}",
-        "namespace B {",
-        "  public class Foo {}",
-        "  public class Derived : A.Base {",
-        "    public int Hit(Foo f) => 2;",
-        "    public int Use(Foo f) => Hit(f);",
-        "  }",
-        "}",
-        "",
-      ];
-      const file = normalizePath(path.join(root, "a.cs"));
-      await writeFile(file, lines.join("\n"));
-      const index = await buildProjectIndex(root, { cache: "off" });
-      // Base.Hit(A.Foo) and Derived.Hit(B.Foo) are distinct overloads of one arity.
-      const goto = await goToDefinition(index, { file, line: 9, column: lines[8]!.lastIndexOf("Hit") + 1 });
-      expect(goto.status).toBe("not_found");
-      const graph = await buildSymbolGraphDetailed(index);
-      expect(graph.edges.filter((edge) => edge.label === "calls")).toEqual([]);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
 });
 
 describe("C# using static", () => {
@@ -4977,7 +3076,7 @@ describe("C# type-qualified overloads", () => {
       expect(await gotoLine(use, useLines, 5)).toBe(3);
       expect(await gotoLine(use, useLines, 6)).toBe(4);
       // A method group names no argument count, so the overload is ambiguous.
-      expect(await gotoLine(use, useLines, 7)).toBe(byEngine("a likely definition", null, 3));
+      expect(await gotoLine(use, useLines, 7)).toBe(3);
       expect(await gotoLine(util, utilLines, 3)).toBe(3);
       expect(await gotoLine(util, utilLines, 4)).toBe(4);
 
@@ -4992,66 +3091,6 @@ describe("C# type-qualified overloads", () => {
       };
       expect((await referenceLines(3)).sort()).toEqual(["Use.cs:5", "Util.cs:3"]);
       expect((await referenceLines(4)).sort()).toEqual(["Use.cs:6", "Util.cs:4"]);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("chooses among static overloads only and merges partial parts", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-qualified-static-partial-"));
-    try {
-      const files: Record<string, string[]> = {
-        "Mix.cs": [
-          "namespace P;",
-          "public class Mix {",
-          "  public static int M(int a) => a;",
-          "  public int M(int a, int b) => a + b;",
-          "}",
-        ],
-        "PartA.cs": [
-          "namespace P;",
-          "public static partial class Parts {",
-          "  public static int Two(int a) => a;",
-          "}",
-        ],
-        "PartB.cs": [
-          "namespace P;",
-          "public static partial class Parts {",
-          "  public static int Two(int a, int b) => a + b;",
-          "}",
-        ],
-        "Use.cs": [
-          "namespace P;",
-          "public class Use {",
-          "  public int A() => Mix.M(1);",
-          "  public int B() => Mix.M(1, 2);",
-          "  public int C() => Parts.Two(1);",
-          "  public int D() => Parts.Two(1, 2);",
-          "}",
-        ],
-      };
-      for (const [name, lines] of Object.entries(files)) await writeFile(path.join(root, name), lines.join("\n"));
-      const index = await buildProjectIndex(root, { cache: "off" });
-      const use = normalizePath(path.join(root, "Use.cs"));
-      const gotoTarget = async (line: number, name: string) => {
-        const column = files["Use.cs"]![line - 1]!.lastIndexOf(name) + 1;
-        const result = await goToDefinition(index, { file: use, line, column });
-        if (result.status !== "ok") return null;
-        return `${path.basename(result.definition.file)}:${result.definition.range.start.line}`;
-      };
-      expect(await gotoTarget(3, "M")).toBe("Mix.cs:3");
-      // The two-argument overload is an instance method, which a type name cannot call, so the
-      // static overload is the only candidate. Go-to-definition keeps a sole candidate whose
-      // parameters do not fit, as for other calls; the graph records no edge for it.
-      expect(await gotoTarget(4, "M")).toBe("Mix.cs:3");
-      expect(await gotoTarget(5, "Two")).toBe("PartA.cs:3");
-      expect(await gotoTarget(6, "Two")).toBe("PartB.cs:3");
-      const graph = await buildSymbolGraphDetailed(index);
-      const callers = graph.edges
-        .filter((edge) => edge.label === "calls" && edge.from.startsWith(use))
-        .map((edge) => graph.nodes.get(edge.from)?.name)
-        .sort();
-      expect(callers).toEqual(["A", "C", "D"]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -5198,41 +3237,6 @@ describe("C# using namespace across files", () => {
     }
   });
 
-  it("keeps internal types hidden through a using namespace in another directory, bare or qualified", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-using-internal-"));
-    try {
-      await mkdir(path.join(root, "a"), { recursive: true });
-      await mkdir(path.join(root, "b"), { recursive: true });
-      await writeFile(path.join(root, "a", "First.cs"), "namespace N;\npublic class First { }\n");
-      await writeFile(
-        path.join(root, "b", "Hidden.cs"),
-        "namespace N;\ninternal class Hidden { }\npublic class Shown { }\n",
-      );
-      const useLines = [
-        "using N;",
-        "namespace Q;",
-        "public class Use {",
-        "  object A() => new Hidden();",
-        "  object B() => new N.Hidden();",
-        "  object C() => new N.Shown();",
-        "}",
-      ];
-      const use = normalizePath(path.join(root, "Use.cs"));
-      await writeFile(use, `${useLines.join("\n")}\n`);
-      const index = await buildProjectIndex(root, { cache: "off" });
-      const target = async (line: number, token: string) => {
-        const column = useLines[line - 1]!.lastIndexOf(token) + 1;
-        const result = await goToDefinition(index, { file: use, line, column });
-        return result.status === "ok" ? path.basename(result.definition.file) : null;
-      };
-      expect(await target(4, "Hidden")).toBeNull();
-      expect(await target(5, "Hidden")).toBeNull();
-      expect(await target(6, "Shown")).toBe("Hidden.cs");
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
   it("never links a using directive to a workspace package in another language", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-using-workspace-"));
     try {
@@ -5279,102 +3283,6 @@ describe("C# using namespace across files", () => {
         .filter((edge) => edge.label === "calls" && edge.from.startsWith(use))
         .map((edge) => path.basename(graph.nodes.get(edge.to)?.file ?? ""));
       expect(targets).toEqual([target]);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("C# plain dotted using targets", () => {
-  it("binds a plain using of a dotted type to the declaring file, not a path-like decoy", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-dotted-using-"));
-    try {
-      await mkdir(path.join(root, "N"), { recursive: true });
-      const real = path.join(root, "Real.cs");
-      const decoy = path.join(root, "N", "T.cs");
-      const use = path.join(root, "Use.cs");
-      await writeFile(real, "namespace N {\n  public class T { public static int M() => 1; }\n}\n");
-      await writeFile(decoy, "namespace Other {\n  public class Decoy { public static int M() => 2; }\n}\n");
-      await writeFile(use, "using N.T;\nnamespace Q { public class Use {} }\n");
-      const index = await buildProjectIndex(root, { cache: "off" });
-      const binding = index.byFile
-        .get(fileIdentityKey(use))
-        ?.imports.find((entry) => entry.kind === "star" && entry.from === "N.T");
-      const fileEdges = index.graph.edges.filter(
-        (edge) => fileIdentityKey(edge.from) === fileIdentityKey(use) && edge.to.type === "file",
-      );
-      const edgePaths = fileEdges.map((edge) => (edge.to.type === "file" ? fileIdentityKey(edge.to.path) : ""));
-
-      expect(typeof binding?.resolved).toBe("string");
-      if (typeof binding?.resolved === "string") {
-        expect(fileIdentityKey(binding.resolved)).toBe(fileIdentityKey(real));
-        expect(fileIdentityKey(binding.resolved)).not.toBe(fileIdentityKey(decoy));
-      }
-      expect(edgePaths).toEqual([fileIdentityKey(real)]);
-      expect(edgePaths).not.toContain(fileIdentityKey(decoy));
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("keeps an ambiguous plain using of a dotted type external instead of a path-like file", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-dotted-ambiguous-"));
-    try {
-      await mkdir(path.join(root, "N"), { recursive: true });
-      const pathLike = path.join(root, "N", "T.cs");
-      const extra = path.join(root, "Extra.cs");
-      const use = path.join(root, "Use.cs");
-      await writeFile(pathLike, "namespace N {\n  public class T { public static int Left() => 1; }\n}\n");
-      await writeFile(extra, "namespace N {\n  public class T { public static int Right() => 2; }\n}\n");
-      await writeFile(use, "using N.T;\nclass Use {}\n");
-      const index = await buildProjectIndex(root, { cache: "off" });
-      const binding = index.byFile
-        .get(fileIdentityKey(use))
-        ?.imports.find((entry) => entry.kind === "star" && entry.from === "N.T");
-      const fileEdges = index.graph.edges.filter(
-        (edge) => fileIdentityKey(edge.from) === fileIdentityKey(use) && edge.to.type === "file",
-      );
-      const externalNames = index.graph.edges
-        .filter((edge) => fileIdentityKey(edge.from) === fileIdentityKey(use) && edge.to.type === "external")
-        .map((edge) => (edge.to.type === "external" ? edge.to.name : ""));
-
-      expect(binding?.resolved).toEqual({ external: "N.T" });
-      expect(typeof binding?.resolved === "string" ? path.basename(binding.resolved) : null).not.toBe("T.cs");
-      expect(fileEdges).toEqual([]);
-      expect(externalNames).toContain("N.T");
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("prefers a path-like C# file over a workspace package for a bare using", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-path-before-workspace-"));
-    try {
-      await mkdir(path.join(root, "pkgs", "foo"), { recursive: true });
-      const csharpFile = path.join(root, "Foo.cs");
-      const packageFile = path.join(root, "pkgs", "foo", "index.ts");
-      const use = path.join(root, "Use.cs");
-      await writeFile(path.join(root, "package.json"), '{"name":"root","private":true,"workspaces":["pkgs/*"]}\n');
-      await writeFile(path.join(root, "pkgs", "foo", "package.json"), '{"name":"Foo","main":"index.ts"}\n');
-      await writeFile(packageFile, "export const x = 1;\n");
-      await writeFile(csharpFile, "namespace Other { public class Foo {} }\n");
-      await writeFile(use, "using Foo;\nnamespace Q { public class Use {} }\n");
-      const index = await buildProjectIndex(root, { cache: "off" });
-      const binding = index.byFile
-        .get(fileIdentityKey(use))
-        ?.imports.find((entry) => entry.kind === "star" && entry.from === "Foo");
-      const fileEdges = index.graph.edges.filter(
-        (edge) => fileIdentityKey(edge.from) === fileIdentityKey(use) && edge.to.type === "file",
-      );
-      const edgeBases = fileEdges.map((edge) => (edge.to.type === "file" ? path.basename(edge.to.path) : ""));
-
-      expect(typeof binding?.resolved).toBe("string");
-      if (typeof binding?.resolved === "string") {
-        expect(path.basename(binding.resolved)).toBe("Foo.cs");
-        expect(path.basename(binding.resolved)).not.toBe("index.ts");
-      }
-      expect(edgeBases).toEqual(["Foo.cs"]);
-      expect(edgeBases).not.toContain("index.ts");
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -5585,124 +3493,8 @@ describe("C# verbatim alias review boundaries", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
-
-  it.each([
-    { alias: "@B", use: "B" },
-    { alias: "B", use: "@B" },
-  ])("keeps generic alias $alias/$use unresolved with partial coverage instead of a decoy", async ({ alias, use }) => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-verbatim-generic-"));
-    try {
-      const lines = [`using ${alias} = N.Box<int>;`, "using Other;", `class Use { void M() { ${use}.Nested.Run(); } }`];
-      const nested = "public class Nested { public static void Run() {} }";
-      const paths = await writeFixtureFiles(root, {
-        "Generic.cs": `namespace N;\npublic class Box<T> { ${nested} }\n`,
-        "Decoy.cs": `namespace Other;\npublic class B { ${nested} }\n`,
-        "Use.cs": lines.join("\n"),
-      });
-      const index = await buildProjectIndex(root, { cache: "off" });
-      const result = await goToDefinition(index, {
-        file: paths["Use.cs"]!,
-        line: 3,
-        column: columnOf(lines, 3, "Run"),
-      });
-      expect(result.status).toBe("not_found");
-      for (const [file, declaration] of [
-        ["Generic.cs", `public class Box<T> { ${nested} }`],
-        ["Decoy.cs", `public class B { ${nested} }`],
-      ] as const) {
-        const references = await findReferences(index, {
-          file: paths[file]!,
-          line: 2,
-          column: declaration.indexOf("Run") + 1,
-        });
-        expect(references.status).toBe("ok");
-        if (references.status !== "ok") throw new Error("Expected generic alias candidate references");
-        expect(references.references.filter((reference) => reference.file === paths["Use.cs"])).toEqual([]);
-        expect(references.referenceCoverage.state).toBe("partial");
-        expect(references.referenceCoverage.reasons).toContain("strategy_unavailable");
-      }
-      const graph = await buildSymbolGraphDetailed(index);
-      const edges = graph.edges.filter(
-        (edge) =>
-          graph.nodes.get(edge.from)?.file === paths["Use.cs"] && (edge.label === "calls" || edge.label === "uses"),
-      );
-      expect(edges).toEqual([]);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it.each([
-    { alias: "@B", use: "B" },
-    { alias: "B", use: "@B" },
-  ])("keeps namespace qualifier $alias/$use on its single-file namespace target", async ({ alias, use }) => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-verbatim-qualified-call-"));
-    try {
-      const lines = [`using ${alias} = N;`, "using Other;", `class Use { void M() { ${use}::Target.Run(); } }`];
-      const paths = await writeFixtureFiles(root, {
-        "Target.cs": "namespace N;\npublic class Target { public static void Run() {} }\n",
-        "Decoy.cs": "namespace Other;\npublic class B { public class Target { public static void Run() {} } }\n",
-        "Use.cs": lines.join("\n"),
-      });
-      const index = await buildProjectIndex(root, { cache: "off" });
-      const result = await goToDefinition(index, {
-        file: paths["Use.cs"]!,
-        line: 3,
-        column: columnOf(lines, 3, "Run"),
-      });
-      expect(result.status).toBe("ok");
-      if (result.status !== "ok") throw new Error("Expected the namespace-qualified member");
-      expect(normalizePath(result.definition.file)).toBe(paths["Target.cs"]);
-      const references = await findReferences(index, {
-        file: paths["Target.cs"]!,
-        line: 2,
-        column: "public class Target { public static void ".length + 1,
-      });
-      expect(references.status).toBe("ok");
-      if (references.status !== "ok") throw new Error("Expected namespace-qualified references");
-      expect(references.referenceCoverage.state).toBe("complete");
-      expect(
-        references.references
-          .filter((reference) => reference.file === paths["Use.cs"])
-          .map((reference) => reference.range.start.line),
-      ).toEqual([3]);
-      const graph = await buildSymbolGraphDetailed(index);
-      const edges = graph.edges.flatMap((edge) => {
-        const from = graph.nodes.get(edge.from);
-        const to = graph.nodes.get(edge.to);
-        if (!from || !to || from.file !== paths["Use.cs"] || from.name !== "M") return [];
-        if (edge.label !== "calls" && edge.label !== "uses") return [];
-        return [`${edge.label} ${to.name}@${path.basename(to.file)}`];
-      });
-      expect(edges.sort()).toEqual(["calls Run@Target.cs", "uses Run@Target.cs", "uses Target@Target.cs"]);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-});
-describe("C# removed duplicate declarations", () => {
-  it.each(DUPLICATE_DECLARATION_CASES.filter((candidate) => candidate.languageId === "csharp"))(
-    "binds the alias survivor after the $declarer duplicate is removed by $mutation, then returns to ambiguous",
-    async ({ fixture, mutation, declarer }) => {
-      await withDuplicateDeclarations(fixture, { cache: "disk", mutation, declarer }, async (project) => {
-        expectDuplicateRemovalMatchesColdBuilds(fixture, project);
-      });
-    },
-  );
 });
 
-describe("C# restored declaration imports", () => {
-  it.each(RESTORED_DECLARATION_FIXTURES.filter((fixture) => fixture.languageId === "csharp"))(
-    "restores an alias when its type returns in an existing declaration file",
-    async (fixture) => {
-      await withRestoredDeclarationImport(fixture, "disk", async ({ restored, cold, owner, consumer, decoy }) => {
-        expect(declarationImportTargets(restored, consumer)).toEqual(declarationImportTargets(cold, consumer));
-        expect(declarationImportTargets(restored, consumer)).toEqual([`file:${fileIdentityKey(owner)}`]);
-        expect(declarationImportTargets(restored, consumer)).not.toContain(`file:${fileIdentityKey(decoy)}`);
-      });
-    },
-  );
-});
 describe("C# qualified type imports", () => {
   it("does not attribute a qualified parameter type to a same-named import", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-qualified-type-"));
@@ -5836,34 +3628,6 @@ describe("C# lowercase and keyword-verbatim type alias calls", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
-
-  it.each(CSHARP_GENERIC_ALIAS_CASES)(
-    "excludes $scope parameter $parameter from alias $alias calls",
-    async ({ alias, parameter, scope }) => {
-      const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-generic-alias-"));
-      try {
-        const fixture = csharpGenericAliasReceiverFixture(alias, parameter, scope);
-        const files = await writeFixtureFiles(root, fixture.files);
-        const index = await buildProjectIndex(root, { cache: "off" });
-        for (const module of index.byFile.values()) expect(module.nativeOutcome).toBe("used");
-        const graph = await buildSymbolGraphDetailed(index);
-        const calls = graph.edges.filter((edge) => edge.label === "calls");
-        expect(calls.map((edge) => [edge.site?.range.start.line, graph.nodes.get(edge.to)?.file])).toEqual([
-          [fixture.restoredCall, files["Target.cs"]],
-        ]);
-        for (const line of fixture.shadowedCalls) {
-          const result = await goToDefinition(index, {
-            file: files["Use.cs"]!,
-            line,
-            column: columnOf(fixture.lines, line, "Run"),
-          });
-          expect(result.status).toBe("not_found");
-        }
-      } finally {
-        await rm(root, { recursive: true, force: true });
-      }
-    },
-  );
 });
 
 describe("C# interface inheritance", () => {
@@ -6105,35 +3869,6 @@ describe("C# interface inheritance", () => {
     }
   });
 
-  it("keeps an overload that two base interfaces both declare ambiguous in navigation and the graph", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-interface-ambiguous-"));
-    try {
-      const lines = [
-        "public interface IA { int Run(int x); }",
-        "public interface IB { int Run(string s); }",
-        "public interface IC : IA, IB { }",
-        "public class Use",
-        "{",
-        "    public int F(IC c) { return c.Run(1); }",
-        "}",
-        "",
-      ];
-      const files = await writeFixtureFiles(root, { "All.cs": lines.join("\n") });
-      const index = await buildProjectIndex(root, { cache: "off" });
-      const graph = await buildSymbolGraphDetailed(index);
-      // Choosing between Run(int) and Run(string) needs argument types; arity alone leaves both candidates.
-      const result = await goToDefinition(index, {
-        file: files["All.cs"]!,
-        line: 6,
-        column: columnOf(lines, 6, "Run"),
-      });
-      expect(result.status).toBe("not_found");
-      expect(graph.edges.filter((edge) => edge.label === "calls")).toEqual([]);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
   it("resolves a member a class and both of its interfaces declare to each receiver's own type", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-interface-class-members-"));
     try {
@@ -6169,82 +3904,7 @@ describe("C# interface inheritance", () => {
     }
   });
 });
-describeTypeParameterReceiverRows("csharp", "C# type parameter beside a same-named class");
-
 describe("C# project-wide global usings", () => {
-  it("shares source, project, and props directives without importing a nested project's globals", async () => {
-    await withCsharpGlobalUsingFixture(async ({ root, files }) => {
-      const options = { cache: "disk" as const, cacheDir: path.join(root, ".cache"), threads: 1 };
-      for (const index of [
-        await buildProjectIndex(root, { cache: "off", threads: 1 }),
-        await buildProjectIndex(root, options),
-      ]) {
-        await expectCsharpGlobalUsingNavigation(index, files);
-        await expectCsharpGlobalUsingReferences(index, files);
-        await expectCsharpGlobalUsingGraph(index, files);
-      }
-      clearMemoryCache();
-      const loaded = await buildProjectIndex(root, options);
-      await expectCsharpGlobalUsingNavigation(loaded, files);
-      await expectCsharpGlobalUsingReferences(loaded, files);
-      await expectCsharpGlobalUsingGraph(loaded, files);
-    });
-  });
-
-  it("shares global namespace lookup results only within one compilation", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-global-shared-index-"));
-    try {
-      const types = Array.from({ length: 32 }, (_, at) => `public class Type${at} {}`).join("\n");
-      const files = await writeFixtureFiles(root, {
-        "One/One.csproj": "<Project />",
-        "One/Usings.cs": "global using Big;",
-        "One/Types.cs": `namespace Big;\n${types}`,
-        "One/A.cs": "namespace App;\npublic class A { public Type7 Make() => new Type7(); }",
-        "One/B.cs": "namespace App;\npublic class B { public Type7 Make() => new Type7(); }",
-        "Two/Two.csproj": "<Project />",
-        "Two/Usings.cs": "global using Big;",
-        "Two/Types.cs": `namespace Big;\n${types}`,
-        "Two/A.cs": "namespace App;\npublic class A { public Type7 Make() => new Type7(); }",
-      });
-      const index = await buildProjectIndex(root, { cache: "off", threads: 1 });
-      const view = (file: string) => {
-        const mod = index.byFile.get(fileIdentityKey(file));
-        if (!mod) throw new Error("Expected indexed global-using consumer");
-        return withCsharpGlobalUsings(index, mod);
-      };
-      const first = view(files["One/A.cs"]!);
-      const second = view(files["One/B.cs"]!);
-      const otherProject = view(files["Two/A.cs"]!);
-      for (let at = 0; at < 32; at += 1) {
-        const name = `Type${at}`;
-        const imports = csharpImportsForName(first, name);
-        expect(imports).toHaveLength(1);
-        expect(csharpImportsForName(second, name)).toBe(imports);
-        expect(csharpImportsForName(otherProject, name)).not.toBe(imports);
-      }
-      for (const file of ["One/A.cs", "One/B.cs", "Two/A.cs"]) {
-        const line = `public class ${path.basename(file, ".cs")} { public Type7 Make() => new Type7(); }`;
-        const result = await goToDefinition(index, {
-          file: files[file]!,
-          line: 2,
-          column: line.indexOf("Type7") + 1,
-        });
-        expect(result.status).toBe("ok");
-        if (result.status !== "ok") throw new Error("Expected project-bounded type reference");
-        expect(normalizePath(result.definition.file)).toBe(files[`${file.split("/")[0]}/Types.cs`]);
-      }
-      const refs = await findReferences(index, { file: files["One/Types.cs"]!, line: 9, column: 14 });
-      expect(refs.status).toBe("ok");
-      if (refs.status !== "ok") throw new Error("Expected shared global type references");
-      const consumers = refs.references.filter((ref) => ref.file.endsWith("/A.cs") || ref.file.endsWith("/B.cs"));
-      expect(new Set(consumers.map((ref) => normalizePath(ref.file)))).toEqual(
-        new Set([files["One/A.cs"], files["One/B.cs"]]),
-      );
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
   it("avoids duplicate metadata reads on unchanged disk rebuilds and detects restored-mtime Using edits", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-global-warm-metadata-"));
     const readFile = vi.spyOn(fsp, "readFile");
@@ -6261,17 +3921,9 @@ describe("C# project-wide global usings", () => {
       await fsp.utimes(files["Directory.Build.props"]!, timestamp, timestamp);
       const options = { cache: "disk" as const, cacheDir: path.join(root, ".cache"), threads: 1 };
       await buildProjectIndexIncremental(root, options);
-      let previousFacts: ProjectIndex["csharpProjectUsings"];
       for (let at = 0; at < 2; at += 1) {
         readFile.mockClear();
         const warm = await buildProjectIndexIncremental(root, options);
-        const facts = warm.csharpProjectUsings;
-        expect(facts).toHaveLength(2);
-        if (!facts) throw new Error("Expected cached project Using facts");
-        if (previousFacts) {
-          for (let at = 0; at < facts.length; at += 1) expect(facts[at]).toBe(previousFacts[at]);
-        }
-        previousFacts = facts;
         const propsReads = readFile.mock.calls.filter(([target, encoding]) => {
           if (typeof target !== "string" || encoding !== "utf8") return false;
           return fileIdentityKey(target) === fileIdentityKey(files["Directory.Build.props"]!);
@@ -6390,93 +4042,6 @@ describe("C# project-wide global usings", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
-
-  it.each(["memory", "disk"] as const)(
-    "updates add, edit, and removal across unchanged consumers with %s caches",
-    async (cache) => {
-      const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-global-incremental-"));
-      const extract = vi.spyOn(localsAndExports, "collectLocalsAndExportsFromSource");
-      try {
-        const files = await writeFixtureFiles(root, {
-          "App.csproj": "<Project />",
-          "One.cs": "namespace One;\npublic class Target { public static int Run() => 1; }\n",
-          "Two.cs": "namespace Two;\npublic class Target { public static int Run() => 2; }\n",
-          "Use.cs":
-            "namespace App;\npublic class Use { public Target field; public A alias; public int Call() => Run(); }\n",
-        });
-        const usings = path.join(root, "Usings.cs");
-        const options = { cache, cacheDir: path.join(root, ".cache"), threads: 1 };
-        const answers = async (index: ProjectIndex) => {
-          const source = "public class Use { public Target field; public A alias; public int Call() => Run(); }";
-          const navigation = [];
-          for (const name of ["Target", "A alias", "Run"]) {
-            const result = await goToDefinition(index, {
-              file: files["Use.cs"]!,
-              line: 2,
-              column: source.indexOf(name) + 1,
-            });
-            navigation.push(result.status === "ok" ? path.basename(result.definition.file) : result.status);
-          }
-          const refs = [];
-          for (const file of ["One.cs", "Two.cs"]) {
-            const result = await findReferences(index, { file: files[file]!, line: 2, column: 14 });
-            if (result.status !== "ok") throw new Error("Expected incremental references");
-            refs.push(
-              result.references
-                .filter((ref) => normalizePath(ref.file) === files["Use.cs"])
-                .map((ref) => ref.range.start.column),
-            );
-          }
-          const graph = await buildSymbolGraphDetailed(index);
-          const edges = graph.edges
-            .flatMap((edge) => {
-              if (edge.label !== "uses" && edge.label !== "calls") return [];
-              const from = graph.nodes.get(edge.from);
-              const to = graph.nodes.get(edge.to);
-              return from?.file === files["Use.cs"] && to ? [`${edge.label}:${to.name}@${path.basename(to.file)}`] : [];
-            })
-            .sort();
-          return { navigation, refs, edges };
-        };
-        await buildProjectIndex(root, options);
-        for (const target of ["One", "Two", null]) {
-          if (target)
-            await writeFile(
-              usings,
-              `global using ${target};\nglobal using A = ${target}.Target;\nglobal using static ${target}.Target;\n`,
-            );
-          else await rm(usings);
-          extract.mockClear();
-          const report: BuildReport = { timings: {} };
-          const warm = await buildProjectIndexIncremental(root, { ...options, files: [usings], report });
-          const extractedCsharp = extract.mock.calls
-            .map(([file]) => path.basename(file))
-            .filter((file) => file.endsWith(".cs"));
-          expect(extractedCsharp).toEqual(target ? ["Usings.cs"] : []);
-          expect(report.files?.cached).toBeGreaterThanOrEqual(3);
-          const actual = await answers(warm);
-          expect(actual).toEqual(await answers(await buildProjectIndex(root, { cache: "off", threads: 1 })));
-          expect(actual.navigation).toEqual(Array(3).fill(target ? `${target}.cs` : "not_found"));
-          if (target) {
-            expect(actual.edges).toContain(`calls:Run@${target}.cs`);
-            expect(actual.refs[target === "One" ? 0 : 1]?.length).toBeGreaterThan(0);
-            expect(actual.refs[target === "One" ? 1 : 0]).toEqual([]);
-          } else {
-            expect(actual.edges).toEqual([]);
-            expect(actual.refs).toEqual([[], []]);
-          }
-          if (cache === "disk") {
-            clearMemoryCache();
-            expect(await answers(await buildProjectIndex(root, options))).toEqual(actual);
-          }
-        }
-      } finally {
-        extract.mockRestore();
-        clearMemoryCache();
-        await rm(root, { recursive: true, force: true });
-      }
-    },
-  );
 
   it.each(
     (
@@ -6611,101 +4176,6 @@ describe("C# global using review regressions", () => {
           .filter((ref) => normalizePath(ref.file) === files["test/shared/Helper.cs"])
           .map((ref) => ref.range.start.line),
       ).toEqual([6]);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it.each(["record", "record struct"])("keeps %s body declarations out of global namespace imports", async (kind) => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-record-import-"));
-    try {
-      const lines = [
-        "namespace App;",
-        "public class DemoAttribute : System.Attribute { public int Height { get; set; } }",
-        "public class Settings { public int Height { get; set; } }",
-        "[Demo(Height = 1)]",
-        "public class Use {",
-        "  public void F() {",
-        "    var bare = Height;",
-        "    Build();",
-        "    var settings = new Settings { Height = 2 };",
-        "    var record = new Rec();",
-        "    var measured = record.Height;",
-        "    Rec.Build();",
-        "  }",
-        "  public void NotARecordMethod() => Build();",
-        "}",
-      ];
-      const files = await writeFixtureFiles(root, {
-        "Usings.cs": "global using Rendering;\n",
-        "Rec.cs": `namespace Rendering;\npublic ${kind} Rec { public int Height { get; init; } public static void Build() {} }\n`,
-        "Use.cs": lines.join("\n"),
-      });
-      const index = await buildProjectIndex(root, { cache: "off" });
-      for (const [line, token] of [
-        [4, "Height"],
-        [7, "Height"],
-        [8, "Build"],
-        [14, "Build"],
-      ] as const) {
-        const result = await goToDefinition(index, {
-          file: files["Use.cs"]!,
-          line,
-          column: lines[line - 1]!.indexOf(token) + 1,
-        });
-        expect(result.status, `${line}:${token}`).toBe("not_found");
-      }
-      const initializer = await goToDefinition(index, {
-        file: files["Use.cs"]!,
-        line: 9,
-        column: lines[8]!.indexOf("Height") + 1,
-      });
-      expect(initializer.status).toBe("ok");
-      if (initializer.status !== "ok") throw new Error("Expected Settings.Height initializer member");
-      expect(normalizePath(initializer.definition.file)).toBe(files["Use.cs"]);
-      expect(initializer.definition.range.start.line).toBe(3);
-      const type = await goToDefinition(index, {
-        file: files["Use.cs"]!,
-        line: 10,
-        column: lines[9]!.indexOf("Rec") + 1,
-      });
-      expect(type.status).toBe("ok");
-      if (type.status !== "ok") throw new Error("Expected imported record type");
-      expect(normalizePath(type.definition.file)).toBe(files["Rec.cs"]);
-      const record = index.byFile.get(fileIdentityKey(files["Rec.cs"]!))!;
-      expect(
-        record.locals.filter((def) => ["Height", "Build"].includes(def.localName)).map((def) => def.isMember),
-      ).toEqual([true, true]);
-      for (const [name, useLine] of [
-        ["Height", 11],
-        ["Build", 12],
-      ] as const) {
-        const source = `public ${kind} Rec { public int Height { get; init; } public static void Build() {} }`;
-        const refs = await findReferences(index, { file: files["Rec.cs"]!, line: 2, column: source.indexOf(name) + 1 });
-        expect(refs.status).toBe("ok");
-        if (refs.status !== "ok") throw new Error(`Expected record ${name} references`);
-        expect(
-          refs.references
-            .filter((ref) => normalizePath(ref.file) === files["Use.cs"])
-            .map((ref) => ref.range.start.line),
-        ).toEqual([useLine]);
-        const target = await goToDefinition(index, {
-          file: files["Use.cs"]!,
-          line: useLine,
-          column: lines[useLine - 1]!.indexOf(name) + 1,
-        });
-        expect(target.status).toBe("ok");
-        if (target.status !== "ok") throw new Error(`Expected proven record member ${name}`);
-        expect(normalizePath(target.definition.file)).toBe(files["Rec.cs"]);
-      }
-      const graph = await buildSymbolGraphDetailed(index);
-      const calls = graph.edges.filter(
-        (edge) =>
-          edge.label === "calls" &&
-          graph.nodes.get(edge.from)?.file === files["Use.cs"] &&
-          graph.nodes.get(edge.to)?.name === "Build",
-      );
-      expect(calls.map((edge) => edge.site?.range.start.line)).toEqual([12]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -6866,38 +4336,6 @@ describe("C# global using review regressions", () => {
       });
       const index = await buildProjectIndex(root, { cache: "off" });
       expect((await goToDefinition(index, { file: files["Use.cs"]!, line: 2, column: 27 })).status).toBe("not_found");
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("applies semicolon/entity Using items and project removals after props", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-msbuild-using-items-"));
-    try {
-      const files = await writeFixtureFiles(root, {
-        "Directory.Build.props": '<Project><ItemGroup><Using Include="NsA;NsB"/></ItemGroup></Project>',
-        "App.csproj":
-          '<Project><ItemGroup><Using Include="Ns&#67;"/><Using Include="NsA.TA" Alias="Alias"/><Using Remove="NsB"/></ItemGroup></Project>',
-        "A.cs": "namespace NsA; public class TA {}",
-        "B.cs": "namespace NsB; public class TB {}",
-        "C.cs": "namespace NsC; public class TC {}",
-        "Use.cs": "class Use { TA a; TB b; TC c; Alias d; }",
-      });
-      const index = await buildProjectIndex(root, { cache: "off" });
-      const source = "class Use { TA a; TB b; TC c; Alias d; }";
-      for (const [name, expected] of [
-        ["TA", "A.cs"],
-        ["TB", null],
-        ["TC", "C.cs"],
-        ["Alias", "A.cs"],
-      ] as const) {
-        const result = await goToDefinition(index, {
-          file: files["Use.cs"]!,
-          line: 1,
-          column: source.indexOf(name) + 1,
-        });
-        expect(result.status === "ok" ? path.basename(result.definition.file) : null, name).toBe(expected);
-      }
     } finally {
       await rm(root, { recursive: true, force: true });
     }

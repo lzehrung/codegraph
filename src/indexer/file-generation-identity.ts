@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
 import { fileIdentityKey } from "../util/paths.js";
-import { withCsharpGlobalUsings } from "./csharp-global-usings.js";
 import type { ImportBinding, ModuleIndex, ProjectIndex } from "./types.js";
 
 /** What a derived view of one file reads: its syntax alone, or its syntax and the module view a scope index binds. */
@@ -15,7 +14,7 @@ const importDigests = new WeakMap<readonly ImportBinding[], string>();
  */
 export function scopeModuleView(index: ProjectIndex, file: string): ModuleIndex | undefined {
   const mod = index.byFile.get(fileIdentityKey(file));
-  return mod ? withCsharpGlobalUsings(index, mod) : undefined;
+  return mod;
 }
 
 function importsDigest(imports: readonly ImportBinding[]): string {
@@ -55,5 +54,5 @@ export function fileGenerationIdentity(
   const syntax = `${mod.file}\0${language}\0${signature.gitSig ?? signature.cacheSig ?? signature.sig}`;
   if (level === "syntax") return syntax;
   if (mod.parserDegraded) return undefined;
-  return `${syntax}\0${importsDigest(withCsharpGlobalUsings(index, mod).imports)}`;
+  return `${syntax}\0${importsDigest(mod.imports)}`;
 }

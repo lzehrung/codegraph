@@ -595,14 +595,7 @@ function projectedViewBytes(parsed: ParsedFileContext): number {
 function scopeIndexBytes(scope: ScopeIndex): number {
   let occurrenceCount = 0;
   for (const binding of scope.all) occurrenceCount += binding.occurrences.length;
-  return (
-    256 +
-    scope.allScopes.length * 256 +
-    scope.all.length * 512 +
-    occurrenceCount * 128 +
-    scope.bindings.size * 64 +
-    scope.cppQualifiedFunctionBindings.size * 64
-  );
+  return 256 + scope.allScopes.length * 256 + scope.all.length * 512 + occurrenceCount * 128 + scope.bindings.size * 64;
 }
 
 function touchEntry(cache: QuerySyntaxCache, fileKey: string, entry: CachedParsedContext): void {
@@ -765,15 +758,6 @@ function retainParsedContext(
   }
   touchEntry(cache, fileKey, entry);
   trimQuerySyntaxCache(index, cache);
-}
-
-/** Register a context parsed from the source that `readQuerySourceForIndexSync` returned for `file`. */
-export function retainParsedContextForIndexSync(index: ProjectIndex, file: string, parsed: ParsedFileContext): void {
-  const fileKey = fileIdentityKey(file);
-  const cache = querySyntaxCacheFor(index);
-  const signature = indexFileSignature(index, fileKey);
-  assertQuerySourceCurrent(index, cache, fileKey, file, signature);
-  retainParsedContext(index, cache, fileKey, signature, parsed, cache.sourceIdentities.get(fileKey)?.proven ?? false);
 }
 
 function parsedContextFromCompact(compact: CompactSyntaxContext): ParsedFileContext {

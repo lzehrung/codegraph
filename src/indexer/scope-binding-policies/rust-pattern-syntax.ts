@@ -53,52 +53,6 @@ export function rustPatternName(name: string): string {
   return normalizeRustIdentifier(name.startsWith("r#") ? name.slice(2) : name);
 }
 
-/** The patterns a statement introduces, in declaration order. */
-export function rustStatementPatterns(node: SyntaxNodeLike, type = node.type): readonly SyntaxNodeLike[] | undefined {
-  let pattern: SyntaxNodeLike | null = null;
-  if (type === "match_arm" || type === "for_expression") pattern = node.childForFieldName("pattern");
-  else if (type === "let_declaration" && node.childForFieldName("alternative")) {
-    pattern = node.childForFieldName("pattern");
-  } else if (type === "if_expression" || type === "while_expression") {
-    const condition = node.childForFieldName("condition");
-    if (condition?.type === "let_chain") {
-      const patterns: SyntaxNodeLike[] = [];
-      for (const operand of condition.namedChildren) {
-        if (operand.type !== "let_condition") continue;
-        const pattern = operand.childForFieldName("pattern");
-        if (pattern) patterns.push(pattern);
-      }
-      return patterns;
-    }
-    if (condition?.type === "let_condition") pattern = condition.childForFieldName("pattern");
-  }
-  return pattern ? [pattern] : undefined;
-}
-
-export function rustCreatesBlockScope(node: SyntaxNodeLike): boolean {
-  const type = node.type;
-  switch (type) {
-    case "block":
-    case "match_arm":
-    case "for_expression":
-      return true;
-    case "declaration_list":
-      return node.parent?.type === "mod_item";
-    case "if_expression":
-    case "while_expression": {
-      const condition = node.childForFieldName("condition");
-      return condition?.type === "let_condition" || condition?.type === "let_chain";
-    }
-    default:
-      return false;
-  }
-}
-
-/** `type Name;` in a trait and `type Name = T;` in an impl declare a member, not a name of the module. */
-export function rustMemberType(node: SyntaxNodeLike | null | undefined): boolean {
-  return node?.type === "associated_type" || (node?.type === "type_item" && node.parent?.parent?.type === "impl_item");
-}
-
 /** Named fields belong to a struct, not the surrounding lexical scope or an enum's variant. */
 export function rustStructFieldOwner(node: SyntaxNodeLike): SyntaxNodeLike | null {
   const owner = node.parent?.parent?.parent;
@@ -205,10 +159,6 @@ function rustItemScope(scope: SyntaxNodeLike): PatternItemScope {
   const facts = result ?? EMPTY_ITEM_SCOPE;
   itemScopes.set(scope, facts);
   return facts;
-}
-
-export function rustLetElsePatterns(scope: SyntaxNodeLike): readonly SyntaxNodeLike[] | undefined {
-  return rustItemScope(scope).letElse;
 }
 
 function rustPatternRole(node: SyntaxNodeLike, refutable = true): PatternRole {

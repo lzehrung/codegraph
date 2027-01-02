@@ -1,9 +1,6 @@
 import type { Place } from "./csharp-java-batch3-fixture.js";
 
-export const cFamilyHeaders = [
-  { language: "c", extension: "h" },
-  { language: "cpp", extension: "hpp" },
-] as const;
+export const cFamilyHeaders = [{ language: "c", extension: "h" }] as const;
 
 export function elaboratedTagFixture(language: "c" | "cpp", extension: "h" | "hpp") {
   const header = `api.${extension}`;

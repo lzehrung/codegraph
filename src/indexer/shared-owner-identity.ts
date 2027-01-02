@@ -20,9 +20,6 @@ export function sharedOwnerCanUseMembers(left: SharedOwnerIdentity, right: Share
   return (
     left.languageId === right.languageId &&
     left.fullPath === right.fullPath &&
-    (left.declarationKind ?? "") === (right.declarationKind ?? "") &&
-    (left.genericArity ?? 0) === (right.genericArity ?? 0) &&
-    (left.fileLocalTo ?? "") === (right.fileLocalTo ?? "") &&
     (right.swiftConstraint === undefined || left.swiftConstraint === right.swiftConstraint)
   );
 }

@@ -5,4 +5,3 @@ export type PhpObjectCreationKeyword = {
   nameNode: SyntaxNodeLike;
   classNode: SyntaxNodeLike | null;
 };
-export type CppOutOfLineMemberDeclaration = { node: SyntaxNodeLike; nameNode: SyntaxNodeLike };

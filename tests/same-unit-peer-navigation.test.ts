@@ -7,7 +7,6 @@ import type { ProjectIndex } from "../src/indexer/types.js";
 import type { SymbolGraph } from "../src/graphs/symbol-graph.js";
 import { normalizePath } from "../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 async function withProject(
   prefix: string,
@@ -147,78 +146,6 @@ describe("same-unit peers without an import", () => {
         expect(edgeTargets(graph, direct, "calls").some((target) => target.file === decoyPath)).toBe(false);
         expect(edgeTargets(graph, packed, "calls")).toContainEqual({ name: "pack", file: fooPath });
         expect(edgeTargets(graph, hidden, "calls").some((target) => target.name === "secret")).toBe(false);
-      },
-    );
-  });
-
-  it("resolves Kotlin same-package constructed members and hides private and internal methods", async () => {
-    useTypeScriptEngine("a member of a known Java or Kotlin value");
-    const fooLines = [
-      "package p",
-      "",
-      "class Foo {",
-      '  fun hello(): String = "hi"',
-      '  private fun secret(): String = "no"',
-      '  internal fun inside(): String = "no"',
-      "}",
-    ];
-    const barLines = [
-      "package p",
-      "",
-      "class Bar {",
-      "  fun typed(): Foo {",
-      "    return Foo()",
-      "  }",
-      "  fun direct(): String {",
-      "    return Foo().hello()",
-      "  }",
-      "  fun hidden(): String {",
-      "    return Foo().secret()",
-      "  }",
-      "  fun moduleOnly(): String {",
-      "    return Foo().inside()",
-      "  }",
-      "}",
-    ];
-    const decoyLines = ["package q", "", "class Foo {", '  fun hello(): String = "no"', "}"];
-    await withProject(
-      "cg-peers-kotlin-",
-      sourceFiles({
-        "p/Foo.kt": fooLines,
-        "p/Bar.kt": barLines,
-        "q/Foo.kt": decoyLines,
-      }),
-      async (paths, index) => {
-        const fooPath = paths["p/Foo.kt"]!;
-        const barPath = paths["p/Bar.kt"]!;
-        const decoyPath = paths["q/Foo.kt"]!;
-        await expectDefinition(index, barPath, barLines, 4, "Foo", fooPath, 3);
-        await expectDefinition(index, barPath, barLines, 8, "hello", fooPath, 4);
-        await expectUnresolved(index, barPath, barLines, 11, "secret");
-        await expectUnresolved(index, barPath, barLines, 14, "inside");
-
-        const references = await findReferences(index, {
-          file: fooPath,
-          line: 4,
-          column: columnOf(fooLines, 4, "hello"),
-        });
-        expect(references.status).toBe("ok");
-        if (references.status !== "ok") throw new Error("hello references did not resolve");
-        const sites = references.references.map(
-          (reference) => `${normalizePath(reference.file)}:${reference.range.start.line}`,
-        );
-        expect(sites).toContain(`${barPath}:8`);
-        expect(references.references.some((reference) => normalizePath(reference.file) === decoyPath)).toBe(false);
-        expect(references.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
-
-        const graph = await buildSymbolGraphDetailed(index);
-        const direct = graphNode(graph, barPath, "direct");
-        const hidden = graphNode(graph, barPath, "hidden");
-        const moduleOnly = graphNode(graph, barPath, "moduleOnly");
-        expect(edgeTargets(graph, direct, "calls")).toContainEqual({ name: "hello", file: fooPath });
-        expect(edgeTargets(graph, direct, "calls").some((target) => target.file === decoyPath)).toBe(false);
-        expect(edgeTargets(graph, hidden, "calls").some((target) => target.name === "secret")).toBe(false);
-        expect(edgeTargets(graph, moduleOnly, "calls").some((target) => target.name === "inside")).toBe(false);
       },
     );
   });

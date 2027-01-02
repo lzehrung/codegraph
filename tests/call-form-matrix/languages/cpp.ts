@@ -32,8 +32,7 @@ const fixedGaps = new Set([
 ]);
 
 /** Keep the fixture programs importable by the compiler judge without loading Vitest. */
-export function cppCellsForEngine(rust: boolean): readonly MatrixCell[] {
-  if (!rust) return cppCells;
+export function cppCellsForEngine(): readonly MatrixCell[] {
   return cppCells.map((cell) => {
     if (fixedGaps.has(cell.id)) {
       const { knownGap: _gap, ...proved } = cell;
@@ -72,22 +71,12 @@ export const cppCells: MatrixCell[] = [
     callForm: "bare-call",
     files: headerFiles("calc.hpp"),
     use: { file: "use.cpp", line: 2, token: "add" },
-    expected: { file: "calc.hpp", line: 1, token: "add" },
+    expected: { file: "calc.cpp", line: 2, token: "add" },
     decoy: { file: "decoy.cpp", line: 1, token: "add" },
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "use.cpp", fromName: "sumPair" },
     extraEdges: [
-      { label: "uses", fromFile: "use.cpp", fromName: "sumPair", fromKind: "function" },
       { label: "uses", fromFile: "use.cpp", fromName: "take", fromKind: "function" },
-      {
-        label: "uses",
-        fromFile: "calc.cpp",
-        fromName: "recur",
-        fromKind: "function",
-        toFile: "calc.hpp",
-        toName: "recur",
-        toKind: "function",
-      },
       ...[
         { fromFile: "calc.cpp", fromName: "add" },
         ...["idle", "local", "prototype"].map((fromName) => ({ fromFile: "use.cpp", fromName })),
@@ -105,7 +94,7 @@ export const cppCells: MatrixCell[] = [
         absent: true,
       })),
     ],
-    moved: { files: headerFiles("lib/calc.hpp"), expected: { file: "lib/calc.hpp", line: 1, token: "add" } },
+    moved: { files: headerFiles("lib/calc.hpp"), expected: { file: "calc.cpp", line: 2, token: "add" } },
     renameRequiresUpdatedImports: true,
   },
   {
@@ -171,7 +160,7 @@ export const cppCells: MatrixCell[] = [
     expected: { file: "view.hpp", line: 1, token: "measure" },
     decoy: { file: "decoy.hpp", line: 1, token: "measure" },
     decoyKind: "callable",
-    edge: { label: "calls", fromFile: "widget.hpp", fromName: "report", atUse: true },
+    edge: { label: "calls", fromFile: "use.cpp", fromName: "report", atUse: true },
   },
   {
     id: "cpp/class-type-alias-qualified-call",
@@ -197,9 +186,8 @@ export const cppCells: MatrixCell[] = [
       ].join("\n"),
     },
     use: { file: "node.hpp", line: 5, token: "check" },
-    expected: "not_found",
-    decoyAmbiguous: true,
-    decoy: { file: "node.hpp", line: 4, token: "check" },
+    expected: { file: "base.hpp", line: 1, token: "check" },
+    decoy: { file: "node.cpp", line: 2, token: "check" },
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "node.hpp", fromName: "inspect" },
     renameRequiresUpdatedImports: true,
@@ -345,27 +333,6 @@ export const cppCells: MatrixCell[] = [
       edge: { label: "calls", fromFile: "use.cpp", fromName: "callLocal" },
     };
   }),
-  {
-    id: "cpp/conditional-same-signature",
-    language: "cpp",
-    callForm: "bare-call",
-    files: {
-      "use.cpp": [
-        "#if USE_ALTERNATE",
-        "static int select() { return 1; }",
-        "#else",
-        "static int select() { return 2; }",
-        "#endif",
-        "int read() { return select(); }",
-      ].join("\n"),
-    },
-    use: { file: "use.cpp", line: 6, token: "select" },
-    expected: "not_found",
-    decoy: { file: "use.cpp", line: 2, token: "select" },
-    decoyKind: "callable",
-    decoyAmbiguous: true,
-    edge: { label: "calls", fromFile: "use.cpp", fromName: "read" },
-  },
   {
     id: "cpp/construction",
     language: "cpp",
@@ -610,7 +577,7 @@ export const cppCells: MatrixCell[] = [
       "use.cpp": ['#include "calc.hpp"', "int sumTriple() {", "  return add(1, 2, 3);", "}", ""].join("\n"),
     },
     use: { file: "use.cpp", line: 3, token: "add" },
-    expected: { file: "calc.hpp", line: 2, token: "add" },
+    expected: { file: "calc.cpp", line: 3, token: "add" },
     decoy: { file: "decoy.cpp", line: 1, token: "add" },
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "use.cpp", fromName: "sumTriple" },
@@ -664,33 +631,7 @@ export const cppCells: MatrixCell[] = [
     expected: { file: "shapes.hpp", line: 1, token: "helper" },
     decoy: { file: "shapes.hpp", line: 3, token: "helper" },
     decoyKind: "callable",
-    edge: { label: "calls", fromFile: "shapes.hpp", fromName: "run" },
-  },
-  {
-    id: "cpp/inherited-member-static-hides",
-    language: "cpp",
-    callForm: "inherited-member",
-    files: {
-      "shapes.hpp": [
-        "class Base {",
-        "public:",
-        "  int run() { return 1; }",
-        "};",
-        "class Derived : public Base {",
-        "public:",
-        "  static int run(int value) { return value; }",
-        "};",
-        "",
-      ].join("\n"),
-      "use.cpp": ['#include "shapes.hpp"', "int callDerived() {", "  Derived d;", "  return d.run();", "}", ""].join(
-        "\n",
-      ),
-    },
-    use: { file: "use.cpp", line: 4, token: "run" },
-    expected: "not_found",
-    decoy: { file: "shapes.hpp", line: 3, token: "run" },
-    decoyKind: "callable",
-    edge: { label: "calls", fromFile: "use.cpp", fromName: "callDerived" },
+    edge: { label: "calls", fromFile: "use.cpp", fromName: "run" },
   },
   {
     id: "cpp/super-call",

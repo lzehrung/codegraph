@@ -1,23 +1,17 @@
 import { registerLanguage } from "../registry.js";
-import { nodeTypeIn } from "./shared.js";
 import {
   cFamilyBlock,
-  cFamilyContainerClassifyDefinition,
   cFamilyControlSplitPoints,
-  cFamilyEnclosedFunctionQueries,
   cFamilyFunctionBlock,
   cFamilyTypedefBlock,
-  cFunctionNameQuery,
   cFamilyIsDeclarationName,
   cFamilyTypeIdentifierBlock,
-  cppQualifiedFunctionNameQuery,
   createCFamilyLanguageDefinition,
   findAncestor,
   isInField,
   isSpecifierNameField,
 } from "./c-family.js";
 import type { SyntaxNodeLike } from "../types.js";
-import { fieldIncludesNode } from "../../util/ast.js";
 
 const CPP_PARAMETERS: Readonly<Record<string, true>> = {
   parameter_declaration: true,
@@ -56,14 +50,6 @@ function cppRangeForBinding(name: SyntaxNodeLike): SyntaxNodeLike | null {
     child = parent;
   }
   return null;
-}
-
-/** The range expression reads the outer scope, not the loop's iteration variable. */
-export function cppRangeBindingVisibleAt(name: SyntaxNodeLike, use: SyntaxNodeLike): boolean {
-  const loop = cppRangeForBinding(name);
-  if (!loop || name.startIndex === use.startIndex) return true;
-  const body = loop.childForFieldName("body");
-  return !!body && body.startIndex <= use.startIndex && use.endIndex <= body.endIndex;
 }
 
 /** Narrow reads inside array bounds or defaults only when the parser proves a prototype. */
@@ -148,25 +134,6 @@ function cppProvenPrototype(node: SyntaxNodeLike): boolean {
   return true;
 }
 
-const cppOpensBlock = nodeTypeIn(["compound_statement", "for_statement", "for_range_loop", "catch_clause"]);
-const cppHasCondition = nodeTypeIn(["if_statement", "while_statement", "switch_statement"]);
-
-function createsCppBlockScope(node: SyntaxNodeLike): boolean {
-  if (cppOpensBlock(node)) return true;
-  if (cppHasCondition(node)) {
-    const condition = node.childForFieldName("condition");
-    if (condition?.childForFieldName("value")?.type === "declaration") return true;
-    const initializer = condition?.childForFieldName("initializer");
-    return !!initializer?.namedChildren.some((child) => child.type === "declaration");
-  }
-  return cppProvenPrototype(node);
-}
-
-/** The member named by a constructor initializer, not an expression in its argument list. */
-export function cppMemberInitializerName(node: SyntaxNodeLike): boolean {
-  return node.type === "field_identifier" && node.parent?.type === "field_initializer";
-}
-
 /**
  * The name before `::`, plain (`Foo::make`) or with template arguments (`Box<T>::make`). It names a class, enum or
  * namespace, never the entity the path ends in.
@@ -196,10 +163,7 @@ function cppInArrayBound(node: SyntaxNodeLike): boolean {
 }
 
 /** Finds the qualified path of a using-declaration at its terminal name. */
-export function cppUsingQualifiedName(
-  node: SyntaxNodeLike,
-  scope: "lexical" | "class" = "lexical",
-): SyntaxNodeLike | null {
+function cppUsingQualifiedName(node: SyntaxNodeLike): SyntaxNodeLike | null {
   let current = node;
   for (
     let parent = node.parent;
@@ -212,55 +176,7 @@ export function cppUsingQualifiedName(
   if (current === node || declaration?.type !== "using_declaration") return null;
   // A class using-declaration exposes a base member; `using Base::Base` must not shadow the base type.
   const inClass = declaration.parent?.type === "field_declaration_list";
-  return inClass === (scope === "class") ? current : null;
-}
-
-const cppFunctionIdentifier = "[(identifier) (field_identifier)] @candidate_name";
-// Keep the name as the last step of the match, but do not make Tree-sitter analyze all the
-// declaration and function-definition states to reach it.
-const cppFunctionSymbolQuery = `(function_declarator declarator: [
-  (identifier) @candidate_name
-  (field_identifier) @candidate_name
-  (destructor_name) @candidate_name
-  (operator_name) @candidate_name
-  (pointer_declarator declarator: ${cppFunctionIdentifier})
-  (parenthesized_declarator (pointer_declarator declarator: ${cppFunctionIdentifier}))
-  ${cppQualifiedFunctionNameQuery("candidate_name")}
-])`;
-
-function cppFunctionQueryWithoutTree(query: string, kind: "exports" | "locals"): string {
-  return query.replace(cppFunctionSymbolQuery, () =>
-    cFamilyEnclosedFunctionQueries(cFunctionNameQuery("name", true), kind).join("\n"),
-  );
-}
-
-/** Check the outer half of a function-name match, including its actual declarator field. */
-export function cppAcceptFunctionName(name: SyntaxNodeLike): boolean {
-  let declarator = name;
-  let fn = name.parent;
-  while (fn && fn.type !== "function_declarator") {
-    declarator = fn;
-    fn = fn.parent;
-  }
-  if (!fn) return false;
-  let root = fn;
-  let owner = root.parent;
-  if (owner?.type === "pointer_declarator" || owner?.type === "reference_declarator") {
-    const wrapsName =
-      declarator.type === "identifier" ||
-      declarator.type === "field_identifier" ||
-      declarator.type === "qualified_identifier" ||
-      (owner.type === "reference_declarator" && declarator.type === "operator_name");
-    if (!wrapsName) return false;
-    if (owner.type === "pointer_declarator" && !fieldIncludesNode(owner, "declarator", root)) return false;
-    root = owner;
-    owner = root.parent;
-  }
-  return (
-    !!owner &&
-    (owner.type === "function_definition" || owner.type === "declaration") &&
-    fieldIncludesNode(owner, "declarator", root)
-  );
+  return inClass ? null : current;
 }
 
 export const CPP_DEF = createCFamilyLanguageDefinition({
@@ -269,10 +185,6 @@ export const CPP_DEF = createCFamilyLanguageDefinition({
   // `export module foo;` is never discovered, so a first-party `import foo;` stays external.
   extensions: [".cc", ".cpp", ".cxx", ".c++", ".hpp", ".hh", ".hxx", ".ipp", ".tpp", ".inl", ".cppm", ".ixx", ".mxx"],
   includeFieldIdentifier: true,
-  native: { queryWithoutTree: cppFunctionQueryWithoutTree },
-  functionSymbolQuery: cppFunctionSymbolQuery,
-  usesQueryDrivenLocals: true,
-  membersAreImplicitlyInScope: true,
   blocks: (functionNameQuery) => [
     cFamilyFunctionBlock(functionNameQuery),
     cFamilyTypeIdentifierBlock("class_specifier", "class", "class"),
@@ -283,62 +195,10 @@ export const CPP_DEF = createCFamilyLanguageDefinition({
     cFamilyTypedefBlock(),
   ],
   splitPoints: [...cFamilyControlSplitPoints, "try_statement", "catch_clause"],
-  extraSymbolQueries: [
-    `(class_specifier name: (type_identifier) @name)`,
-    `(class_specifier name: (template_type name: (type_identifier) @name))`,
-    `(union_specifier name: (type_identifier) @name)`,
-    `(enumerator name: (identifier) @name)`,
-    `(namespace_definition name: (namespace_identifier) @name)`,
-    `(namespace_definition name: (nested_namespace_specifier (namespace_identifier) @name))`,
-    `(alias_declaration name: (type_identifier) @name)`,
-    `(concept_definition name: (identifier) @name)`,
-    `(preproc_def name: (identifier) @name)`,
-    `(preproc_function_def name: (identifier) @name)`,
-    `(for_range_loop declarator: [(identifier) @name (reference_declarator (identifier) @name) (pointer_declarator declarator: (identifier) @name)])`,
-    // Data members written behind a pointer, reference, or array declarator (`Doc* doc_;`, `T items_[4];`).
-    `(field_declaration declarator: [(pointer_declarator declarator: [(field_identifier) @name (pointer_declarator declarator: (field_identifier) @name) (array_declarator declarator: (field_identifier) @name)]) (reference_declarator (field_identifier) @name) (array_declarator declarator: (field_identifier) @name)])`,
-    // Only class, struct, and union specifiers use a field_declaration_list as their body.
-    `body: (field_declaration_list [
-      (field_declaration declarator: [
-        (function_declarator declarator: (field_identifier) @name)
-        (pointer_declarator declarator: (function_declarator declarator: (field_identifier) @name))
-        (reference_declarator (function_declarator declarator: [(field_identifier) (operator_name)] @name))
-      ])
-      (declaration declarator: (function_declarator declarator: (destructor_name) @name))
-    ])`,
-    `(module_declaration name: (module_name) @name)`,
-  ],
-  extraLocalQueries: [
-    `(catch_clause parameters: (parameter_list (parameter_declaration declarator: (reference_declarator (identifier) @name))))`,
-  ],
   nodeTypes: {
     identifier: ["identifier", "field_identifier", "type_identifier", "namespace_identifier"],
     propertyIdentifier: ["field_identifier", "identifier"],
     memberExpression: "field_expression",
-  },
-  classifyDefinition: (node) => {
-    const parent = node.parent;
-    if (!parent) return "variable";
-    if (parent.type === "enum_specifier") return "type";
-    if (
-      parent.type === "class_specifier" ||
-      parent.type === "struct_specifier" ||
-      parent.type === "union_specifier" ||
-      parent.type === "namespace_definition" ||
-      parent.type === "nested_namespace_specifier" ||
-      parent.type === "module_declaration"
-    )
-      return "class";
-    if (parent.type === "module_name") {
-      const moduleDeclaration = findAncestor(node, new Set(["module_declaration"]));
-      if (moduleDeclaration) return "class";
-    }
-    if (
-      parent.type === "alias_declaration" ||
-      (parent.type === "type_definition" && isInField(node, parent, "declarator"))
-    )
-      return "type";
-    return cFamilyContainerClassifyDefinition(node);
   },
   isDeclarationName: (node) => {
     // An out-of-line definition (`void Foo::bar()`) declares `bar`; its qualifier only names the class, and an array
@@ -366,16 +226,6 @@ export const CPP_DEF = createCFamilyLanguageDefinition({
     if (cppRangeForBinding(node)) return true;
     return parameterDeclarationName(node) ?? cFamilyIsDeclarationName(node);
   },
-  createsFunctionScope: nodeTypeIn(["function_definition", "lambda_expression"]),
-  createsBlockScope: createsCppBlockScope,
 });
-
-const cppModuleQuery = `
-      (import_declaration name: (module_name) @from) @stmt
-      (import_declaration header: (string_literal) @from) @stmt
-      (import_declaration header: (system_lib_string) @from) @stmt
-    `;
-CPP_DEF.graph.imports += cppModuleQuery;
-CPP_DEF.graph.importBindings += cppModuleQuery;
 
 registerLanguage(CPP_DEF);

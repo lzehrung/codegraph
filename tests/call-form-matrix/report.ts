@@ -46,7 +46,7 @@ export type ScenarioReportInput = {
   gaps: Readonly<Record<string, ScenarioGap>>;
 };
 
-export type ScenarioState = "right" | "miss" | "WRONG" | "n/a";
+type ScenarioState = "right" | "miss" | "WRONG" | "n/a";
 
 /** A wrong claim outranks a miss; a row with no program is n/a. */
 export function scenarioState(input: ScenarioReportInput, language: Language, row: ScenarioRow): ScenarioState {
@@ -199,8 +199,8 @@ export function renderCallFormReport(
   );
   lines.push("");
   lines.push(
-    "The table shows what a user gets: the Rust engine for TypeScript, TSX, JavaScript and Go, and the TypeScript " +
-      "engine for every other language. A run of the tests with the TypeScript engine alone checks its own answers.",
+    "The table shows what a user gets: the answers of the Rust engine for the languages that it reads, and those of " +
+      "the TypeScript engine for every other language.",
   );
   lines.push("");
   lines.push("Status key:");

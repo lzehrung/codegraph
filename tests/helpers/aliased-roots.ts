@@ -14,10 +14,10 @@ export type AliasKind = "junction" | "subst drive" | "subst directory" | "short 
 
 export const ALIAS_KINDS: readonly AliasKind[] = ["junction", "subst drive", "subst directory", "short name"];
 
-export type RootAlias = { path: string };
-export type UnavailableRootAlias = { unavailable: string };
+type RootAlias = { path: string };
+type UnavailableRootAlias = { unavailable: string };
 
-export type RootAliasRegistry = {
+type RootAliasRegistry = {
   /** An alias of the directory `target`, or the reason this machine cannot make one. */
   tryCreate(kind: AliasKind, target: string): Promise<RootAlias | UnavailableRootAlias>;
   /** An alias of `target`; the test skips, with the reason, where the machine cannot make one. */

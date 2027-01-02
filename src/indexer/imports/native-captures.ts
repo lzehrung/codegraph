@@ -2,13 +2,11 @@ import { buildByteToStringIndexMap, type ByteToStringIndexMap } from "../../nati
 import { capturesByName, capturesNamed, rangeFromNativeCapture } from "../../native/query-results.js";
 import type { NativeCapture, NativeMatch } from "../../native/tree-sitter-native.js";
 import { unquote } from "../../util/ast.js";
-import type { CFamilyIncludeForm, RubyLoadForm } from "../../util/specifiers.js";
-import { utf8ByteOffsetToStringIndex } from "../../util/rust-test-modules.js";
+import { utf8ByteOffsetToStringIndex } from "../../native/byte-index.js";
 import type { ImportBinding } from "../types.js";
 import { importCapture } from "../../languages/graph-captures.js";
 import type { ImportResolver, LanguageSpecificImportContext, ResolvedImportTarget } from "./context.js";
 import { appendImplicitImportBinding } from "./language-specific.js";
-import { specifierExtractionPolicyFor } from "../../graphs/specifiers/language-specifiers.js";
 
 type ImportCaptureExtractionContext = {
   source: string;
@@ -49,14 +47,9 @@ async function pushStandardBindings(
   typeOnly: boolean,
   byteIndexMap: ByteToStringIndexMap,
   statementStartIndex: number | undefined,
-  includeForm: CFamilyIncludeForm | undefined,
-  rubyLoadForm: RubyLoadForm | undefined,
 ): Promise<void> {
   if (!from) return;
-  const resolved = await context.resolveFrom(from, undefined, {
-    ...(includeForm ? { includeForm } : {}),
-    ...(rubyLoadForm ? { rubyLoadForm } : {}),
-  });
+  const resolved = await context.resolveFrom(from);
   const defaultCapture = importCapture(caps, "def");
   if (defaultCapture) {
     context.pushBinding({
@@ -96,7 +89,6 @@ async function pushStandardBindings(
       from,
       resolved,
       typeOnly,
-      ...(includeForm ? { includeForm } : {}),
     });
     return;
   }
@@ -108,8 +100,6 @@ async function pushStandardBindings(
       from,
       resolved,
       typeOnly,
-      ...(includeForm ? { includeForm } : {}),
-      ...(rubyLoadForm ? { rubyLoadForm } : {}),
       stmtText,
       ...(statementStartIndex !== undefined ? { stmtStartIndex: statementStartIndex, source: context.source } : {}),
       ...(alias ? { alias } : {}),
@@ -123,9 +113,6 @@ export async function collectNativeCaptureImportBindings(
   matches: NativeMatch[],
 ): Promise<void> {
   const byteIndexMap = buildByteToStringIndexMap(context.source);
-  const collection = specifierExtractionPolicyFor(context.languageId).collect;
-  const captureIncludeForm = collection?.includeForm;
-  const methodLoadForm = collection?.loadForm;
   for (const match of matches) {
     const caps = capturesByName(match);
     const statementCapture = importCapture(caps, "stmt");
@@ -141,22 +128,6 @@ export async function collectNativeCaptureImportBindings(
     }
     const fromCapture = importCapture(caps, "from");
     const from = fromCapture ? unquote(fromCapture.text) : undefined;
-    // The extracted `from` drops delimiters, so an occurrence's literal/angle/macro form travels
-    // separately. A bare C++ module import also has an unquoted target, but it is not an include.
-    const includeForm = captureIncludeForm?.(stmtText, fromCapture?.text);
-    const methodText = caps["method"]?.text;
-    const rubyLoadForm = methodLoadForm?.(methodText);
-    await pushStandardBindings(
-      context,
-      match,
-      caps,
-      stmtText,
-      from,
-      typeOnly,
-      byteIndexMap,
-      statementStartIndex,
-      includeForm,
-      rubyLoadForm,
-    );
+    await pushStandardBindings(context, match, caps, stmtText, from, typeOnly, byteIndexMap, statementStartIndex);
   }
 }

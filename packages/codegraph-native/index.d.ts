@@ -387,6 +387,7 @@ export declare function runQuery(source: string, languageId: string, queryText: 
  * `decls`: [declaration, scope], without labels.
  * `loaded`: [import, scope], for the names that a declaration takes from `require`.
  * `uses`: [whether it is an import, the number of the import or declaration, range], without the names in both of those.
+ * A name that only resolving binds has a 2 and no number: one of a wildcard import, or of any import in Java.
  */
 export interface ScopeColumns {
   scopes: Uint32Array

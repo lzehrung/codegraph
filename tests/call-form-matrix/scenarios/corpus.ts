@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 /** A marked name: file, 1-based line, the name, and which whole-word occurrence on the line. */
-export type CorpusMark = readonly [file: string, line: number, name: string, occurrence?: number];
+type CorpusMark = readonly [file: string, line: number, name: string, occurrence?: number];
 
 export function corpusFiles(project: string, marks: Readonly<Record<string, CorpusMark>>): Record<string, string> {
   const root = path.resolve(process.cwd(), "tests/edge-corpus", project);

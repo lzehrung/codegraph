@@ -4,6 +4,7 @@ import { RUST_LANGUAGES } from "./helpers/engine.js";
 import { answersOf } from "./helpers/engine-answers.js";
 import { ENGINE_DIFFERENCES } from "./helpers/engine-differences.js";
 import { createTempProjectRoot } from "./helpers/filesystem.js";
+import { NATIVE_ONLY_ENGINE_ANSWERS } from "./helpers/native-only-engine-answers.js";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -13,6 +14,13 @@ it("tests know which languages the Rust engine reads, and which of them the Type
   const owned = getAllLanguages().filter((language) => language.rustEngineManifests);
   const read = owned.map(({ id, hasOlderRules }) => [id, { hasOlderRules: !!hasOlderRules }]);
   expect(Object.fromEntries(read)).toEqual(RUST_LANGUAGES);
+});
+
+describe("native-only language answers", () => {
+  it.each(Object.entries(NATIVE_ONLY_ENGINE_ANSWERS))("in %s", async (_name, program) => {
+    const root = await createTempProjectRoot("cg-native-only-answer-");
+    expect(await answersOf(root, program)).toEqual(program.rust);
+  });
 });
 
 describe("the engines differ on purpose", () => {

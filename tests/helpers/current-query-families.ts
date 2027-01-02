@@ -1,4 +1,4 @@
-export type CurrentQueryFamilyCase = {
+type CurrentQueryFamilyCase = {
   family: "navigation" | "graph-query" | "structural-summary" | "duplicate-analysis" | "diff-aware" | "affected-tests";
   /** Representative command for the family; the loader suite carries the mutation matrix. */
   command: string;

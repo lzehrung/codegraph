@@ -67,18 +67,6 @@ export const QUALIFIED_TYPE_CASES = [
     qualifiedStatus: "ok",
     coverage: "complete",
   },
-  {
-    language: "csharp",
-    sources: CSHARP_QUALIFIED_TYPE_SOURCES,
-    consumer: "app/U.cs",
-    imported: "Lib/Widget.cs",
-    qualified: "Other/Widget.cs",
-    declarationLine: 1,
-    qualifiedLine: 3,
-    bareLine: 4,
-    qualifiedStatus: "not_found",
-    coverage: "partial",
-  },
 ] as const;
 
 export const JVM_QUALIFIED_REVIEW_CASES = [

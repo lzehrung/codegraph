@@ -148,7 +148,7 @@ export async function definitionLocation(checked: CheckedBuild, root: string, si
   return `${normalizePath(path.relative(root, answer.definition.file))}:${answer.definition.range.start.line}`;
 }
 
-export type ReferenceSummary = { coverage: string; files: string[] };
+type ReferenceSummary = { coverage: string; files: string[] };
 
 /**
  * The coverage state and the sorted, distinct files holding a reference to the declaration at `site`, equal in the

@@ -1,15 +1,10 @@
 import path from "node:path";
 import { engineCounterparts, engineDefinition } from "../engine/navigation.js";
 import { engineFileOf, engineViewOf } from "../engine/view.js";
-import { findUsageReferences, getCppEquivalentCallableDefinitions, goToDefinition } from "../indexer/navigation.js";
+import { findUsageReferences, goToDefinition } from "../indexer/navigation.js";
 import { ensureParsedContextForIndex, rethrowStaleQuerySource } from "../indexer/parsed-cache.js";
 import type { ParsedFileContext } from "../indexer/parse-context.js";
-import { getOrBuildScopeIndex } from "../indexer/navigation-local.js";
-import { cppNamedImportStage } from "../indexer/name-import-stages/c-family.js";
-import { findClosestScopeBinding } from "../indexer/scope-lookup.js";
-import { cppEquivalentCallableBindings } from "../indexer/cpp-callables.js";
 import { getCachedReferenceCandidateFiles } from "../indexer/navigation-references.js";
-import type { Binding } from "../indexer/scope-types.js";
 import { referenceRulesFor } from "../indexer/name-lookup-policies/reference-rules.js";
 import { SymbolKind, type ProjectIndex, type Reference, type SymbolDef } from "../indexer/types.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
@@ -251,19 +246,6 @@ function sameOverloadContainer(left: SyntaxNodeLike | null, right: SyntaxNodeLik
   return left.parent.id === right.parent.id;
 }
 
-function changedCppCallableBinding(
-  index: ProjectIndex,
-  changedSymbol: ChangedSymbol,
-  parsed: ParsedFileContext,
-): Binding | undefined {
-  const module = index.byFile.get(fileIdentityKey(changedSymbol.file));
-  if (!module) return undefined;
-  const scope = getOrBuildScopeIndex(index, module.file, parsed.source, parsed.sup, module, parsed.tree);
-  return scope.bindings
-    .get(parsed.sup.normalizeIdentifier(changedSymbol.name))
-    ?.find((binding) => binding.kind === "function" && binding.def && sameRangeStart(binding.def, changedSymbol.range));
-}
-
 function hasSameFileOverloadCandidates(
   index: ProjectIndex,
   changedSymbol: ChangedSymbol,
@@ -429,36 +411,6 @@ function lastTargetNodesNamed(
   return found;
 }
 
-function cppUnqualifiedCallTarget(
-  index: ProjectIndex,
-  file: string,
-  parsed: ParsedFileContext,
-  target: SyntaxNodeLike,
-  equivalentCallableBindings: typeof cppEquivalentCallableBindings | undefined,
-): SymbolDef | null {
-  if (!equivalentCallableBindings || target.type !== "identifier") return null;
-  const module = index.byFile.get(fileIdentityKey(file));
-  if (!module) return null;
-  const name = sliceText(target, parsed.source);
-  const scope = getOrBuildScopeIndex(index, file, parsed.source, parsed.sup, module, parsed.tree);
-  const binding = findClosestScopeBinding(scope, name, target, parsed.sup);
-  if (binding?.kind === "function") {
-    const equivalents = equivalentCallableBindings(binding);
-    if (equivalents.length !== (binding.sameScopeFunctionBindings?.length ?? 1)) return null;
-    const canonical = equivalents.find((candidate) => candidate.callable?.definition) ?? equivalents[0];
-    const range = canonical?.def;
-    if (!range) return null;
-    return module.locals.find((local) => sameRangeStart(local.range, range)) ?? null;
-  }
-  // A local variable or parameter shadows the function; member expressions and
-  // ambiguous overload sets cannot be recovered as unqualified calls. Only C++ links
-  // callables through qualified owners, so this file reads the C++ named stage.
-  if (binding && !binding.import) return null;
-  const resolved = cppNamedImportStage(index, module, file, parsed.sup, name);
-  if (resolved?.status !== "ok" || resolved.definition.kind !== SymbolKind.Function) return null;
-  return resolved.definition;
-}
-
 /** A changed callable whose callsites are found by walking files for calls that name it. */
 type VerifiedCallsiteSweep = {
   changedSymbol: ChangedSymbol;
@@ -534,9 +486,6 @@ async function sweepParsedFile(
   parsed: ParsedFileContext,
   states: readonly VerifiedSweepState[],
 ): Promise<void> {
-  const callableLinkMode = referenceRulesFor(parsed.sup.id).callableEquivalence?.links;
-  const equivalentCallableBindings =
-    callableLinkMode === "qualified-owners" ? cppEquivalentCallableBindings : undefined;
   const statesByName = new Map<string, VerifiedSweepState[]>();
   for (const state of states) {
     const name = state.sweep.changedSymbol.name;
@@ -572,17 +521,10 @@ async function sweepParsedFile(
         );
         // What the engine only takes for likely is no proof that the call runs the changed function. In C and C++ it is
         // also the answer for a count of arguments that no function takes, which is what this looks for.
-        const isProofNeeded = isEngineFile && !callableLinkMode;
+        const isProofNeeded = isEngineFile && !referenceRulesFor(parsed.sup.id).callableEquivalence;
         if (isProofNeeded && result.status === "ok" && result.provenance?.confidence === "low") continue;
-        // Navigation rejects invalid C++ arity. Compatibility diagnostics need
-        // the unique lexical/import binding before judging the argument count.
-        const definition =
-          result.status === "ok"
-            ? result.definition
-            : cppUnqualifiedCallTarget(index, file, parsed, target, equivalentCallableBindings);
-        if (!definition) {
-          continue;
-        }
+        if (result.status !== "ok") continue;
+        const { definition } = result;
         const range = toRange(gotoNode);
         const key = `${fileIdentityKey(file)}:${range.start.line}:${range.start.column}`;
         for (const state of looking) {
@@ -1009,23 +951,12 @@ export async function attachCallCompatibilityHints(
       hasDistinctUnboundForm && unboundSignature ? [signature, unboundSignature] : [signature];
     const callableEquivalence = referenceRulesFor(parsedDefinition.sup.id).callableEquivalence;
     const counterparts = callableEquivalence ? engineCounterparts(index, referenceDef) : undefined;
-    const cppBinding =
-      !counterparts && callableEquivalence?.links === "qualified-owners"
-        ? changedCppCallableBinding(index, changedSymbol, parsedDefinition)
-        : undefined;
-    const equivalentBindings = cppBinding ? cppEquivalentCallableBindings(cppBinding) : undefined;
-    const hasOverloads =
-      cppBinding && equivalentBindings
-        ? equivalentBindings.length !== (cppBinding.sameScopeFunctionBindings?.length ?? 1)
-        : hasSameFileOverloadCandidates(index, changedSymbol, parsedDefinition, counterparts);
+    const hasOverloads = hasSameFileOverloadCandidates(index, changedSymbol, parsedDefinition, counterparts);
     if (hasOverloads) {
       incrementSkippedReason(diagnostics, "overload_set");
       continue;
     }
-    let equivalentDefinitions = counterparts && [referenceDef, ...counterparts];
-    if (!equivalentDefinitions && callableEquivalence?.links === "qualified-owners") {
-      equivalentDefinitions = await getCppEquivalentCallableDefinitions(index, referenceDef, parsedDefinition);
-    }
+    const equivalentDefinitions = counterparts && [referenceDef, ...counterparts];
     // Default arguments can live on a prototype rather than its definition.
     // Both sites describe the same accepted range.
     if (equivalentDefinitions) {

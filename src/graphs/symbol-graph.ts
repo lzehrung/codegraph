@@ -196,9 +196,8 @@ function createImportSectionBuilder(index: ProjectIndex): (mod: ModuleIndex, dis
       targetRules = graphRulesFor(supportForFileWithoutHeaderSample(targetFile, index.languageExtensions)?.id ?? "");
       targetGraphRules.set(targetKey, targetRules);
     }
-    const allowLocalFallback = targetRules.aliasExportOptions?.allowLocalFallback ?? true;
     const roleSegment = imp ? importIdRoleSegment(imp) : undefined;
-    const resolutionKey = `${targetKey}::${exportedName}::${roleSegment ?? ""}::${allowLocalFallback ? "local" : "export"}::${imp?.jvmTypeOwnerStartIndex ?? ""}::${imp?.jvmStaticWildcardName ?? ""}::${imp?.jvmSamePackage ? "same-jvm-package" : "other-jvm-package"}`;
+    const resolutionKey = `${targetKey}::${exportedName}::${roleSegment ?? ""}::${imp?.jvmTypeOwnerStartIndex ?? ""}::${imp?.jvmStaticWildcardName ?? ""}::${imp?.jvmSamePackage ? "same-jvm-package" : "other-jvm-package"}`;
     let def: SymbolDef | null;
     if (exportResolutions.has(resolutionKey)) {
       def = exportResolutions.get(resolutionKey)!;
@@ -209,14 +208,11 @@ function createImportSectionBuilder(index: ProjectIndex): (mod: ModuleIndex, dis
         targetRules.importResolverVisibility)
     ) {
       // Import resolution also enforces the target's member visibility (Java).
-      const resolved = resolveImported(index, imp, exportedName, { allowLocalFallback });
+      const resolved = resolveImported(index, imp, exportedName);
       def = resolved && !("namespace" in resolved) ? resolved : null;
       exportResolutions.set(resolutionKey, def);
     } else {
-      const resolved = resolveExport(index, targetFile, exportedName, {
-        allowLocalFallback,
-        ...(imp?.cNamespace ? { cNamespace: imp.cNamespace } : {}),
-      });
+      const resolved = resolveExport(index, targetFile, exportedName);
       def = resolved?.kind === "resolved" ? resolved.def : null;
       exportResolutions.set(resolutionKey, def);
     }

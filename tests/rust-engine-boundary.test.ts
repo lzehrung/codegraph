@@ -322,21 +322,22 @@ describe("the files of the Rust engine", () => {
     expect(outline.map(({ name }) => name)).not.toContain("count");
   });
 
-  it("uses Rust by default for Ruby and keeps the two readers' stored answers separate", async () => {
+  it("reads Ruby with the same rules whatever the environment asks for", async () => {
     const root = await project({
       "box.rb": "class Box\n  def size = 1\n  def twice = size * 2\nend\n",
       "use.rb": 'require_relative "box"\nputs Box.new.size\n',
     });
     const current = await build(root, "");
-    const older = await build(root, "typescript");
+    const requestedOlder = await build(root, "typescript");
     expect(current.buildReport?.engine?.families.ruby).toEqual({ engine: "rust", files: 2 });
-    expect(older.buildReport?.engine?.families.ruby).toEqual({ engine: "typescript", files: 2 });
-    expect(await uses(root, current, "size")).toEqual(["complete", "box.rb:2:7", "box.rb:3:15", "use.rb:2:14"]);
+    expect(requestedOlder.buildReport?.engine?.families.ruby).toEqual({ engine: "rust", files: 2 });
+    const sites = ["complete", "box.rb:2:7", "box.rb:3:15", "use.rb:2:14"];
+    expect(await uses(root, current, "size")).toEqual(sites);
+    expect(await uses(root, requestedOlder, "size")).toEqual(sites);
     const use = { file: at(root, "use.rb"), line: 2, column: 14 };
     for (const engine of ["rust", "typescript", "rust"] as const) {
       const disk = await build(root, engine, { ...BUILD, cache: "disk" });
-      const cold = engine === "rust" ? current : older;
-      expect(await goToDefinition(disk, use)).toEqual(await goToDefinition(cold, use));
+      expect(await goToDefinition(disk, use)).toEqual(await goToDefinition(current, use));
       expect(listSymbols(disk, { file: at(root, "box.rb") }).map(({ name }) => name)).toContain("Box");
     }
   });
@@ -347,17 +348,17 @@ describe("the files of the Rust engine", () => {
       "main.zig": 'const start = @import("api.zig").add;\nfn run() void { start(); }',
     });
     const current = await build(root, "");
-    const older = await build(root, "typescript");
+    const requestedOlder = await build(root, "typescript");
     expect(current.buildReport?.engine?.families.zig).toEqual({ engine: "rust", files: 2 });
-    expect(older.buildReport?.engine?.families.zig).toEqual({ engine: "typescript", files: 2 });
+    expect(requestedOlder.buildReport?.engine?.families.zig).toEqual({ engine: "rust", files: 2 });
     const use = { file: at(root, "main.zig"), line: 2, column: 17 };
-    expect(await goToDefinition(current, use)).toMatchObject({ status: "ok", definition: { localName: "start" } });
-    expect(await goToDefinition(older, use)).toMatchObject({ status: "ok", definition: { localName: "add" } });
+    const expected = await goToDefinition(current, use);
+    expect(expected).toMatchObject({ status: "ok", definition: { localName: "start" } });
+    expect(await goToDefinition(requestedOlder, use)).toEqual(expected);
     expect(await uses(root, current, "add")).toEqual(["complete", "api.zig:1:8", "main.zig:1:34"]);
     for (const engine of ["rust", "typescript", "rust"] as const) {
       const disk = await build(root, engine, { ...BUILD, cache: "disk" });
-      const cold = engine === "rust" ? current : older;
-      expect(await goToDefinition(disk, use)).toEqual(await goToDefinition(cold, use));
+      expect(await goToDefinition(disk, use)).toEqual(expected);
     }
   });
 
@@ -386,7 +387,7 @@ describe("the files of the Rust engine", () => {
     expect(index.buildReport?.engine?.families.jvm?.engine).toBe("rust");
     expect(await uses(root, index, "Box")).toEqual(["complete", "Box.java:1:18", "Box.java:1:24", "Box.java:1:54"]);
     expect(await uses(root, index, "test")).toEqual(["complete", "Box.java:1:49", "Box.java:1:65"]);
-    expect(engineViewOf(await build(root, "typescript"))).toBeUndefined();
+    expect((await build(root, "typescript")).buildReport?.engine?.families.jvm?.engine).toBe("rust");
     await fsp.writeFile(at(root, "Other.kt"), "package p\nval other = Box()\n");
     await fsp.writeFile(at(root, "api.ts"), API);
     const mixed = await build(root, "");
@@ -394,11 +395,12 @@ describe("the files of the Rust engine", () => {
     expect(mixed.buildReport?.engine?.families.js?.engine).toBe("rust");
     const use = await goToDefinition(mixed, { file: at(root, "Other.kt"), line: 2, column: 13 });
     expect(use).toMatchObject({ status: "ok", definition: { file: at(root, "Box.java"), localName: "Box" } });
-    const older = await build(root, "typescript");
-    expect(older.buildReport?.engine?.families).toMatchObject({
-      jvm: { engine: "typescript" },
+    const requestedOlder = await build(root, "typescript");
+    expect(requestedOlder.buildReport?.engine?.families).toMatchObject({
+      jvm: { engine: "rust" },
       js: { engine: "rust" },
     });
+    expect(await goToDefinition(requestedOlder, { file: at(root, "Other.kt"), line: 2, column: 13 })).toEqual(use);
   });
 
   it("keeps an anonymous object's supertype out of unresolved imports", async () => {
@@ -424,7 +426,7 @@ describe("the files of the Rust engine", () => {
     expect(getUnresolvedImports(index.graph, { projectRoot: root })).toEqual([]);
     const found = await goToDefinition(index, { file: at(root, "Use.kt"), line: 4, column: 13 });
     expect(found).toMatchObject({ status: "ok", definition: { file: at(root, "Api.kt"), localName: "Item" } });
-    expect(engineViewOf(await build(root, "typescript"))).toBeUndefined();
+    expect((await build(root, "typescript")).buildReport?.engine?.families.jvm?.engine).toBe("rust");
   });
 
   it("lists Kotlin parameters once and exports public declarations, not implementation details", async () => {
@@ -1153,31 +1155,24 @@ describe("a native addon without the engine that this version reads", () => {
     const [script, java] = [await project({ "api.ts": API }), await project({ "Box.java": "class Box {}\n" })];
     loadOtherAddon(layout);
     for (const engine of ["rust", "typescript", ""] as const) {
-      await expect(build(script, engine), engine).rejects.toThrow("does not match this version of Codegraph");
-    }
-    await expect(build(java, "rust")).rejects.toThrow("does not match this version of Codegraph");
-    for (const [engine, jvm] of [
-      ["typescript", owned],
-      ["", left],
-    ] as const) {
-      const report: BuildReport = { timings: {} };
-      await build(java, engine, { ...BUILD, report });
-      expect(report.engine).toEqual({ families: { jvm } });
+      for (const root of [script, java]) {
+        await expect(build(root, engine), engine).rejects.toThrow("does not match this version of Codegraph");
+      }
     }
   });
 
   it("leaves the languages with older rules to the TypeScript engine, and says why for each family", () => {
     vi.stubEnv("CODEGRAPH_ENGINE", "");
-    const files = ["/p/Box.java", "/p/Kit.cs", "/p/notes.php"];
+    const files = ["/p/notes.sql", "/p/note.php"];
     const select = (): [readonly string[] | undefined, unknown] => {
       const report: BuildReport = { timings: {} };
       const selected = selectEngine(files, BUILD, report);
       return [selected?.families, report.engine?.families];
     };
-    expect(select()).toEqual([["jvm", "csharp"], { jvm: owned, csharp: owned, php: unported }]);
+    expect(select()).toEqual([["sql"], { sql: owned, php: unported }]);
     for (const layout of [1, undefined]) {
       loadOtherAddon(layout);
-      expect(select()).toEqual([undefined, { jvm: left, csharp: left, php: unported }]);
+      expect(select()).toEqual([undefined, { sql: left, php: unported }]);
       __resetNativeTreeSitterBindingForTests();
     }
   });
@@ -1206,8 +1201,10 @@ describe("the choice of an engine", () => {
       await build(root, BUILD);
       expect(warn).not.toHaveBeenCalled();
       for (const _ of [1, 2]) await build(root, { ...BUILD, logLevel: "warn" });
-      const messages = warn.mock.calls.flat().filter((message) => String(message).includes("now applies only"));
-      expect(messages).toEqual([expect.stringContaining("no longer have other rules")]);
+      const messages = warn.mock.calls
+        .flat()
+        .filter((message) => String(message).includes("CODEGRAPH_ENGINE=typescript"));
+      expect(messages).toEqual([expect.stringContaining("no longer changes how Codegraph reads")]);
     } finally {
       warn.mockRestore();
     }
@@ -1222,7 +1219,7 @@ describe("the choice of an engine", () => {
     const notices = (): unknown[] =>
       warn.mock.calls.flat().filter((message) => String(message).includes("codegraph doctor"));
     try {
-      const root = await project({ "Box.java": "class Box {}\n" });
+      const root = await project({ "notes.sql": "CREATE TABLE notes (id int);\n" });
       const buildAs = async (engine: Engine | "", logLevel: "warn" | "silent"): Promise<void> => {
         vi.stubEnv("CODEGRAPH_ENGINE", engine);
         await build(root, { ...BUILD, logLevel });
@@ -1245,7 +1242,7 @@ describe("the choice of an engine", () => {
   it.each(["", " rust ", "typescript", " typescript"])("takes '%s'", async (value) => {
     vi.stubEnv("CODEGRAPH_ENGINE", value);
     const index = await buildProjectIndex(await project({ "Box.java": "class Box {}\n" }), BUILD);
-    expect(!!engineViewOf(index)).toBe(!value.includes("typescript"));
+    expect(index.buildReport?.engine?.families.jvm).toEqual({ engine: "rust", files: 1 });
   });
 
   it.each(["off", "Rust", "true"])("refuses '%s', and names both", async (value) => {

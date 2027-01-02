@@ -33,39 +33,6 @@ export function csharpQualifiedReceiverFixture(type: string) {
   };
 }
 
-export const CSHARP_QUALIFIED_RECEIVER_BOUNDARY_FILES = {
-  "Value.cs": "namespace Values; public class Value { public void Run() {} }\n",
-  "Shadow.cs": [
-    "namespace Client.Values { public class Value { public void Run() {} } }",
-    "namespace Client.X { public class Value { public void Run() {} } }",
-    "",
-  ].join("\n"),
-  "Use.cs": [
-    "using X = global::Values;",
-    "namespace Client;",
-    "public class Use {",
-    "  public void Relative(Values.Value p) { p.Run(); }",
-    "  public void Global(global::Values.Value p) { p.Run(); }",
-    "  public void Alias(object X, X::Value p) { p.Run(); }",
-    "  public void Hidden(X.Value p) { p.Run(); }",
-    "}",
-    "",
-  ].join("\n"),
-};
-
-export const CSHARP_GENERIC_RECEIVER_FILES = {
-  "Generic.cs": "namespace N { public class Outer<T> { public class Inner { public void Run() {} } } }\n",
-  "Decoy.cs": "namespace N.Outer { public class Inner { public void Run() {} } }\n",
-  "Use.cs": [
-    "public class Use {",
-    "  public void Parameter(N.Outer<int>.Inner p) { p.Run(); }",
-    "  public void Constructed() { var p = new N.Outer<int>.Inner(); p.Run(); }",
-    "  public void Declared() { N.Outer<int>.Inner p = new N.Outer<int>.Inner(); p.Run(); }",
-    "}",
-    "",
-  ].join("\n"),
-};
-
 export const CSHARP_NEARER_RECEIVER_CASES = ["Values", "@Values", "@class"].flatMap((root) =>
   (["nested", "peer", "namespace", "missing"] as const).map((scope) => ({ root, scope })),
 );
@@ -94,7 +61,7 @@ export function csharpNearerReceiverFixture(root: string, scope: "nested" | "pee
   if (scope === "nested") {
     declaration = { file: "Use.cs", line: 3 };
     target = declaration.file;
-  } else if (scope === "namespace") {
+  } else if (scope !== "missing") {
     target = declaration.file;
   }
   let local = "namespace Decoy { public class Value { public void Run() {} } }\n";

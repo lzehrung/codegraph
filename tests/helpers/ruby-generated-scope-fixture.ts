@@ -17,7 +17,7 @@ import { expectReferenceDoubt } from "./coverage-witness.js";
  * wins; a local hides the reader from the point it is bound until its block ends).
  * `Device` and `Decoy` repeat one set of names, so typed-local and cross-file calls must pick their own class.
  */
-export const RUBY_SCOPE_LINES: Record<string, string[]> = {
+const RUBY_SCOPE_LINES: Record<string, string[]> = {
   "scope.rb": [
     "class Left",
     "  attr_reader :v",
@@ -706,10 +706,10 @@ export const RUBY_SCOPE_SOURCES: Record<string, string> = Object.fromEntries(
 );
 
 /** A file, a 1-based line, a token on it, and which occurrence of the token (default the first). */
-export type RubyScopeSite = readonly [file: string, line: number, token: string, occurrence?: number];
+type RubyScopeSite = readonly [file: string, line: number, token: string, occurrence?: number];
 
 /** 1-based source position of a token; a generated method is declared at its argument (`:v`). */
-export function rubyScopeSite(
+function rubyScopeSite(
   paths: Readonly<Record<string, string>>,
   [file, line, token, occurrence = 0]: RubyScopeSite,
 ): { file: string; line: number; column: number } {
@@ -729,7 +729,7 @@ export function rubyScopeSite(
 type Target = readonly [file: string, line: number, name: string];
 
 /** Use site, then the declaration it must reach, or null when no declaration is proven. */
-export const RUBY_SCOPE_GOTO: ReadonlyArray<readonly [use: RubyScopeSite, target: Target | null]> = [
+const RUBY_SCOPE_GOTO: ReadonlyArray<readonly [use: RubyScopeSite, target: Target | null]> = [
   // Two classes with a reader of the same name, and a class without one.
   [
     ["scope.rb", 3, "v"],
@@ -1229,7 +1229,7 @@ export const RUBY_SCOPE_GOTO: ReadonlyArray<readonly [use: RubyScopeSite, target
 type Coverage = "complete" | "partial" | `${string}:${number}:${number}`;
 
 /** Declaration, exact reference sites, and coverage (the first unaccounted token, when present). */
-export const RUBY_SCOPE_REFERENCES: ReadonlyArray<
+const RUBY_SCOPE_REFERENCES: ReadonlyArray<
   readonly [declaration: RubyScopeSite, sites: readonly RubyScopeSite[], coverage: Coverage]
 > = [
   [
@@ -1636,7 +1636,7 @@ export const RUBY_SCOPE_REFERENCES: ReadonlyArray<
  * The methods each caller reaches through `calls` edges, one entry per call site. A bare name that is no local calls
  * the method it names, wherever it stands: a statement, an argument, a block, a default value.
  */
-export const RUBY_SCOPE_CALLS: ReadonlyArray<readonly [file: string, caller: string, callees: readonly string[]]> = [
+const RUBY_SCOPE_CALLS: ReadonlyArray<readonly [file: string, caller: string, callees: readonly string[]]> = [
   ["locals.rb", "initialize", ["locals.rb:name="]],
   ["locals.rb", "reader", ["locals.rb:name"]],
   ["locals.rb", "multi", []],

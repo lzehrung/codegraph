@@ -7,7 +7,7 @@ export type ImportBinding = LanguageImportBinding & {
   csharpGlobal?: CsharpProjectUsing;
   /** @deprecated Always absent, since the Rust engine reads Python. */
   pythonAmbiguousFiles?: string[];
-  /** UTF-16 offset of the Rust statement that declares this import. */
+  /** @deprecated Always absent, since the Rust engine reads Rust. */
   rustStatementStartIndex?: number;
   /** @deprecated Always absent, since the Rust engine reads Python. */
   pythonStatementStartIndex?: number;
@@ -46,8 +46,9 @@ type LanguageImportBinding =
       jvmTypeOwnerStartIndex?: number;
       /** Static Java type owner when expanded from a static star import. */
       jvmStaticWildcardName?: string;
-      /** Scalar package wildcard provenance retained without duplicating its file list. */
+      /** @deprecated Always absent, since the Rust engine reads Java and Kotlin. */
       jvmPackageLanguageId?: "java" | "kotlin";
+      /** @deprecated Always absent, since the Rust engine reads Java and Kotlin. */
       jvmPackageIncomplete?: boolean;
       /** Whether the importer shares the declaring JVM package. */
       jvmSamePackage?: boolean;
@@ -148,7 +149,7 @@ export function phpNamedImportRole(binding: ImportBinding): "class" | "function"
  * C include namespace. Bindings with neither keep the plain `import` segment.
  */
 export function importIdRoleSegment(binding: Extract<ImportBinding, { kind: "named" }>): string | undefined {
-  return phpNamedImportRole(binding) ?? binding.cNamespace;
+  return phpNamedImportRole(binding);
 }
 
 /** Use the caller's normalized file path and keep PHP import roles and C namespaces distinct. */

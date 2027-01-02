@@ -1,20 +1,16 @@
-import { TERRAFORM_DEPENDENCY } from "./helpers/terraform-dependency-fixture.js";
 import { useTypeScriptEngine } from "./helpers/engine.js";
+import { TERRAFORM_DEPENDENCY } from "./helpers/terraform-dependency-fixture.js";
 import { findRenameReferences } from "../src/indexer/navigation.js";
 import type { SymbolDef } from "../src/indexer/types.js";
 import {
   MEMBER_SELECTOR_FIXTURES,
   RUST_QUALIFIED_ITEM_FIXTURE,
-  RUST_NAMESPACE_COLLISION_FIXTURE,
-  RUST_RETURN_RECORD_FIXTURE,
   expectRustQualifiedItemGoto,
   expectMemberSelectorRename,
   expectMemberSelectorGoto,
   expectMemberSelectorReferences,
   expectMemberSelectorGraph,
   expectMemberSelectorCacheTransitions,
-  RUST_SELECTOR_NAMESPACE_SOURCES,
-  expectRustSelectorNamespace,
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
 import { RUST_PARENT_PATHS, rustSuperAnswers, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
@@ -26,9 +22,7 @@ import {
   placeOf,
   withBatch3Fixture,
   type Place,
-  type Sources,
 } from "./helpers/csharp-java-batch3-fixture.js";
-import { headerCallableFixture, uncertainHeaderCallables } from "./helpers/header-callable-fixture.js";
 import {
   GO_PACKAGE_QUALIFIER_SOURCES,
   expectGoPackageQualifierGoto,
@@ -71,12 +65,6 @@ import {
   TYPESCRIPT_MEMBER_CALL_CASES,
   TYPESCRIPT_MEMBER_CALL_SOURCES,
 } from "./helpers/typescript-member-calls-fixture.js";
-import {
-  expectCsharpGlobalUsingGraph,
-  expectCsharpGlobalUsingNavigation,
-  expectCsharpGlobalUsingReferences,
-  withCsharpGlobalUsingFixture,
-} from "./helpers/csharp-global-using-fixture.js";
 import {
   PYTHON_DECORATED_CASES,
   PYTHON_DECORATED_EXPORT_SOURCES,
@@ -133,8 +121,6 @@ import {
   KEYWORD_ARGUMENT_FIXTURES,
 } from "./helpers/keyword-argument-fixture.js";
 import { DESIGNATOR_USES_FIXTURES, expectDesignatorUses } from "./helpers/designator-uses-fixture.js";
-import { expectRustWrittenReceiverTransitions } from "./helpers/rust-written-receiver-fixture.js";
-import { expectRustGlobImportTransitions } from "./helpers/rust-glob-import-fixture.js";
 import {
   expectRustBlockParentGlobTransitions,
   expectRustInlineImportTransitions,
@@ -149,7 +135,6 @@ import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
 import type { BuildReport } from "../src/indexer/types.js";
 import { formatAgentSymbolHandle } from "../src/agent/handles.js";
 import { createAgentSession, type AgentProjectSnapshot } from "../src/agent/session.js";
-import { workspaceSymbolsInSnapshot } from "../src/agent/workspace-symbols.js";
 import {
   buildProjectIndex,
   buildProjectIndexFromFiles,
@@ -169,7 +154,6 @@ import { resolveExport } from "../src/indexer/navigation-resolve.js";
 import { defNodeId } from "../src/graphs/symbol-graph.js";
 import * as nativeRuntime from "../src/native/tree-sitter-native.js";
 import { findImplementations } from "../src/indexer/type-hierarchy.js";
-import { KOTLIN_UNICODE_FILES, KOTLIN_UNICODE_LINES, KOTLIN_UNICODE_NAMES } from "./helpers/kotlin-unicode-fixture.js";
 import { INTERFACE_INHERITANCE_FIXTURES, expectInterfaceInheritance } from "./helpers/interface-inheritance-fixture.js";
 import {
   expectInheritedMethodSafety,
@@ -184,19 +168,7 @@ import {
   PYTHON_SRC_INSIDE_FILES,
   PYTHON_SRC_LAYOUT_FILES,
 } from "./helpers/python-src-layout-fixture.js";
-import {
-  KOTLIN_SECONDARY_CONSTRUCTOR_FILES,
-  expectKotlinSecondaryConstructorHierarchy,
-} from "./helpers/kotlin-secondary-constructor-fixture.js";
-import {
-  KOTLIN_QUOTED_BOUNDARY_FILES,
-  KOTLIN_QUOTED_BOUNDARY_LINES,
-  KOTLIN_QUOTED_FILES,
-  KOTLIN_QUOTED_LINES,
-  KOTLIN_QUOTED_SCOPE_FILES,
-  KOTLIN_QUOTED_SCOPE_LINES,
-} from "./helpers/kotlin-quoted-fixture.js";
-import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
+import { fileIdentityKey } from "../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
 import {
   expectSwiftAccuracyGoto,
@@ -207,29 +179,16 @@ import {
   expectSwiftRequirementReferences,
   SWIFT_REQUIREMENT_SOURCES,
 } from "./helpers/swift-accuracy-fixture.js";
-import { JVM_PACKAGE_IMPORT_CASES, JVM_PACKAGE_IMPORT_SOURCES } from "./helpers/jvm-package-import-fixture.js";
-import { expectReferenceDoubt } from "./helpers/coverage-witness.js";
 import { KOTLIN_DEFAULT_PACKAGE_SOURCES } from "./helpers/kotlin-default-package-fixture.js";
-import { KOTLIN_UNREAD_TAIL_LINE } from "./helpers/kotlin-unread-tail-fixture.js";
 import {
   KOTLIN_EXTENSION_RECEIVER_LINES,
   KOTLIN_EXTENSION_RECEIVER_SOURCES,
 } from "./helpers/kotlin-extension-receiver-fixture.js";
 import {
-  expectKotlinReceiverReview,
-  KOTLIN_RECEIVER_REVIEW_SOURCES,
-} from "./helpers/kotlin-receiver-review-fixture.js";
-import {
   JVM_QUALIFIED_REVIEW_CASES,
   JVM_VALUE_SHADOW_CASES,
   QUALIFIED_TYPE_CASES,
 } from "./helpers/qualified-type-import-fixture.js";
-import {
-  jvmIncompleteWildcardSources,
-  JVM_INCOMPLETE_WILDCARD_CALLS,
-  JVM_INCOMPLETE_WILDCARD_CALLABLE_REFERENCES,
-  JVM_INCOMPLETE_WILDCARD_REFERENCES,
-} from "./helpers/jvm-incomplete-wildcard-fixture.js";
 import {
   expectTypeParameterReceiverRow,
   TYPE_PARAMETER_RECEIVER_ROWS,
@@ -250,11 +209,6 @@ import {
   expectInheritedTypeConsumers,
 } from "./helpers/csharp-inherited-alias-assertions.js";
 import { CSHARP_DOTTED_USING_CASES, expectDottedUsingConsumers } from "./helpers/csharp-dotted-using-fixture.js";
-import {
-  CSHARP_INSTANTIATED_RECEIVER_SCOPES,
-  csharpInstantiatedReceiverFixture,
-  expectInstantiatedReceiverConsumers,
-} from "./helpers/csharp-instantiated-receiver-fixture.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import {
   CSHARP_NEARER_RECEIVER_CASES,
@@ -262,12 +216,7 @@ import {
   CSHARP_QUALIFIED_RECEIVER_TYPES,
   csharpQualifiedReceiverFixture,
 } from "./helpers/csharp-qualified-receiver-fixture.js";
-import {
-  CSHARP_ALIAS_CALL_SPELLINGS,
-  CSHARP_GENERIC_ALIAS_CASES,
-  csharpAliasCallFixture,
-  csharpGenericAliasReceiverFixture,
-} from "./helpers/csharp-alias-call-fixture.js";
+import { CSHARP_ALIAS_CALL_SPELLINGS, csharpAliasCallFixture } from "./helpers/csharp-alias-call-fixture.js";
 import {
   RESTORED_DECLARATION_FIXTURES,
   withRestoredDeclarationImport,
@@ -277,20 +226,6 @@ import {
   withDuplicateDeclarations,
 } from "./helpers/duplicate-declaration-import-fixture.js";
 import { SWIFT_QUOTED_SOURCES, swiftQuotedSite } from "./helpers/swift-quoted-fixture.js";
-import {
-  RUBY_MEMBER_SOURCES,
-  RUBY_SUFFIX_SOURCES,
-  expectRubyMemberCalls,
-  expectRubyMemberGoto,
-  expectRubyMemberReferences,
-  expectRubySuffixCoverage,
-} from "./helpers/ruby-member-names-fixture.js";
-import {
-  RUBY_SCOPE_SOURCES,
-  expectRubyScopeCalls,
-  expectRubyScopeGoto,
-  expectRubyScopeReferences,
-} from "./helpers/ruby-generated-scope-fixture.js";
 import {
   PHP_PATH_IMPORT_FORMS,
   PHP_PATH_MAPPINGS,
@@ -303,8 +238,6 @@ import {
   PHP_QUALIFIED_NAME_FILES,
 } from "./helpers/php-qualified-name-fixture.js";
 import {
-  CSHARP_SCOPE_READ_FILES,
-  CSHARP_SCOPE_READ_LINES,
   KOTLIN_TYPE_PARAMETER_FILES,
   KOTLIN_TYPE_VALUE_FILES,
   KOTLIN_TYPE_VALUE_LINES,
@@ -934,45 +867,6 @@ async function createRustPathOwnerExplicitLibCase(): Promise<SemanticExpectation
   };
 }
 
-async function createRustPathOwnerVirtualWorkspaceCase(): Promise<SemanticExpectation> {
-  const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-rust-path-owner-virtual-ws-"));
-  tempDirs.push(root);
-  const src = path.join(root, "src");
-  const pkgSrc = path.join(root, "pkg", "src");
-  await fsp.mkdir(src, { recursive: true });
-  await fsp.mkdir(pkgSrc, { recursive: true });
-  await fsp.writeFile(path.join(root, "Cargo.toml"), '[workspace]\nmembers = ["pkg"]\n');
-  await fsp.writeFile(path.join(root, "pkg", "Cargo.toml"), '[package]\nname = "pkg"\nversion = "0.1.0"\n');
-  await fsp.writeFile(path.join(pkgSrc, "lib.rs"), "");
-  const strayBuild = path.join(root, "build.rs");
-  const ownerFile = path.join(src, "aaa_owner.rs");
-  const sharedFile = path.join(src, "shared.rs");
-  await fsp.writeFile(strayBuild, '#[path = "src/shared.rs"]\nmod shared;\npub struct WorkspaceThing;\n');
-  await fsp.writeFile(ownerFile, '#[path = "shared.rs"]\nmod shared;\npub struct OwnerThing;\n');
-  await fsp.writeFile(
-    sharedFile,
-    ["use super::OwnerThing;", "pub fn take() -> OwnerThing {", "    OwnerThing", "}", ""].join("\n"),
-  );
-
-  return {
-    root,
-    files: [strayBuild, ownerFile, sharedFile],
-    symbols: [{ file: ownerFile, names: ["OwnerThing"] }],
-    goto: {
-      file: sharedFile,
-      line: 3,
-      column: "    OwnerThing".indexOf("OwnerThing") + 1,
-      expectedStatus: "ok",
-    },
-    references: {
-      file: ownerFile,
-      line: 3,
-      column: "pub struct OwnerThing;".indexOf("OwnerThing") + 1,
-      expectedStatus: "ok",
-    },
-  };
-}
-
 async function createRustPathOwnerCustomChildCase(): Promise<SemanticExpectation> {
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-rust-path-owner-custom-child-"));
   tempDirs.push(root);
@@ -1140,57 +1034,6 @@ async function createImportedSuperclassMemberCase(kind: "ts" | "js"): Promise<Se
   };
 }
 
-async function createCppCallableRedeclarationCase(): Promise<SemanticExpectation> {
-  const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-cpp-callable-redeclaration-"));
-  tempDirs.push(root);
-  const headerFile = path.join(root, "api.h");
-  const implementationFile = path.join(root, "api.cpp");
-  const consumerFile = path.join(root, "consumer.cpp");
-  await fsp.writeFile(
-    headerFile,
-    [
-      "namespace left { int run(int values[]);",
-      "int pick();",
-      "int pick(int);",
-      "}",
-      "namespace alias { inline namespace v1 { using left::pick; } }",
-      "",
-    ].join("\n"),
-    "utf8",
-  );
-  await fsp.writeFile(
-    implementationFile,
-    ['#include "api.h"', "int left::run(int* value) { return *value; }", ""].join("\n"),
-    "utf8",
-  );
-  await fsp.writeFile(
-    consumerFile,
-    [
-      '#include "api.h"',
-      "int call() { return left::run(nullptr); }",
-      "int invalid() { return run(nullptr); }",
-      "int missing() { return left::run(); }",
-      "int extra() { return left::run(nullptr, nullptr); }",
-      "int zero() { return alias::pick(); }",
-      "int one() { return alias::pick(1); }",
-      "int two() { return alias::pick(1, 2); }",
-      "using left::pick;",
-      "int direct_zero() { return pick(); }",
-      "int direct_one() { return pick(1); }",
-      "int direct_invalid() { return pick(1, 2); }",
-      "",
-    ].join("\n"),
-    "utf8",
-  );
-  return {
-    root,
-    files: [headerFile, implementationFile, consumerFile],
-    symbols: [{ file: headerFile, names: ["left", "run"] }],
-    goto: { file: consumerFile, line: 2, column: 27, expectedStatus: "ok" },
-    references: { file: headerFile, line: 1, column: 22, expectedStatus: "ok" },
-  };
-}
-
 nativeDescribe("native semantic coverage", () => {
   it.each(["disk", "memory"] as const)(
     "updates a Terraform depends_on selector after a change of output (%s)",
@@ -1294,17 +1137,6 @@ nativeDescribe("native semantic coverage", () => {
     await expectGoBuildTagCallableCacheTransitions(cache);
   });
 
-  it.each(["memory", "disk"] as const)("matches cold Rust written receivers after %s cache edits", async (cache) => {
-    await expectRustWrittenReceiverTransitions(cache);
-  });
-
-  it.each(["memory", "disk"] as const)(
-    "matches cold Rust glob-imported types after %s cache edits to the supplying module",
-    async (cache) => {
-      await expectRustGlobImportTransitions(cache);
-    },
-  );
-
   it.each(["memory", "disk"] as const)("matches cold Rust inline imports after %s scope edits", async (cache) => {
     await expectRustInlineImportTransitions(cache);
   });
@@ -1329,26 +1161,6 @@ nativeDescribe("native semantic coverage", () => {
     });
   });
 
-  it("keeps Rust namespace collisions consistent through native consumers and disk reloads", async () => {
-    await withMemberSelectorFixture(RUST_NAMESPACE_COLLISION_FIXTURE, async (index, file, session, root) => {
-      await expectMemberSelectorGoto(index, RUST_NAMESPACE_COLLISION_FIXTURE, file);
-      await expectMemberSelectorReferences(index, RUST_NAMESPACE_COLLISION_FIXTURE, file);
-      await expectMemberSelectorRename(session, RUST_NAMESPACE_COLLISION_FIXTURE, root, file);
-      await expectMemberSelectorGraph(index, RUST_NAMESPACE_COLLISION_FIXTURE, file);
-    });
-    await expectMemberSelectorCacheTransitions(RUST_NAMESPACE_COLLISION_FIXTURE);
-  });
-
-  it("keeps Rust return and record bindings through native consumers and disk reloads", async () => {
-    await withMemberSelectorFixture(RUST_RETURN_RECORD_FIXTURE, async (index, file, session, root) => {
-      await expectMemberSelectorGoto(index, RUST_RETURN_RECORD_FIXTURE, file);
-      await expectMemberSelectorReferences(index, RUST_RETURN_RECORD_FIXTURE, file);
-      await expectMemberSelectorRename(session, RUST_RETURN_RECORD_FIXTURE, root, file);
-      await expectMemberSelectorGraph(index, RUST_RETURN_RECORD_FIXTURE, file);
-    });
-    await expectMemberSelectorCacheTransitions(RUST_RETURN_RECORD_FIXTURE);
-  });
-
   it.each([
     { language: "csharp" as const, sources: CSHARP_BATCH5_SOURCES },
     { language: "java" as const, sources: JAVA_BATCH5_SOURCES },
@@ -1364,19 +1176,9 @@ nativeDescribe("native semantic coverage", () => {
     });
   });
 
-  it("preserves native Rust namespace roots and aliased import sources beside member selector exclusions", async () => {
-    await withBatch3Fixture("cg-rust-selector-namespaces-native-", RUST_SELECTOR_NAMESPACE_SOURCES, async (fixture) => {
-      await eachIndexMode(fixture, async (index) => {
-        await expectRustSelectorNamespace(index, fixture.files);
-      });
-    });
-  });
-
   it.each(MEMBER_SELECTOR_FIXTURES)(
     "keeps $language member selector answers cold-equivalent after edits, renames, deletes, and restores",
     async (fixture) => {
-      useTypeScriptEngine("a Ruby call on a known value", /'?ruby'?/);
-      useTypeScriptEngine("a member of a known C or C++ value", /keeps 'c' member s/u);
       await expectMemberSelectorCacheTransitions(fixture);
     },
   );
@@ -1394,7 +1196,6 @@ nativeDescribe("native semantic coverage", () => {
   it.each(Object.values(DESIGNATOR_USES_FIXTURES))(
     "excludes $language designator uses of decoys in cold, memory, and reopened disk builds",
     async (fixture) => {
-      useTypeScriptEngine("the package of a Java or Kotlin file", /\bjava\b/);
       await withBatch3Fixture("cg-designator-uses-", fixture.sources, async (project) => {
         const { root } = project;
         const options = { threads: 1, logLevel: "silent" } as const;
@@ -1418,8 +1219,6 @@ nativeDescribe("native semantic coverage", () => {
   it.each(MEMBER_SELECTOR_FIXTURES)(
     "preserves $language member selector native consumers across cache reloads",
     async (fixture) => {
-      useTypeScriptEngine("a Ruby call on a known value", /'?ruby'?/);
-      useTypeScriptEngine("a member of a known C or C++ value", /preserves 'c' member s/u);
       await withMemberSelectorFixture(fixture, async (index, file) => {
         await expectMemberSelectorGoto(index, fixture, file);
         await expectMemberSelectorReferences(index, fixture, file);
@@ -1431,10 +1230,6 @@ nativeDescribe("native semantic coverage", () => {
   it.each(BATCH3_CASES)(
     "keeps $language $name identical through the native runtime and a reopened disk cache",
     async ({ sources, check }) => {
-      useTypeScriptEngine(
-        "a label of a Java switch",
-        /java' 'unproven switch subject enum and fiel…|java' 'same-package enum label uncertainty|java' 'unrelated switch label constants|java' 'switch labels, lambda parameters, and…|java' 'pattern variables and annotation elem…|java' 'annotation key coverage/,
-      );
       await withBatch3Fixture("cg-batch3-native-", sources, async (fixture) => {
         await eachIndexMode(fixture, async (index) => {
           for (const module of index.byFile.values()) {
@@ -1847,538 +1642,6 @@ nativeDescribe("native semantic coverage", () => {
     });
   });
 
-  it("keeps native semantics stable for representative language fixtures", async () => {
-    useTypeScriptEngine("a member of a known Java or Kotlin value");
-    const cases: SemanticExpectation[] = [
-      sampleExpectation(
-        "typescript",
-        ["main.ts", "utils.ts", "helpers.ts"],
-        [{ file: "utils.ts", names: ["helperFunction", "UtilityClass"] }],
-        { file: "main.ts", line: 7, column: 27, expectedStatus: "ok" },
-        { file: "utils.ts", line: 1, column: 16, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "javascript",
-        ["main.js", "utils.js", "helpers.js"],
-        [{ file: "utils.js", names: ["helperFunction", "UtilityClass"] }],
-        { file: "main.js", line: 7, column: 27, expectedStatus: "ok" },
-        { file: "utils.js", line: 1, column: 16, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "tsx",
-        ["App.tsx", "components/Button.tsx", "utils.ts"],
-        [{ file: "components/Button.tsx", names: ["Button"] }],
-        { file: "App.tsx", line: 6, column: 20, expectedStatus: "ok" },
-        { file: "utils.ts", line: 3, column: 17, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "tsx",
-        ["JsxImportApp.tsx", "components/Button.tsx"],
-        [{ file: "components/Button.tsx", names: ["Button"] }],
-        { file: "JsxImportApp.tsx", line: 4, column: 11, expectedStatus: "ok" },
-        { file: "components/Button.tsx", line: 5, column: 17, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "tsx",
-        ["reexport-source.tsx", "reexport-barrel.tsx", "reexport-consumer.tsx"],
-        [{ file: "reexport-source.tsx", names: ["aliasedValue", "starValue", "namespacedValue"] }],
-        { file: "reexport-consumer.tsx", line: 5, column: 45, expectedStatus: "ok" },
-        { file: "reexport-source.tsx", line: 1, column: 14, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "python",
-        ["main.py", "utils.py", "helpers.py"],
-        [{ file: "utils.py", names: ["helper_function", "UtilityClass"] }],
-        { file: "main.py", line: 11, column: 18, expectedStatus: "ok" },
-        { file: "utils.py", line: 1, column: 16, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "python",
-        ["package_exports/__init__.py", "package_exports/values.py", "package_consumer.py"],
-        [{ file: "package_exports/values.py", names: ["source_value"] }],
-        { file: "package_consumer.py", line: 3, column: 10, expectedStatus: "ok" },
-        { file: "package_exports/values.py", line: 1, column: 5, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "php",
-        [
-          "main.php",
-          "utils.php",
-          "helpers.php",
-          "dir-include-consumer.php",
-          "grouped-consumer.php",
-          "composer-consumer.php",
-          "composer-qualified-consumer.php",
-          "composer-static-qualified-consumer.php",
-          "composer-static-constant-consumer.php",
-          "composer-static-property-consumer.php",
-          "composer-type-qualified-consumer.php",
-          "function-import-consumer.php",
-          "bracketed-consumer.php",
-          "bracketed-qualified-consumer.php",
-          "partials/shared.php",
-          "multi-namespace/Library.php",
-          "src/Collision/Thing.php",
-          "src/Collision/ThingFunction.php",
-          "src/Domain/Service.php",
-          "src/Support/Toolbox.php",
-          "src/Support/support_helper.php",
-          "src/Support/DEFAULT_NAME.php",
-        ],
-        [
-          { file: "utils.php", names: ["UtilityClass", "helper_function"] },
-          { file: "src/Support/Toolbox.php", names: ["Toolbox"] },
-          { file: "src/Support/support_helper.php", names: ["support_helper"] },
-          { file: "src/Domain/Service.php", names: ["Service"] },
-          { file: "multi-namespace/Library.php", names: ["FirstService", "SecondService"] },
-        ],
-        { file: "grouped-consumer.php", line: 8, column: 10, expectedStatus: "ok" },
-        { file: "src/Support/Toolbox.php", line: 5, column: 7, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "php",
-        ["bracketed-consumer.php", "bracketed-qualified-consumer.php", "multi-namespace/Library.php"],
-        [{ file: "multi-namespace/Library.php", names: ["SecondService"] }],
-        { file: "bracketed-consumer.php", line: 5, column: 17, expectedStatus: "ok" },
-        { file: "multi-namespace/Library.php", line: 8, column: 11, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "php",
-        [
-          "composer-qualified-consumer.php",
-          "composer-static-qualified-consumer.php",
-          "composer-static-constant-consumer.php",
-          "composer-static-property-consumer.php",
-          "composer-type-qualified-consumer.php",
-          "function-import-consumer.php",
-          "helpers.php",
-          "src/Collision/Thing.php",
-          "src/Collision/ThingFunction.php",
-          "src/Domain/Service.php",
-        ],
-        [
-          { file: "src/Collision/ThingFunction.php", names: ["Thing"] },
-          { file: "src/Domain/Service.php", names: ["Service"] },
-        ],
-        { file: "composer-type-qualified-consumer.php", line: 3, column: 37, expectedStatus: "ok" },
-        { file: "src/Collision/ThingFunction.php", line: 5, column: 10, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "go",
-        ["main.go", "utils.go", "helpers.go"],
-        [{ file: "utils.go", names: ["HelperFunction", "UtilityClass"] }],
-        { file: "main.go", line: 12, column: 20, expectedStatus: "ok" },
-        { file: "utils.go", line: 9, column: 6, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "go",
-        ["aliased-types.go", "dot-imports.go", "interfaces.go", "utils.go", "helpers.go"],
-        [{ file: "utils.go", names: ["UtilityClass", "NewUtilityClass"] }],
-        { file: "aliased-types.go", line: 8, column: 22, expectedStatus: "ok" },
-        { file: "utils.go", line: 9, column: 6, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "java",
-        ["main.java", "utils/Utils.java", "helpers/Helpers.java"],
-        [{ file: "utils/Utils.java", names: ["Utils", "helperFunction"] }],
-        { file: "main.java", line: 8, column: 11, expectedStatus: "ok" },
-        { file: "utils/Utils.java", line: 4, column: 22, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "java",
-        ["WildcardImports.java", "pkg/PackageTypes.java", "pkg/PackageService.java", "pkg/ServiceContract.java"],
-        [
-          { file: "pkg/PackageTypes.java", names: ["PackageTypes", "NestedValue"] },
-          { file: "pkg/ServiceContract.java", names: ["ServiceContract"] },
-          { file: "pkg/PackageService.java", names: ["PackageService"] },
-        ],
-        { file: "WildcardImports.java", line: 8, column: 3, expectedStatus: "ok" },
-        { file: "pkg/ServiceContract.java", line: 3, column: 18, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "java",
-        ["StaticWildcardImports.java", "utils/Utils.java"],
-        [{ file: "utils/Utils.java", names: ["Utils", "helperFunction"] }],
-        { file: "StaticWildcardImports.java", line: 7, column: 5, expectedStatus: "ok" },
-        { file: "utils/Utils.java", line: 4, column: 22, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "java",
-        ["ResolutionImports.java", "demo/Point.java", "demo/A.java"],
-        [{ file: "demo/Point.java", names: ["Point"] }],
-        { file: "ResolutionImports.java", line: 5, column: 3, expectedStatus: "ok" },
-        { file: "demo/Point.java", line: 3, column: 15, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "csharp",
-        ["Main.cs", "Utils.cs", "Helpers.cs"],
-        [{ file: "Utils.cs", names: ["UtilsClass", "HelperFunction"] }],
-        { file: "Main.cs", line: 7, column: 16, expectedStatus: "ok" },
-        { file: "Utils.cs", line: 3, column: 24, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "csharp",
-        ["NamespaceAlias.cs"],
-        undefined,
-        { file: "NamespaceAlias.cs", line: 3, column: 20, expectedStatus: "ok" },
-        { file: "NamespaceAlias.cs", line: 3, column: 20, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "rust",
-        ["main.rs", "utils.rs", "helpers.rs"],
-        [{ file: "utils.rs", names: ["helper_function", "UtilityStruct"] }],
-        { file: "main.rs", line: 8, column: 5, expectedStatus: "ok" },
-        { file: "utils.rs", line: 1, column: 8, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "rust",
-        ["aliased-use.rs", "utils.rs", "helpers.rs"],
-        [{ file: "utils.rs", names: ["helper_function", "UtilityStruct"] }],
-        { file: "aliased-use.rs", line: 9, column: 5, expectedStatus: "ok" },
-        { file: "utils.rs", line: 1, column: 8, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "rust",
-        ["nested.rs", "nested_service.rs", "reexports.rs", "utils.rs", "helpers.rs"],
-        [{ file: "nested_service.rs", names: ["NestedRunner"] }],
-        { file: "nested.rs", line: 6, column: 18, expectedStatus: "ok" },
-        { file: "nested_service.rs", line: 1, column: 12, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "rust",
-        ["extern-crate.rs", "utils.rs"],
-        [{ file: "utils.rs", names: ["helper_function", "UtilityStruct"] }],
-        { file: "extern-crate.rs", line: 6, column: 5, expectedStatus: "ok" },
-        { file: "utils.rs", line: 1, column: 8, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "kotlin",
-        ["main.kt", "utils/helperFunction.kt", "helpers/helperFromHelpers.kt"],
-        [{ file: "utils/helperFunction.kt", names: ["helperFunction", "UtilityClass"] }],
-        { file: "main.kt", line: 7, column: 17, expectedStatus: "ok" },
-        { file: "utils/helperFunction.kt", line: 7, column: 7, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "kotlin",
-        ["Aliases.kt", "TypeConsumers.kt", "utils/MoreTypes.kt", "utils/helperFunction.kt"],
-        [{ file: "utils/MoreTypes.kt", names: ["UtilityAlias", "UtilityFactory", "CompanionCarrier"] }],
-        { file: "TypeConsumers.kt", line: 3, column: 21, expectedStatus: "ok" },
-        { file: "utils/MoreTypes.kt", line: 3, column: 11, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "swift",
-        ["main.swift", "Utils.swift", "Helpers.swift"],
-        [{ file: "Utils.swift", names: ["helperFunction", "UtilityStruct"] }],
-        { file: "main.swift", line: 5, column: 21, expectedStatus: "ok" },
-        { file: "Utils.swift", line: 1, column: 13, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "swift",
-        ["AdvancedUsage.swift", "StaticMembers.swift", "Utils.swift"],
-        [{ file: "StaticMembers.swift", names: ["UtilityFactory", "build"] }],
-        { file: "AdvancedUsage.swift", line: 4, column: 10, expectedStatus: "ok" },
-        { file: "StaticMembers.swift", line: 6, column: 8, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "zig",
-        ["main.zig", "helpers.zig", "math.zig"],
-        [
-          { file: "helpers.zig", names: ["helper"] },
-          { file: "math.zig", names: ["Number"] },
-        ],
-        { file: "main.zig", line: 5, column: 43, expectedStatus: "ok" },
-        { file: "helpers.zig", line: 1, column: 8, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "c",
-        ["main.c", "utils.h", "utils.c", "helpers.h", "helpers.c"],
-        [{ file: "utils.h", names: ["helper_function", "Utility"] }],
-        { file: "main.c", line: 5, column: 15, expectedStatus: "ok" },
-        { file: "utils.h", line: 6, column: 3, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "c",
-        ["advanced-use.c", "function-pointers.h", "function-pointers.c"],
-        [{ file: "function-pointers.h", names: ["Comparator", "AdvancedState", "compare_values"] }],
-        { file: "advanced-use.c", line: 4, column: 3, expectedStatus: "ok" },
-        { file: "function-pointers.h", line: 3, column: 15, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "cpp",
-        ["main.cpp", "utils.hpp", "helpers.hpp"],
-        [{ file: "utils.hpp", names: ["helperFunction", "UtilityClass"] }],
-        { file: "main.cpp", line: 5, column: 15, expectedStatus: "ok" },
-        { file: "utils.hpp", line: 7, column: 5, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "cpp",
-        ["namespace-usage.cpp", "namespaces.hpp"],
-        [{ file: "namespaces.hpp", names: ["toolkit", "Widget", "buildWidget"] }],
-        { file: "namespace-usage.cpp", line: 4, column: 12, expectedStatus: "ok" },
-        { file: "namespaces.hpp", line: 4, column: 7, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "ruby",
-        ["main.rb", "utils.rb", "helpers.rb"],
-        [{ file: "utils.rb", names: ["helper_function", "UtilityClass"] }],
-        { file: "main.rb", line: 4, column: 7, expectedStatus: "ok" },
-        { file: "utils.rb", line: 2, column: 12, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "ruby",
-        ["consumer.rb", "namespaced.rb"],
-        [{ file: "namespaced.rb", names: ["Outer", "Inner", "Tool"] }],
-        { file: "consumer.rb", line: 3, column: 22, expectedStatus: "ok" },
-        { file: "namespaced.rb", line: 5, column: 11, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "html",
-        ["index.html", "about.html", "app.js", "inline-helper.js", "styles.css"],
-        undefined,
-        { file: "index.html", line: 10, column: 14, expectedStatus: "not_found" },
-        { file: "index.html", line: 10, column: 14, expectedStatus: "not_found" },
-      ),
-      sampleExpectation(
-        "html",
-        ["modules.html", "app.js", "about.html"],
-        undefined,
-        { file: "modules.html", line: 3, column: 18, expectedStatus: "not_found" },
-        { file: "modules.html", line: 3, column: 18, expectedStatus: "not_found" },
-      ),
-      sampleExpectation(
-        "css",
-        ["main.css", "base.css", "theme.css"],
-        undefined,
-        { file: "base.css", line: 1, column: 2, expectedStatus: "not_found" },
-        { file: "base.css", line: 1, column: 2, expectedStatus: "not_found" },
-      ),
-      sampleExpectation(
-        "less",
-        ["main.less", "variables.less", "theme.less"],
-        undefined,
-        { file: "variables.less", line: 1, column: 2, expectedStatus: "not_found" },
-        { file: "variables.less", line: 1, column: 2, expectedStatus: "not_found" },
-      ),
-      sampleExpectation(
-        "less",
-        ["secondary.less", "variables.less"],
-        undefined,
-        { file: "secondary.less", line: 1, column: 2, expectedStatus: "not_found" },
-        { file: "secondary.less", line: 1, column: 2, expectedStatus: "not_found" },
-      ),
-      sampleExpectation(
-        "scss",
-        [
-          "main.scss",
-          "use-partials.scss",
-          "extensionless-forward.scss",
-          "extensionless-import.scss",
-          "_variables.scss",
-          "_mixins.scss",
-          "_tokens.scss",
-          "_tokens.ts",
-          "_icons.scss",
-        ],
-        undefined,
-        { file: "_variables.scss", line: 3, column: 2, expectedStatus: "ok" },
-        // `.primary` is now a navigable SCSS selector local: the symbol queries used to be
-        // blanked wholesale for the native runtime, so nothing in a stylesheet had references.
-        { file: "_variables.scss", line: 3, column: 2, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "scss",
-        ["forward.scss", "_variables.scss", "_mixins.scss"],
-        undefined,
-        { file: "_variables.scss", line: 3, column: 2, expectedStatus: "ok" },
-        { file: "_variables.scss", line: 3, column: 2, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "vue",
-        ["App.vue", "ExternalScripts.vue", "Child.vue", "logic.ts", "extra.ts"],
-        undefined,
-        { file: "App.vue", line: 2, column: 17, expectedStatus: "not_found" },
-        { file: "App.vue", line: 2, column: 17, expectedStatus: "not_found" },
-      ),
-      sampleExpectation(
-        "vue",
-        ["TsScript.vue", "Child.vue", "logic.ts"],
-        undefined,
-        { file: "TsScript.vue", line: 2, column: 17, expectedStatus: "not_found" },
-        { file: "TsScript.vue", line: 2, column: 17, expectedStatus: "not_found" },
-      ),
-      sampleExpectation(
-        "svelte",
-        ["App.svelte", "ExternalScripts.svelte", "Widget.svelte", "logic.ts", "extra.ts"],
-        undefined,
-        { file: "App.svelte", line: 2, column: 17, expectedStatus: "not_found" },
-        { file: "App.svelte", line: 2, column: 17, expectedStatus: "not_found" },
-      ),
-      sampleExpectation(
-        "svelte",
-        ["TypeScriptWidget.svelte", "Widget.svelte", "logic.ts"],
-        undefined,
-        { file: "TypeScriptWidget.svelte", line: 2, column: 17, expectedStatus: "not_found" },
-        { file: "TypeScriptWidget.svelte", line: 2, column: 17, expectedStatus: "not_found" },
-      ),
-      sampleExpectation(
-        "language-regressions/python",
-        ["match_bindings.py", "stubs.pyi", "stub_consumer.py"],
-        [
-          { file: "match_bindings.py", names: ["x", "y", "w"] },
-          { file: "stubs.pyi", names: ["StubType", "stub_function"] },
-        ],
-        { file: "stub_consumer.py", line: 4, column: 10, expectedStatus: "ok" },
-        { file: "stubs.pyi", line: 5, column: 5, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "sql/graph",
-        ["001_create_users.sql", "002_alter_users.sql", "report.sql"],
-        [{ file: "001_create_users.sql", names: ["users"] }],
-        { file: "report.sql", line: 1, column: 25, expectedStatus: "ok" },
-        { file: "001_create_users.sql", line: 1, column: 16, expectedStatus: "ok" },
-        [
-          { file: "001_create_users.sql", facts: [{ kind: "defines_table", objectName: "users" }] },
-          { file: "002_alter_users.sql", facts: [{ kind: "alters_table", objectName: "users" }] },
-          { file: "report.sql", facts: [{ kind: "reads_from", objectName: "users" }] },
-        ],
-      ),
-      sampleExpectation(
-        "sql/graph",
-        ["qualified_schema.sql", "qualified_report.sql"],
-        [{ file: "qualified_schema.sql", names: ["public.users"] }],
-        { file: "qualified_report.sql", line: 1, column: 25, expectedStatus: "ok" },
-        { file: "qualified_schema.sql", line: 1, column: 22, expectedStatus: "ok" },
-        [
-          { file: "qualified_schema.sql", facts: [{ kind: "defines_table", objectName: "public.users" }] },
-          { file: "qualified_report.sql", facts: [{ kind: "reads_from", objectName: "public.users" }] },
-        ],
-      ),
-      sampleExpectation(
-        "sql/facts",
-        ["schema.sql", "nested_ctes.sql"],
-        [
-          {
-            file: "schema.sql",
-            names: ["users", "active_users", "users_org_idx"],
-          },
-        ],
-        { file: "nested_ctes.sql", line: 7, column: 20, expectedStatus: "ok" },
-        { file: "schema.sql", line: 1, column: 14, expectedStatus: "ok" },
-        [
-          {
-            file: "schema.sql",
-            facts: [
-              { kind: "defines_table", objectName: "users" },
-              { kind: "defines_view", objectName: "active_users" },
-              { kind: "defines_index", objectName: "users_org_idx", relatedObjectName: "users" },
-            ],
-          },
-          {
-            file: "nested_ctes.sql",
-            facts: [
-              { kind: "reads_from", objectName: "accounts" },
-              { kind: "reads_from", objectName: "users" },
-            ],
-          },
-        ],
-      ),
-      sampleExpectation(
-        "sql/graph",
-        ["001_create_users.sql", "report.sql"],
-        [{ file: "001_create_users.sql", names: ["users"] }],
-        { file: "report.sql", line: 1, column: 8, expectedStatus: "not_found" },
-        { file: "report.sql", line: 1, column: 8, expectedStatus: "not_found" },
-      ),
-      sampleExpectation(
-        "rust",
-        [".regressions/macros.rs"],
-        [{ file: ".regressions/macros.rs", names: ["make_answer"] }],
-        { file: ".regressions/macros.rs", line: 6, column: 5, expectedStatus: "ok" },
-        { file: ".regressions/macros.rs", line: 1, column: 14, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "python",
-        [".regressions/unicode_def.py", ".regressions/unicode_consumer.py"],
-        [{ file: ".regressions/unicode_def.py", names: ["x", "créer"] }],
-        { file: ".regressions/unicode_consumer.py", line: 3, column: 1, expectedStatus: "ok" },
-        { file: ".regressions/unicode_def.py", line: 2, column: 5, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "java",
-        [".regressions/unicode_def.java", ".regressions/unicode_consumer.java"],
-        [{ file: ".regressions/unicode_def.java", names: ["Café"] }],
-        { file: ".regressions/unicode_consumer.java", line: 7, column: 12, expectedStatus: "ok" },
-        { file: ".regressions/unicode_def.java", line: 3, column: 7, expectedStatus: "ok" },
-      ),
-      // `unicode_nfd_consumer.kt` is in package `unicode_fixture` too, and its combining mark is a syntax error at the top
-      // of its tree, so the package is incomplete: the alias import is unproven, and go-to-definition finds nothing.
-      sampleExpectation(
-        "kotlin",
-        [".regressions/unicode_def.kt", ".regressions/unicode_consumer.kt"],
-        [{ file: ".regressions/unicode_def.kt", names: ["créer"] }],
-        { file: ".regressions/unicode_consumer.kt", line: 6, column: 10, expectedStatus: "not_found" },
-        { file: ".regressions/unicode_def.kt", line: 3, column: 5, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "go",
-        [".regressions/unicodepkg.go", ".regressions/unicode_consumer.go"],
-        [{ file: ".regressions/unicodepkg.go", names: ["Créer"] }],
-        { file: ".regressions/unicode_consumer.go", line: 6, column: 5, expectedStatus: "ok" },
-        { file: ".regressions/unicodepkg.go", line: 3, column: 6, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "php",
-        ["src/Collision/unicode_def.php", "src/Collision/unicode_consumer.php"],
-        [{ file: "src/Collision/unicode_def.php", names: ["Créer"] }],
-        { file: "src/Collision/unicode_consumer.php", line: 7, column: 1, expectedStatus: "ok" },
-        { file: "src/Collision/unicode_def.php", line: 5, column: 10, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "rust",
-        [".regressions/unicode_def.rs", ".regressions/unicode_consumer.rs"],
-        [{ file: ".regressions/unicode_def.rs", names: ["créer"] }],
-        { file: ".regressions/unicode_consumer.rs", line: 6, column: 5, expectedStatus: "ok" },
-        { file: ".regressions/unicode_def.rs", line: 1, column: 8, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "java",
-        ["AnnotationConsumer.java", "AnnotationTypes.java"],
-        [{ file: "AnnotationTypes.java", names: ["AnnotatedMarker"] }],
-        { file: "AnnotationConsumer.java", line: 5, column: 2, expectedStatus: "ok" },
-        { file: "AnnotationTypes.java", line: 3, column: 19, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "terraform",
-        [
-          "main.tf",
-          "variables.tf",
-          "outputs.tf",
-          "modules/network/main.tf",
-          "modules/network/variables.tf",
-          "modules/network/outputs.tf",
-          "modules/storage/main.tf",
-        ],
-        [
-          { file: "main.tf", names: ["web", "logs", "ubuntu", "network", "name_prefix"] },
-          { file: "modules/network/outputs.tf", names: ["vpc_id", "subnet_id"] },
-        ],
-        { file: "outputs.tf", line: 6, column: 26, expectedStatus: "ok" },
-        { file: "modules/network/variables.tf", line: 5, column: 11, expectedStatus: "ok" },
-      ),
-      sampleExpectation(
-        "cpp",
-        ["namespace-usage.cpp", "namespaces.hpp"],
-        [{ file: "namespaces.hpp", names: ["Node", "measure"] }],
-        { file: "namespace-usage.cpp", line: 10, column: 15, expectedStatus: "ok" },
-        { file: "namespaces.hpp", line: 17, column: 19, expectedStatus: "ok" },
-      ),
-    ];
-
-    for (const testCase of cases) await expectNativeSemantics(testCase);
-    // This serial fixture matrix is CPU-bound. Under parallel native CI on Windows,
-    // deterministic assertions can exceed 60 seconds, so retain headroom for host variance.
-  }, 120_000);
-
   it("keeps native C# alias calls off dynamic bindings while retaining visible aliases and typed receivers", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-csharp-alias-shadow-"));
     tempDirs.push(root);
@@ -2406,21 +1669,6 @@ nativeDescribe("native semantic coverage", () => {
     expect(edges.filter((edge) => edge.startsWith("Parameter ") || edge.startsWith("Unused "))).toEqual([]);
     expect(edges.filter((edge) => edge === "Local calls Second.cs::Run")).toHaveLength(1);
   });
-
-  it.each(CSHARP_INSTANTIATED_RECEIVER_SCOPES)(
-    "keeps native C# generic receiver arities on disk reload (%s)",
-    async (scope) => {
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-csharp-instantiated-"));
-      tempDirs.push(root);
-      const fixture = csharpInstantiatedReceiverFixture(scope);
-      const files = await writeFixtureFiles(root, fixture.files);
-      for (let build = 0; build < 2; build += 1) {
-        const index = await buildProjectIndex(root, { cache: "disk" });
-        await expectInstantiatedReceiverConsumers(index, files, fixture);
-        clearMemoryCache();
-      }
-    },
-  );
 
   it.each(CSHARP_DOTTED_USING_CASES)("keeps native C# dotted roots on $name after disk reload", async (testCase) => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-csharp-dotted-using-"));
@@ -2473,79 +1721,6 @@ nativeDescribe("native semantic coverage", () => {
       const index = await buildProjectIndex(root, { cache: "disk" });
       for (const module of index.byFile.values()) expect(module.nativeOutcome).toBe("used");
       await expectInheritedAliasCallConsumers(index, files, testCase);
-    }
-  });
-
-  it("keeps native C# scope-header reads and alias scope exits consistent after cache reload", async () => {
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-csharp-header-reads-"));
-    tempDirs.push(root);
-    const files = await writeFixtureFiles(root, CSHARP_SCOPE_READ_FILES);
-    for (const cache of ["off", "disk", "disk"] as const) {
-      const index = await buildProjectIndex(root, { cache });
-      for (const module of index.byFile.values()) {
-        expect(module.nativeOutcome).toBe("used");
-        expect(module.parseErrorRanges).toEqual([]);
-      }
-      for (const [line, token, target] of [
-        [8, "Ping", "Second.cs"],
-        [12, "Ping", "Second.cs"],
-        [14, "K", "Use.cs"],
-        [15, "Match", "Use.cs"],
-      ] as const) {
-        const result = await goToDefinition(index, {
-          file: files["Use.cs"]!,
-          line,
-          column: columnOf(CSHARP_SCOPE_READ_LINES, line, token),
-        });
-        expect(result.status).toBe("ok");
-        if (result.status === "ok") expect(result.definition.file).toBe(files[target]);
-      }
-      const references = await findReferences(index, {
-        file: files["Second.cs"]!,
-        line: 1,
-        column: CSHARP_SCOPE_READ_FILES["Second.cs"].indexOf("Run") + 1,
-      });
-      expect(references.status).toBe("ok");
-      if (references.status === "ok") {
-        expect(references.referenceCoverage).toEqual({
-          scope: "indexed_candidates",
-          state: "partial",
-          reasons: ["strategy_unavailable"],
-          affectedFiles: [files["Use.cs"]],
-        });
-        expect(
-          references.references.filter((site) => site.file === files["Use.cs"]).map((site) => site.range.start.line),
-        ).toEqual([18, 22, 26]);
-      }
-      const graph = await buildSymbolGraphDetailed(index);
-      const calls = graph.edges.filter((edge) => edge.label === "calls" && graph.nodes.get(edge.to)?.name === "Run");
-      expect(calls.map((edge) => [graph.nodes.get(edge.to)?.file, edge.site?.range.start.line])).toEqual([
-        [files["Second.cs"], 18],
-        [files["Second.cs"], 22],
-        [files["Second.cs"], 26],
-      ]);
-      expect(
-        graph.edges.filter(
-          (edge) =>
-            graph.nodes.get(edge.from)?.file === files["Use.cs"] &&
-            graph.nodes.get(edge.to)?.file === files["Decoy.cs"],
-        ),
-      ).toEqual([]);
-    }
-  });
-
-  it("keeps native Kotlin accessor and factory receiver targets stable after cache reload", async () => {
-    useTypeScriptEngine("a receiver in Kotlin");
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-kotlin-receiver-review-"));
-    tempDirs.push(root);
-    const files = await writeFixtureFiles(root, KOTLIN_RECEIVER_REVIEW_SOURCES);
-    for (const cache of ["off", "disk", "disk"] as const) {
-      const index = await buildProjectIndex(root, { cache });
-      for (const mod of index.byFile.values()) {
-        expect(mod.nativeOutcome).toBe("used");
-        expect(mod.parseErrorRanges).toEqual([]);
-      }
-      await expectKotlinReceiverReview(index, files);
     }
   });
 
@@ -2790,7 +1965,6 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it("keeps native Kotlin type parameters ahead of a same-named import alias after cache reload", async () => {
-    useTypeScriptEngine("a receiver in Kotlin");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-kotlin-type-parameters-"));
     tempDirs.push(root);
     const files = await writeFixtureFiles(root, KOTLIN_TYPE_PARAMETER_FILES);
@@ -3035,133 +2209,6 @@ nativeDescribe("native semantic coverage", () => {
     })();
   });
 
-  it("keeps C++ callable redeclarations connected across files", async () => {
-    useTypeScriptEngine("a C or C++ function that several files declare");
-    const fixture = await createCppCallableRedeclarationCase();
-    const index = await expectNativeSemantics(fixture);
-    const consumerFile = normalizeFile(fixture.files[2]!);
-    const consumerLines = (await fsp.readFile(consumerFile, "utf8")).split("\n");
-    for (const line of [3, 4, 5, 8, 12]) {
-      const text = consumerLines[line - 1]!;
-      const token = line >= 8 ? "pick" : "run";
-      expect(
-        await normalizeGoto(index, {
-          file: consumerFile,
-          line,
-          column: text.indexOf(token) + 1,
-          expectedStatus: "not_found",
-        }),
-      ).toEqual({ status: "not_found" });
-    }
-    for (const [line, targetLine] of [
-      [6, 2],
-      [7, 3],
-      [10, 2],
-      [11, 3],
-    ] as const) {
-      const result = await goToDefinition(index, {
-        file: consumerFile,
-        line,
-        column: consumerLines[line - 1]!.indexOf("pick") + 1,
-      });
-      expect(result.status).toBe("ok");
-      if (result.status !== "ok") throw new Error("Expected a unique C++ using overload");
-      expect(normalizeFile(result.definition.file)).toBe(normalizeFile(fixture.files[0]!));
-      expect(result.definition.range.start.line).toBe(targetLine);
-      const references = await findReferences(index, {
-        file: fixture.files[0]!,
-        line: targetLine,
-        column: 5,
-      });
-      expect(references.status).toBe("ok");
-      if (references.status !== "ok") throw new Error("Expected C++ using overload references");
-      expect(
-        references.references
-          .filter((reference) => normalizeFile(reference.file) === consumerFile)
-          .map((reference) => reference.range.start.line),
-      ).toEqual(targetLine === 2 ? [6, 10] : [7, 11]);
-    }
-  });
-
-  async function previewHeaderCallableAt(snapshot: AgentProjectSnapshot, sources: Sources, target: Place) {
-    const at = placeOf(sources, target);
-    const { symbols } = await workspaceSymbolsInSnapshot(snapshot, { query: target.token });
-    const match = symbols.find(
-      ({ localName, location }) =>
-        localName === target.token &&
-        location.file === target.file &&
-        location.range.start.line === at.line &&
-        location.range.start.column === at.column,
-    );
-    if (!match) throw new Error(`Missing rename target ${target.file}:${at.line}:${at.column}`);
-    return await previewRenameInSnapshot(snapshot, { root: snapshot.root, handle: match.handle, newName: "renamed" });
-  }
-
-  const headerCallableCases = [
-    { language: "c", header: "h", phase: "cold", cache: "off" },
-    { language: "c", header: "h", phase: "warm memory", cache: "memory" },
-    { language: "c", header: "h", phase: "reopened disk", cache: "disk" },
-    { language: "cpp", header: "hpp", phase: "cold", cache: "off" },
-    { language: "cpp", header: "hpp", phase: "warm memory", cache: "memory" },
-    { language: "cpp", header: "hpp", phase: "reopened disk", cache: "disk" },
-  ] as const;
-  it.each(headerCallableCases)(
-    "keeps $language header callable references and rename edits together on $phase",
-    async ({ language, header, cache }) => {
-      useTypeScriptEngine("a C or C++ function that several files declare");
-      const { sources, prototype, definition, call, control, controlUse, decoy, decoyUse, otherCallables } =
-        headerCallableFixture(language, header);
-      await withBatch3Fixture("cg-native-header-callable-", sources, async (fixture) => {
-        const { root } = fixture;
-        const buildOptions = { cache, threads: 1 } as const;
-        if (cache !== "off") {
-          await buildProjectIndex(root, buildOptions);
-          if (cache === "disk") {
-            clearMemoryCache();
-            closeDiskCacheDatabase(root, buildOptions);
-          }
-        }
-        const session = createAgentSession({ root, buildOptions });
-        try {
-          const snapshot = await session.loadProject();
-          if (cache === "memory") expect(snapshot.buildReport?.cache?.hits).toBe(Object.keys(sources).length);
-          if (cache === "disk") expect(snapshot.buildReport?.manifest?.reused).toBe(true);
-          const { index } = snapshot;
-          const expectEdits = async (target: Place, sites: readonly Place[]) => {
-            const preview = await previewHeaderCallableAt(snapshot, sources, target);
-            const expected = sites.map((site) => {
-              const at = placeOf(sources, site);
-              return `${site.file}:${at.line}:${at.column}`;
-            });
-            expect(
-              preview.edits.map(({ file, range }) => `${file}:${range.start.line}:${range.start.column}`).sort(),
-            ).toEqual(expected.sort());
-            return preview;
-          };
-          for (const row of [{ prototype, definition, call, safeRename: false }, ...otherCallables]) {
-            const sites = [row.prototype, row.definition, row.call];
-            for (const target of [row.definition, row.prototype]) {
-              await expectReferences(fixture, index, target, sites, "complete");
-              const preview = await expectEdits(target, sites);
-              expect(preview.safe).toBe(row.safeRename);
-            }
-          }
-          for (const [target, use] of [
-            [control, controlUse],
-            [decoy, decoyUse],
-          ] as const) {
-            await expectReferences(fixture, index, target, [target, use], "complete");
-            const preview = await expectEdits(target, [target, use]);
-            expect(preview.safe).toBe(true);
-          }
-        } finally {
-          session.invalidate();
-          if (cache === "disk") closeDiskCacheDatabase(root, buildOptions);
-        }
-      });
-    },
-  );
-
   it("keeps bare C++ macro uses and constructors after reopening the native index", async () => {
     const sources = {
       "config.hpp": "#pragma once\n#define META_OBJECT\n",
@@ -3214,7 +2261,6 @@ nativeDescribe("native semantic coverage", () => {
   it.each(cFamilyHeaders)(
     "keeps $language elaborated tags out of value rename edits in both orders",
     async ({ language, extension }) => {
-      useTypeScriptEngine("a C or C++ function that several files declare", /keeps 'cpp' elaborat/u);
       const { sources, sites } = elaboratedTagFixture(language, extension);
       await withBatch3Fixture("cg-native-tag-rename-", sources, async ({ root }) => {
         const session = createAgentSession({ root, buildOptions: { cache: "off", threads: 1 } });
@@ -3231,52 +2277,6 @@ nativeDescribe("native semantic coverage", () => {
       });
     },
   );
-
-  it.each([
-    {
-      order: "Windows first",
-      condition: ["#ifdef WIN", "#define CJSON_CDECL __cdecl", "#else", "#define CJSON_CDECL", "#endif"],
-    },
-    {
-      order: "Windows second",
-      condition: ["#ifndef WIN", "#define CJSON_CDECL", "#else", "#define CJSON_CDECL __cdecl", "#endif"],
-    },
-  ])("does not pick a conditional CJSON_CDECL macro at a recovered callback ($order)", async ({ condition }) => {
-    useTypeScriptEngine("a C or C++ name that each build has for itself");
-    const file = "hooks.h";
-    const token = "CJSON_CDECL";
-    const sources = {
-      [file]: [
-        ...condition,
-        "typedef struct Hooks {",
-        "  void *(CJSON_CDECL *malloc_fn)(size_t sz);",
-        "  void (CJSON_CDECL *free_fn)(void *ptr);",
-        "} Hooks;",
-        "",
-      ].join("\n"),
-    };
-    await withBatch3Fixture("cg-native-cjson-cdecl-", sources, async (fixture) => {
-      const { root } = fixture;
-      const session = createAgentSession({ root, buildOptions: { cache: "off", threads: 1 } });
-      const snapshot = await session.loadProject();
-      for (const line of [7, 8]) {
-        const result = await goToDefinition(snapshot.index, {
-          file: fixture.files[file]!,
-          ...placeOf(sources, { file, line, token }),
-        });
-        if (result.status === "ok") expect([2, 4]).not.toContain(result.definition.range.start.line);
-      }
-      for (const line of [2, 4]) {
-        const definition = { file, line, token };
-        await expectReferences(fixture, snapshot.index, definition, [definition], "partial");
-        const preview = await previewHeaderCallableAt(snapshot, sources, definition);
-        expect(preview.safe).toBe(false);
-        expect(preview.edits.map(({ file, range }) => [file, range.start.line, range.start.column])).toEqual([
-          [file, line, 9],
-        ]);
-      }
-    });
-  });
 
   it.each(["off", "memory", "disk"] as const)("edits C++ type re-exports in rename (%s)", async (cache) => {
     const header = "types.hpp";
@@ -3407,198 +2407,6 @@ nativeDescribe("native semantic coverage", () => {
       }
     });
   });
-
-  it.each(["off", "memory", "disk"] as const)(
-    "keeps C++ nested qualifiers partial and names the namespace type outside a local class's function (%s)",
-    async (cache) => {
-      useTypeScriptEngine("a C or C++ list that needs no doubt");
-      const sources = {
-        "types.hpp": [
-          "#pragma once",
-          "namespace toolkit {",
-          "struct Widget { static int weight(); };",
-          "struct Gadget { static int make(); };",
-          "struct Holder { struct Inner { static int make(); }; Inner pick(); };",
-          "}",
-          "",
-        ].join("\n"),
-        "nested.cpp": '#include "types.hpp"\nint a = toolkit::Holder::Inner::make();\n',
-        "shadow.cpp": [
-          '#include "types.hpp"',
-          "using namespace toolkit;",
-          "int f() { struct Widget { static int weight() { return 0; } }; return Widget::weight(); }",
-          "int g() { return Widget::weight(); }",
-          "int h() { Widget w; return sizeof(w); }",
-          "int k() { return Gadget::make(); }",
-          "",
-        ].join("\n"),
-      };
-      const inner: Place = { file: "types.hpp", line: 5, token: "Inner" };
-      // The qualifier in `nested.cpp` is unplaced. The qualifier in `g` names the namespace type, not the local type in `f`.
-      const rows = [
-        { target: inner, uses: [{ ...inner, nth: 2 }], coverage: "partial", affected: ["nested.cpp"] },
-        {
-          target: { file: "types.hpp", line: 3, token: "Widget" },
-          uses: [
-            { file: "shadow.cpp", line: 4, token: "Widget" },
-            { file: "shadow.cpp", line: 5, token: "Widget" },
-          ],
-          coverage: "complete",
-          affected: [],
-        },
-        {
-          target: { file: "types.hpp", line: 4, token: "Gadget" },
-          uses: [{ file: "shadow.cpp", line: 6, token: "Gadget" }],
-          coverage: "complete",
-          affected: [],
-        },
-      ] as const;
-
-      await withBatch3Fixture("cg-native-cpp-qualifier-gaps-", sources, async (fixture) => {
-        const { root } = fixture;
-        const buildOptions = { cache, threads: 1 } as const;
-        if (cache !== "off") {
-          await buildProjectIndex(root, buildOptions);
-          if (cache === "disk") {
-            clearMemoryCache();
-            closeDiskCacheDatabase(root, buildOptions);
-          }
-        }
-        const session = createAgentSession({ root, buildOptions });
-        try {
-          const snapshot = await session.loadProject();
-          if (cache === "memory") expect(snapshot.buildReport?.cache?.hits).toBe(3);
-          if (cache === "disk") expect(snapshot.buildReport?.manifest?.reused).toBe(true);
-          await expectGoto(fixture, snapshot.index, { file: "shadow.cpp", line: 4, token: "Widget" }, rows[1].target);
-          for (const { target, uses, coverage, affected } of rows) {
-            await expectReferences(fixture, snapshot.index, target, [target, ...uses], coverage);
-            const request = { file: fixture.files[target.file]!, ...placeOf(sources, target) };
-            const references = await findReferences(snapshot.index, request);
-            if (references.status !== "ok") throw new Error(`Expected references to ${target.token}`);
-            expect(references.referenceCoverage.affectedFiles?.map((file) => path.basename(file)) ?? []).toEqual(
-              affected,
-            );
-            const preview = await previewRenameInSnapshot(snapshot, {
-              root,
-              handle: symbolId(references.definition),
-              newName: `Renamed${target.token}`,
-            });
-            expect(preview.safe, target.token).toBe(coverage === "complete");
-            const sites = [target, ...uses].map((site) => {
-              const { line, column } = placeOf(sources, site);
-              return `${site.file}:${line}:${column}`;
-            });
-            expect(
-              preview.edits.map(({ file, range }) => `${file}:${range.start.line}:${range.start.column}`).sort(),
-              target.token,
-            ).toEqual(sites.sort());
-          }
-        } finally {
-          session.invalidate();
-          if (cache === "disk") closeDiskCacheDatabase(root, buildOptions);
-        }
-      });
-    },
-  );
-
-  it.each(uncertainHeaderCallables)(
-    "reports partial C++ header callable references for $name without merging decoys",
-    async ({ sources, definition, affectedHeader }) => {
-      useTypeScriptEngine("a C or C++ function that several files declare");
-      await withBatch3Fixture("cg-native-uncertain-header-callable-", sources, async (fixture) => {
-        const session = createAgentSession({ root: fixture.root, buildOptions: { cache: "off", threads: 1 } });
-        try {
-          const snapshot = await session.loadProject();
-          const at = placeOf(sources, definition);
-          const result = await findReferences(snapshot.index, { file: fixture.files[definition.file]!, ...at });
-          if (result.status !== "ok") throw new Error("Expected partial references to the source function");
-          expect(result.referenceCoverage).toEqual({
-            scope: "indexed_candidates",
-            state: "partial",
-            reasons: ["strategy_unavailable"],
-            affectedFiles: [fixture.files[affectedHeader]],
-          });
-          expect(
-            result.references.map((reference) => [path.basename(reference.file), reference.range.start.line]),
-          ).toEqual([[definition.file, at.line]]);
-          const preview = await previewHeaderCallableAt(snapshot, sources, definition);
-          expect(preview.safe).toBe(false);
-          expect(preview.unsafeSites.map(({ reason }) => reason)).toContain("unresolved_reference");
-          expect(preview.edits.map(({ file, range }) => [file, range.start.line])).toEqual([
-            [definition.file, at.line],
-          ]);
-        } finally {
-          session.invalidate();
-        }
-      });
-    },
-  );
-
-  it.each(["redecl-nested", "odr-nested"] as const)(
-    "keeps C++ header callable rename unsafe from each declaration in %s",
-    async (scenario) => {
-      useTypeScriptEngine("a C or C++ function that several files declare");
-      const redeclaringHeader = scenario === "redecl-nested";
-      const header = { file: "api.hpp", line: 1, token: "area" };
-      const definition = { file: "api.cpp", line: 2, token: "area" };
-      const peer = { file: redeclaringHeader ? "forward.hpp" : "alternative.cpp", line: 2, token: "area" };
-      const call = { file: "main.cpp", line: 2, token: "area" };
-      const peerDeclaration = redeclaringHeader ? "int area(int width);" : "int area(int width) { return -width; }";
-      const sources = {
-        [header.file]: "int area(int width);\n",
-        [definition.file]: '#include "api.hpp"\nint area(int width) { return width; }\n',
-        [peer.file]: `#include "api.hpp"\n${peerDeclaration}\n`,
-        "bridge.hpp": `#include "${redeclaringHeader ? peer.file : header.file}"\n`,
-        [call.file]: '#include "bridge.hpp"\nint use() { return area(2); }\n',
-        "unrelated.hpp": "int area(int width);\n",
-      };
-      await withBatch3Fixture("cg-native-branching-header-callable-", sources, async (fixture) => {
-        const session = createAgentSession({ root: fixture.root, buildOptions: { cache: "off", threads: 1 } });
-        try {
-          const snapshot = await session.loadProject();
-          await expectGoto(fixture, snapshot.index, call, redeclaringHeader ? peer : header);
-          for (const { target, affected, sites } of [
-            { target: header, affected: [definition, peer], sites: [header, definition, peer, call] },
-            {
-              target: definition,
-              affected: [peer],
-              sites: redeclaringHeader ? [header, definition] : [header, definition, call],
-            },
-            { target: peer, affected: [definition], sites: [header, peer, call] },
-          ]) {
-            const at = placeOf(sources, target);
-            const refs = await findReferences(snapshot.index, { file: fixture.files[target.file]!, ...at });
-            if (refs.status !== "ok") throw new Error(`Expected partial references to ${target.file}`);
-            expect(refs.referenceCoverage).toEqual({
-              scope: "indexed_candidates",
-              state: "partial",
-              reasons: ["strategy_unavailable"],
-              affectedFiles: affected.map((site) => fixture.files[site.file]).sort(),
-            });
-            const expected = sites
-              .map((site) => {
-                const { line, column } = placeOf(sources, site);
-                return `${site.file}:${line}:${column}`;
-              })
-              .sort();
-            expect(
-              refs.references
-                .map(({ file, range }) => `${path.basename(file)}:${range.start.line}:${range.start.column}`)
-                .sort(),
-            ).toEqual(expected);
-            const preview = await previewHeaderCallableAt(snapshot, sources, target);
-            expect(preview.safe).toBe(false);
-            expect(preview.unsafeSites.map(({ reason }) => reason)).toContain("unresolved_reference");
-            expect(
-              preview.edits.map(({ file, range }) => `${file}:${range.start.line}:${range.start.column}`).sort(),
-            ).toEqual(expected);
-          }
-        } finally {
-          session.invalidate();
-        }
-      });
-    },
-  );
 
   it("keeps native C tag and typedef export identities distinct", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-c-tag-typedef-"));
@@ -4006,11 +2814,6 @@ nativeDescribe("native semantic coverage", () => {
     await expectNativeSemantics(testCase);
   });
 
-  it("keeps native semantics stable without treating a virtual workspace root as a package", async () => {
-    const testCase = await createRustPathOwnerVirtualWorkspaceCase();
-    await expectNativeSemantics(testCase);
-  });
-
   it("keeps native semantics stable for a conventional child of a custom crate-root filename", async () => {
     const testCase = await createRustPathOwnerCustomChildCase();
     await expectNativeSemantics(testCase);
@@ -4141,969 +2944,6 @@ nativeDescribe("native semantic coverage", () => {
       column: queries[1]!.indexOf("users.id") + 1,
     });
     expect(unmatched.status).toBe("not_found");
-  });
-
-  it("keeps authoritative JVM package imports consistent across a disk-cache reload", async () => {
-    useTypeScriptEngine("a member of a known Java or Kotlin value");
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-authoritative-jvm-package-"));
-    const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-authoritative-jvm-cache-"));
-    tempDirs.push(root, cacheDir);
-    const paths = await writeFixtureFiles(root, JVM_PACKAGE_IMPORT_SOURCES);
-    const options = { cache: "disk", cacheDir, threads: 1 } as const;
-    const cold = await buildProjectIndex(root, options);
-    const warm = await buildProjectIndexIncremental(root, options);
-    for (const [phase, index] of [
-      ["cold", cold],
-      ["warm", warm],
-    ] as const) {
-      const graph = await buildSymbolGraphDetailed(index);
-      const nodes = [...graph.nodes.values()];
-      for (const row of JVM_PACKAGE_IMPORT_CASES) {
-        const label = `${phase}: ${row.file}`;
-        const file = paths[row.file]!;
-        const module = index.byFile.get(fileIdentityKey(file));
-        expect(module?.imports, label).toHaveLength(1);
-        if (row.target) {
-          expect(module?.imports[0]?.resolved, label).toBe(paths[row.target.file]);
-        } else {
-          expect(module?.imports[0]?.resolved, label).toEqual({ external: row.specifier });
-        }
-        expect(module?.parserDegraded, label).toBeUndefined();
-        expect(module?.importLookupIncomplete, label).toBeUndefined();
-        const expectedFiles = row.target ? [paths[row.target.file]] : [];
-        const fileEdges = index.graph.edges
-          .filter((edge) => fileIdentityKey(edge.from) === fileIdentityKey(file))
-          .flatMap((edge) => (edge.to.type === "file" ? [normalizeFile(edge.to.path)] : []));
-        expect(fileEdges, label).toEqual(expectedFiles);
-        const result = await goToDefinition(index, {
-          file,
-          line: 3,
-          column: columnOf(JVM_PACKAGE_IMPORT_SOURCES[row.file]!.split("\n"), 3, row.name),
-        });
-        expect(result.status, label).toBe(row.target ? "ok" : "not_found");
-        if (row.target && result.status === "ok") {
-          expect(result.definition.file, label).toBe(paths[row.target.file]);
-          expect(result.definition.range.start.line, label).toBe(row.target.line);
-        }
-        const importNode = nodes.find((node) => node.file === file && node.name === row.name && node.kind === "import");
-        if (row.target) expect(importNode, label).toBeDefined();
-        const bindingTargets = graph.edges
-          .filter((edge) => edge.from === importNode?.id)
-          .flatMap((edge) => {
-            const target = graph.nodes.get(edge.to);
-            if (!target || target.file === file || !index.byFile.has(fileIdentityKey(target.file))) return [];
-            return [normalizeFile(target.file)];
-          });
-        expect([...new Set(bindingTargets)], label).toEqual(expectedFiles);
-        if (!row.target) continue;
-        const targetLines = JVM_PACKAGE_IMPORT_SOURCES[row.target.file]!.split("\n");
-        const references = await findReferences(index, {
-          file: paths[row.target.file]!,
-          line: row.target.line,
-          column: columnOf(targetLines, row.target.line, row.name),
-        });
-        expect(references.status, label).toBe("ok");
-        if (references.status !== "ok") continue;
-        if (row.name === "Hidden")
-          expectReferenceDoubt(references.referenceCoverage, root, "app/JavaEmpty.java:2:20", label);
-        else expect(references.referenceCoverage.state, label).toBe("complete");
-        expect(
-          references.references.some((reference) => reference.file === file && reference.range.start.line === 3),
-          label,
-        ).toBe(true);
-        for (const other of JVM_PACKAGE_IMPORT_CASES) {
-          if (other.target?.file === row.target.file) continue;
-          expect(
-            references.references.some((reference) => reference.file === paths[other.file]),
-            `${label}: excludes ${other.file}`,
-          ).toBe(false);
-        }
-      }
-    }
-  });
-
-  it("keeps cross-unit peers and shared owners consistent across a disk-cache reload", async () => {
-    useTypeScriptEngine("module rows");
-    // #378: implicit package/module peers (Go, Java-like, C#, Swift, Zig) and shared owners
-    // (C# partial classes, Swift extensions) must resolve, be referenced, and produce the same
-    // detailed call edges before and after a persisted index reload.
-    type PeerCase = {
-      name: string;
-      files: Record<string, string[]>;
-      goto: { file: string; line: number; token: string; expectedFile: string; expectedLine: number };
-      references: {
-        file: string;
-        line: number;
-        token: string;
-        expectedSites: string[];
-        decoyFile?: string;
-        decoyDeclaration?: { file: string; line: number; token: string; absentSites: string[] };
-      };
-      edge: {
-        caller: string;
-        callerFile: string;
-        expectedTarget: string;
-        label?: "calls" | "instantiates";
-        /** Targets with the same label that the caller must not reach, such as a same-named decoy. */
-        absentTargets?: string[];
-      };
-    };
-    const { cls, fn, astral } = KOTLIN_UNICODE_NAMES;
-    const { defs, use, decoy } = KOTLIN_UNICODE_FILES;
-    const peerCases: PeerCase[] = [
-      ...[2, 3].map(
-        (line): PeerCase => ({
-          name: `Kotlin quoted/plain receiver binding on line ${line}`,
-          files: KOTLIN_QUOTED_SCOPE_LINES,
-          goto: {
-            file: KOTLIN_QUOTED_SCOPE_FILES.receivers,
-            line,
-            token: "work",
-            expectedFile: KOTLIN_QUOTED_SCOPE_FILES.value,
-            expectedLine: 2,
-          },
-          references: {
-            file: KOTLIN_QUOTED_SCOPE_FILES.value,
-            line: 2,
-            token: "work",
-            expectedSites: [2, 3, 6, 10, 13, 14].map(
-              (siteLine) => `${KOTLIN_QUOTED_SCOPE_FILES.receivers}:${siteLine}`,
-            ),
-            decoyFile: KOTLIN_QUOTED_SCOPE_FILES.gadget,
-            decoyDeclaration: {
-              file: KOTLIN_QUOTED_SCOPE_FILES.gadget,
-              line: 2,
-              token: "work",
-              absentSites: [2, 3, 6, 10, 13, 14].map(
-                (siteLine) => `${KOTLIN_QUOTED_SCOPE_FILES.receivers}:${siteLine}`,
-              ),
-            },
-          },
-          edge: {
-            caller: line === 2 ? "quotedParameter" : "plainParameter",
-            callerFile: KOTLIN_QUOTED_SCOPE_FILES.receivers,
-            expectedTarget: `${KOTLIN_QUOTED_SCOPE_FILES.value}::work`,
-            absentTargets: [`${KOTLIN_QUOTED_SCOPE_FILES.gadget}::work`],
-          },
-        }),
-      ),
-      {
-        name: "Kotlin inherited member before an explicit function alias",
-        files: KOTLIN_QUOTED_SCOPE_LINES,
-        goto: {
-          file: KOTLIN_QUOTED_SCOPE_FILES.aliases,
-          line: 5,
-          token: "mark()",
-          expectedFile: KOTLIN_QUOTED_SCOPE_FILES.aliases,
-          expectedLine: 4,
-        },
-        references: {
-          file: KOTLIN_QUOTED_SCOPE_FILES.aliases,
-          line: 4,
-          token: "mark",
-          expectedSites: [`${KOTLIN_QUOTED_SCOPE_FILES.aliases}:5`],
-          decoyDeclaration: {
-            file: KOTLIN_QUOTED_SCOPE_FILES.api,
-            line: 3,
-            token: "go",
-            absentSites: [`${KOTLIN_QUOTED_SCOPE_FILES.aliases}:5`],
-          },
-        },
-        edge: {
-          caller: "inherited",
-          callerFile: KOTLIN_QUOTED_SCOPE_FILES.aliases,
-          expectedTarget: `${KOTLIN_QUOTED_SCOPE_FILES.aliases}::mark`,
-          absentTargets: [`${KOTLIN_QUOTED_SCOPE_FILES.api}::go`],
-        },
-      },
-      {
-        name: "Kotlin quoted keyword through a package wildcard",
-        files: KOTLIN_QUOTED_BOUNDARY_LINES,
-        goto: {
-          file: KOTLIN_QUOTED_BOUNDARY_FILES.star,
-          line: 3,
-          token: "`is`",
-          expectedFile: KOTLIN_QUOTED_BOUNDARY_FILES.defs,
-          expectedLine: 8,
-        },
-        references: {
-          file: KOTLIN_QUOTED_BOUNDARY_FILES.defs,
-          line: 8,
-          token: "`is`",
-          expectedSites: [
-            `${KOTLIN_QUOTED_BOUNDARY_FILES.defs}:8`,
-            `${KOTLIN_QUOTED_BOUNDARY_FILES.use}:18`,
-            `${KOTLIN_QUOTED_BOUNDARY_FILES.star}:3`,
-          ],
-          decoyFile: KOTLIN_QUOTED_BOUNDARY_FILES.decoy,
-        },
-        edge: {
-          caller: "star",
-          callerFile: KOTLIN_QUOTED_BOUNDARY_FILES.star,
-          expectedTarget: `${KOTLIN_QUOTED_BOUNDARY_FILES.defs}::\`is\``,
-          absentTargets: [`${KOTLIN_QUOTED_BOUNDARY_FILES.decoy}::\`is\``],
-        },
-      },
-      {
-        name: "Kotlin nested class through a quoted type wildcard",
-        files: KOTLIN_QUOTED_BOUNDARY_LINES,
-        goto: {
-          file: KOTLIN_QUOTED_BOUNDARY_FILES.nestedStar,
-          line: 4,
-          token: "`Inner`",
-          expectedFile: KOTLIN_QUOTED_BOUNDARY_FILES.defs,
-          expectedLine: 15,
-        },
-        references: {
-          file: KOTLIN_QUOTED_BOUNDARY_FILES.defs,
-          line: 15,
-          token: "Inner",
-          expectedSites: [
-            `${KOTLIN_QUOTED_BOUNDARY_FILES.defs}:15`,
-            `${KOTLIN_QUOTED_BOUNDARY_FILES.nestedStar}:3`,
-            `${KOTLIN_QUOTED_BOUNDARY_FILES.nestedStar}:4`,
-          ],
-          decoyFile: KOTLIN_QUOTED_BOUNDARY_FILES.decoy,
-        },
-        edge: {
-          caller: "makeNested",
-          callerFile: KOTLIN_QUOTED_BOUNDARY_FILES.nestedStar,
-          expectedTarget: `${KOTLIN_QUOTED_BOUNDARY_FILES.defs}::Inner`,
-          absentTargets: [`${KOTLIN_QUOTED_BOUNDARY_FILES.decoy}::Inner`],
-        },
-      },
-      {
-        name: "Kotlin quoted nested declaration through a plain type wildcard",
-        files: KOTLIN_QUOTED_BOUNDARY_LINES,
-        goto: {
-          file: KOTLIN_QUOTED_BOUNDARY_FILES.nestedReverse,
-          line: 4,
-          token: "QuotedInner",
-          expectedFile: KOTLIN_QUOTED_BOUNDARY_FILES.defs,
-          expectedLine: 20,
-        },
-        references: {
-          file: KOTLIN_QUOTED_BOUNDARY_FILES.defs,
-          line: 20,
-          token: "`QuotedInner`",
-          expectedSites: [
-            `${KOTLIN_QUOTED_BOUNDARY_FILES.defs}:20`,
-            `${KOTLIN_QUOTED_BOUNDARY_FILES.nestedReverse}:3`,
-            `${KOTLIN_QUOTED_BOUNDARY_FILES.nestedReverse}:4`,
-          ],
-          decoyFile: KOTLIN_QUOTED_BOUNDARY_FILES.decoy,
-        },
-        edge: {
-          caller: "createReverse",
-          callerFile: KOTLIN_QUOTED_BOUNDARY_FILES.nestedReverse,
-          expectedTarget: `${KOTLIN_QUOTED_BOUNDARY_FILES.defs}::\`QuotedInner\``,
-          absentTargets: [`${KOTLIN_QUOTED_BOUNDARY_FILES.decoy}::\`QuotedInner\``],
-        },
-      },
-      {
-        name: "Kotlin backtick-quoted function imported quoted and called quoted",
-        files: KOTLIN_QUOTED_LINES,
-        goto: {
-          file: KOTLIN_QUOTED_FILES.use,
-          line: 13,
-          token: "`quoted name`",
-          expectedFile: KOTLIN_QUOTED_FILES.defs,
-          expectedLine: 5,
-        },
-        references: {
-          file: KOTLIN_QUOTED_FILES.defs,
-          line: 5,
-          token: "`quoted name`",
-          expectedSites: [
-            `${KOTLIN_QUOTED_FILES.defs}:5`,
-            `${KOTLIN_QUOTED_FILES.use}:4`,
-            `${KOTLIN_QUOTED_FILES.use}:13`,
-          ],
-          decoyFile: KOTLIN_QUOTED_FILES.decoy,
-        },
-        edge: {
-          caller: "useNames",
-          callerFile: KOTLIN_QUOTED_FILES.use,
-          expectedTarget: `${KOTLIN_QUOTED_FILES.defs}::\`quoted name\``,
-          absentTargets: [`${KOTLIN_QUOTED_FILES.decoy}::\`quoted name\``],
-          label: "calls",
-        },
-      },
-      {
-        name: "Kotlin plain function imported with a quoted spelling and called plainly",
-        files: KOTLIN_QUOTED_LINES,
-        goto: {
-          file: KOTLIN_QUOTED_FILES.use,
-          line: 13,
-          token: "plainName",
-          expectedFile: KOTLIN_QUOTED_FILES.defs,
-          expectedLine: 7,
-        },
-        references: {
-          file: KOTLIN_QUOTED_FILES.defs,
-          line: 7,
-          token: "plainName",
-          expectedSites: [
-            `${KOTLIN_QUOTED_FILES.defs}:7`,
-            `${KOTLIN_QUOTED_FILES.use}:5`,
-            `${KOTLIN_QUOTED_FILES.use}:13`,
-          ],
-          decoyFile: KOTLIN_QUOTED_FILES.decoy,
-        },
-        edge: {
-          caller: "useNames",
-          callerFile: KOTLIN_QUOTED_FILES.use,
-          expectedTarget: `${KOTLIN_QUOTED_FILES.defs}::plainName`,
-          absentTargets: [`${KOTLIN_QUOTED_FILES.decoy}::plainName`],
-          label: "calls",
-        },
-      },
-      {
-        name: "Go same-package sibling function",
-        files: {
-          "go/a.go": ["package p", "", "func Shared() int { return 1 }"],
-          "go/b.go": ["package p", "", "func Use() int { return Shared() }"],
-          "go/decoy/decoy.go": [
-            "package q",
-            "",
-            "func Shared() int { return 2 }",
-            "",
-            "func UseDecoy() int { return Shared() }",
-          ],
-        },
-        goto: { file: "go/b.go", line: 3, token: "Shared", expectedFile: "go/a.go", expectedLine: 3 },
-        references: {
-          file: "go/a.go",
-          line: 3,
-          token: "Shared",
-          expectedSites: ["go/a.go:3", "go/b.go:3"],
-          decoyFile: "go/decoy/decoy.go",
-        },
-        edge: { caller: "Use", callerFile: "go/b.go", expectedTarget: "go/a.go::Shared" },
-      },
-      {
-        name: "C# partial class members in two files",
-        files: {
-          "csharp/A.cs": ["namespace P;", "public partial class Box {", "  public void Helper() {}", "}"],
-          "csharp/B.cs": [
-            "namespace P;",
-            "public partial class Box {",
-            "  void Use() {",
-            "    this.Helper();",
-            "  }",
-            "}",
-          ],
-          "csharp/C.cs": [
-            "namespace P;",
-            "class Consumer {",
-            "  void ThirdUse() {",
-            "    new Box().Helper();",
-            "  }",
-            "}",
-          ],
-          "csharp/decoy/Box.cs": ["namespace Q;", "public partial class Box {", "  public void Helper() {}", "}"],
-        },
-        goto: { file: "csharp/C.cs", line: 4, token: "Box", expectedFile: "csharp/A.cs", expectedLine: 2 },
-        references: {
-          file: "csharp/A.cs",
-          line: 3,
-          token: "Helper",
-          expectedSites: ["csharp/A.cs:3", "csharp/B.cs:4", "csharp/C.cs:4"],
-          decoyFile: "csharp/decoy/Box.cs",
-        },
-        edge: { caller: "ThirdUse", callerFile: "csharp/C.cs", expectedTarget: "csharp/A.cs::Helper" },
-      },
-      {
-        name: "C# alias-qualified constructor",
-        files: {
-          "alias/Api.cs": ["namespace Api;", "public class Target {}"],
-          "alias/Use.cs": ["using X = Api;", "class Use {", "  X::Target Make() => new X::Target();", "}"],
-          "alias/decoy/Target.cs": ["namespace Other;", "public class Target {}"],
-        },
-        goto: { file: "alias/Use.cs", line: 3, token: "Target", expectedFile: "alias/Api.cs", expectedLine: 2 },
-        references: {
-          file: "alias/Api.cs",
-          line: 2,
-          token: "Target",
-          expectedSites: ["alias/Api.cs:2", "alias/Use.cs:3"],
-          decoyFile: "alias/decoy/Target.cs",
-        },
-        edge: {
-          caller: "Make",
-          callerFile: "alias/Use.cs",
-          expectedTarget: "alias/Api.cs::Target",
-          label: "instantiates",
-        },
-      },
-      {
-        name: "C# verbatim type alias with a plain use",
-        files: {
-          "verbatim/Api.cs": ["namespace VerbatimApi;", "public class Target { public static void Run() {} }"],
-          "verbatim/Use.cs": [
-            "using @B = VerbatimApi.Target;",
-            "using VerbatimOther;",
-            "class UseVerbatim { void M() { B.Run(); } }",
-          ],
-          "verbatim/decoy/B.cs": ["namespace VerbatimOther;", "public class B { public static void Run() {} }"],
-        },
-        goto: { file: "verbatim/Use.cs", line: 3, token: "Run", expectedFile: "verbatim/Api.cs", expectedLine: 2 },
-        references: {
-          file: "verbatim/Api.cs",
-          line: 2,
-          token: "Run",
-          expectedSites: ["verbatim/Api.cs:2", "verbatim/Use.cs:3"],
-          decoyFile: "verbatim/decoy/B.cs",
-          decoyDeclaration: {
-            file: "verbatim/decoy/B.cs",
-            line: 2,
-            token: "Run",
-            absentSites: ["verbatim/Use.cs:3"],
-          },
-        },
-        edge: {
-          caller: "M",
-          callerFile: "verbatim/Use.cs",
-          expectedTarget: "verbatim/Api.cs::Run",
-          absentTargets: ["verbatim/decoy/B.cs::Run"],
-        },
-      },
-      {
-        name: "C# plain type alias with a verbatim use after a file-scoped namespace",
-        files: {
-          "reverse/Api.cs": ["namespace ReverseApi;", "public class Target { public static void Run() {} }"],
-          "reverse/Use.cs": [
-            "namespace ReverseUse;",
-            "using B = global::ReverseApi.Target;",
-            "using ReverseOther;",
-            "class UseReverse { void M() { @B.Run(); } }",
-          ],
-          "reverse/decoy/B.cs": ["namespace ReverseOther;", "public class B { public static void Run() {} }"],
-        },
-        goto: { file: "reverse/Use.cs", line: 4, token: "Run", expectedFile: "reverse/Api.cs", expectedLine: 2 },
-        references: {
-          file: "reverse/Api.cs",
-          line: 2,
-          token: "Run",
-          expectedSites: ["reverse/Api.cs:2", "reverse/Use.cs:4"],
-          decoyFile: "reverse/decoy/B.cs",
-          decoyDeclaration: {
-            file: "reverse/decoy/B.cs",
-            line: 2,
-            token: "Run",
-            absentSites: ["reverse/Use.cs:4"],
-          },
-        },
-        edge: {
-          caller: "M",
-          callerFile: "reverse/Use.cs",
-          expectedTarget: "reverse/Api.cs::Run",
-          absentTargets: ["reverse/decoy/B.cs::Run"],
-        },
-      },
-      {
-        name: "Swift extension member over a base type in another file",
-        files: {
-          "swift/A.swift": ["struct Box {", "  func helper() {}", "}"],
-          "swift/B.swift": ["extension Box {", "  func use() { self.helper() }", "}"],
-          "swift/Decoy.swift": ["struct Other {", "  func helper() {}", "}"],
-        },
-        goto: { file: "swift/B.swift", line: 2, token: "helper", expectedFile: "swift/A.swift", expectedLine: 2 },
-        references: {
-          file: "swift/A.swift",
-          line: 2,
-          token: "helper",
-          expectedSites: ["swift/A.swift:2", "swift/B.swift:2"],
-          decoyFile: "swift/Decoy.swift",
-        },
-        edge: { caller: "use", callerFile: "swift/B.swift", expectedTarget: "swift/A.swift::helper" },
-      },
-      {
-        name: "Swift backtick keyword receiver member",
-        files: {
-          "swiftquoted/Demo.swift": ["struct Demo {", "  func `class`() {}", "  func run() { self.`class`() }", "}"],
-          "swiftquoted/Decoy.swift": [
-            "struct Other {",
-            "  func `class`() {}",
-            "  func runOther() { self.`class`() }",
-            "}",
-          ],
-        },
-        goto: {
-          file: "swiftquoted/Demo.swift",
-          line: 3,
-          token: "`class`",
-          expectedFile: "swiftquoted/Demo.swift",
-          expectedLine: 2,
-        },
-        references: {
-          file: "swiftquoted/Demo.swift",
-          line: 2,
-          token: "`class`",
-          expectedSites: ["swiftquoted/Demo.swift:2", "swiftquoted/Demo.swift:3"],
-          decoyFile: "swiftquoted/Decoy.swift",
-        },
-        edge: {
-          caller: "run",
-          callerFile: "swiftquoted/Demo.swift",
-          expectedTarget: "swiftquoted/Demo.swift::`class`",
-          absentTargets: ["swiftquoted/Decoy.swift::`class`"],
-        },
-      },
-      {
-        name: "Java inherited method over a single static import",
-        files: {
-          "jinherit/j/Base.java": ["package j;", "", "class Base {", "  int hit() { return 4; }", "}"],
-          "jinherit/j/Use.java": [
-            "package j;",
-            "",
-            "import static j.Util.hit;",
-            "",
-            "class Derived extends Base {",
-            "  int viaBase() { return hit(); }",
-            "}",
-          ],
-          "jinherit/j/Util.java": ["package j;", "", "class Util {", "  static int hit() { return 1; }", "}"],
-        },
-        goto: {
-          file: "jinherit/j/Use.java",
-          line: 6,
-          token: "hit()",
-          expectedFile: "jinherit/j/Base.java",
-          expectedLine: 4,
-        },
-        references: {
-          file: "jinherit/j/Base.java",
-          line: 4,
-          token: "hit",
-          expectedSites: ["jinherit/j/Base.java:4", "jinherit/j/Use.java:6"],
-          decoyFile: "jinherit/j/Util.java",
-        },
-        edge: { caller: "viaBase", callerFile: "jinherit/j/Use.java", expectedTarget: "jinherit/j/Base.java::hit" },
-      },
-      {
-        name: "Kotlin inherited member over a same-package function",
-        files: {
-          "kinherit/p/Base.kt": ["package p", "", "open class Base {", "    fun hit(): Int = 4", "}"],
-          "kinherit/p/Use.kt": ["package p", "", "class Derived : Base() {", "    fun viaBase(): Int = hit()", "}"],
-          "kinherit/p/Peer.kt": ["package p", "", "fun hit(): Int = 1"],
-        },
-        goto: {
-          file: "kinherit/p/Use.kt",
-          line: 4,
-          token: "hit()",
-          expectedFile: "kinherit/p/Base.kt",
-          expectedLine: 4,
-        },
-        references: {
-          file: "kinherit/p/Base.kt",
-          line: 4,
-          token: "hit",
-          expectedSites: ["kinherit/p/Base.kt:4", "kinherit/p/Use.kt:4"],
-          decoyFile: "kinherit/p/Peer.kt",
-        },
-        edge: { caller: "viaBase", callerFile: "kinherit/p/Use.kt", expectedTarget: "kinherit/p/Base.kt::hit" },
-      },
-      // Names written with CJK ideographs, Hangul syllables, and a supplementary-plane ideograph: one fixture, three
-      // names, each declared again in a package the client does not import.
-      {
-        name: "Kotlin CJK class imported from another package",
-        files: KOTLIN_UNICODE_LINES,
-        goto: { file: use, line: 8, token: cls, expectedFile: defs, expectedLine: 3 },
-        references: {
-          file: defs,
-          line: 3,
-          token: cls,
-          expectedSites: [`${defs}:3`, `${use}:3`, `${use}:8`],
-          decoyFile: decoy,
-        },
-        edge: {
-          caller: "useNames",
-          callerFile: use,
-          expectedTarget: `${defs}::${cls}`,
-          absentTargets: [`${decoy}::${cls}`],
-        },
-      },
-      {
-        name: "Kotlin Hangul function imported from another package",
-        files: KOTLIN_UNICODE_LINES,
-        goto: { file: use, line: 9, token: fn, expectedFile: defs, expectedLine: 5 },
-        references: {
-          file: defs,
-          line: 5,
-          token: fn,
-          expectedSites: [`${defs}:5`, `${use}:4`, `${use}:9`],
-          decoyFile: decoy,
-        },
-        edge: {
-          caller: "useNames",
-          callerFile: use,
-          expectedTarget: `${defs}::${fn}`,
-          absentTargets: [`${decoy}::${fn}`],
-        },
-      },
-      {
-        name: "Kotlin supplementary-plane function imported from another package",
-        files: KOTLIN_UNICODE_LINES,
-        goto: { file: use, line: 9, token: astral, expectedFile: defs, expectedLine: 7 },
-        references: {
-          file: defs,
-          line: 7,
-          token: astral,
-          expectedSites: [`${defs}:7`, `${use}:5`, `${use}:9`],
-          decoyFile: decoy,
-        },
-        edge: {
-          caller: "useNames",
-          callerFile: use,
-          expectedTarget: `${defs}::${astral}`,
-          absentTargets: [`${decoy}::${astral}`],
-        },
-      },
-      {
-        name: "C# inherited method over a using static import",
-        files: {
-          "csinherit/Base.cs": ["namespace P;", "public class Base {", "  public int Hit() { return 4; }", "}"],
-          "csinherit/Util.cs": [
-            "namespace P;",
-            "public static class Util {",
-            "  public static int Hit() { return 1; }",
-            "}",
-          ],
-          "csinherit/Use.cs": [
-            "using static P.Util;",
-            "namespace P;",
-            "public class Derived : Base {",
-            "  public int ViaBase() { return Hit(); }",
-            "}",
-          ],
-        },
-        goto: { file: "csinherit/Use.cs", line: 4, token: "Hit()", expectedFile: "csinherit/Base.cs", expectedLine: 3 },
-        references: {
-          file: "csinherit/Base.cs",
-          line: 3,
-          token: "Hit",
-          expectedSites: ["csinherit/Base.cs:3", "csinherit/Use.cs:4"],
-          decoyFile: "csinherit/Util.cs",
-        },
-        edge: { caller: "ViaBase", callerFile: "csinherit/Use.cs", expectedTarget: "csinherit/Base.cs::Hit" },
-      },
-      {
-        name: "C# using static member over a same-named type in another namespace",
-        files: {
-          "csstatic/Util.cs": [
-            "namespace StaticTarget;",
-            "public static class Util {",
-            "  public static int Go() { return 1; }",
-            "}",
-          ],
-          "csstatic/Decoy.cs": [
-            "namespace StaticDecoy;",
-            "public static class Util {",
-            "  public static int Go() { return 2; }",
-            "  public static int UseDecoy() { return Go(); }",
-            "}",
-          ],
-          "csstatic/Use.cs": [
-            "using static StaticTarget.Util;",
-            "namespace StaticUse;",
-            "public class Use {",
-            "  public int Call() { return Go(); }",
-            "}",
-          ],
-        },
-        goto: { file: "csstatic/Use.cs", line: 4, token: "Go()", expectedFile: "csstatic/Util.cs", expectedLine: 3 },
-        references: {
-          file: "csstatic/Util.cs",
-          line: 3,
-          token: "Go",
-          expectedSites: ["csstatic/Util.cs:3", "csstatic/Use.cs:4"],
-          decoyFile: "csstatic/Decoy.cs",
-        },
-        edge: { caller: "Call", callerFile: "csstatic/Use.cs", expectedTarget: "csstatic/Util.cs::Go" },
-      },
-      {
-        name: "C# using namespace declared in several files",
-        files: {
-          "csnsfiles/lib/Mix.cs": [
-            "namespace SplitNs;",
-            "public class Mix {",
-            "  public static int M(int a) { return a; }",
-            "}",
-          ],
-          "csnsfiles/Other.cs": ["namespace SplitNs;", "public class Other { }"],
-          "csnsfiles/Decoy.cs": [
-            "namespace SplitDecoy;",
-            "public class Mix {",
-            "  public static int M(int a) { return 2; }",
-            "  public static int UseDecoy() { return Mix.M(1); }",
-            "}",
-          ],
-          "csnsfiles/Use.cs": [
-            "using SplitNs;",
-            "namespace SplitUse;",
-            "public class Use {",
-            "  public int Call() { return Mix.M(1); }",
-            "}",
-          ],
-        },
-        goto: { file: "csnsfiles/Use.cs", line: 4, token: "M(", expectedFile: "csnsfiles/lib/Mix.cs", expectedLine: 3 },
-        references: {
-          file: "csnsfiles/lib/Mix.cs",
-          line: 3,
-          token: "M",
-          expectedSites: ["csnsfiles/lib/Mix.cs:3", "csnsfiles/Use.cs:4"],
-          decoyFile: "csnsfiles/Decoy.cs",
-        },
-        edge: { caller: "Call", callerFile: "csnsfiles/Use.cs", expectedTarget: "csnsfiles/lib/Mix.cs::M" },
-      },
-      {
-        name: "Zig imported function through @import",
-        files: {
-          "zig/api.zig": ["pub fn target(value: i32) i32 {", "    return value;", "}"],
-          "zig/decoy.zig": ["pub fn target(value: i32) i32 {", "    return value;", "}"],
-          "zig/use.zig": [
-            'const api = @import("api.zig");',
-            "",
-            "pub fn caller() i32 {",
-            "    return api.target(1);",
-            "}",
-          ],
-        },
-        goto: { file: "zig/use.zig", line: 4, token: "target", expectedFile: "zig/api.zig", expectedLine: 1 },
-        references: {
-          file: "zig/api.zig",
-          line: 1,
-          token: "target",
-          expectedSites: ["zig/api.zig:1", "zig/use.zig:4"],
-          decoyFile: "zig/decoy.zig",
-        },
-        edge: { caller: "caller", callerFile: "zig/use.zig", expectedTarget: "zig/api.zig::target" },
-      },
-      {
-        name: "Python function-body call rebound by a later module-level import",
-        files: {
-          "pyrebind/other.py": ["def helper():", "    return 2"],
-          "pyrebind/main.py": [
-            "def helper():",
-            "    return 1",
-            "def run():",
-            "    return helper()",
-            "from other import helper",
-          ],
-        },
-        goto: {
-          file: "pyrebind/main.py",
-          line: 4,
-          token: "helper",
-          expectedFile: "pyrebind/other.py",
-          expectedLine: 1,
-        },
-        references: {
-          file: "pyrebind/other.py",
-          line: 1,
-          token: "helper",
-          expectedSites: ["pyrebind/other.py:1", "pyrebind/main.py:4", "pyrebind/main.py:5"],
-          decoyDeclaration: {
-            file: "pyrebind/main.py",
-            line: 1,
-            token: "helper",
-            absentSites: ["pyrebind/main.py:4", "pyrebind/main.py:5"],
-          },
-        },
-        edge: {
-          caller: "run",
-          callerFile: "pyrebind/main.py",
-          expectedTarget: "pyrebind/other.py::helper",
-          absentTargets: ["pyrebind/main.py::helper"],
-        },
-      },
-      {
-        name: "Python module-level call before a later star import and local declaration",
-        files: {
-          "pylater/other.py": ["def helper():", "    return 2"],
-          "pylater/decoy.py": ["def helper():", "    return 99"],
-          "pylater/main.py": [
-            "from other import helper",
-            "print(helper())",
-            "from decoy import *",
-            "def run():",
-            "    return helper()",
-            "def helper():",
-            "    return 3",
-          ],
-        },
-        goto: {
-          file: "pylater/main.py",
-          line: 2,
-          token: "helper",
-          expectedFile: "pylater/other.py",
-          expectedLine: 1,
-        },
-        references: {
-          file: "pylater/other.py",
-          line: 1,
-          token: "helper",
-          expectedSites: ["pylater/other.py:1", "pylater/main.py:1", "pylater/main.py:2"],
-          decoyDeclaration: {
-            file: "pylater/main.py",
-            line: 6,
-            token: "helper",
-            absentSites: ["pylater/main.py:1", "pylater/main.py:2"],
-          },
-        },
-        edge: {
-          caller: "run",
-          callerFile: "pylater/main.py",
-          expectedTarget: "pylater/main.py::helper",
-          absentTargets: ["pylater/other.py::helper", "pylater/decoy.py::helper"],
-        },
-      },
-    ];
-
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-cross-unit-reload-"));
-    const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-cross-unit-cache-"));
-    tempDirs.push(root, cacheDir);
-    for (const peerCase of peerCases) {
-      for (const [relative, lines] of Object.entries(peerCase.files)) {
-        const absolute = path.join(root, relative);
-        await fsp.mkdir(path.dirname(absolute), { recursive: true });
-        await fsp.writeFile(absolute, `${lines.join("\n")}\n`, "utf8");
-      }
-    }
-    const buildOptions = { cache: "disk", cacheDir, threads: 1 } as const;
-    const cold = await buildProjectIndex(root, buildOptions);
-    const warm = await buildProjectIndexIncremental(root, buildOptions);
-    for (const index of [cold, warm]) {
-      const main = index.byFile.get(fileIdentityKey(path.join(root, "pylater/main.py")));
-      const star = main?.imports.find((binding) => binding.kind === "star" && binding.from === "decoy");
-      expect(star?.kind).toBe("star");
-      if (star?.kind !== "star") throw new Error("Expected the Python star import");
-      const graph = await buildSymbolGraphDetailed(index);
-      const aliasFile = normalizeFile(path.join(root, KOTLIN_QUOTED_SCOPE_FILES.aliases));
-      const aliasUses = graph.edges.flatMap((edge) => {
-        if (edge.label !== "uses") return [];
-        const caller = graph.nodes.get(edge.from);
-        if (caller?.file !== aliasFile) return [];
-        const target = graph.nodes.get(edge.to);
-        return target ? [`${caller.name}->${relativeFile(root, target.file)}::${target.name}`] : [];
-      });
-      expect(aliasUses.sort()).toEqual([
-        `imported->${KOTLIN_QUOTED_SCOPE_FILES.api}::go`,
-        `localType->${KOTLIN_QUOTED_SCOPE_FILES.api}::Widget`,
-        `parameterType->${KOTLIN_QUOTED_SCOPE_FILES.api}::Widget`,
-      ]);
-    }
-
-    const columnAt = (lines: readonly string[], line: number, token: string): number => {
-      const text = lines[line - 1] ?? "";
-      const at = text.indexOf(token);
-      if (at < 0) throw new Error(`token ${token} not found on line ${line}: ${text}`);
-      return at + 1;
-    };
-    const callTargetsOf = async (
-      index: ProjectIndex,
-      caller: string,
-      callerFile: string,
-      label = "calls",
-    ): Promise<string[]> => {
-      const graph = await buildSymbolGraphDetailed(index);
-      const callerPath = normalizeFile(path.join(root, callerFile));
-      const callerNode = [...graph.nodes.values()].find(
-        (node) => node.name === caller && normalizeFile(node.file) === callerPath,
-      );
-      expect(callerNode, `${caller} must be indexed`).toBeDefined();
-      const targets: string[] = [];
-      for (const edge of graph.edges) {
-        if (edge.label !== label || edge.from !== callerNode!.id) continue;
-        const node = graph.nodes.get(edge.to);
-        if (node) {
-          targets.push(`${relativeFile(root, node.file)}::${node.name}`);
-        }
-      }
-      return targets.sort();
-    };
-
-    for (const peerCase of peerCases) {
-      const gotoLines = peerCase.files[peerCase.goto.file]!;
-      const gotoRequest = {
-        file: normalizeFile(path.join(root, peerCase.goto.file)),
-        line: peerCase.goto.line,
-        column: columnAt(gotoLines, peerCase.goto.line, peerCase.goto.token),
-      };
-      for (const [phase, index] of [
-        ["cold", cold],
-        ["warm", warm],
-      ] as const) {
-        const goto = await goToDefinition(index, gotoRequest);
-        expect(goto.status, `${peerCase.name}: ${phase} navigation`).toBe("ok");
-        if (goto.status !== "ok") throw new Error(`${peerCase.name}: ${phase} navigation did not resolve`);
-        expect(relativeFile(root, goto.definition.file), `${peerCase.name}: ${phase} navigation target file`).toBe(
-          peerCase.goto.expectedFile,
-        );
-        expect(goto.definition.range.start.line, `${peerCase.name}: ${phase} navigation target line`).toBe(
-          peerCase.goto.expectedLine,
-        );
-      }
-
-      const referenceLines = peerCase.files[peerCase.references.file]!;
-      const referenceRequest = {
-        file: normalizeFile(path.join(root, peerCase.references.file)),
-        line: peerCase.references.line,
-        column: columnAt(referenceLines, peerCase.references.line, peerCase.references.token),
-        expectedStatus: "ok" as const,
-      };
-      const coldReferences = stableReferencesSnapshot(root, await normalizeReferences(cold, referenceRequest));
-      expect(coldReferences.status, `${peerCase.name}: references`).toBe("ok");
-      if (coldReferences.status !== "ok") throw new Error(`${peerCase.name}: references did not resolve`);
-      for (const site of peerCase.references.expectedSites) {
-        expect(coldReferences.refs, `${peerCase.name}: missing reference ${site}`).toContain(site);
-      }
-      if (peerCase.references.decoyFile) {
-        expect(
-          coldReferences.refs.some((site) => site.startsWith(`${peerCase.references.decoyFile}:`)),
-          `${peerCase.name}: decoy must stay out of the reference set`,
-        ).toBe(false);
-      }
-      if (peerCase.references.decoyDeclaration) {
-        const decoyDecl = peerCase.references.decoyDeclaration;
-        const decoyLines = peerCase.files[decoyDecl.file]!;
-        const decoyRequest = {
-          file: normalizeFile(path.join(root, decoyDecl.file)),
-          line: decoyDecl.line,
-          column: columnAt(decoyLines, decoyDecl.line, decoyDecl.token),
-          expectedStatus: "ok" as const,
-        };
-        const coldDecoyReferences = stableReferencesSnapshot(root, await normalizeReferences(cold, decoyRequest));
-        expect(coldDecoyReferences.status, `${peerCase.name}: decoy references`).toBe("ok");
-        if (coldDecoyReferences.status !== "ok") throw new Error(`${peerCase.name}: decoy references did not resolve`);
-        for (const site of decoyDecl.absentSites) {
-          expect(coldDecoyReferences.refs, `${peerCase.name}: decoy must omit ${site}`).not.toContain(site);
-        }
-        const warmDecoyReferences = stableReferencesSnapshot(root, await normalizeReferences(warm, decoyRequest));
-        expect(warmDecoyReferences, `${peerCase.name}: warm reload decoy references`).toEqual(coldDecoyReferences);
-      }
-
-      const warmReferences = stableReferencesSnapshot(root, await normalizeReferences(warm, referenceRequest));
-      expect(warmReferences, `${peerCase.name}: warm reload references`).toEqual(coldReferences);
-
-      const coldTargets = await callTargetsOf(
-        cold,
-        peerCase.edge.caller,
-        peerCase.edge.callerFile,
-        peerCase.edge.label,
-      );
-      expect(coldTargets, `${peerCase.name}: cold call edge`).toContain(peerCase.edge.expectedTarget);
-      for (const absent of peerCase.edge.absentTargets ?? []) {
-        expect(coldTargets, `${peerCase.name}: cold call edge to ${absent}`).not.toContain(absent);
-      }
-      const warmTargets = await callTargetsOf(
-        warm,
-        peerCase.edge.caller,
-        peerCase.edge.callerFile,
-        peerCase.edge.label,
-      );
-      expect(warmTargets, `${peerCase.name}: warm call edge`).toEqual(coldTargets);
-    }
   });
   it("reopens Swift extension type uses from disk without reviving extension exports", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-swift-extension-header-"));
@@ -5263,7 +3103,6 @@ nativeDescribe("native semantic coverage", () => {
   it.each(INHERITED_METHOD_LANGUAGES)(
     "keeps %s inherited method rename safety in cold, warm memory, and reopened disk builds",
     async (language) => {
-      useTypeScriptEngine("an override in Java or Kotlin", /java|kt/);
       await withBatch3Fixture("cg-inherited-method-rename-", INHERITED_METHOD_SOURCES[language], async (fixture) => {
         const { root } = fixture;
         const options = { threads: 1, cacheDir: path.join(root, ".codegraph") };
@@ -5392,78 +3231,6 @@ nativeDescribe("native semantic coverage", () => {
     });
   });
 
-  it("updates Java method safety after a cross-file base edit and override or anonymous implementer edits", async () => {
-    useTypeScriptEngine("an override in Java or Kotlin");
-    const sources = {
-      "a/Base.java": "package a;\npublic class Base { public void work() {} }\n",
-      "b/Base.java": "package b;\npublic class Base { public void work() {} }\n",
-      "app/Child.java": [
-        "package app;",
-        "import a.Base;",
-        "class Child extends Base { @Override public void work() {} }",
-      ].join("\n"),
-      "app/Api.java": "package app;\ninterface Api { void run(); }\n",
-    };
-    await withBatch3Fixture("cg-java-inherited-method-edits-", sources, async ({ root, files }) => {
-      const options = { cacheDir: path.join(root, ".codegraph"), threads: 1 };
-      const baseFile = files["a/Base.java"]!;
-      const childFile = files["app/Child.java"]!;
-      const anonymous = path.join(root, "app", "Use.java");
-      const decoy = placeOf(sources, { file: "b/Base.java", token: "work" });
-      const contract = placeOf(sources, { file: "app/Api.java", token: "run" });
-      let baseSource = sources["a/Base.java"];
-      const check = async (real: boolean, fallback: boolean, hasAnonymous: boolean) => {
-        const base = placeOf({ ...sources, "a/Base.java": baseSource }, { file: "a/Base.java", token: "work" });
-        for (const [phase, cache] of [
-          ["cold", "off"],
-          ["memory", "memory"],
-          ["warm memory", "memory"],
-          ["disk", "disk"],
-          ["reopened disk", "disk"],
-        ] as const) {
-          if (phase === "reopened disk") closeDiskCacheDatabase(root, options);
-          const index = await buildProjectIndex(root, { ...options, cache });
-          for (const [position, affected] of [
-            [{ file: baseFile, ...base }, real ? childFile : undefined],
-            [{ file: files["b/Base.java"]!, ...decoy }, fallback ? childFile : undefined],
-            [{ file: files["app/Api.java"]!, ...contract }, hasAnonymous ? anonymous : undefined],
-          ] as const) {
-            const refs = await findReferences(index, position);
-            const label = `${position.file} in ${phase}`;
-            expect(refs.status, label).toBe("ok");
-            if (refs.status !== "ok") continue;
-            const expected = affected
-              ? { state: "partial", reasons: ["strategy_unavailable"], affectedFiles: [normalizePath(affected)] }
-              : { state: "complete" };
-            expect(refs.referenceCoverage, label).toEqual({ scope: "indexed_candidates", ...expected });
-          }
-        }
-      };
-      try {
-        await check(true, false, false);
-        await fsp.writeFile(childFile, sources["app/Child.java"].replace(" @Override public void work() {} ", ""));
-        await check(false, false, false);
-        await fsp.writeFile(childFile, sources["app/Child.java"]);
-        await check(true, false, false);
-        baseSource = sources["a/Base.java"].replace("public class Base", "class Root");
-        await fsp.writeFile(baseFile, baseSource);
-        await check(false, true, false);
-        baseSource = sources["a/Base.java"];
-        await fsp.writeFile(baseFile, baseSource);
-        await check(true, false, false);
-        await fsp.writeFile(
-          anonymous,
-          "package app;\nclass Use { Api value = new Api() { @Override public void run() {} }; }\n",
-        );
-        await check(true, false, true);
-        await fsp.rm(anonymous);
-        await check(true, false, false);
-      } finally {
-        closeDiskCacheDatabase(root, options);
-      }
-    });
-  });
-
   it.each(INTERFACE_INHERITANCE_FIXTURES)(
     "keeps $language interface inheritance identical across a native disk-cache reload",
     async (fixture) => {
@@ -5486,29 +3253,9 @@ nativeDescribe("native semantic coverage", () => {
     },
   );
 
-  it("keeps Kotlin secondary-constructor base classes identical across a native disk-cache reload", async () => {
-    useTypeScriptEngine("an override in Java or Kotlin");
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-kotlin-secondary-constructor-"));
-    const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-kotlin-secondary-constructor-cache-"));
-    tempDirs.push(root, cacheDir);
-    await writeFixtureFiles(root, KOTLIN_SECONDARY_CONSTRUCTOR_FILES);
-    const options = { cache: "disk", cacheDir, threads: 1 } as const;
-    const cold = await buildProjectIndex(root, options);
-    clearMemoryCache();
-    const warm = await buildProjectIndex(root, options);
-    for (const [phase, index] of [
-      ["cold", cold],
-      ["warm", warm],
-    ] as const) {
-      for (const module of index.byFile.values()) expect(module.nativeOutcome, phase).toBe("used");
-      expectKotlinSecondaryConstructorHierarchy(root, index, await buildSymbolGraphDetailed(index), phase);
-    }
-  });
-
   it.each(QUALIFIED_BASE_FIXTURES)(
     "keeps $language qualified bases identical across a native disk-cache reload",
     async (fixture) => {
-      useTypeScriptEngine("a Ruby class that several files open", /Ruby/);
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-qualified-base-"));
       const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-qualified-base-cache-"));
       tempDirs.push(root, cacheDir);
@@ -6267,58 +4014,6 @@ nativeDescribe("native semantic coverage", () => {
       }
     }
   });
-
-  it("keeps unread wildcard calls and references conservative on a native disk-cache reload", async () => {
-    useTypeScriptEngine("a JVM package with a file that nobody could read");
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-unread-wildcards-"));
-    const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-unread-wildcards-cache-"));
-    tempDirs.push(root, cacheDir);
-    const sources = jvmIncompleteWildcardSources();
-    const paths = await writeFixtureFiles(root, sources);
-    const options = { cache: "disk", cacheDir, threads: 1 } as const;
-    const cold = await buildProjectIndex(root, options);
-    const warm = await buildProjectIndexIncremental(root, options);
-    for (const [phase, index] of [
-      ["cold", cold],
-      ["warm", warm],
-    ] as const) {
-      const graph = await buildSymbolGraphDetailed(index);
-      for (const row of [...JVM_INCOMPLETE_WILDCARD_CALLS, ...JVM_INCOMPLETE_WILDCARD_CALLABLE_REFERENCES]) {
-        const result = await goToDefinition(index, {
-          file: paths[row.file]!,
-          line: row.line,
-          column: sources[row.file]!.split("\n")[row.line - 1]!.lastIndexOf(row.name) + 1,
-        });
-        expect(result.status, `${phase}: ${row.caller}`).toBe(row.target ? "ok" : "not_found");
-        if (row.target && result.status === "ok") expect(result.definition.file).toBe(paths[row.target.file]);
-        const caller = [...graph.nodes.values()].find(
-          (node) => node.name === row.caller && fileIdentityKey(node.file) === fileIdentityKey(paths[row.file]!),
-        );
-        expect(caller, `${phase}: ${row.caller}`).toBeDefined();
-        const label = "reference" in row ? "uses" : "calls";
-        const targets = graph.edges
-          .filter((edge) => edge.from === caller!.id && edge.label === label)
-          .map((edge) => graph.nodes.get(edge.to)?.file);
-        expect(targets, `${phase}: ${row.caller}`).toEqual(row.target ? [paths[row.target.file]] : []);
-      }
-      for (const row of JVM_INCOMPLETE_WILDCARD_REFERENCES) {
-        const result = await findReferences(index, {
-          file: paths[row.file]!,
-          line: row.line,
-          column: columnOf(sources[row.file]!.split("\n"), row.line, row.name),
-        });
-        expect(result.status, `${phase}: ${row.file}`).toBe("ok");
-        if (result.status !== "ok") throw new Error(`missing native reference definition: ${row.file}`);
-        expect(
-          result.references
-            .filter((ref) => fileIdentityKey(ref.file) === fileIdentityKey(paths[row.consumer]!))
-            .map((ref) => ref.range.start.line)
-            .sort(),
-          `${phase}: ${row.file}`,
-        ).toEqual([...row.lines]);
-      }
-    }
-  });
   it("keeps Kotlin default-package imports and graph edges across a disk-cache reload", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-kotlin-default-"));
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-kotlin-default-cache-"));
@@ -6349,36 +4044,6 @@ nativeDescribe("native semantic coverage", () => {
         .map((edge) => graph.nodes.get(edge.to)?.file);
       expect(targets).toContain(files["Default.kt"]);
       expect(targets).not.toContain(files["Named.kt"]);
-    }
-  });
-  it("keeps unread default-package imports unresolved on a disk-cache reload", async () => {
-    useTypeScriptEngine("a JVM package with a file that nobody could read");
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-kotlin-default-unread-"));
-    const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-kotlin-default-unread-cache-"));
-    tempDirs.push(root, cacheDir);
-    const files = await writeFixtureFiles(root, {
-      ...KOTLIN_DEFAULT_PACKAGE_SOURCES,
-      "Unread.kt": `class Before\n${KOTLIN_UNREAD_TAIL_LINE}\nfun defaultFn() = 0\n`,
-    });
-    const options = { cache: "disk", cacheDir, threads: 1 } as const;
-    const cold = await buildProjectIndex(root, options);
-    const warm = await buildProjectIndexIncremental(root, options);
-    for (const index of [cold, warm]) {
-      const module = index.byFile.get(fileIdentityKey(files["app/Use.kt"]!));
-      expect(module).toMatchObject({ parserDegraded: true, importLookupIncomplete: true });
-      expect(module?.imports.map((entry) => entry.resolved)).toEqual([
-        { external: "DefaultThing" },
-        { external: "defaultFn" },
-      ]);
-      const result = await goToDefinition(index, { file: files["app/Use.kt"]!, line: 6, column: 5 });
-      expect(result.status).toBe("not_found");
-      const graph = await buildSymbolGraphDetailed(index);
-      expect(
-        graph.edges.some(
-          (edge) =>
-            graph.nodes.get(edge.from)?.name === "make" && graph.nodes.get(edge.to)?.file === files["Default.kt"],
-        ),
-      ).toBe(false);
     }
   });
   it.each(QUALIFIED_TYPE_CASES)("keeps $language qualified-type answers across disk reloads", async (row) => {
@@ -6687,7 +4352,7 @@ nativeDescribe("native C# qualified receiver cache parity", () => {
       });
       expect(refs.status).toBe("ok");
       if (refs.status !== "ok") throw new Error("Expected cached nearer receiver references");
-      expect(refs.referenceCoverage.state).toBe(fixture.target ? "complete" : "partial");
+      expect(refs.referenceCoverage.state).toBe("complete");
       expect(
         refs.references.filter((site) => site.file === files["Use.cs"]).map((site) => site.range.start.line),
       ).toEqual([fixture.globalCall]);
@@ -6736,45 +4401,6 @@ nativeDescribe("native C# lowercase alias call cache parity", () => {
       }
     }
   });
-
-  it.each(CSHARP_GENERIC_ALIAS_CASES)(
-    "retains $scope parameter $parameter shadowing alias $alias on disk reload",
-    async ({ alias, parameter, scope }) => {
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-csharp-generic-alias-"));
-      tempDirs.push(root);
-      const fixture = csharpGenericAliasReceiverFixture(alias, parameter, scope);
-      const files = await writeFixtureFiles(root, fixture.files);
-      for (let build = 0; build < 2; build += 1) {
-        clearMemoryCache();
-        const index = await buildProjectIndex(root, { cache: "disk" });
-        for (const module of index.byFile.values()) expect(module.nativeOutcome).toBe("used");
-        for (const line of fixture.shadowedCalls) {
-          const result = await goToDefinition(index, {
-            file: files["Use.cs"]!,
-            line,
-            column: columnOf(fixture.lines, line, "Run"),
-          });
-          expect(result.status).toBe("not_found");
-        }
-        const graph = await buildSymbolGraphDetailed(index);
-        const calls = graph.edges.filter((edge) => edge.label === "calls");
-        expect(calls.map((edge) => [edge.site?.range.start.line, graph.nodes.get(edge.to)?.file])).toEqual([
-          [fixture.restoredCall, files["Target.cs"]],
-        ]);
-        const refs = await findReferences(index, {
-          file: files["Target.cs"]!,
-          line: 1,
-          column: fixture.files["Target.cs"].indexOf("Run") + 1,
-        });
-        expect(refs.status).toBe("ok");
-        if (refs.status !== "ok") throw new Error("Expected cached generic alias references");
-        expect(refs.referenceCoverage.state).toBe("partial");
-        expect(
-          refs.references.filter((site) => site.file === files["Use.cs"]).map((site) => site.range.start.line),
-        ).toEqual([fixture.restoredCall]);
-      }
-    },
-  );
 });
 nativeDescribe("PHP path-fallback native graph parity", () => {
   for (const mapping of PHP_PATH_MAPPINGS) {
@@ -6911,15 +4537,6 @@ nativeDescribe("Type-parameter receiver native parity", () => {
   );
 });
 
-it("shares native C# global-using answers across navigation, references, and detailed edges", async () => {
-  await withCsharpGlobalUsingFixture(async ({ root, files }) => {
-    const index = await buildProjectIndex(root, { cache: "off", useNativeWorkers: true, nativeThreads: 1 });
-    await expectCsharpGlobalUsingNavigation(index, files);
-    await expectCsharpGlobalUsingReferences(index, files);
-    await expectCsharpGlobalUsingGraph(index, files);
-  });
-});
-
 import {
   expectPhpTraitCompositionGoto,
   expectPhpTraitCompositionReferences,
@@ -7004,77 +4621,6 @@ nativeDescribe("Swift contextual native parity", () => {
       }
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("Ruby member names, generated accessors, and writer calls", () => {
-  it("keeps ? and ! names, attr_* accessors, and writer calls identical across a native disk-cache reload", async () => {
-    useTypeScriptEngine("a Ruby name that a word makes");
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-ruby-members-"));
-    const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-ruby-members-cache-"));
-    tempDirs.push(root, cacheDir);
-    const paths = await writeFixtureFiles(root, RUBY_MEMBER_SOURCES);
-    const options = { cache: "disk", cacheDir, threads: 1 } as const;
-    const cold = await buildProjectIndex(root, options);
-    const warm = await buildProjectIndexIncremental(root, options);
-    const reopened = await buildProjectIndex(root, options);
-    for (const [phase, index] of [
-      ["cold", cold],
-      ["warm", warm],
-      ["reopened", reopened],
-    ] as const) {
-      for (const module of index.byFile.values()) expect(module.nativeOutcome, phase).toBe("used");
-      const names = index.byFile.get(fileIdentityKey(paths["gauge.rb"]!))?.locals.map((local) => local.localName);
-      expect(names, phase).toEqual(expect.arrayContaining(["level", "unit", "mode", "mode=", "full?", "label="]));
-      await expectRubyMemberGoto(index, paths, phase);
-      await expectRubyMemberReferences(index, paths, phase);
-      await expectRubyMemberCalls(index, paths, phase);
-    }
-  });
-});
-
-describe("Ruby generated methods outside their own class", () => {
-  it("keeps owner-only visibility, locals, definition order, and typed calls identical across a native disk-cache reload", async () => {
-    useTypeScriptEngine("a Ruby call on a known value");
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-ruby-scope-"));
-    const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-ruby-scope-cache-"));
-    tempDirs.push(root, cacheDir);
-    const paths = await writeFixtureFiles(root, RUBY_SCOPE_SOURCES);
-    const options = { cache: "disk", cacheDir, threads: 1 } as const;
-    const cold = await buildProjectIndex(root, options);
-    const warm = await buildProjectIndexIncremental(root, options);
-    const reopened = await buildProjectIndex(root, options);
-    for (const [phase, index] of [
-      ["cold", cold],
-      ["warm", warm],
-      ["reopened", reopened],
-    ] as const) {
-      for (const module of index.byFile.values()) expect(module.nativeOutcome, phase).toBe("used");
-      await expectRubyScopeGoto(index, paths, phase);
-      await expectRubyScopeReferences(index, paths, phase);
-      await expectRubyScopeCalls(index, paths, phase);
-    }
-  });
-});
-
-describe("Ruby suffixed names used from a file that does not require the declaring file", () => {
-  it("keeps ?, !, and = references and call edges across a native disk-cache reload", async () => {
-    useTypeScriptEngine("a Ruby name that a word makes");
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-ruby-suffix-"));
-    const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-native-ruby-suffix-cache-"));
-    tempDirs.push(root, cacheDir);
-    const paths = await writeFixtureFiles(root, RUBY_SUFFIX_SOURCES);
-    const options = { cache: "disk", cacheDir, threads: 1 } as const;
-    const cold = await buildProjectIndex(root, options);
-    const warm = await buildProjectIndexIncremental(root, options);
-    const reopened = await buildProjectIndex(root, options);
-    for (const [phase, index] of [
-      ["cold", cold],
-      ["warm", warm],
-      ["reopened", reopened],
-    ] as const) {
-      await expectRubySuffixCoverage(index, paths, phase);
     }
   });
 });

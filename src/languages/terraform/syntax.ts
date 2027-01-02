@@ -41,21 +41,6 @@ export type TerraformModuleInstancing = "single" | "count" | "for_each";
 /** How `module.<module>...<output>` reaches its output: indexes before it, or a splat. */
 export type TerraformOutputSelection = { indexes: number; splat: boolean };
 
-/**
- * True when `selection` reads an output of a call with `instancing`. A splat reads each instance
- * of a `count` list or the one single instance; a `for_each` value is a map, which a splat wraps as
- * one element, so `module.m[*].key.out` selects instance `key`. Otherwise a `count` or `for_each`
- * call needs exactly one instance index (`module.m["key"].out`), and a single call needs none:
- * there, `module.m["key"].out` reads field `out` of output `key`.
- */
-export function terraformOutputSelectionReadsOutput(
-  selection: TerraformOutputSelection,
-  instancing: TerraformModuleInstancing,
-): boolean {
-  if (selection.splat) return !selection.indexes && instancing !== "for_each";
-  return selection.indexes === (instancing === "single" ? 0 : 1);
-}
-
 export type TerraformReferenceTarget =
   | { kind: "variable" | "local" | "module"; name: string }
   | { kind: "resource" | "data"; type: string; name: string }
@@ -262,13 +247,6 @@ export function terraformDeclarationForNameNode(
     return type ? { kind, type: type.text } : null;
   }
   return null;
-}
-
-/** Symbol classification for `LanguageDefinition.classifyDefinition`. */
-export function classifyTerraformDefinition(node: SyntaxNodeLike): string {
-  const declaration = terraformDeclarationForNameNode(node);
-  if (!declaration || declaration.kind === "local") return "variable";
-  return declaration.kind;
 }
 
 function declarationNameNodes(block: SyntaxNodeLike): SyntaxNodeLike[] {

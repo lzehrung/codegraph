@@ -6,31 +6,31 @@ Scope: this counts only the dedicated per-language smoke files, not a language's
 
 Regenerate with `npm run bench:fixtures`. Verify it is current with `npm run bench:fixtures:check`.
 
-Total across the 29 language suites: 1913 tests, 0 failed.
-The tests/languages run also executed 123 tests in cross-language files that are not attributed to a language: `tests/languages/callable-consumer-matrix.test.ts`, `tests/languages/chunk-sfc.test.ts`, `tests/languages/cpp-module-incremental.test.ts`, `tests/languages/graph-captures.test.ts`, `tests/languages/import-from-captures.test.ts`, `tests/languages/query-hygiene.test.ts`.
+Total across the 29 language suites: 1547 tests, 0 failed.
+The tests/languages run also executed 122 tests in cross-language files that are not attributed to a language: `tests/languages/callable-consumer-matrix.test.ts`, `tests/languages/chunk-sfc.test.ts`, `tests/languages/cpp-module-incremental.test.ts`, `tests/languages/graph-captures.test.ts`, `tests/languages/import-from-captures.test.ts`, `tests/languages/query-hygiene.test.ts`.
 
 | Language         | Status  | Tests | Test file(s)                         |
 | ---------------- | ------- | ----- | ------------------------------------ |
 | AsciiDoc         | passing | 9     | `tests/languages/adoc.test.ts`       |
 | Astro            | passing | 6     | `tests/languages/astro.test.ts`      |
-| C                | passing | 58    | `tests/languages/c.test.ts`          |
-| C#               | passing | 400   | `tests/languages/csharp.test.ts`     |
-| C++              | passing | 159   | `tests/languages/cpp.test.ts`        |
+| C                | passing | 37    | `tests/languages/c.test.ts`          |
+| C#               | passing | 250   | `tests/languages/csharp.test.ts`     |
+| C++              | passing | 106   | `tests/languages/cpp.test.ts`        |
 | CSS              | passing | 7     | `tests/languages/css.test.ts`        |
 | Go               | passing | 53    | `tests/languages/go.test.ts`         |
 | Handlebars       | passing | 3     | `tests/languages/hbs.test.ts`        |
 | HTML             | passing | 8     | `tests/languages/html.test.ts`       |
-| Java             | passing | 92    | `tests/languages/java.test.ts`       |
+| Java             | passing | 62    | `tests/languages/java.test.ts`       |
 | JavaScript       | passing | 16    | `tests/languages/javascript.test.ts` |
-| Kotlin           | passing | 93    | `tests/languages/kotlin.test.ts`     |
+| Kotlin           | passing | 60    | `tests/languages/kotlin.test.ts`     |
 | Less             | passing | 7     | `tests/languages/less.test.ts`       |
 | Markdown         | passing | 16    | `tests/languages/markdown.test.ts`   |
 | MDX              | passing | 5     | `tests/languages/mdx.test.ts`        |
 | PHP              | passing | 201   | `tests/languages/php.test.ts`        |
 | Python           | passing | 179   | `tests/languages/python.test.ts`     |
 | reStructuredText | passing | 4     | `tests/languages/rst.test.ts`        |
-| Ruby             | passing | 52    | `tests/languages/ruby.test.ts`       |
-| Rust             | passing | 107   | `tests/languages/rust.test.ts`       |
+| Ruby             | passing | 29    | `tests/languages/ruby.test.ts`       |
+| Rust             | passing | 51    | `tests/languages/rust.test.ts`       |
 | SCSS             | passing | 151   | `tests/languages/scss.test.ts`       |
 | SQL              | passing | 89    | `tests/languages/sql.test.ts`        |
 | Svelte           | passing | 14    | `tests/languages/svelte.test.ts`     |

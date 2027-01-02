@@ -6,7 +6,6 @@ import { htmlStubLanguage } from "./html-stub.js";
 export const TERRAFORM_VALUES_DEF = {
   ...htmlStubLanguage("terraform-values", [".tfvars", ".tfvars.json", "terragrunt.hcl"]),
   rustEngineManifests: "none" as const,
-  hasOlderRules: true as const,
   unreadScriptFamily: "terraform",
   unreadScriptSharesNames: true as const,
   // A value can be a password.

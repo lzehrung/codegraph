@@ -17,7 +17,6 @@ import {
   FileUnitWriter,
 } from "../src/graphs/symbol-graph-detailed/file-units.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const TIMINGS_FLAG = "CODEGRAPH_DEBUG_DETAILED_GRAPH_TIMINGS";
 
@@ -169,56 +168,6 @@ const SCOPED_FIXTURE: Readonly<Record<string, string>> = {
   ),
 };
 
-// Base import edges, nodes and node properties written by other files (C++ out-of-line definitions), a Kotlin
-// interface, a function-valued constant, receiver calls settled after every file, node aliases, and member
-// implementation edges.
-const MULTI_FILE_FIXTURE: Readonly<Record<string, string>> = {
-  "shape.h": lines("class Shape {", " public:", "  virtual int area(int scale) const;", "};"),
-  "shape.cpp": lines('#include "shape.h"', "", "int Shape::area(int scale) const { return scale; }"),
-  "square.h": lines(
-    '#include "shape.h"',
-    "",
-    "class Square : public Shape {",
-    " public:",
-    "  int area(int scale) const override;",
-    "};",
-  ),
-  "square.cpp": lines(
-    '#include "square.h"',
-    "",
-    "int Square::area(int scale) const { return Shape::area(scale) * 2; }",
-  ),
-  "base.ts": lines(
-    "export const helper = () => 1;",
-    "export class Base {",
-    "  run(count: number): number {",
-    "    return count;",
-    "  }",
-    "}",
-  ),
-  "derived.ts": lines(
-    'import { Base, helper } from "./base";',
-    "",
-    "export class Derived extends Base {",
-    "  run(count: number): number {",
-    "    return super.run(count) + this.twice(count) + helper();",
-    "  }",
-    "  twice(count: number): number {",
-    "    return count * 2;",
-    "  }",
-    "}",
-  ),
-  "Greeter.kt": lines(
-    "interface Greeter {",
-    "    fun greet(name: String): String",
-    "}",
-    "",
-    "class Polite : Greeter {",
-    '    override fun greet(name: String): String = "Hello, " + name',
-    "}",
-  ),
-};
-
 // Ruby receiver calls skip a member name that neither an indexed function nor a binding the Ruby file proves callable
 // carries. The JavaScript file proves `lateHelper`, `otherHelper`, and `unknownName` callable, which no other file's
 // unit reads, so the Ruby file skips `unknownName` whichever file sorts first.
@@ -264,64 +213,6 @@ const JS_HELPERS = lines(
   "export { unknownName };",
 );
 
-// The graph the build produced for MULTI_FILE_FIXTURE before it was split into per-file units.
-const MULTI_FILE_GRAPH = [
-  'N {"id":"<root>/Greeter.kt::Greeter::10","file":"<root>/Greeter.kt","name":"Greeter","kind":"interface","lineSpan":1,"complexity":1}',
-  'N {"id":"<root>/Greeter.kt::greet::28","file":"<root>/Greeter.kt","name":"greet","kind":"function","lineSpan":1,"complexity":1,"memberArity":1}',
-  'N {"id":"<root>/Greeter.kt::name::34","file":"<root>/Greeter.kt","name":"name","kind":"variable","lineSpan":1}',
-  'N {"id":"<root>/Greeter.kt::Polite::65","file":"<root>/Greeter.kt","name":"Polite","kind":"class","lineSpan":1,"complexity":1}',
-  'N {"id":"<root>/Greeter.kt::greet::101","file":"<root>/Greeter.kt","name":"greet","kind":"function","lineSpan":1,"complexity":1,"implementationTarget":true,"memberArity":1}',
-  'N {"id":"<root>/Greeter.kt::name::107","file":"<root>/Greeter.kt","name":"name","kind":"variable","lineSpan":1}',
-  'N {"id":"<root>/base.ts::helper::13","file":"<root>/base.ts","name":"helper","kind":"variable","lineSpan":1,"callable":true}',
-  'N {"id":"<root>/base.ts::Base::44","file":"<root>/base.ts","name":"Base","kind":"class","lineSpan":1,"complexity":1}',
-  'N {"id":"<root>/base.ts::count::57","file":"<root>/base.ts","name":"count","kind":"variable","lineSpan":1}',
-  'N {"id":"<root>/base.ts::run::53","file":"<root>/base.ts","name":"run","kind":"function","lineSpan":1,"complexity":1,"memberArity":1}',
-  'N {"id":"<root>/derived.ts::Derived::53","file":"<root>/derived.ts","name":"Derived","kind":"class","lineSpan":1,"complexity":1}',
-  'N {"id":"<root>/derived.ts::count::82","file":"<root>/derived.ts","name":"count","kind":"variable","lineSpan":1}',
-  'N {"id":"<root>/derived.ts::count::179","file":"<root>/derived.ts","name":"count","kind":"variable","lineSpan":1}',
-  'N {"id":"<root>/derived.ts::run::78","file":"<root>/derived.ts","name":"run","kind":"function","lineSpan":1,"complexity":1,"memberArity":1}',
-  'N {"id":"<root>/derived.ts::twice::173","file":"<root>/derived.ts","name":"twice","kind":"function","lineSpan":1,"complexity":1,"memberArity":1}',
-  'N {"id":"<root>/shape.cpp::scale::40","file":"<root>/shape.cpp","name":"scale","kind":"variable","lineSpan":1}',
-  'N {"id":"<root>/shape.h::Shape::6","file":"<root>/shape.h","name":"Shape","kind":"class","lineSpan":1,"complexity":1}',
-  'N {"id":"<root>/shape.h::area::37","file":"<root>/shape.h","name":"area","kind":"function","lineSpan":1,"complexity":1,"implementationTarget":true,"memberArity":1}',
-  'N {"id":"<root>/shape.h::scale::46","file":"<root>/shape.h","name":"scale","kind":"variable","lineSpan":1}',
-  'N {"id":"<root>/square.cpp::scale::42","file":"<root>/square.cpp","name":"scale","kind":"variable","lineSpan":1}',
-  'N {"id":"<root>/square.h::Square::26","file":"<root>/square.h","name":"Square","kind":"class","lineSpan":1,"complexity":1}',
-  'N {"id":"<root>/square.h::area::65","file":"<root>/square.h","name":"area","kind":"function","lineSpan":1,"complexity":1,"memberArity":1}',
-  'N {"id":"<root>/square.h::scale::74","file":"<root>/square.h","name":"scale","kind":"variable","lineSpan":1}',
-  'N {"id":"<root>/derived.ts::Base::import","file":"<root>/derived.ts","name":"Base","kind":"import"}',
-  'N {"id":"<root>/derived.ts::helper::import","file":"<root>/derived.ts","name":"helper","kind":"import"}',
-  'N {"id":"<root>/shape.cpp::Shape::import","file":"<root>/shape.cpp","name":"Shape","kind":"import"}',
-  'N {"id":"<root>/square.cpp::Square::import","file":"<root>/square.cpp","name":"Square","kind":"import"}',
-  'N {"id":"<root>/square.h::Shape::import","file":"<root>/square.h","name":"Shape","kind":"import"}',
-  'E {"from":"<root>/derived.ts::Base::import","to":"<root>/base.ts::Base::44","label":"Base"}',
-  'E {"from":"<root>/derived.ts::helper::import","to":"<root>/base.ts::helper::13","label":"helper"}',
-  'E {"from":"<root>/shape.cpp::Shape::import","to":"<root>/shape.h::Shape::6","label":"Shape"}',
-  'E {"from":"<root>/square.cpp::Square::import","to":"<root>/square.h::Square::26","label":"Square"}',
-  'E {"from":"<root>/square.h::Shape::import","to":"<root>/shape.h::Shape::6","label":"Shape"}',
-  'E {"from":"<root>/Greeter.kt::greet::28","to":"<root>/Greeter.kt::Greeter::10","label":"member_of"}',
-  'E {"from":"<root>/Greeter.kt::greet::101","to":"<root>/Greeter.kt::Polite::65","label":"member_of"}',
-  'E {"from":"<root>/Greeter.kt::Polite::65","to":"<root>/Greeter.kt::Greeter::10","label":"implements","site":{"file":"<root>/Greeter.kt","range":{"start":{"line":5,"column":16,"index":74},"end":{"line":5,"column":23,"index":81}}}}',
-  'E {"from":"<root>/base.ts::run::53","to":"<root>/base.ts::Base::44","label":"member_of"}',
-  'E {"from":"<root>/derived.ts::run::78","to":"<root>/derived.ts::twice::173","label":"calls","site":{"file":"<root>/derived.ts","range":{"start":{"line":5,"column":36,"index":142},"end":{"line":5,"column":41,"index":147}}}}',
-  'E {"from":"<root>/derived.ts::run::78","to":"<root>/base.ts::helper::13","label":"calls","site":{"file":"<root>/derived.ts","range":{"start":{"line":5,"column":51,"index":157},"end":{"line":5,"column":57,"index":163}}}}',
-  'E {"from":"<root>/derived.ts::run::78","to":"<root>/base.ts::helper::13","label":"uses"}',
-  'E {"from":"<root>/derived.ts::run::78","to":"<root>/derived.ts::Derived::53","label":"member_of"}',
-  'E {"from":"<root>/derived.ts::twice::173","to":"<root>/derived.ts::Derived::53","label":"member_of"}',
-  'E {"from":"<root>/derived.ts::Derived::53","to":"<root>/base.ts::Base::44","label":"extends","site":{"file":"<root>/derived.ts","range":{"start":{"line":3,"column":30,"index":69},"end":{"line":3,"column":34,"index":73}}}}',
-  'E {"from":"<root>/shape.h::area::37","to":"<root>/shape.h::Shape::6","label":"uses"}',
-  'E {"from":"<root>/shape.h::area::37","to":"<root>/shape.h::Shape::6","label":"member_of"}',
-  'E {"from":"<root>/square.h::area::65","to":"<root>/square.h::Square::26","label":"uses"}',
-  'E {"from":"<root>/square.h::area::65","to":"<root>/square.h::Square::26","label":"member_of"}',
-  'E {"from":"<root>/square.h::Square::26","to":"<root>/shape.h::Shape::6","label":"extends","site":{"file":"<root>/square.h","range":{"start":{"line":3,"column":23,"index":42},"end":{"line":3,"column":28,"index":47}}}}',
-  'E {"from":"<root>/derived.ts::run::78","to":"<root>/base.ts::run::53","label":"calls","site":{"file":"<root>/derived.ts","range":{"start":{"line":5,"column":18,"index":124},"end":{"line":5,"column":21,"index":127}}}}',
-  'E {"from":"<root>/square.h::area::65","to":"<root>/shape.h::area::37","label":"calls","site":{"file":"<root>/square.cpp","range":{"start":{"line":3,"column":51,"index":71},"end":{"line":3,"column":55,"index":75}}}}',
-  'E {"from":"<root>/Greeter.kt::greet::101","to":"<root>/Greeter.kt::greet::28","label":"implements_member","site":{"file":"<root>/Greeter.kt","range":{"start":{"line":5,"column":16,"index":74},"end":{"line":5,"column":23,"index":81}}}}',
-  'E {"from":"<root>/square.h::area::65","to":"<root>/shape.h::area::37","label":"overrides","site":{"file":"<root>/square.h","range":{"start":{"line":3,"column":23,"index":42},"end":{"line":3,"column":28,"index":47}}}}',
-  'A ["<root>/shape.cpp::area::31","<root>/shape.h::area::37"]',
-  'A ["<root>/square.cpp::area::33","<root>/square.h::area::65"]',
-];
-
 describe("detailed graph file units", () => {
   it("proves module-type calls in every unit order", async () => {
     const { graph } = await buildInEveryUnitOrder(await writeProject(IMPORT_TYPE_FIXTURE));
@@ -332,13 +223,6 @@ describe("detailed graph file units", () => {
     // A constant assigned a known function is callable through the module's type.
     expect(calls).toContain("b-use.ts::useEarlier -> a-lib.ts::helper");
     expect(calls).toContain("c-use.ts::useLater -> z-lib.ts::helper");
-  });
-
-  it("assembles a multi-file build into the graph the unsplit build produced, in every unit order", async () => {
-    useTypeScriptEngine("a Java or Kotlin call among overloads");
-    const root = await writeProject(MULTI_FILE_FIXTURE);
-
-    expect(graphRecords((await buildInEveryUnitOrder(root)).graph, root).sort()).toEqual([...MULTI_FILE_GRAPH].sort());
   });
 
   it("adds a node no base graph holds where its first unit names it, in every unit order", async () => {

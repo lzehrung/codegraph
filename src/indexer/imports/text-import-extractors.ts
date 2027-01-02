@@ -1,17 +1,4 @@
-import {
-  parsePhpImportStatement,
-  parseRustImportStatements,
-  rustImportKeywordOffset,
-  scanRustImportStatements,
-  type ParsedRustImportStatement,
-} from "../../languages/import-statement-parsers.js";
-import { isRustCfgTestStatement } from "../../util/rust-test-modules.js";
-import {
-  extractRustModPathAttribute,
-  isRustSuperSpecifier,
-  rustGraphModuleSpecifier,
-  rustMemberImportEdgeRaw,
-} from "../../util/resolution/rust.js";
+import { parsePhpImportStatement } from "../../languages/import-statement-parsers.js";
 import type { ModuleSpecifier } from "../../util/specifiers.js";
 import { maskImportBindingTrivia } from "./binding-ranges.js";
 
@@ -98,59 +85,16 @@ function extractPhpImports(source: string, sink: TextImportSink, context: TextIm
   }
 }
 
-export function rustSpecifierForParsedImport(
-  parsed: ParsedRustImportStatement,
-  source: string,
-  statementStartIndex?: number,
-): ModuleSpecifier {
-  if (parsed.kind === "module" && !parsed.isExternCrate) {
-    const pathAttribute = parsed.pathAttribute ?? extractRustModPathAttribute(source, parsed.from, statementStartIndex);
-    return {
-      spec: rustGraphModuleSpecifier(source, parsed.from, statementStartIndex),
-      typeOnly: false,
-      ...(pathAttribute ? { pathAttribute } : {}),
-      ...(statementStartIndex !== undefined ? { statementStartIndex } : {}),
-    };
-  }
-  // File edges and symbol bindings must both know whether a `super` import is inline.
-  const at = statementStartIndex !== undefined && isRustSuperSpecifier(parsed.from) ? { statementStartIndex } : {};
-  if (parsed.kind !== "member") {
-    return { spec: parsed.from, typeOnly: false, ...at };
-  }
-  const raw = rustMemberImportEdgeRaw(parsed.from, parsed.imported);
-  return { spec: parsed.from, ...(raw !== undefined ? { raw } : {}), typeOnly: false, ...at };
-}
-
-function extractRustImports(source: string, sink: TextImportSink): void {
-  if (!source.includes("use") && !source.includes("mod") && !source.includes("crate")) return;
-  const masked = maskImportBindingTrivia(source, "rust");
-  for (const statement of scanRustImportStatements(masked)) {
-    const raw = source.slice(statement.start, statement.start + statement.text.length);
-    const keywordOffset = rustImportKeywordOffset(raw);
-    const keywordIndex = keywordOffset >= 0 ? statement.start + keywordOffset : statement.start;
-    const keywordText = keywordOffset >= 0 ? raw.slice(keywordOffset) : raw;
-    if (isRustCfgTestStatement(source, keywordText, keywordIndex)) continue;
-    const parsedList = parseRustImportStatements(raw);
-    if (!parsedList.length) continue;
-    for (const parsed of parsedList) {
-      sink.specifier(rustSpecifierForParsedImport(parsed, source, statement.start));
-    }
-    sink.binding({ raw, start: statement.start });
-  }
-}
-
 /**
  * Text import extractors keyed by language id. Every entry has the same shape, so adding a
  * language is one registry row and no consumer branch.
  */
 const TEXT_IMPORT_EXTRACTORS: Record<string, TextImportExtractor | undefined> = {
-  rust: extractRustImports,
   php: extractPhpImports,
 };
 
 /** Languages whose extractor also emits binding requests the indexer can resolve. */
 const TEXT_IMPORT_BINDING_LANGUAGES: Record<string, true | undefined> = {
-  rust: true,
   php: true,
 };
 

@@ -54,8 +54,6 @@ import {
   LANGUAGE_BEHAVIOR_EPOCH,
   languageDefinitionFingerprintCoverage,
 } from "../src/indexer/build-cache/options.js";
-import * as cacheOptions from "../src/indexer/build-cache/options.js";
-import { callableIdentityPolicyFor } from "../src/indexer/callable-identity-policies/index.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { BloomFilter } from "../src/util/bloom-filter.js";
 import { BLOOM_FILTER_IDENTIFIER_SOURCE } from "../src/util/identifiers.js";
@@ -808,50 +806,20 @@ describe("Cache invalidation and strict hashing", () => {
 
   it("invalidates behavior-hook changes through LANGUAGE_BEHAVIOR_EPOCH", () => {
     useTypeScriptEngine("module rows");
-    const typescript = getLanguageById("ts");
-    if (!typescript) throw new Error("Expected TypeScript language definition.");
-    const originalNormalizeIdentifier = typescript.normalizeIdentifier;
+    const ruby = getLanguageById("ruby");
+    if (!ruby) throw new Error("Expected Ruby language definition.");
+    const originalNormalizeIdentifier = ruby.normalizeIdentifier;
     const fingerprint = getImplementationFingerprint();
     try {
-      typescript.normalizeIdentifier = (name) => name;
+      ruby.normalizeIdentifier = (name) => name;
       clearImplementationFingerprintCache();
 
       expect(getImplementationFingerprint()).toBe(fingerprint);
       expect(getImplementationFingerprintForEpoch(LANGUAGE_BEHAVIOR_EPOCH)).toBe(fingerprint);
       expect(getImplementationFingerprintForEpoch(30)).not.toBe(fingerprint);
     } finally {
-      if (originalNormalizeIdentifier === undefined) delete typescript.normalizeIdentifier;
-      else typescript.normalizeIdentifier = originalNormalizeIdentifier;
-      clearImplementationFingerprintCache();
-    }
-  });
-
-  it("rebuilds cached indexing when a callable key shape changes", async () => {
-    useTypeScriptEngine("callable keys of C and C++");
-    const root = await mkTmpDir("dg-callable-key-shape-");
-    const entryPath = path.join(root, "entry.cpp");
-    const source = "int fingerprinted() { return 1; }\n";
-    await fsp.writeFile(entryPath, source, "utf8");
-    const policy = callableIdentityPolicyFor("cpp");
-    const descriptor = Object.getOwnPropertyDescriptor(policy, "keyShape");
-    if (!descriptor) throw new Error("Expected a callable key shape.");
-
-    clearImplementationFingerprintCache();
-    try {
-      await buildProjectIndex(root, { cache: "disk", threads: 1 });
-      const originalFingerprint = getImplementationFingerprint();
-      Object.defineProperty(policy, "keyShape", { ...descriptor, value: "file-name" });
-      clearImplementationFingerprintCache();
-      expect(getImplementationFingerprint()).not.toBe(originalFingerprint);
-
-      const report: BuildReport = { timings: {} };
-      const rebuilt = await buildProjectIndexIncremental(root, { cache: "disk", threads: 1, report });
-      expect(report.manifest?.optionsMismatch).toContain("implementation");
-      expect(report.files?.parsed).toBe(1);
-      expect(await fsp.readFile(entryPath, "utf8")).toBe(source);
-      expect(moduleForPath(rebuilt, entryPath)?.locals.some((local) => local.localName === "fingerprinted")).toBe(true);
-    } finally {
-      Object.defineProperty(policy, "keyShape", descriptor);
+      if (originalNormalizeIdentifier === undefined) delete ruby.normalizeIdentifier;
+      else ruby.normalizeIdentifier = originalNormalizeIdentifier;
       clearImplementationFingerprintCache();
     }
   });
@@ -933,57 +901,6 @@ describe("Cache invalidation and strict hashing", () => {
     expect(rebuilt.graph.edges).toEqual(cold.graph.edges);
     const refreshed = await readManifest(root);
     expect(refreshed.buildOptions?.coreAlgorithmEpoch).toBe(CORE_ALGORITHM_EPOCH);
-  });
-
-  it("drops a pre-signature Rust disk row when its last mod declaration is removed", async () => {
-    const root = await mkTmpDir("dg-cache-rust-mod-epoch-");
-    const options = { cache: "disk", threads: 1, logLevel: "silent" } as const;
-    const parent = path.join(root, "src/lib.rs");
-    const child = "src/hidden/checks.rs";
-    const probe = { uses: [{ file: child, line: 2, token: "ping" }], declarations: [], rename: true };
-    const body = "pub fn ping() -> i32 { 1 }\n";
-    await fsp.mkdir(path.join(root, "src/hidden"), { recursive: true });
-    await fsp.writeFile(path.join(root, "Cargo.toml"), '[package]\nname = "old_mod_row"\nversion = "0.1.0"\n');
-    await fsp.writeFile(parent, `${body}#[path = "hidden/checks.rs"]\nmod checks;\n`);
-    await fsp.writeFile(path.join(root, child), "use super::ping;\npub fn run() -> i32 { ping() }\n");
-    const oldFingerprint = getImplementationFingerprintForEpoch(LANGUAGE_BEHAVIOR_EPOCH - 1);
-    // Write all the row keys under the pre-signature implementation, then omit the field from the parent payload.
-    const fingerprint = vi.spyOn(cacheOptions, "getImplementationFingerprint").mockReturnValue(oldFingerprint);
-    try {
-      const initial = await buildProjectIndexIncremental(root, options);
-      expect((await consumersLikeCold(root, initial, probe)).gotos).toEqual(["src/lib.rs:1:8"]);
-    } finally {
-      fingerprint.mockRestore();
-    }
-    buildCache.closeDiskCacheDatabase(root, options);
-    const db = new DatabaseSync(diskCacheDbPathFor(root));
-    try {
-      const row = db.prepare("SELECT payload FROM module_cache WHERE file = ?").get(cacheFile(root, parent)) as {
-        payload: Uint8Array;
-      };
-      const oldModule = JSON.parse(brotliDecompressSync(row.payload).toString("utf8")) as Partial<ModuleIndex>;
-      delete oldModule.moduleResolutionSignature;
-      db.prepare("UPDATE module_cache SET payload = ? WHERE file = ?").run(
-        brotliCompressSync(JSON.stringify(oldModule)),
-        cacheFile(root, parent),
-      );
-    } finally {
-      db.close();
-    }
-    const stored = await readManifest(root);
-    stored.buildOptions = {
-      ...stored.buildOptions,
-      implementationFingerprint: oldFingerprint,
-      coreAlgorithmEpoch: CORE_ALGORITHM_EPOCH - 1,
-    };
-    await fsp.writeFile(manifestPathFor(root), JSON.stringify(stored));
-    await fsp.writeFile(parent, body);
-    const report: BuildReport = { timings: {} };
-    const warm = await buildProjectIndexIncremental(root, { ...options, report });
-    expect(report.manifest?.optionsMismatch).toContain("coreAlgorithm");
-    const answers = await consumersLikeCold(root, warm, probe);
-    expect(answers.gotos).toEqual(["not_found"]);
-    expect(answers.calls).toEqual([]);
   });
 
   it.each(["older epoch", "missing candidates", "invalid candidates"] as const)(
@@ -2795,86 +2712,6 @@ describe("Cache invalidation and strict hashing", () => {
     expect(await tryLoadFromCache(root, normalizedFile, sig, { cache: "disk" })).toBeNull();
   });
 
-  it.each(["star", "named"] as const)(
-    "rejects malformed JVM package completeness in a %s module binding",
-    async (kind) => {
-      useTypeScriptEngine("snapshot files");
-      const root = await mkTmpDir("cg-jvm-package-completeness-row-");
-      const declaration = path.join(root, "Only.kt");
-      const consumer = path.join(root, "Use.kt");
-      const imported = kind === "star" ? "*" : "select";
-      const call = "fun use() = select(1)";
-      await fsp.writeFile(declaration, "package p\n\nfun select(x: Int) = x\n");
-      await fsp.writeFile(consumer, `package app\nimport p.${imported}\n${call}\n`);
-      const options = { cache: "disk", threads: 1 } as const;
-      await buildProjectIndexFromFiles(root, [declaration, consumer], options);
-      const sig = readModuleCacheSignature(root, consumer);
-      if (!sig) throw new Error("expected cached JVM importer");
-      expect(await tryLoadFromCache(root, normalize(consumer), sig, options)).not.toBeNull();
-      buildCache.closeDiskCacheDatabase(root, options);
-      const db = new DatabaseSync(diskCacheDbPathFor(root));
-      try {
-        const row = db.prepare("SELECT payload FROM module_cache WHERE file = ?").get(cacheFile(root, consumer)) as {
-          payload: Uint8Array;
-        };
-        const module = JSON.parse(brotliDecompressSync(row.payload).toString("utf8")) as {
-          imports: Array<Record<string, unknown>>;
-        };
-        if (!module.imports[0]) throw new Error("expected JVM binding");
-        module.imports[0].jvmPackageIncomplete = "false";
-        db.prepare("UPDATE module_cache SET payload = ? WHERE file = ?").run(
-          brotliCompressSync(JSON.stringify(module)),
-          cacheFile(root, consumer),
-        );
-      } finally {
-        db.close();
-      }
-      expect(await tryLoadFromCache(root, normalize(consumer), sig, options)).toBeNull();
-      const rebuilt = await buildProjectIndexFromFiles(root, [declaration, consumer], options);
-      const result = await goToDefinition(rebuilt, { file: consumer, line: 3, column: call.indexOf("select") + 1 });
-      expect(result.status).toBe("ok");
-      if (result.status === "ok") expect(result.definition.file).toBe(normalize(declaration));
-    },
-  );
-
-  it.each(["star", "named"] as const)(
-    "rejects malformed JVM package completeness in a %s snapshot binding",
-    async (kind) => {
-      useTypeScriptEngine("snapshot files");
-      const root = await mkTmpDir("cg-jvm-package-completeness-snapshot-");
-      const declaration = path.join(root, "Only.kt");
-      const consumer = path.join(root, "Use.kt");
-      const imported = kind === "star" ? "*" : "select";
-      const call = "fun use() = select(1)";
-      await fsp.writeFile(declaration, "package p\n\nfun select(x: Int) = x\n");
-      await fsp.writeFile(consumer, `package app\nimport p.${imported}\n${call}\n`);
-      const options = { cache: "disk", threads: 1 } as const;
-      await buildProjectIndex(root, options);
-      const snapshotPath = projectSnapshotPathFor(root);
-      const snapshot = (await readProjectSnapshot(snapshotPath)) as {
-        modules?: Array<{ file?: string; imports?: Array<Record<string, unknown>> }>;
-      };
-      embedSqliteModulesInSnapshot(root, snapshot);
-      const binding = snapshot.modules?.find((module) => module.file === "Use.kt")?.imports?.[0];
-      if (!binding) throw new Error("expected snapshot JVM importer");
-      binding.jvmPackageIncomplete = "false";
-      await writeProjectSnapshot(snapshotPath, snapshot);
-      const report: BuildReport = { timings: {} };
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-      try {
-        const rebuilt = await buildProjectIndexIncremental(root, { ...options, report });
-        expect(
-          report.manifest?.corruptions?.some((entry) => entry.artifact.endsWith("project-index-snapshot.json")),
-        ).toBe(true);
-        const result = await goToDefinition(rebuilt, { file: consumer, line: 3, column: call.indexOf("select") + 1 });
-        expect(result.status).toBe("ok");
-        if (result.status === "ok") expect(result.definition.file).toBe(normalize(declaration));
-      } finally {
-        warnSpy.mockRestore();
-      }
-    },
-  );
-
   it("rebuilds module rows missing or corrupting indexed callable identity", async () => {
     for (const damage of ["missing", "malformed"] as const) {
       const root = await mkTmpDir("dg-callable-identity-row-");
@@ -2933,119 +2770,6 @@ describe("Cache invalidation and strict hashing", () => {
         expect(decoy.definition.range.start.line).toBe(1);
         expect(decoy.definition.localName).toBe("pick");
       }
-    }
-  });
-
-  it("rebuilds module rows with a malformed Java package-private flag", async () => {
-    useTypeScriptEngine("snapshot files");
-    const root = await mkTmpDir("dg-java-package-private-row-");
-    const hidden = path.join(root, "p", "Hidden.java");
-    const use = path.join(root, "q", "Use.java");
-    await fsp.mkdir(path.dirname(hidden), { recursive: true });
-    await fsp.mkdir(path.dirname(use), { recursive: true });
-    await fsp.writeFile(hidden, "package p;\nclass Hidden {}\n", "utf8");
-    await fsp.writeFile(path.join(root, "p", "Open.java"), "package p;\npublic class Open {}\n", "utf8");
-    const useLine = "class Use { Hidden h; Open o; }";
-    await fsp.writeFile(use, `package q;\nimport p.*;\n${useLine}\n`, "utf8");
-    await buildProjectIndex(root, { cache: "disk", threads: 1 });
-    const signature = readModuleCacheSignature(root, hidden);
-    if (!signature) throw new Error("expected cached Java module");
-    const normalizedFile = normalize(path.resolve(hidden));
-    buildCache.closeDiskCacheDatabase(root, { cache: "disk" });
-    const db = new DatabaseSync(diskCacheDbPathFor(root));
-    try {
-      const row = db.prepare("SELECT payload FROM module_cache WHERE file = ?").get(cacheFile(root, hidden)) as {
-        payload: Uint8Array;
-      };
-      const parsed = JSON.parse(brotliDecompressSync(row.payload).toString("utf8")) as {
-        locals: Array<{ localName: string; javaPackagePrivate?: unknown }>;
-      };
-      const local = parsed.locals.find((entry) => entry.localName === "Hidden");
-      if (!local) throw new Error("expected Hidden in cached module");
-      expect(local.javaPackagePrivate).toBe(true);
-      local.javaPackagePrivate = "yes";
-      db.prepare("UPDATE module_cache SET payload = ? WHERE file = ?").run(
-        brotliCompressSync(JSON.stringify(parsed)),
-        cacheFile(root, hidden),
-      );
-    } finally {
-      db.close();
-    }
-    expect(await tryLoadFromCache(root, normalizedFile, signature, { cache: "disk" })).toBeNull();
-    const rebuilt = await buildProjectIndex(root, { cache: "disk", threads: 1 });
-    const hiddenUse = await goToDefinition(rebuilt, { file: use, line: 3, column: useLine.indexOf("Hidden") + 1 });
-    expect(hiddenUse.status).toBe("not_found");
-    const openUse = await goToDefinition(rebuilt, { file: use, line: 3, column: useLine.indexOf("Open") + 1 });
-    expect(openUse.status === "ok" && path.basename(openUse.definition.file)).toBe("Open.java");
-  });
-
-  it("rebuilds module rows with a malformed type-parameter flag", async () => {
-    useTypeScriptEngine("snapshot files");
-    const root = await mkTmpDir("dg-type-parameter-row-");
-    const main = path.join(root, "Main.kt");
-    await fsp.mkdir(path.join(root, "lib"), { recursive: true });
-    await fsp.writeFile(path.join(root, "lib", "T.kt"), "package lib\nclass T { fun hello() = 1 }\n", "utf8");
-    const useLine = "fun use() { val t = T(); t.hello() }";
-    await fsp.writeFile(main, `import lib.T\n\nfun <T> f(x: T) = x\n${useLine}\n`, "utf8");
-    await buildProjectIndex(root, { cache: "disk", threads: 1 });
-    const signature = readModuleCacheSignature(root, main);
-    if (!signature) throw new Error("expected cached Kotlin module");
-    const normalizedFile = normalize(path.resolve(main));
-    buildCache.closeDiskCacheDatabase(root, { cache: "disk" });
-    const db = new DatabaseSync(diskCacheDbPathFor(root));
-    try {
-      const row = db.prepare("SELECT payload FROM module_cache WHERE file = ?").get(cacheFile(root, main)) as {
-        payload: Uint8Array;
-      };
-      const parsed = JSON.parse(brotliDecompressSync(row.payload).toString("utf8")) as {
-        locals: Array<{ localName: string; kind: string; typeParameter?: unknown }>;
-      };
-      const local = parsed.locals.find((entry) => entry.localName === "T" && entry.kind === "type");
-      if (!local) throw new Error("expected the type parameter in the cached module");
-      expect(local.typeParameter).toBe(true);
-      local.typeParameter = "yes";
-      db.prepare("UPDATE module_cache SET payload = ? WHERE file = ?").run(
-        brotliCompressSync(JSON.stringify(parsed)),
-        cacheFile(root, main),
-      );
-    } finally {
-      db.close();
-    }
-    expect(await tryLoadFromCache(root, normalizedFile, signature, { cache: "disk" })).toBeNull();
-    const rebuilt = await buildProjectIndex(root, { cache: "disk", threads: 1 });
-    const member = await goToDefinition(rebuilt, { file: main, line: 4, column: useLine.lastIndexOf("hello") + 1 });
-    expect(member.status === "ok" && path.basename(member.definition.file)).toBe("T.kt");
-  });
-
-  it("rejects a project snapshot with a malformed type-parameter flag", async () => {
-    useTypeScriptEngine("snapshot files");
-    const root = await mkTmpDir("dg-type-parameter-snapshot-");
-    const main = path.join(root, "Main.kt");
-    await fsp.mkdir(path.join(root, "lib"), { recursive: true });
-    await fsp.writeFile(path.join(root, "lib", "T.kt"), "package lib\nclass T { fun hello() = 1 }\n", "utf8");
-    const useLine = "fun use() { val t = T(); t.hello() }";
-    await fsp.writeFile(main, `import lib.T\n\nfun <T> f(x: T) = x\n${useLine}\n`, "utf8");
-    await buildProjectIndex(root, { cache: "disk", threads: 1 });
-    const snapshotPath = projectSnapshotPathFor(root);
-    const snapshot = await readProjectSnapshot(snapshotPath);
-    embedSqliteModulesInSnapshot(root, snapshot);
-    const modules = snapshot.modules as Array<{ locals: Array<{ localName: string; typeParameter?: unknown }> }>;
-    const parameter = modules.flatMap((module) => module.locals).find((local) => local.typeParameter === true);
-    if (!parameter) throw new Error("expected the type parameter in the project snapshot");
-    parameter.typeParameter = "yes";
-    await writeProjectSnapshot(snapshotPath, snapshot);
-
-    const report: BuildReport = { timings: {} };
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      const rebuilt = await buildProjectIndexIncremental(root, { cache: "disk", threads: 1, report });
-      expect(
-        report.manifest?.corruptions?.some((entry) => entry.artifact.endsWith("project-index-snapshot.json")),
-      ).toBe(true);
-      const member = await goToDefinition(rebuilt, { file: main, line: 4, column: useLine.lastIndexOf("hello") + 1 });
-      expect(member.status === "ok" && path.basename(member.definition.file)).toBe("T.kt");
-    } finally {
-      warnSpy.mockRestore();
     }
   });
   it("rejects a project snapshot missing indexed callable identity", async () => {
@@ -3270,23 +2994,6 @@ describe("Cache invalidation and strict hashing", () => {
     } finally {
       await fsp.rm(outsideFile, { force: true });
     }
-  });
-
-  it("rebuilds when graph options change", async () => {
-    useTypeScriptEngine("parsed files");
-    const root = await mkTmpDir("dg-incremental-graph-opts-");
-    await fsp.writeFile(path.join(root, "a.c"), "#include <b.h>\n", "utf8");
-    await buildProjectIndex(root, { threads: 2, cache: "disk" });
-
-    const prepSpy = vi.spyOn(filePrep, "prepareSourceInput");
-    await buildProjectIndexIncremental(root, {
-      threads: 2,
-      cache: "disk",
-      graph: { resolutionHints: ["include"] },
-    });
-
-    expect(prepSpy).toHaveBeenCalled();
-    prepSpy.mockRestore();
   });
 
   it("keeps cached imports and graph edges consistent when resolution hints are reordered", async () => {

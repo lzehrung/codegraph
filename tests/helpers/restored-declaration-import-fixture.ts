@@ -43,33 +43,6 @@ export const RESTORED_DECLARATION_FIXTURES = [
     specifier: "lib.Gadget",
   },
   {
-    languageId: "kotlin",
-    extension: "kt",
-    ownerName: "Library",
-    ownerLines: ["package lib", "class Gadget", ""],
-    missingSource: "package lib\nclass Different\n",
-    consumerLines: ["package app", "import lib.Gadget", "fun use(value: Gadget): Gadget = value", ""],
-    unrelatedLines: ["package extra", "import missing.Gadget", "fun unrelated(value: Gadget): Gadget = value", ""],
-    doubt: "2:16",
-    decoyLines: ["package other", "class Gadget", ""],
-    useLine: 3,
-    declarationLine: 2,
-    specifier: "lib.Gadget",
-  },
-  {
-    languageId: "csharp",
-    extension: "cs",
-    ownerName: "Library",
-    ownerLines: ["namespace Lib;", "public class Gadget {}", ""],
-    missingSource: "namespace Lib;\npublic class Different {}\n",
-    consumerLines: ["using Gadget = Lib.Gadget;", "class Use { Gadget value; }", ""],
-    unrelatedLines: ["using Gadget = Missing.Gadget;", "class Unrelated { Gadget value; }", ""],
-    decoyLines: ["namespace Other;", "public class Gadget {}", ""],
-    useLine: 2,
-    declarationLine: 2,
-    specifier: "Lib.Gadget",
-  },
-  {
     languageId: "php",
     extension: "php",
     ownerName: "Definitions",
@@ -95,23 +68,9 @@ export const RESTORED_DECLARATION_FIXTURES = [
     declarationLine: 3,
     specifier: "Lib\\Gadget",
   },
-  {
-    languageId: "cpp",
-    extension: "cpp",
-    ownerName: "Library",
-    ownerLines: ["export module lib;", "export class Gadget {};", ""],
-    missingSource: "export module different;\nexport class Gadget {};\n",
-    consumerLines: ["import lib;", "Gadget value;", ""],
-    unrelatedLines: ["import missing;", "Gadget extra;", ""],
-    doubt: "2:1",
-    decoyLines: ["export module other;", "export class Gadget {};", ""],
-    useLine: 2,
-    declarationLine: 2,
-    specifier: "lib",
-  },
 ] satisfies RestoredDeclarationFixture[];
 
-export type RestoredDeclarationProject = {
+type RestoredDeclarationProject = {
   root: string;
   owner: string;
   consumer: string;

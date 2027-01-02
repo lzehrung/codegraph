@@ -75,7 +75,7 @@ export const phpLookupPolicy: NameLookupPolicy = {
     }
     const variableTypes = row.assignmentIdentifierTypes;
     if (variableTypes?.has(node.type) || (node.parent && variableTypes?.has(node.parent.type))) {
-      const variable = findClosestBinding(scopeIndex, file, lookupName, node, parsed.sup, parsed.source, parsed.tree);
+      const variable = findClosestBinding(scopeIndex, file, lookupName, node, parsed.sup);
       if (!variable) return { status: "not_found", reason: "No matching PHP variable definition" };
       return okGoToResult(index, variable, { resolution: "exact", confidence: "high" });
     }

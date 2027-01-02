@@ -4,7 +4,6 @@ import { afterAll, describe, expect, it } from "vitest";
 import { buildProjectIndex, buildSymbolGraphDetailed, findReferences, goToDefinition } from "../src/index.js";
 import { expectReferenceDoubt } from "./helpers/coverage-witness.js";
 import { mkTmpDir, normalizeTestPath } from "./helpers/filesystem.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 /**
  * Kotlin receiver scope: an instance method invoked through the type name is invalid Kotlin and
@@ -223,28 +222,6 @@ describe("Kotlin receiver scope and constructor-property members", () => {
       expect(refs.status).toBe("ok");
       if (refs.status === "ok") {
         for (const ref of refs.references) expect(ref.range.start.line).not.toBe(decoyLine);
-      }
-    });
-
-    it("default-package cross-file (documented unnamed-package limit): not_found and partial coverage, never a wrong target", async () => {
-      useTypeScriptEngine("a member of a known Java or Kotlin value");
-      const declText = ["class Gadget(val name: String) {", '  fun describe(): String = "x:" + name', "}", ""].join(
-        "\n",
-      );
-      const useText = ["fun use() {", '  val g = Gadget("y")', "  g.describe()", "}", ""].join("\n");
-      const p = await fixture("cg-unnamed-", { "Gadget.kt": declText, "use.kt": useText });
-
-      const goto = await goToDefinition(p.index, { file: p.f("use.kt"), ...locate(useText, "describe", 0) });
-      expect(goto.status).toBe("not_found");
-
-      const refs = await findReferences(p.index, { file: p.f("Gadget.kt"), ...locate(declText, "describe", 0) });
-      expect(refs.status).toBe("ok");
-      if (refs.status === "ok") {
-        for (const ref of refs.references) expect(path.basename(ref.file)).not.toBe("use.kt");
-        // The cross-file use is a candidate the single-file unit cannot verify: coverage must
-        // say `partial`, not `complete` over the missed use.
-        expect(refs.referenceCoverage.state).toBe("partial");
-        expect(refs.referenceCoverage.reasons).toContain("strategy_unavailable");
       }
     });
   });

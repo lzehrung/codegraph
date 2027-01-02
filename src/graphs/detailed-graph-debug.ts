@@ -34,7 +34,6 @@ export type DetailedGraphPass =
   | "scope"
   | "aliases"
   | "declarations"
-  | "preload"
   | "beforeModule"
   | "functionBodies"
   | "ownership"

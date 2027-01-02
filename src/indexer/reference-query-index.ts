@@ -1,20 +1,10 @@
-import {
-  withCsharpGlobalUsings,
-  csharpGlobalUsingSource,
-  csharpProjectUsingNamespaceFiles,
-  csharpImportNamespace,
-} from "./csharp-global-usings.js";
 import path from "node:path";
 import { supportForFileWithoutHeaderSample, type LanguageSupport } from "../languages.js";
 import type { FileId } from "../types.js";
-import { fileIdentityKey, normalizePath } from "../util/paths.js";
-import { placeRubyOpenings } from "./name-lookup-policies/ruby-constant-paths.js";
-import { isJvmLanguage } from "../util/syntax-tree.js";
-import { csharpNamespaceAt, IMPLICIT_UNIT_LANGUAGES } from "./compilation-units.js";
-import { csharpNamespaceImportDirectories, resolveImported } from "./navigation-resolve.js";
+import { fileIdentityKey } from "../util/paths.js";
+import { IMPLICIT_UNIT_LANGUAGES } from "./compilation-units.js";
 import { candidateFilesImportingTarget } from "./reference-candidates.js";
-import type { ImportBinding, ModuleIndex, ProjectIndex, SymbolDef } from "./types.js";
-import type { LocalExportRef, LocalExportTable } from "./import-name-types.js";
+import type { ModuleIndex, ProjectIndex } from "./types.js";
 import { compareStrings } from "../util/strings.js";
 import { referenceRulesFor } from "./name-lookup-policies/reference-rules.js";
 
@@ -102,24 +92,6 @@ export const referenceModuleTable = perIndexCache((index): ReferenceModuleTable 
     if (canName) pushDistinct(unreadScripts, unreadFamily, entry);
   }
   return { entries, rankByKey, globalNameFiles, unreadScripts };
-});
-
-export type JvmModuleEntry = {
-  readonly file: FileId;
-  readonly key: string;
-  readonly languageId: "java" | "kotlin";
-  readonly support: LanguageSupport;
-};
-
-/** The Java and Kotlin modules, in module order. */
-export const jvmModuleEntries = perIndexCache((index): readonly JvmModuleEntry[] => {
-  const entries: JvmModuleEntry[] = [];
-  for (const module of index.byFile.values()) {
-    const support = supportForFileWithoutHeaderSample(module.file, index.languageExtensions);
-    if (!support || !isJvmLanguage(support.id)) continue;
-    entries.push({ file: module.file, key: fileIdentityKey(module.file), languageId: support.id, support });
-  }
-  return entries;
 });
 
 type NamespaceOwner = { readonly ordinal: number; readonly module: ModuleIndex };
@@ -283,30 +255,6 @@ export function reverseReachableModules(
   return { modules: inModuleOrder(index, modules), keys: new Set(reached.keys()) };
 }
 
-export const localExportsByName = perIndexCache((index): LocalExportTable => {
-  const byName = new Map<string, LocalExportRef[]>();
-  let qualified: LocalExportRef[] | undefined;
-  for (const module of index.byFile.values()) {
-    for (const entry of module.exports) {
-      if (entry.type !== "local") continue;
-      if (entry.rubyConstant?.opening) {
-        (qualified ??= []).push({ module, entry });
-        continue;
-      }
-      const list = byName.get(entry.exportedAs);
-      if (list) list.push({ module, entry });
-      else byName.set(entry.exportedAs, [{ module, entry }]);
-    }
-  }
-  if (qualified) placeRubyOpenings(qualified, byName);
-  return byName;
-});
-
-/** Local export entries published as `exportedAs`, in module order and then entry order. */
-export function localExportsNamed(index: ProjectIndex, exportedAs: string): readonly LocalExportRef[] {
-  return localExportsByName(index).get(exportedAs) ?? [];
-}
-
 const modulesByExportedName = perIndexCache((index): ReadonlyMap<string, readonly ModuleIndex[]> => {
   const byName = new Map<string, ModuleIndex[]>();
   for (const module of index.byFile.values()) {
@@ -318,66 +266,6 @@ const modulesByExportedName = perIndexCache((index): ReadonlyMap<string, readonl
 /** The modules that export anything as `exportedAs`, declared there or passed on, in module order. */
 export function modulesExporting(index: ProjectIndex, exportedAs: string): readonly ModuleIndex[] {
   return modulesByExportedName(index).get(exportedAs) ?? [];
-}
-
-/**
- * C# modules with a namespace alias or `using N;` binding, keyed by the directory of each file the
- * binding reaches (`csharpNamespaceImportDirectories`): the importers whose binding targets a
- * definition's directory are the modules under that directory's key.
- */
-export const csharpNamespaceImporters = perIndexCache((index): ReadonlyMap<string, readonly ModuleIndex[]> => {
-  const targets = csharpNamespaceImportDirectories(index);
-  const byDirectory = new Map<string, ModuleIndex[]>();
-  for (const indexedModule of index.byFile.values()) {
-    const module = withCsharpGlobalUsings(index, indexedModule);
-    for (const imp of module.imports) {
-      if (imp.csharpGlobal && typeof imp.resolved === "string") {
-        const directory = fileIdentityKey(path.posix.dirname(normalizePath(imp.resolved)));
-        pushDistinct(byDirectory, directory, module);
-      }
-      for (const target of csharpProjectUsingNamespaceFiles(imp) ?? targets.get(csharpGlobalUsingSource(imp)) ?? []) {
-        pushDistinct(byDirectory, fileIdentityKey(path.posix.dirname(normalizePath(target))), module);
-      }
-    }
-  }
-  return byDirectory;
-});
-
-/** Per-definition reach proof for one compilation-global import, independent of candidate enumeration. */
-export function csharpGlobalUsingReferenceMatcher(
-  index: ProjectIndex,
-  def: SymbolDef,
-): ((binding: ImportBinding) => boolean) | undefined {
-  const start = def.range.start.index;
-  if (start === undefined) return undefined;
-  const namespace = csharpNamespaceAt(index, def.file, start);
-  if (namespace === null) return undefined;
-  const definitionFile = fileIdentityKey(def.file);
-  return (binding: ImportBinding): boolean => {
-    if (!binding.csharpGlobal || typeof binding.resolved !== "string") return false;
-    if (binding.kind === "named") {
-      const target = resolveImported(index, binding, binding.imported);
-      if (!target || "namespace" in target) return false;
-      if (fileIdentityKey(target.file) !== definitionFile) return false;
-      return target.range.start.index === start;
-    }
-    if (binding.kind === "star" && binding.staticMembersOf) {
-      return !!def.isMember && fileIdentityKey(binding.resolved) === definitionFile;
-    }
-    const imported = csharpImportNamespace(binding);
-    if (binding.kind === "namespace") return namespace === imported || namespace.startsWith(`${imported}.`);
-    return binding.kind === "star" && namespace === imported;
-  };
-}
-
-/** Global imports that can name this declaration, not every file that merely has a global System using. */
-export function csharpGlobalUsingImporters(index: ProjectIndex, def: SymbolDef): readonly ModuleIndex[] {
-  const importsDefinition = csharpGlobalUsingReferenceMatcher(index, def);
-  if (!importsDefinition) return [];
-  const directory = fileIdentityKey(path.posix.dirname(normalizePath(def.file)));
-  return (csharpNamespaceImporters(index).get(directory) ?? []).filter((module) =>
-    module.imports.some(importsDefinition),
-  );
 }
 
 export type FlaggedModule = {

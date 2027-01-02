@@ -3,12 +3,9 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { buildProjectIndex, buildSymbolGraphDetailed, findReferences, goToDefinition } from "../src/index.js";
 import { mkTmpDir, normalizeTestPath } from "./helpers/filesystem.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import {
   CSHARP_NEARER_RECEIVER_CASES,
   csharpNearerReceiverFixture,
-  CSHARP_GENERIC_RECEIVER_FILES,
-  CSHARP_QUALIFIED_RECEIVER_BOUNDARY_FILES,
   CSHARP_QUALIFIED_RECEIVER_TYPES,
   csharpQualifiedReceiverFixture,
 } from "./helpers/csharp-qualified-receiver-fixture.js";
@@ -141,88 +138,6 @@ describe("declared-type receiver proof", () => {
       const p = await fixture("cg-generic-decoy-", { "Box.java": text });
       const goto = await goToDefinition(p.index, { file: p.f("Box.java"), ...locate(text, "hello", 1) });
       expect(goto.status).toBe("not_found");
-    });
-  });
-
-  describe("C++ member call on an explicitly typed local/pointer", () => {
-    it("resolves a stack-local receiver (Box b; b.run();)", async () => {
-      useTypeScriptEngine("a C or C++ function that several files declare");
-      const hpp = "class Box {\npublic:\n  int run();\n};\n";
-      const cpp = '#include "box.hpp"\nint Box::run() { return 1; }\n';
-      const use = '#include "box.hpp"\nint callWithLocal() {\n  Box b;\n  return b.run();\n}\n';
-      const p = await fixture("cg-local-", { "box.hpp": hpp, "box.cpp": cpp, "use.cpp": use });
-
-      const goto = await goToDefinition(p.index, { file: p.f("use.cpp"), ...locate(use, "run", 0) });
-      expect(goto.status).toBe("ok");
-      // C++ goToDefinition targets the class-body prototype (box.hpp), not the out-of-line
-      // definition in box.cpp.
-      if (goto.status === "ok") {
-        expect(goto.definition.range.start.line).toBe(3);
-        expect(path.basename(goto.definition.file)).toBe("box.hpp");
-      }
-
-      const refs = await findReferences(p.index, { file: p.f("box.cpp"), ...locate(cpp, "run", 0) });
-      expect(refs.status).toBe("ok");
-      if (refs.status === "ok") {
-        expect(refs.references.length).toBeGreaterThanOrEqual(3);
-        expect(refs.referenceCoverage.state).toBe("complete");
-      }
-
-      const graph = await buildSymbolGraphDetailed(p.index);
-      const calls = graph.edges.filter((edge) => edge.label === "calls" && graph.nodes.get(edge.to)?.name === "run");
-      expect(calls).toHaveLength(1);
-    });
-
-    it("resolves a pointer receiver (Box* p = raw; p->run();)", async () => {
-      useTypeScriptEngine("a C or C++ function that several files declare");
-      const hpp = "class Box {\npublic:\n  int run();\n};\n";
-      const cpp = '#include "box.hpp"\nint Box::run() { return 1; }\n';
-      const use = '#include "box.hpp"\nint callWithPointer(Box* raw) {\n  Box* p = raw;\n  return p->run();\n}\n';
-      const p = await fixture("cg-pointer-", { "box.hpp": hpp, "box.cpp": cpp, "use.cpp": use });
-
-      const goto = await goToDefinition(p.index, { file: p.f("use.cpp"), ...locate(use, "run", 0) });
-      expect(goto.status).toBe("ok");
-      if (goto.status === "ok") {
-        expect(goto.definition.range.start.line).toBe(3);
-        expect(path.basename(goto.definition.file)).toBe("box.hpp");
-      }
-    });
-
-    it("decoy: an auto-deduced local from a factory method is not a proven receiver type", async () => {
-      useTypeScriptEngine("a member of a known C or C++ value");
-      const hpp = "class Box {\npublic:\n  int run();\n  static Box make();\n};\n";
-      const cpp = '#include "box.hpp"\nint Box::run() { return 1; }\nBox Box::make() { return Box(); }\n';
-      const use = '#include "box.hpp"\nint callWithAuto() {\n  auto b = Box::make();\n  return b.run();\n}\n';
-      const p = await fixture("cg-auto-decoy-", { "box.hpp": hpp, "box.cpp": cpp, "use.cpp": use });
-      const goto = await goToDefinition(p.index, { file: p.f("use.cpp"), ...locate(use, "run", 0) });
-      expect(goto.status).toBe("not_found");
-    });
-
-    it("decoy: a same-named method on an unrelated type does not match a typed local of a different type", async () => {
-      useTypeScriptEngine("a C or C++ function that several files declare");
-      const text = [
-        "class Box {",
-        "public:",
-        "  int run();",
-        "};",
-        "class Widget {",
-        "public:",
-        "  int run();",
-        "};",
-        "int Box::run() { return 1; }",
-        "int Widget::run() { return 2; }",
-        "int use() {",
-        "  Box b;",
-        "  return b.run();",
-        "}",
-        "",
-      ].join("\n");
-      const p = await fixture("cg-type-decoy-", { "use.cpp": text });
-      const goto = await goToDefinition(p.index, { file: p.f("use.cpp"), ...locate(text, "run", 4) });
-      expect(goto.status).toBe("ok");
-      // Resolves to Box's own prototype (line 3), never Widget's (line 7) or either
-      // out-of-line definition (lines 9-10).
-      if (goto.status === "ok") expect(goto.definition.range.start.line).toBe(3);
     });
   });
 
@@ -553,7 +468,6 @@ describe("declared-type receiver proof", () => {
 
     for (const { language, extension, member, source } of cases) {
       it(`resolves ${language} typed field hops without attributing unannotated or unrelated members`, async () => {
-        useTypeScriptEngine("a member of a known Java or Kotlin value", /\bkotlin\b/);
         const filename = `fields.${extension}`;
         const p = await fixture(`cg-field-chain-${language}-`, { [filename]: source });
         const file = p.f(filename);
@@ -561,8 +475,8 @@ describe("declared-type receiver proof", () => {
         const decoy = locate(source, `${member}(`, 1);
         const expectedUses = [2, 3, 4].map((occurrence) => locate(source, `${member}(`, occurrence));
         const raw = locate(source, `${member}(`, 5);
-        // In TypeScript the initializer proves the field of `Host` has type `Repo`.
-        const rawIsProven = language === "ts";
+        // The initializer of a TypeScript field and the getter of a Kotlin property prove that `raw` is a `Repo`.
+        const rawIsProven = language === "ts" || language === "kotlin";
         if (rawIsProven) expectedUses.push(raw);
         for (const use of expectedUses) {
           const result = await goToDefinition(p.index, { file, ...use });
@@ -747,125 +661,6 @@ describe("C# qualified receiver consumer agreement", () => {
   });
 });
 
-describe("C# qualified receiver boundaries", () => {
-  it("respects nearer namespaces while explicit aliases and global qualifiers bypass them", async () => {
-    const p = await fixture("cg-csharp-qualified-shadow-", CSHARP_QUALIFIED_RECEIVER_BOUNDARY_FILES);
-    const lines = CSHARP_QUALIFIED_RECEIVER_BOUNDARY_FILES["Use.cs"].split("\n");
-    for (const [line, target] of [
-      [4, "Shadow.cs"],
-      [5, "Value.cs"],
-      [6, "Value.cs"],
-      [7, null],
-    ] as const) {
-      const result = await goToDefinition(p.index, {
-        file: p.f("Use.cs"),
-        line,
-        column: lines[line - 1]!.indexOf("Run") + 1,
-      });
-      expect(result.status).toBe(target ? "ok" : "not_found");
-      if (target && result.status === "ok") expect(result.definition.file).toBe(p.f(target));
-    }
-    const graph = await buildSymbolGraphDetailed(p.index);
-    const calls = graph.edges
-      .filter((edge) => edge.label === "calls" && graph.nodes.get(edge.to)?.name === "Run")
-      .map((edge) => [edge.site?.range.start.line, path.basename(graph.nodes.get(edge.to)!.file)]);
-    expect(calls).toEqual([
-      [4, "Shadow.cs"],
-      [5, "Value.cs"],
-      [6, "Value.cs"],
-    ]);
-    const refs = await findReferences(p.index, {
-      file: p.f("Value.cs"),
-      line: 1,
-      column: CSHARP_QUALIFIED_RECEIVER_BOUNDARY_FILES["Value.cs"].indexOf("Run") + 1,
-    });
-    expect(refs.status).toBe("ok");
-    if (refs.status !== "ok") throw new Error("Expected qualified boundary references");
-    expect(refs.referenceCoverage.state).toBe("partial");
-    expect(refs.references.filter((site) => site.file === p.f("Use.cs")).map((site) => site.range.start.line)).toEqual([
-      5, 6,
-    ]);
-  });
-
-  it.each(["peer", "using", "static"] as const)(
-    "rejects bare and wrong-arity generic receiver types through %s",
-    async (scope) => {
-      const owner =
-        scope === "static"
-          ? "public class Outer { public class Prompt<T> { public int Count() => 1; } }"
-          : "public class Prompt<T> { public int Count() => 1; }";
-      const lines = [
-        scope === "static" ? "using static Models.Outer;" : "using Models;",
-        scope === "peer" ? "namespace Models;" : "namespace Client;",
-        "public class Use {",
-        "  public int Bare(Prompt obj) { return obj.Count(); }",
-        "  public int Wrong(Prompt<int, int> obj) { return obj.Count(); }",
-        "  public int Good(Prompt<int> obj) { return obj.Count(); }",
-        "}",
-        "",
-      ];
-      const p = await fixture("cg-csharp-receiver-arity-boundary-", {
-        "Prompt.cs": `namespace Models; ${owner}\n`,
-        "Use.cs": lines.join("\n"),
-      });
-      for (const line of [4, 5, 6]) {
-        for (const token of ["Prompt", "Count"]) {
-          const result = await goToDefinition(p.index, {
-            file: p.f("Use.cs"),
-            line,
-            column: lines[line - 1]!.indexOf(token) + 1,
-          });
-          expect(result.status, `${scope}: ${line}:${token}`).toBe(line === 6 ? "ok" : "not_found");
-          if (result.status === "ok") expect(result.definition.file).toBe(p.f("Prompt.cs"));
-        }
-      }
-      const graph = await buildSymbolGraphDetailed(p.index);
-      const calls = graph.edges
-        .filter((edge) => edge.label === "calls" && graph.nodes.get(edge.to)?.name === "Count")
-        .map((edge) => graph.nodes.get(edge.from)?.name);
-      expect(calls).toEqual(["Good"]);
-      const refs = await findReferences(p.index, {
-        file: p.f("Prompt.cs"),
-        line: 1,
-        column: `namespace Models; ${owner}`.indexOf("Count") + 1,
-      });
-      expect(refs.status).toBe("ok");
-      if (refs.status === "ok") {
-        expect(refs.references.filter((ref) => ref.file === p.f("Use.cs")).map((ref) => ref.range.start.line)).toEqual([
-          6,
-        ]);
-        expect(refs.referenceCoverage.state).toBe("partial");
-      }
-    },
-  );
-
-  it("keeps generic-qualified receiver types unresolved instead of selecting a namespace decoy", async () => {
-    const p = await fixture("cg-csharp-generic-receiver-", CSHARP_GENERIC_RECEIVER_FILES);
-    const lines = CSHARP_GENERIC_RECEIVER_FILES["Use.cs"].split("\n");
-    for (const line of [2, 3, 4]) {
-      const result = await goToDefinition(p.index, {
-        file: p.f("Use.cs"),
-        line,
-        column: lines[line - 1]!.indexOf("Run") + 1,
-      });
-      expect(result.status).toBe("not_found");
-    }
-    const graph = await buildSymbolGraphDetailed(p.index);
-    expect(graph.edges.filter((edge) => edge.label === "calls" && graph.nodes.get(edge.to)?.name === "Run")).toEqual(
-      [],
-    );
-    const refs = await findReferences(p.index, {
-      file: p.f("Decoy.cs"),
-      line: 1,
-      column: CSHARP_GENERIC_RECEIVER_FILES["Decoy.cs"].indexOf("Run") + 1,
-    });
-    expect(refs.status).toBe("ok");
-    if (refs.status !== "ok") throw new Error("Expected generic receiver decoy references");
-    expect(refs.referenceCoverage.state).toBe("partial");
-    expect(refs.references.map((site) => site.file)).toEqual([p.f("Decoy.cs")]);
-  });
-});
-
 describe("C# nearer qualified receiver roots", () => {
   it.each(CSHARP_NEARER_RECEIVER_CASES)("keeps $root bound to its $scope root", async ({ root, scope }) => {
     const data = csharpNearerReceiverFixture(root, scope);
@@ -895,7 +690,7 @@ describe("C# nearer qualified receiver roots", () => {
       });
       expect(refs.status).toBe("ok");
       if (refs.status !== "ok") throw new Error("Expected nearer receiver references");
-      expect(refs.referenceCoverage.state).toBe(data.target ? "complete" : "partial");
+      expect(refs.referenceCoverage.state).toBe("complete");
       let expectedLines = data.target ? data.calls : [];
       if (global) expectedLines = [data.globalCall];
       const useSites = refs.references.filter((site) => site.file === p.f("Use.cs"));

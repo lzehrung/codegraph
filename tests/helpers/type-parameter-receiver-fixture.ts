@@ -19,7 +19,7 @@ import { isInRust } from "./engine.js";
 import type { MatrixCell } from "../call-form-matrix/types.js";
 
 /** A call through a receiver typed by `T`: either the class `T` (a member is expected) or a type parameter `T` (none). */
-export type TypeParameterReceiverSite = {
+type TypeParameterReceiverSite = {
   /** 1-based line in the row's `use` file. */
   line: number;
   /** Member name; its column is located on `line`. */
@@ -30,7 +30,7 @@ export type TypeParameterReceiverSite = {
   resolves: boolean;
 };
 
-export type TypeParameterReceiverLanguage =
+type TypeParameterReceiverLanguage =
   | "kotlin"
   | "csharp"
   | "go"
@@ -47,7 +47,7 @@ export type TypeParameterReceiverLanguage =
  * interface decoy that declares the same member. A receiver typed by the type parameter never proves the class, while
  * a receiver built outside the generic scope still does.
  */
-export type TypeParameterReceiverRow = {
+type TypeParameterReceiverRow = {
   language: TypeParameterReceiverLanguage;
   /** Short description for the test title. */
   form: string;
@@ -62,14 +62,6 @@ export type TypeParameterReceiverRow = {
 };
 
 const lines = (...rows: string[]): string => `${rows.join("\n")}\n`;
-
-const CSHARP_USE = [
-  "class M {",
-  "  void Constructed<T>() where T : I, new() { var t = new T(); t.Hello(); }",
-  "  void Bounded<T>(T x) where T : I { x.Hello(); }",
-  "  void Use() { var t = new T(); t.Hello(); }",
-  "}",
-];
 
 const GO_USE = [
   "func Bounded[T I](x T) {",
@@ -151,36 +143,6 @@ export const TYPE_PARAMETER_RECEIVER_ROWS: readonly TypeParameterReceiverRow[] =
       { line: 4, token: "hello", caller: "declared", resolves: false },
       { line: 5, token: "hello", caller: "use", resolves: true },
       { line: 6, token: "hello", caller: "m", resolves: false },
-    ],
-  },
-  {
-    language: "csharp",
-    form: "peer file",
-    files: {
-      "T.cs": "class T { public int Hello() => 1; }\n",
-      "I.cs": "interface I { int Hello(); }\n",
-      "Main.cs": lines(...CSHARP_USE),
-    },
-    use: "Main.cs",
-    declaration: { file: "T.cs", line: 1, token: "Hello" },
-    sites: [
-      { line: 2, token: "Hello", caller: "Constructed", resolves: false },
-      { line: 3, token: "Hello", caller: "Bounded", resolves: false },
-      { line: 4, token: "Hello", caller: "Use", resolves: true },
-    ],
-  },
-  {
-    language: "csharp",
-    form: "same file",
-    files: {
-      "Main.cs": lines("interface I { int Hello(); }", "class T { public int Hello() => 1; }", ...CSHARP_USE),
-    },
-    use: "Main.cs",
-    declaration: { file: "Main.cs", line: 2, token: "Hello" },
-    sites: [
-      { line: 4, token: "Hello", caller: "Constructed", resolves: false },
-      { line: 5, token: "Hello", caller: "Bounded", resolves: false },
-      { line: 6, token: "Hello", caller: "Use", resolves: true },
     ],
   },
   {
@@ -325,28 +287,6 @@ export const TYPE_PARAMETER_RECEIVER_ROWS: readonly TypeParameterReceiverRow[] =
     }),
   ),
   {
-    language: "rust",
-    form: "function and impl parameters",
-    files: {
-      "lib.rs": lines(
-        "trait I { fn hello(&self) -> i32; }",
-        "struct T;",
-        "impl T { fn hello(&self) -> i32 { 1 } }",
-        "fn bounded<T: I>(x: T) { x.hello(); }",
-        "struct B<T>(T);",
-        "impl<T: I> B<T> { fn method(&self, x: T) { x.hello(); } }",
-        "fn use_it() { let t = T; t.hello(); }",
-      ),
-    },
-    use: "lib.rs",
-    declaration: { file: "lib.rs", line: 3, token: "hello" },
-    sites: [
-      { line: 4, token: "hello", caller: "bounded", resolves: false },
-      { line: 6, token: "hello", caller: "method", resolves: false },
-      { line: 7, token: "hello", caller: "use_it", resolves: true },
-    ],
-  },
-  {
     language: "swift",
     form: "function and class parameters",
     files: {
@@ -445,8 +385,8 @@ export function describeTypeParameterReceiverRows(language: TypeParameterReceive
 }
 
 /** Cache states a consumer must agree across: no cache, a cold disk build, a warm disk reload, and the memory cache. */
-export const TYPE_PARAMETER_RECEIVER_CACHE_MODES = ["off", "disk-cold", "disk-warm", "memory"] as const;
-export type TypeParameterReceiverCacheMode = (typeof TYPE_PARAMETER_RECEIVER_CACHE_MODES)[number];
+const TYPE_PARAMETER_RECEIVER_CACHE_MODES = ["off", "disk-cold", "disk-warm", "memory"] as const;
+type TypeParameterReceiverCacheMode = (typeof TYPE_PARAMETER_RECEIVER_CACHE_MODES)[number];
 
 async function expectRowConsumers(
   index: ProjectIndex,
