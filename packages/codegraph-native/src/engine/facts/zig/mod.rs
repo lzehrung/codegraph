@@ -604,10 +604,15 @@ impl Zig<'_, '_> {
     }
 
     fn typed(&mut self, node: Node) {
-        // A lone name in a struct is the type of a tuple field, not a field.
-        let tuple = node.child_by_field_name("type").is_none()
-            && node.parent().is_some_and(|owner| owner.kind() == "struct_declaration");
-        let name = node.child_by_field_name("name").filter(|part| !tuple && part.kind() == "identifier");
+        // A lone name in a struct is the type of a tuple field, not a field. In an enum or a union
+        // it is a field even when it is spelled like a built-in type, such as `f80`.
+        let owner = node.parent().map_or("", |owner| owner.kind());
+        let tuple = node.child_by_field_name("type").is_none() && owner == "struct_declaration";
+        let name = node.child_by_field_name("name").filter(|part| match part.kind() {
+            "identifier" => !tuple,
+            "builtin_type" => matches!(owner, "enum_declaration" | "union_declaration"),
+            _ => false,
+        });
         let mut declared = None;
         if let Some(word) = name {
             if self.b.text(word) == "_" {

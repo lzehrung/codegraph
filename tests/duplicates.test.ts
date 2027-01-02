@@ -368,6 +368,32 @@ describe("duplicate detection", () => {
     expect(dynamicCollection.units.some((unit) => unit.tokenSet.has("+"))).toBe(true);
   });
 
+  test("gives Zig units the same shape whatever the number of lines in a multiline string", async () => {
+    const root = await makeTempProject();
+    const block = (name: string, lines: string[]) =>
+      `test "${name}" {\n    const source =\n${lines.map((line) => `        \\\\${line}\n`).join("")}    ;\n    _ = source;\n}\n`;
+    const file = await writeProjectFile(
+      root,
+      "main.zig",
+      `${block("one line", ["a"])}\n${block("three lines", ["a", "b", "c"])}\nfn other() void {}\n`,
+    );
+
+    const index = await buildProjectIndex(root);
+    const { units } = await collectDuplicateUnits(index, {
+      projectRoot: root,
+      files: [file],
+      includeSmall: true,
+      minTokens: 1,
+      maxTokens: 400,
+      shingleSize: 3,
+      windowSize: 20,
+    });
+    const shapeAt = (line: number) => units.find((unit) => unit.startLine === line)?.astShapeHash;
+
+    expect(shapeAt(1)).toBeDefined();
+    expect(shapeAt(9)).toBe(shapeAt(1));
+  });
+
   test("keeps non-import words during import masking", () => {
     const cases = [
       { file: "sample.cs", language: "csharp", source: "usingSomething();\nclass KeepCsharp {}\n" },

@@ -18,6 +18,16 @@ const Flags = bitpack struct(u32) { // @def Flags
     alignment: u31 = 0,
 };
 
+// Lone fields of an enum can be spelled like built-in types.
+const Float = enum {
+    f80, // @def f80 @coverage f80 complete @rename f80 safe
+    c_char, // @def c_char
+};
+
+fn pick(wide: bool) Float { // @goto Float @ref Float
+    return if (wide) Float.f80 else Float.c_char; // @goto f80 @ref f80 @goto c_char @ref c_char
+}
+
 fn split(hash: u64, loc: SmallLoc) u32 { // @goto SmallLoc @ref SmallLoc
     const halves: bitpack struct {
         fingerprint: u32,

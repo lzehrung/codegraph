@@ -596,6 +596,8 @@ export function normalizedAstShape(root: SyntaxNodeLike): string {
   const walk = (node: SyntaxNodeLike): string => {
     visited++;
     if (visited > maxNodes) return "...";
+    // Zig has one node per line of a multiline string; the number of lines is no part of the shape.
+    if (node.type === "multiline_string") return "literal";
     const nodeType = normalizeAstNodeType(node.type);
     const childShapes = node.namedChildren
       .filter((child) => !isAstShapeIgnoredNode(child))

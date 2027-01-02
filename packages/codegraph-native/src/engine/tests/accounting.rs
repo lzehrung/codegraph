@@ -233,6 +233,14 @@ fn to_account_for(text: &str, root: Node, language: Language, path: &Path) -> BT
                 return true;
             }
         }
+        // A lone field of a Zig enum or union can be spelled like a built-in type.
+        if language == Language::Zig
+            && leaf.kind() == "builtin_type"
+            && around.clone().nth(2).is_some_and(|owner| matches!(owner.kind(), "enum_declaration" | "union_declaration"))
+            && leaf.parent().is_some_and(|field| field.child_by_field_name("name") == Some(leaf))
+        {
+            return true;
+        }
         if TEXT.contains(&leaf.kind()) || text[word.clone()].starts_with(|first: char| first.is_numeric()) {
             return false;
         }
