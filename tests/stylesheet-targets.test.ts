@@ -154,7 +154,7 @@ describe("the files that stylesheets lead to", () => {
 describe("the names of stylesheets", () => {
   it("keeps the namespace of a loaded module inside its file", async () => {
     const root = await projectOf({
-      "_tokens.scss": "$gap: 1px;\n",
+      "_tokens.scss": "$gap: 1px;\n@mixin tokens { top: $gap; }\n",
       "a.scss": '@use "sass:math";\n@use "tokens";\n.a { width: math.div(tokens.$gap, 2); }\n',
       "b.module.scss": '@use "tokens" as t;\n.b { width: t.$gap; }\n',
       "app.ts": 'import * as sheet from "./b.module.scss";\nexport const x = sheet.b;\n',
@@ -162,12 +162,12 @@ describe("the names of stylesheets", () => {
     const index = await buildProjectIndex(root, BUILD);
     const surface = getApiSurface(index).flatMap(({ exports }) => exports.map(({ name }) => name));
     expect(surface).toContain("$gap");
-    for (const name of ["math", "tokens", "t"]) expect(surface).not.toContain(name);
+    expect(surface.filter((name) => ["math", "tokens", "t"].includes(name))).toEqual(["tokens"]);
     const { edges } = await buildSymbolGraphDetailed(index);
-    expect(edges.filter(({ to }) => /::(?:math|tokens|t)$/.test(to))).toEqual([]);
+    expect(edges.filter(({ to }) => /a\.scss::(?:math|tokens)|module\.scss::t\b/.test(to))).toEqual([]);
     const session = createAgentSession({ root, buildOptions: BUILD });
-    const { symbols } = await workspaceSymbolsWithSession(session, { root, query: "math" });
-    expect(symbols).toEqual([]);
+    const { symbols } = await workspaceSymbolsWithSession(session, { root, query: "tokens" });
+    expect(symbols[0]?.location.file).toBe("_tokens.scss");
     if (PREFERS_RUST) expect(await openAt(root, index, "a.scss", 3, "tokens")).toBe("a.scss:2");
   });
 

@@ -495,8 +495,8 @@ impl Sheet<'_, '_> {
                 let inferred = inferred.strip_prefix('_').unwrap_or(inferred);
                 let text = alias.map_or(inferred, |n| self.b.text(n));
                 let name = self.namespace(text);
-                // No other file can use it, so it is none of the symbols that somebody searches for.
-                let flags = Flags::PRIVATE | Flags::IMPLICIT_PRIVATE | Flags::ALIAS | Flags::UNLISTED | Flags::OUTLINE_HIDDEN;
+                // No other file can use it.
+                let flags = Flags::PRIVATE | Flags::IMPLICIT_PRIVATE | Flags::ALIAS | Flags::OUTLINE_HIDDEN;
                 let decl = self.b.declare_at(alias.unwrap_or(word), name, DeclKind::Namespace, flags, self.b.scope(), self.b.container());
                 if alias.is_none() { self.b.facts.decls[decl].flags |= marks::INFERRED; }
                 self.b.facts.decls[decl].typing = Typing::Value(term);

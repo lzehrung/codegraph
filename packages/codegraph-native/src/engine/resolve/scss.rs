@@ -317,11 +317,14 @@ impl<'g> Resolver<'g> {
             known.found.retain(|item| late.is_none_or(|late| marks::after_imports(item.flags) == late));
             (!known.found.is_empty()).then(|| self.said(&known))
         };
-        let early = callers.iter().filter_map(|file| has(file, Some(false)));
-        let mut said = self.equals(early.chain(before.iter().filter_map(|file| has(file, None))));
+        // Each importer is right for its own entry. Whoever wants a likely answer gets the first of them.
+        let most = if self.reader.is_trusting { 1 } else { usize::MAX };
+        let early = before.iter().filter_map(|file| has(file, None)).chain(callers.iter().filter_map(|file| has(file, Some(false))));
+        let mut said = self.equals(early.take(most));
         if is_body && (matches!(said, Said::No) || !text.starts_with('$')) {
             let late = callers.iter().filter_map(|file| has(file, Some(true)));
-            said = self.equals(std::iter::once(said).chain(late).chain(after.iter().filter_map(|file| has(file, None))));
+            let late = late.chain(after.iter().filter_map(|file| has(file, None)));
+            said = self.equals(std::iter::once(said).chain(late.take(most)));
         }
         match said {
             Said::Here(found) if assigning || *is_uncertain => Said::Here(self.unless_hidden(found)),
@@ -418,6 +421,7 @@ impl<'g> Resolver<'g> {
         if !is_own && from == Said::Unread(Reason::MissingModule) && !self.may_be_lost(&text, decl.span.start) { return found; }
         // A guarded write can create its own slot in one build and use the caller's in another.
         if is_own || decl.flags.has(Flags::OPTIONAL) {
+            if self.reader.is_trusting && matches!(from, Said::Here(_)) { return found; }
             if let Said::Here(other @ Resolution::OneOf(_)) = from {
                 return self.one_of_these(&[found, other], Reason::MayBeHidden);
             }

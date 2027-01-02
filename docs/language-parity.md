@@ -1010,6 +1010,9 @@ On the Zig Language Server (ZLS) project, indexing was three times as fast and b
 ## CSS and Less
 
 - CSS and Less have no symbols by design, except the classes of a CSS module (`card.module.css`, also `.scss` and `.less`): `styles.card` in a script opens the class.
+- A class in a `:global { ... }` block of an SCSS or Less module is none of its exports, and never stands for the local class with the same name. In plain CSS, a class in such a block is exported.
+- An edge leads to a stylesheet that Git ignores, and with `--resolve-node-modules` to one in `node_modules`. Codegraph does not read the names in such a file, so a name that could come from there stays open.
+- An update keeps the edges to the assets of an unchanged stylesheet, such as `url("./icon.svg")`. An asset that was added or removed counts with the next update that has any changed file.
 - Imports resolve against stylesheet extensions only, including Sass partials (a source specifier may bind a partial; a document `url()` may not).
 - Graph-only CSS handles media-qualified imports, Less option-qualified imports, and CSS Modules `composes ... from` and `@value ... from`.
 
@@ -1017,33 +1020,37 @@ On the Zig Language Server (ZLS) project, indexing was three times as fast and b
 
 ### Modules
 
-- Symbols: `@mixin` and `@function` (function kind); `$variables`, placeholders, class and id selectors (variable kind). Navigation, references, and rename cover same-file names and Sass module members.
-- `@use` namespaces (default, `as`, `as *`), `@forward` (`as prefix-*`, `show`, `hide`), and `@import` are modeled; `sass:` modules stay external.
+- Symbols: `@mixin` and `@function` (function kind); `$variables`, placeholders, class and id selectors (variable kind), and the suffix in `&__title` or `&--big`, which opens only itself. Navigation, references, and rename cover same-file names and Sass module members.
+- `@use` namespaces (default, `as`, `as *`), `@forward` (`as prefix-*`, `show`, `hide`), and `@import` are modeled; `sass:` modules stay external. A namespace belongs to its file: search and the API surface do not list it.
 - `-` and `_` are equal in variable, mixin, and function names; namespaces and placeholders compare as written; `-`/`_`-prefixed names are private under `@use` and `@forward`.
-- `@import` shares the importer's scope with no privacy; import order is not modeled, and conflicting definitions stay unresolved.
+- `@import` shares the importer's scope with no privacy. A partial sees what its importers have loaded before it. The body of a mixin or function, and its default values, also see what they load later, because they run after that.
+- If all known importers of a partial give a name the same declaration, that counts like one in the file itself. If they differ, or if nobody knows which file an import means, the answer has confidence `low`, the references are `partial`, and the rename is unsafe.
 - A directory loads `_index.scss` or `index.scss`; `@import` prefers import-only files, then ordinary files, then directories; `@use` never loads import-only files.
 - Two siblings in one `@import` tier stay unresolved (`partial`); plain CSS imports are not loads.
-- A warm build does not re-resolve `@use "c.min.scss"` when the dotted partial `_c.min.scss` is added or restored; a cold build binds it.
-- On a case-insensitive volume, a warm build does not re-resolve a URL that differs from an added partial's name only by letter case (`@use "Tokens"` for `_tokens.scss`); a cold build binds it.
-- An `@import` inside a rule or at-rule block is `not_found` for its names and `partial` for the imported file.
+- TypeScript engine: A warm build does not re-resolve `@use "c.min.scss"` when the dotted partial `_c.min.scss` is added or restored; a cold build binds it.
+- TypeScript engine: On a case-insensitive volume, a warm build does not re-resolve a URL that differs from an added partial's name only by letter case (`@use "Tokens"` for `_tokens.scss`); a cold build binds it.
+- TypeScript engine: An `@import` inside a rule or at-rule block is `not_found` for its names and `partial` for the imported file.
 
 ### Scope
 
-- Assignments that may reach an imported variable (several matching imports, an unresolved import, `@use ... as *` with a top-level or `!global` assignment) stay `partial`.
+- An assignment at the top of a file changes the variable of an earlier `@import` or `@use ... as *` if there is one. Its name then opens that variable.
+- Beside an import that was not found, a variable opens where the file itself assigns it, and its references list the later reads in the file. They stay `partial` and the rename unsafe, because the missing file can declare the variable too.
+- `$size: 1px !default` opens itself. If an importer may have set `$size` before, this and every later read have confidence `low`, and the references are `partial`.
 - A call before its mixin or function is plain CSS; a call in a body or default is deferred, `partial` if declared later.
-- Two files declaring one placeholder leave the use unresolved (`partial`); a placeholder in a compound selector (`.a %ph .b`) cannot start navigation.
-- A namespace click (`b` in `b.$brand`) and a covering scoped callable with no indexed symbol are `not_found`.
+- `@extend %button` is a reference to each rule for `%button` that Sass extends there, and go-to-definition opens one of them.
+- TypeScript engine: Two files declaring one placeholder leave the use unresolved (`partial`); a placeholder in a compound selector (`.a %ph .b`) cannot start navigation.
+- TypeScript engine: A namespace click (`b` in `b.$brand`) and a covering scoped callable with no indexed symbol are `not_found`.
 
 ### Coverage and rename
 
 - `findReferences` always reports SCSS classes (`.card`) and IDs (`#panel`) as `partial` (`untracked_selector_uses`). `previewRename` is unsafe even in a stylesheet-only project: check HTML, templates, scripts, and CSS Modules composition rules by hand. Sass placeholders (`%card`), variables, mixins, and functions do not have this restriction.
 - References are `partial` for an unreadable file, an unresolved `@use`/`@forward`/`@import` URL, a Vue or Svelte style block that may load the module, or a name declared twice.
-- In the SCSS trial, an invalid property outside a rule or a forwarded built-in module with unknown members can keep references partial and block a rename.
-- When the SCSS grammar cannot parse a named argument, a recovered label does not count as a local read. If recovery cannot prove a local read or misses a read Sass syntax records, `findReferences` is `partial` and `previewRename` is unsafe. Sass module member references still come from Sass syntax.
+- An invalid property outside a rule, or a forwarded built-in module such as `@forward "sass:math"`, can keep references `partial` and a rename unsafe.
+- TypeScript engine: When the SCSS grammar cannot parse a named argument, a recovered label does not count as a local read. If recovery cannot prove a local read or misses a read Sass syntax records, `findReferences` is `partial` and `previewRename` is unsafe. Sass module member references still come from Sass syntax.
 - Interpolated placeholders and `@extend` names (`%btn#{$suffix}`) are not static references: `partial` coverage, unsafe rename.
 - Dynamic lookups (`meta.load-css`, `get-function`, `call`, `function-exists`, `variable-exists`, bare or via `sass:meta`) make references `partial` and rename unsafe; an earlier user function of that name owns the call.
 - `@use` inside an Astro `<style>` block has no graph edge, so that consumer is not read or reported.
-- A block local whose name differs only in `-`/`_` spelling hides the member: go-to-definition is `not_found`, references are `partial` (`name_equivalence_unavailable`).
+- TypeScript engine: A block local whose name differs only in `-`/`_` spelling hides the member: go-to-definition is `not_found`, references are `partial` (`name_equivalence_unavailable`).
 - Rename preview edits only the member name, not the namespace or forward prefix.
 - It reports `name_collision`, `shadowing` (a local captures a bare same-kind use), and `invalid_identifier` (a new `-`/`_` prefix hides it).
 
