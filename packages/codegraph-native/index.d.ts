@@ -119,7 +119,7 @@ export interface DeclarationColumns {
  * of several files at the import there whose number plus one is `decl`.
  * `how` is a number of `How`, plus [`LIKELY`] for a declaration that nobody can prove. Kind 8 is a place that only another
  * build reads. If [`EngineGeneration::read_elsewhere`] needs the texts of `files` first, there are some. Otherwise
- * `declared` is the declaration that the name means there.
+ * `declared` is the declaration that the name means there. Kind 9 is an implicit local with no declaration.
  */
 export interface EngineDefinition {
   kind: number
@@ -230,7 +230,9 @@ export interface GraphColumns {
 /**
  * `files`: [file, outcome, imports, errors, build tag, marks, note, public-name count]. The marks are 1 for a file with
  * export clauses, 2 if it spells the given word, 4 for renameable imports, 8 for an unchecked list, 16 for a literal one,
- * and 32 for a program whose files share their names.
+ * 32 for a program whose files share their names, 64 for module names relative to the path, 128 for textual
+ * includes and 256 for a language that supplies the names of wildcard imports.
+ * The mark 16 identifies a text that passes names on to another reader.
  * `imports`: [kind, from, local, imported, target kind, target file or path string, marks, local range, imported
  * range]. The marks are 1 for types only, 2 for tests only and 4 for `require`. The kind 5 is a package around another import, on which the file does not depend by itself.
  * What other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.

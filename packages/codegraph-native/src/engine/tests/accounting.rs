@@ -10,7 +10,7 @@ use tree_sitter::Node;
 use super::support::{ask, describe, file_id, language_of, on_deep_stack, place, uses_of, Fixture};
 use crate::engine::answers::{is_type, module_references, references, Declared, ModuleName, Purpose, References};
 use crate::engine::facts::testing::{parts, read_arms, with_defect, with_rules, with_table, Defect};
-use crate::engine::facts::{lower, Decl, Family, FileFacts, Language, Place, Roles, LANGUAGES};
+use crate::engine::facts::{lower, Decl, Family, FileFacts, Flags, Language, Place, Roles, LANGUAGES};
 use crate::engine::generation::Generation;
 use crate::engine::rules::{At, Rules};
 use crate::engine::tables::FileId;
@@ -129,14 +129,15 @@ fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
         || ["implicit_parameter", "label_name", "literal_suffix"].contains(&leaf.kind())
         || language == Language::Ruby && RUBY_NAMES.contains(&leaf.kind())
         || language.family() == Family::Scss && matches!(leaf.kind(),
-            "class_name" | "id_name" | "variable_name" | "function_name" | "module_name");
+            "class_name" | "id_name" | "variable_name" | "function_name" | "module_name")
+        || language == Language::Php && matches!(leaf.kind(), "name" | "variable_name");
     match language.family() {
         Family::Go => leaf.kind() == "fallthrough_statement",
         // `undefined` is a name everywhere but in a type.
         Family::Ecma if leaf.kind() == "undefined" => leaf.parent().is_some_and(|up| up.kind() == "literal_type"),
         Family::Ecma => !is_name && RESERVED.contains(&word),
         Family::Rust => !is_name && !matches!(leaf.kind(), "self" | "crate" | "super"),
-        Family::Python | Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby | Family::Terraform | Family::Sql | Family::Zig | Family::Scss | Family::Swift => {
+        Family::Python | Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby | Family::Terraform | Family::Sql | Family::Zig | Family::Scss | Family::Swift | Family::Php => {
             // The parser skipped what stands directly in an error, or in the file itself.
             let is_skipped = leaf.child_count() > 0 && (leaf.is_error() || leaf.parent().is_none());
             !is_name && !is_skipped
@@ -180,6 +181,10 @@ fn to_account_for(text: &str, root: Node, language: Language, path: &Path) -> BT
                 return parent.byte_range();
             }
         }
+        // `${name}` in a text of PHP
+        if let Some(parent) = node.parent().filter(|of| language == Language::Php && of.kind() == "dynamic_variable_name") {
+            return parent.byte_range();
+        }
         let leaf = node.byte_range();
         if language == Language::Kotlin && text[leaf.clone()].starts_with('`') && text[leaf.clone()].ends_with('`') {
             return leaf;
@@ -203,6 +208,10 @@ fn to_account_for(text: &str, root: Node, language: Language, path: &Path) -> BT
         let mut around = std::iter::successors(Some(leaf), |node| node.parent());
         // A secondary constructor puts its declaration on a keyword, not an identifier.
         if selector(leaf).is_some() { return true; }
+        // `self` in front of `::` names a class.
+        if leaf.parent().is_some_and(|of| of.kind() == "relative_scope") {
+            return true;
+        }
         let secondary = leaf.kind() == "constructor" && leaf.parent().is_some_and(|p| p.kind() == "secondary_constructor");
         if language == Language::Kotlin && (leaf.kind() == "label" || secondary) {
             return true;
@@ -236,7 +245,17 @@ fn to_account_for(text: &str, root: Node, language: Language, path: &Path) -> BT
         }
         word
     };
-    let mut names: BTreeSet<_> = words(text).into_iter().map(key_path).filter(needs_account).map(whole)
+    // In PHP a backslash stands between two names.
+    let parts_of = |word: Range<usize>| {
+        let mut start = word.start;
+        let ends = if language == Language::Php { text[word.clone()].split('\\').collect() } else { vec![&text[word]] };
+        ends.into_iter().filter_map(move |part| {
+            let own = start..start + part.len();
+            start = own.end + 1;
+            (!part.is_empty()).then_some(own)
+        })
+    };
+    let mut names: BTreeSet<_> = words(text).into_iter().flat_map(parts_of).map(key_path).filter(needs_account).map(whole)
         .map(|word| (word.start, word.end)).collect();
     if language.family() == Family::Scss {
         // The word walk sees the variable inside a selector pattern, not the pattern itself.
@@ -412,7 +431,7 @@ fn lists(generation: &Generation, purpose: Purpose) -> BTreeMap<String, (BTreeSe
         let imports: Vec<_> = match facts.language.family() {
             Family::Go => facts.imports.ids().map(Some).collect(),
             Family::Ecma | Family::Python | Family::Rust => vec![None],
-            Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby | Family::Terraform | Family::Sql | Family::Zig | Family::Scss | Family::Swift => Vec::new(),
+            Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby | Family::Terraform | Family::Sql | Family::Zig | Family::Scss | Family::Swift | Family::Php => Vec::new(),
         };
         for import in imports {
             let found = module_references(generation, ModuleName { file, import }, 1);
@@ -691,6 +710,8 @@ fn wrong_when_forgotten(project: &Whole) -> Vec<String> {
         for (_, each) in facts.uses.iter() {
             // Without its name a type would have no members either, and those are not taken back here.
             let is_type = matches!(each.place, Place::Declaration(decl) if is_type(facts.decls[decl].kind));
+            // The same goes for what another name stands for.
+            let is_type = is_type || matches!(each.place, Place::Declaration(decl) if facts.decls[decl].flags.has(Flags::ALIAS));
             if is_type || matches!(each.place, Place::Excluded(_) | Place::Unplaced) {
                 continue;
             }

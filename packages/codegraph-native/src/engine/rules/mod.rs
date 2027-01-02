@@ -14,6 +14,7 @@ mod csharp;
 mod ecma;
 mod go;
 pub(crate) mod jvm;
+mod php;
 mod python;
 mod ruby;
 mod scss;
@@ -60,6 +61,7 @@ impl Family {
             Self::Swift => &swift::RULES,
             Self::Zig => &zig::RULES,
             Self::Scss => &scss::RULES,
+            Self::Php => &php::RULES,
         }
     }
 }
@@ -162,6 +164,7 @@ pub(crate) struct Memory {
     pub ruby: resolve::ruby::Memory,
     pub scss: resolve::scss::Memory,
     pub swift: resolve::swift::Memory,
+    pub php: resolve::php::Memory,
 }
 
 /// What a name is that nobody has.

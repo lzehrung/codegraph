@@ -37,6 +37,11 @@ const FILES = {
   "db/10_orders.sql": 'select b."amount", id from bills b;\n',
   "Book.swift": "struct Book { let pages: Int }\n",
   "Reader.swift": "extension Book {\n  func read(from index: Int) -> Int { pages - index }\n}\n",
+  "src/Row.php": "<?php\nnamespace App;\nclass Row {\n  public ?Row $next = null;\n  public function read(): void {}\n}\n",
+  "src/go.php": "<?php\nnamespace App;\nfunction go(Row $row): void { $row->next->read(); }\n",
+  "bin/tool": "#!/usr/bin/env php\n<?php\nuse App\\Row;\n(new Row)->read();\n",
+  "bin/other": "#!/bin/sh\nphp bin/tool\n",
+  "composer.json": '{"autoload": {"psr-4": {"App\\\\": "src/"}}}\n',
   "App.swift": "func open(_ b: Book) -> Int { b.read(from: 1) }\n",
 };
 
@@ -56,7 +61,7 @@ afterEach(() => {
 /** The index of the project with some of the families on trial. */
 async function build(trials: string, opts: BuildOptions = {}, engine = "rust"): Promise<ProjectIndex> {
   vi.stubEnv("CODEGRAPH_ENGINE", engine);
-  for (const name of ["RUBY", "SQL", "SCSS", "SWIFT"])
+  for (const name of ["RUBY", "SQL", "SCSS", "SWIFT", "PHP"])
     vi.stubEnv(`CODEGRAPH_RUST_${name}`, trials.includes(name) ? "1" : "");
   return await buildProjectIndex(root, { ...BUILD, ...opts });
 }
@@ -84,13 +89,14 @@ describe("a language on trial in the Rust engine", () => {
     const engines = async (trials: string, engine?: string): Promise<unknown> =>
       enginesOf(await build(trials, {}, engine));
     const old = "typescript";
-    const today = { [ruby]: old, [cpp]: "rust", [sql]: old, scss: old, swift: old, [go]: "rust" };
+    const today = { [ruby]: old, [cpp]: "rust", [sql]: old, scss: old, swift: old, php: old, [go]: "rust" };
     expect(await engines("")).toEqual(today);
     expect(await engines("RUBY")).toEqual({ ...today, [ruby]: "rust" });
     expect(await engines("SQL")).toEqual({ ...today, [sql]: "rust" });
     expect(await engines("SCSS")).toEqual({ ...today, scss: "rust" });
     expect(await engines("SWIFT")).toEqual({ ...today, swift: "rust" });
-    expect(await engines("RUBY SQL SCSS SWIFT", "typescript")).toMatchObject({ ...today, [cpp]: old, [go]: "rust" });
+    expect(await engines("PHP")).toEqual({ ...today, php: "rust" });
+    expect(await engines("RUBY SQL SCSS SWIFT PHP", "typescript")).toMatchObject({ ...today, [cpp]: old, [go]: "rust" });
   });
 
   it.each([

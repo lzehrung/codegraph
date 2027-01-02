@@ -27,6 +27,8 @@ pub(crate) mod jvm_members;
 mod jvm_platform;
 pub(crate) mod jvm_slots;
 mod overloads;
+pub(crate) mod php;
+mod php_members;
 pub(crate) mod python;
 pub(crate) mod python_members;
 pub(crate) mod python_modules;

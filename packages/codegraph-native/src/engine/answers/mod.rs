@@ -16,6 +16,7 @@ mod labels;
 pub(crate) mod members;
 mod modules;
 mod new_names;
+pub(crate) mod php;
 pub(crate) mod python;
 mod references;
 mod renames;
