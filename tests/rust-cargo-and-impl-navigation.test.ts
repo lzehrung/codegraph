@@ -14,7 +14,6 @@ import {
   type BuildReport,
 } from "../src/index.js";
 import { fileIdentityKey } from "../src/util/paths.js";
-import { isInRust } from "./helpers/engine.js";
 import { isSymlinkUnavailable } from "./helpers/filesystem.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { runGit } from "./helpers/git.js";
@@ -29,8 +28,6 @@ import {
   type ProbedAnswers,
   type ProbeSites,
 } from "./helpers/warm-builds.js";
-
-const RUST_ENGINE = isInRust("rust");
 
 /** File identity of an import target, or the external specifier when it did not resolve to a file. */
 function resolvedFileKey(resolved: string | { external: string } | undefined): string | undefined {
@@ -337,7 +334,7 @@ describe("Rust Cargo manifests are resolution inputs for the warm cache", () => 
           reopen();
           const delta = await buildGraphDelta(root, options);
           // The Rust reader retains the imported leaf on both sides of a delta.
-          const raw = RUST_ENGINE ? "crate_a::greet" : "crate_a";
+          const raw = "crate_a::greet";
           expect(delta.added).toContainEqual({
             from: "b/src/main.rs",
             to: { type: "file", path: lib },
@@ -363,7 +360,7 @@ describe("Rust Cargo manifests are resolution inputs for the warm cache", () => 
     { target: "src/lib.rs", entryPoint: "", restoresCrate: true, standalone: true },
     { target: "src/main.rs", entryPoint: "fn main() {}\n", restoresCrate: false, standalone: false },
   ])("checks in-crate imports after restoring $target (standalone=$standalone)", async (fixture) => {
-    const { target, entryPoint, restoresCrate, standalone } = fixture;
+    const { target, entryPoint, standalone } = fixture;
     // A relative root must stay on the same volume as the working directory on Windows.
     const parent = standalone ? path.resolve(".vitest") : os.tmpdir();
     if (standalone) await mkdir(parent, { recursive: true });
@@ -414,21 +411,9 @@ describe("Rust Cargo manifests are resolution inputs for the warm cache", () => 
         },
         { coverage: "complete", sites: [`${decoy}:1:8`] },
       ]);
-      if (restoresCrate || RUST_ENGINE) {
-        expect(await probeAnswers(root, await snapshotOf(root, warm), probe)).toEqual(expected);
-        expect(bindings(warm, root)).toEqual(bindings(cold.index, root));
-        expect(edges(warm, root)).toEqual(edges(cold.index, root));
-      } else {
-        // Restoring a binary root refreshes its children's `super` imports but not their `crate` imports.
-        expect((await probeAnswers(root, await snapshotOf(root, warm), probe)).gotos).toEqual([
-          declaration,
-          "not_found",
-        ]);
-        expect(bindings(warm, root)).toMatchObject({
-          "src/child.rs": ["named greet <- super -> src/main.rs"],
-          "src/peer.rs": ["named greet <- crate -> external:crate"],
-        });
-      }
+      expect(await probeAnswers(root, await snapshotOf(root, warm), probe)).toEqual(expected);
+      expect(bindings(warm, root)).toEqual(bindings(cold.index, root));
+      expect(edges(warm, root)).toEqual(edges(cold.index, root));
     } finally {
       clearMemoryCache();
       await rm(root, { recursive: true, force: true });
@@ -472,14 +457,9 @@ describe("Rust Cargo manifests are resolution inputs for the warm cache", () => 
       const expected = await probeAnswers(root, cold, probe);
       expect(expected).toEqual(greetAnswers([target, decoy], target));
       const actual = await probeAnswers(root, await snapshotOf(root, warm), probe);
-      if (RUST_ENGINE) {
-        expect(actual).toEqual(expected);
-        expect(bindings(warm, root)).toEqual(bindings(cold.index, root));
-        expect(edges(warm, root)).toEqual(edges(cold.index, root));
-      } else {
-        expect(actual.gotos).toEqual(["not_found"]);
-        expect(bindings(warm, root)["b/src/main.rs"]).toContain("named greet <- crate_a -> external:crate_a");
-      }
+      expect(actual).toEqual(expected);
+      expect(bindings(warm, root)).toEqual(bindings(cold.index, root));
+      expect(edges(warm, root)).toEqual(edges(cold.index, root));
     } finally {
       reopen();
       await rm(root, { recursive: true, force: true });
@@ -1131,15 +1111,10 @@ describe("Rust written receiver review cases", () => {
         ],
         rename: true,
       });
-      if (RUST_ENGINE) {
-        const sites = ["src/lib.rs:1:17", "src/lib.rs:2:38"];
-        expect(answers.gotos).toEqual([sites[0]]);
-        expect(answers.references[0]).toEqual({ coverage: "complete", sites });
-        expect(answers.renames[0]).toEqual({ safe: true, sites });
-      } else {
-        expect(answers.references[0]).toMatchObject({ coverage: "partial" });
-        expect(answers.renames[0]).toMatchObject({ safe: false });
-      }
+      const sites = ["src/lib.rs:1:17", "src/lib.rs:2:38"];
+      expect(answers.gotos).toEqual([sites[0]]);
+      expect(answers.references[0]).toEqual({ coverage: "complete", sites });
+      expect(answers.renames[0]).toEqual({ safe: true, sites });
       expect(answers.renames[1]).toMatchObject({ safe: false });
     } finally {
       await rm(root, { recursive: true, force: true });
@@ -1149,56 +1124,53 @@ describe("Rust written receiver review cases", () => {
 
 describe("Rust module bases follow the index generation", () => {
   it.each([
-    { planner: "file-list", build: buildProjectIndex, bodyOnly: 1, oneImporter: 2, twoImporters: 3 },
-    { planner: "incremental", build: buildProjectIndexIncremental, bodyOnly: 1, oneImporter: 2, twoImporters: 3 },
-  ])(
-    "rechecks only relative importers of the edited crate in the $planner planner",
-    async ({ build, bodyOnly, oneImporter, twoImporters }) => {
-      const root = await mkdtemp(path.join(os.tmpdir(), "cg-rust-recheck-crate-"));
-      const options = { cache: "disk", threads: 1, logLevel: "silent" } as const;
-      const p = "p/src/model.rs";
-      const q = "q/src/model.rs";
-      const body = "mod nested;\nfn sample() -> i32 { 1 }\n";
-      // A cfg(test) module is not a file edge. The edited files must not have importers of their own.
-      const testModule = "#[cfg(test)]\nmod model;\n";
-      try {
-        await writeFixture(root, {
-          "Cargo.toml": '[workspace]\nmembers = ["p", "q"]\nresolver = "2"\n',
-          "p/Cargo.toml": '[package]\nname = "p"\nversion = "0.1.0"\nedition = "2021"\n',
-          "q/Cargo.toml": '[package]\nname = "q"\nversion = "0.1.0"\nedition = "2021"\n',
-          "p/src/lib.rs": `${testModule}mod a;\nmod c;\npub fn ping() -> i32 { 1 }\n`,
-          [p]: body.replace("{ 1 }", "{ 0 }"),
-          "p/src/a.rs": "use super::ping;\npub fn run() -> i32 { ping() }\n",
-          "p/src/c.rs": "use crate::ping;\npub fn go() -> i32 { ping() }\n",
-          "p/src/model/nested.rs": "fn idle() {}\n",
-          "p/src/model/f.rs": "fn spare() {}\n",
-          "q/src/lib.rs": `${testModule}mod d;\npub fn ping() -> i32 { 2 }\n`,
-          [q]: body,
-          "q/src/d.rs": "use crate::ping;\npub fn run() -> i32 { ping() }\n",
-          "q/src/model/nested.rs": "fn idle() {}\n",
-          "q/src/model/e.rs": "fn spare() {}\n",
-        });
-        await build(root, options);
-        const check = async (label: string, file: string, source: string, parsed: number) => {
-          await writeFile(path.join(root, file), source);
-          const report: BuildReport = { timings: {} };
-          const warm = await build(root, { ...options, report });
-          const cold = await buildProjectIndex(root, { ...options, cache: "off" });
-          expect(bindings(warm, root), label).toEqual(bindings(cold, root));
-          expect(edges(warm, root), label).toEqual(edges(cold, root));
-          // The Rust engine reads the edit again, not the importers.
-          expect(report.files?.parsed, label).toBe(RUST_ENGINE ? 1 : parsed);
-          if (RUST_ENGINE) expect(report.files?.cached, label).toBe(13);
-        };
-        await check("body only", p, body, bodyOnly);
-        await check("q: one relative importer", q, `${body}mod e;\n`, oneImporter);
-        await check("p: two relative importers", p, `${body}mod f;\n`, twoImporters);
-      } finally {
-        closeDiskCacheDatabase(root, options);
-        await rm(root, { recursive: true, force: true });
-      }
-    },
-  );
+    { planner: "file-list", build: buildProjectIndex },
+    { planner: "incremental", build: buildProjectIndexIncremental },
+  ])("reads only the edited file again in the $planner planner", async ({ build }) => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "cg-rust-recheck-crate-"));
+    const options = { cache: "disk", threads: 1, logLevel: "silent" } as const;
+    const p = "p/src/model.rs";
+    const q = "q/src/model.rs";
+    const body = "mod nested;\nfn sample() -> i32 { 1 }\n";
+    // A cfg(test) module is not a file edge. The edited files must not have importers of their own.
+    const testModule = "#[cfg(test)]\nmod model;\n";
+    try {
+      await writeFixture(root, {
+        "Cargo.toml": '[workspace]\nmembers = ["p", "q"]\nresolver = "2"\n',
+        "p/Cargo.toml": '[package]\nname = "p"\nversion = "0.1.0"\nedition = "2021"\n',
+        "q/Cargo.toml": '[package]\nname = "q"\nversion = "0.1.0"\nedition = "2021"\n',
+        "p/src/lib.rs": `${testModule}mod a;\nmod c;\npub fn ping() -> i32 { 1 }\n`,
+        [p]: body.replace("{ 1 }", "{ 0 }"),
+        "p/src/a.rs": "use super::ping;\npub fn run() -> i32 { ping() }\n",
+        "p/src/c.rs": "use crate::ping;\npub fn go() -> i32 { ping() }\n",
+        "p/src/model/nested.rs": "fn idle() {}\n",
+        "p/src/model/f.rs": "fn spare() {}\n",
+        "q/src/lib.rs": `${testModule}mod d;\npub fn ping() -> i32 { 2 }\n`,
+        [q]: body,
+        "q/src/d.rs": "use crate::ping;\npub fn run() -> i32 { ping() }\n",
+        "q/src/model/nested.rs": "fn idle() {}\n",
+        "q/src/model/e.rs": "fn spare() {}\n",
+      });
+      await build(root, options);
+      const check = async (label: string, file: string, source: string) => {
+        await writeFile(path.join(root, file), source);
+        const report: BuildReport = { timings: {} };
+        const warm = await build(root, { ...options, report });
+        const cold = await buildProjectIndex(root, { ...options, cache: "off" });
+        expect(bindings(warm, root), label).toEqual(bindings(cold, root));
+        expect(edges(warm, root), label).toEqual(edges(cold, root));
+        // The Rust engine reads the edit again, not the importers.
+        expect(report.files?.parsed, label).toBe(1);
+        expect(report.files?.cached, label).toBe(13);
+      };
+      await check("body only", p, body);
+      await check("q: one relative importer", q, `${body}mod e;\n`);
+      await check("p: two relative importers", p, `${body}mod f;\n`);
+    } finally {
+      closeDiskCacheDatabase(root, options);
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 
   it.each(["memory", "disk", "reopened disk"] as const)(
     "invalidates an absent or removed crate root in a %s index and its reused detailed graph",
@@ -1246,19 +1218,16 @@ describe("Rust module bases follow the index generation", () => {
           expect(detailedGraphRecords(graph), phase).toEqual(
             detailedGraphRecords(await buildSymbolGraphDetailed(cold)),
           );
-          // A configured root outside the index never licenses a fallback to the decoy lib.rs.
-          const useFallback = !RUST_ENGINE && (phase === "missing" || phase === "removed");
-          const status = useFallback ? "ok" : "not_found";
           for (const call of calls) {
             const expected = await goToDefinition(cold, call);
-            expect(expected.status, phase).toBe(status);
+            expect(expected.status, phase).toBe("not_found");
             expect(await goToDefinition(warm, call), phase).toEqual(expected);
           }
           const edges = graph.edges.filter((edge) => edge.label === "calls");
           expect(
             edges.map((edge) => graph.nodes.get(edge.to)?.name),
             phase,
-          ).toEqual(status === "ok" ? ["save", "save"] : []);
+          ).toEqual([]);
         }
       } finally {
         closeDiskCacheDatabase(root, { cacheDir });

@@ -98,6 +98,13 @@ const QUESTIONS = [
     declared: "1:11",
     used: "4:15",
   },
+  {
+    language: "sql",
+    file: "a.sql",
+    text: "CREATE TABLE crate (id int);\nSELECT id FROM crate;\n",
+    declared: "1:14",
+    used: "2:16",
+  },
 ];
 
 /** The other languages with Rust rules, which `doctor` and the library only have to read. */

@@ -740,15 +740,15 @@ describe("query syntax views across index generations", () => {
 
   it("rebinds earlier same-scope import bindings of a carried scope to the new imports", async () => {
     const root = await tempDir("cg-carry-rebind-");
-    const main = slash(path.join(root, "main.rb"));
+    const main = slash(path.join(root, "main.php"));
     // The local class has the same name as the imported class.
-    const mainSource = "require_relative 'lib'\nclass Helper\nend\n";
-    await fsp.writeFile(path.join(root, "lib.rb"), "class Helper\nend\n", "utf8");
+    const mainSource = "<?php\nuse Lib\\Helper;\nclass Helper {}\n";
+    await fsp.writeFile(path.join(root, "lib.php"), "<?php\nnamespace Lib;\nclass Helper {}\n", "utf8");
     await fsp.writeFile(main, mainSource, "utf8");
     const index = await buildProjectIndex(root, { cache: "off", keepParsed: false });
     const parsed = await ensureParsedContextForIndex(index, main);
     const mod = index.byFile.get(fileIdentityKey(main));
-    if (!mod) throw new Error("Expected an indexed module for main.rb");
+    if (!mod) throw new Error("Expected an indexed module for main.php");
     const scopeWith = (imports: readonly ImportBinding[]) =>
       buildScopeIndexFromSource(main, parsed.source, parsed.sup, [...imports], {
         tree: parsed.tree,
@@ -760,7 +760,7 @@ describe("query syntax views across index generations", () => {
     const replacements = new Map(previousImports.map((binding, position) => [binding, nextImports[position]!]));
     const copy = scopeIndexWithImports(scopeWith(previousImports), replacements);
     if (!copy) throw new Error("Expected a scope rebound to the new imports");
-    const helper = nextImports.find((binding) => binding.kind === "namespace" && binding.localNS === "Helper");
+    const helper = nextImports.find((binding) => binding.kind === "named" && binding.local === "Helper");
     expect(helper).toBeDefined();
     expect(copy.all.some((binding) => binding.name === "Helper" && binding.earlierSameScope?.import === helper)).toBe(
       true,

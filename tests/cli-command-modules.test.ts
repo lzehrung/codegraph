@@ -38,7 +38,6 @@ import { handleSkillCommand, type SkillCommandContext } from "../src/cli/skill.j
 import { handleSqlCommand } from "../src/cli/sql.js";
 import { runCli } from "../src/cli.js";
 import { captureCli, stripCliProgressLines } from "./helpers/cli.js";
-import { isInRust } from "./helpers/engine.js";
 import * as indexerBuild from "../src/indexer/build-index.js";
 import { diffBuildOptions, summarizeBuildOptions } from "../src/indexer/build-cache.js";
 import type { ProjectIndex } from "../src/indexer.js";
@@ -566,25 +565,16 @@ describe("CLI command modules", () => {
           writeStdoutLine: (message) => stdout.push(message),
         }),
       );
-      // The TypeScript engine cannot choose between these two one-argument overloads.
-      if (isInRust("csharp")) await command;
-      else await expect(command).rejects.toThrow("navigation exit 1");
+      await command;
       return stdout.join("\n");
     };
 
     const likely = await goto("log.Write(client");
     const certain = await goto("log.Write(2)");
-    if (isInRust("csharp")) {
-      expect(likely).toContain("shop.cs:2:");
-      expect(likely).toContain("note: likely definition, not certain");
-      expect(certain).toContain("shop.cs:2:");
-      expect(certain).not.toContain("note:");
-    } else {
-      for (const refusal of [likely, certain]) {
-        expect(refusal).toContain("No unique receiver member");
-        expect(refusal).not.toContain("note:");
-      }
-    }
+    expect(likely).toContain("shop.cs:2:");
+    expect(likely).toContain("note: likely definition, not certain");
+    expect(certain).toContain("shop.cs:2:");
+    expect(certain).not.toContain("note:");
   });
 
   test("goto and refs list the symbols a Swift file declares, never an extension header", async () => {

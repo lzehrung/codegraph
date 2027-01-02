@@ -21,7 +21,6 @@ import * as filePrep from "../src/languages/file-prep.js";
 import { ProjectedSyntaxTree } from "../src/native/projected-tree.js";
 import { getNativeSyntaxTreeExecution, isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { isInRust } from "./helpers/engine.js";
 import { cppCells } from "./call-form-matrix/languages/cpp.js";
 import { goCells } from "./call-form-matrix/languages/go.js";
 import { phpCells } from "./call-form-matrix/languages/php.js";
@@ -1773,7 +1772,7 @@ nativeDescribe("receiver construction, reassignment, typed parameters, and stati
       const member = nodeIn(graph, testCase.file, testCase.member);
       if (callsiteTexts(graph, member, caller, files)) resolved.push(testCase.file);
     }
-    expect(resolved).toEqual([...["run.ts"], "Run.java", "run.go"]);
+    expect(resolved).toEqual(["run.ts", "Run.java", "run.go"]);
   });
 
   it("keeps PHP self and static calls in a static method on static members", async () => {
@@ -3099,7 +3098,7 @@ nativeDescribe("receiver call arity and callable metadata regressions", () => {
     const first = nodeIn(graph, "use.zig", "first");
     const second = nodeIn(graph, "use.zig", "second");
     // The local import alias is a separate declaration. Its selector is the call site.
-    const site = isInRust("zig") ? "target" : "dep.target";
+    const site = "target";
     expect(callsiteTexts(graph, firstTarget, first, files)).toEqual([site]);
     expect(callsiteTexts(graph, secondTarget, second, files)).toEqual([site]);
     expect(callsiteTexts(graph, secondTarget, first, files)).toBeNull();

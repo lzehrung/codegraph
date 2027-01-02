@@ -57,12 +57,12 @@ function createScopeSpy() {
     extractLanguage: (): never => {
       throw new Error("extractLanguage must not be used for scoped query execution");
     },
-    supportedLanguageIds: () => ["ruby", "c", "php"],
+    supportedLanguageIds: () => ["php", "swift"],
   };
   const state = {
     loaded: true as const,
     binding,
-    supportedLanguageIds: new Set(["ruby", "c", "php"]),
+    supportedLanguageIds: new Set(["php", "swift"]),
     origin: { mode: "workspace" as const, packageName: "@lzehrung/codegraph-native" },
   };
   return { executedKinds, registrations: () => registrations, state };
@@ -70,22 +70,27 @@ function createScopeSpy() {
 
 describe("native query scope", () => {
   it('scope "imports" only sends the imports query to native', () => {
-    const support = supportById("ruby")!;
+    const support = supportById("php")!;
     expect(support).toBeDefined();
     const { executedKinds, state } = createScopeSpy();
 
-    const result = getNativeQueryExecutionForState("require_relative './bar'\n", support, state, "imports");
+    const result = getNativeQueryExecutionForState("<?php\nrequire './bar.php';\n", support, state, "imports");
 
     expect(result.results).not.toBeNull();
     expect(executedKinds).toEqual(["imports"]);
   });
 
   it('scope "full" sends all query kinds to native', () => {
-    const support = supportById("ruby")!;
+    const support = supportById("php")!;
     expect(support).toBeDefined();
     const { executedKinds, state } = createScopeSpy();
 
-    const result = getNativeQueryExecutionForState("require_relative './bar'\ndef x\nend\n", support, state, "full");
+    const result = getNativeQueryExecutionForState(
+      "<?php\nrequire './bar.php';\nfunction x() {}\n",
+      support,
+      state,
+      "full",
+    );
 
     expect(result.results).not.toBeNull();
     expect(executedKinds).toContain("imports");
@@ -95,13 +100,13 @@ describe("native query scope", () => {
   });
 
   it("registers each language and scope once per binding and reuses the id", () => {
-    const support = supportById("ruby")!;
+    const support = supportById("php")!;
     const { executedKinds, registrations, state } = createScopeSpy();
     const allKinds = ["imports", "exports", "locals", "importBindings"];
 
     for (let call = 0; call < 3; call += 1) {
-      getNativeQueryExecutionForState("def value\nend\n", support, state, "imports");
-      getNativeQueryExecutionForState("def value\nend\n", support, state, "full");
+      getNativeQueryExecutionForState("<?php\nfunction value() {}\n", support, state, "imports");
+      getNativeQueryExecutionForState("<?php\nfunction value() {}\n", support, state, "full");
     }
 
     expect(registrations()).toBe(2);
@@ -116,11 +121,11 @@ describe("native query scope", () => {
   });
 
   it("defaults to full scope when no scope is specified", () => {
-    const support = supportById("ruby")!;
+    const support = supportById("php")!;
     expect(support).toBeDefined();
     const { executedKinds, state } = createScopeSpy();
 
-    getNativeQueryExecutionForState("def value\nend\n", support, state);
+    getNativeQueryExecutionForState("<?php\nfunction value() {}\n", support, state);
 
     expect(executedKinds).toContain("imports");
     expect(executedKinds).toContain("exports");
@@ -128,12 +133,12 @@ describe("native query scope", () => {
     expect(executedKinds).toContain("importBindings");
   });
 
-  it('scope "imports" works for PHP', () => {
-    const support = supportById("php")!;
+  it('scope "imports" works for Swift', () => {
+    const support = supportById("swift")!;
     expect(support).toBeDefined();
     const { executedKinds, state } = createScopeSpy();
 
-    getNativeQueryExecutionForState("<?php\nuse Kit\\Box;\n", support, state, "imports");
+    getNativeQueryExecutionForState("import Kit\n", support, state, "imports");
 
     expect(executedKinds).toEqual(["imports"]);
   });
@@ -141,9 +146,9 @@ describe("native query scope", () => {
 
 nativeDescribe("native query scope with real binding", () => {
   it('scope "imports" produces correct import results from real native', () => {
-    const support = supportById("ruby")!;
+    const support = supportById("php")!;
     const result = getNativeQueryExecutionForState(
-      "require_relative './bar'\ndef helper\nend\n",
+      "<?php\nrequire './bar.php';\nfunction helper() {}\n",
       support,
       undefined,
       "imports",
@@ -158,9 +163,9 @@ nativeDescribe("native query scope with real binding", () => {
   });
 
   it('scope "full" produces results for all query kinds from real native', () => {
-    const support = supportById("ruby")!;
+    const support = supportById("php")!;
     const result = getNativeQueryExecutionForState(
-      "require_relative './bar'\ndef helper\nend\n",
+      "<?php\nrequire './bar.php';\nfunction helper() {}\n",
       support,
       undefined,
       "full",
@@ -173,7 +178,7 @@ nativeDescribe("native query scope with real binding", () => {
 
 describe("authoritative empty native results", () => {
   it("treats empty native imports as authoritative for non-normalized languages", () => {
-    const support = supportById("ruby")!;
+    const support = supportById("php")!;
     // File with no imports -- native returns 0 matches; should not fall through to text recovery
     const emptyNativeResults: NativeQueryResults = {
       imports: [],
@@ -181,7 +186,7 @@ describe("authoritative empty native results", () => {
       locals: [],
       importBindings: [],
     };
-    const specs = collectModuleSpecifiersFromSource(support, "x = 1\n", {
+    const specs = collectModuleSpecifiersFromSource(support, "<?php\n$x = 1;\n", {
       nativeQueries: emptyNativeResults,
     });
     expect(specs).toEqual([]);
@@ -219,8 +224,8 @@ describe("authoritative empty native results", () => {
 
 nativeDescribe("compact imports execution", () => {
   it("returns compact results with name and text only", () => {
-    const support = supportById("ruby")!;
-    const execution = getCompactImportsExecution("require_relative './bar'\n", support);
+    const support = supportById("php")!;
+    const execution = getCompactImportsExecution("<?php\nrequire './bar.php';\n", support);
     expect(execution.results).not.toBeNull();
     expect(execution.results!.imports.length).toBeGreaterThan(0);
     const firstCapture = execution.results!.imports[0]!.captures[0]!;
@@ -233,8 +238,8 @@ nativeDescribe("compact imports execution", () => {
   });
 
   it("produces the same specifiers as the full native path", () => {
-    const support = supportById("ruby")!;
-    const source = "require_relative './bar'\nrequire_relative './qux'\n";
+    const support = supportById("php")!;
+    const source = "<?php\nrequire './bar.php';\nrequire './qux.php';\n";
 
     // Full native path
     const fullExecution = getNativeQueryExecutionForState(source, support, undefined, "imports");

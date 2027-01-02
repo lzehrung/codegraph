@@ -366,12 +366,11 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
   },
 };
 
-/** The gaps of the engine that answers. Those of most languages that the Rust engine reads stand here, all others in `gaps.ts`. */
-export function scenarioGaps(isRust: boolean): Readonly<Record<string, ScenarioGap>> {
-  const owned = isRust
-    ? /^(?:c|cpp|csharp|go|java|js|kotlin|python|ruby|rust|ts|tsx|zig)\//u
-    : /^(?:c|cpp|csharp|go|java|js|kotlin|python|rust|ts|tsx|zig)\//u;
-  const own = Object.entries(RUST_ENGINE_GAPS).filter(([id]) => owned.test(id));
-  const others = Object.entries(SCENARIO_GAPS).filter(([id]) => !owned.test(id));
+/** The gaps of each language. Those of the languages that only the Rust engine reads stand here, all others in `gaps.ts`. */
+export function scenarioGaps(): Readonly<Record<string, ScenarioGap>> {
+  const isOwned = (id: string): boolean =>
+    /^(?:c|cpp|csharp|go|java|js|kotlin|python|ruby|rust|ts|tsx|zig)\//u.test(id);
+  const own = Object.entries(RUST_ENGINE_GAPS).filter(([id]) => isOwned(id));
+  const others = Object.entries(SCENARIO_GAPS).filter(([id]) => !isOwned(id));
   return Object.fromEntries([...others, ...own]);
 }

@@ -8,7 +8,6 @@ import { buildProjectIndex, buildProjectIndexIncremental, findReferences, goToDe
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { referenceDoubtSite } from "./helpers/coverage-witness.js";
-import { isInRust } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { coldSnapshot, snapshotOf, writeFiles } from "./helpers/warm-builds.js";
 
@@ -133,9 +132,9 @@ function run() {
   },
   {
     name: "Zig same-spelled local",
-    target: isInRust("zig"),
+    target: true,
     files: {
-      "main.zig": `const Thing = struct { ${isInRust("zig") ? "@member@" : ""}name: *const fn () void };
+      "main.zig": `const Thing = struct { @member@name: *const fn () void };
 fn pick(t: Thing) Thing { return t; }
 fn run(t: Thing) void {
     const @decoy@name = pick(t);

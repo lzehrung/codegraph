@@ -56,7 +56,7 @@ import {
   type ConsumerAgreementFixture,
   type ConsumerAgreementSite,
 } from "../helpers/consumer-agreement.js";
-import { PREFERS_RUST, SWIFT_TRIAL, useTypeScriptEngine } from "../helpers/engine.js";
+import { SWIFT_TRIAL, useTypeScriptEngine } from "../helpers/engine.js";
 import { mkTmpDir } from "../helpers/filesystem.js";
 import { elsewhereDecoyFiles } from "./decoys.js";
 import { scenarioCells, type PlacedScenario } from "./scenarios/cells.js";
@@ -1138,7 +1138,7 @@ async function evaluateScenario(cell: PlacedScenario, engine: ScenarioEngine = C
 
 /** Registers one test per scenario cell of a language under the enclosing `describe`. */
 export function registerScenarioSuite(language: Language, scenarios: LanguageScenarios): void {
-  const gaps = language === "swift" && SWIFT_TRIAL ? RUST_ENGINE_GAPS : scenarioGaps(PREFERS_RUST);
+  const gaps = language === "swift" && SWIFT_TRIAL ? RUST_ENGINE_GAPS : scenarioGaps();
   for (const cell of scenarioCells(language, scenarios)) {
     const gap = gaps[cell.id];
     it(`${cell.id}: answers match the language, apart from its listed gaps`, async () => {

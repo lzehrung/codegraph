@@ -11,7 +11,6 @@ import {
 } from "../src/index.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { placeOf, withBatch3Fixture, type Place, type Sources } from "./helpers/csharp-java-batch3-fixture.js";
-import { isInRust } from "./helpers/engine.js";
 
 type Ask = (index: ProjectIndex, use: Place) => Promise<string>;
 
@@ -43,7 +42,7 @@ async function whileUnread(
   });
 }
 
-describe.runIf(isInRust("java"))("a Java or Kotlin file that nobody can decode", () => {
+describe("a Java or Kotlin file that nobody can decode", () => {
   it("leaves a named import open, unlike one from outside the project", async () => {
     const java = {
       "store/Repo.java": "package store;\npublic class Repo { public void save() {} }\n",

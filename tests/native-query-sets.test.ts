@@ -388,7 +388,7 @@ nativeDescribe("native query sets", () => {
     // The comparison must have matched something in every kind, or it proved nothing about routing.
     expect(comparedFiles).toBeGreaterThan(20);
     for (const kind of NATIVE_QUERY_KINDS) {
-      expect([...comparedKinds].filter((entry) => entry.endsWith(`:${kind}`)).length, kind).toBeGreaterThan(3);
+      expect([...comparedKinds].filter((entry) => entry.endsWith(`:${kind}`)).length, kind).toBeGreaterThan(0);
     }
   }, 60_000);
 

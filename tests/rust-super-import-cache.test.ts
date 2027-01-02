@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import { buildProjectIndex, buildProjectIndexIncremental, type BuildReport, type ProjectIndex } from "../src/index.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { placeOf, withBatch3Fixture, type Sources } from "./helpers/csharp-java-batch3-fixture.js";
-import { isInRust } from "./helpers/engine.js";
 import { runGit } from "./helpers/git.js";
 import {
   RUST_PARENT_PATHS,
@@ -13,8 +12,6 @@ import {
   rustSuperSources,
 } from "./helpers/rust-super-import-fixture.js";
 import { bindings, coldSnapshot, edges, probeAnswers, snapshotOf } from "./helpers/warm-builds.js";
-
-const RUST_ENGINE = isInRust("rust");
 
 const [legacy, modern] = RUST_PARENT_PATHS;
 const moved = "src/archived.rs";
@@ -138,8 +135,7 @@ describe.each(["named", "glob"] as const)("Rust %s super imports", (form) => {
               if (form === "named") sites.push(`${child}:1:12`);
             }
             expect(answers.references[i], label).toEqual({ coverage: "complete", sites: sites.sort() });
-            const safe = RUST_ENGINE || file !== target.file || form === "named";
-            expect(answers.renames[i], label).toMatchObject({ safe, sites });
+            expect(answers.renames[i], label).toMatchObject({ safe: true, sites });
           }
         };
         await check("declaration in model", false);
@@ -246,7 +242,7 @@ it.each(modes)("matches %s and cold answers for inline and repeated super paths"
         expect(expected.references[position + 1], label).toEqual({
           coverage: parent ? "complete" : "partial",
           sites: [own],
-          ...(!parent && RUST_ENGINE && { unaccountedOccurrence: `${child}:1:19` }),
+          ...(!parent && { unaccountedOccurrence: `${child}:1:19` }),
         });
         expect(expected.renames[position + 1], label).toMatchObject({ safe: !!parent, sites: [own] });
       }
@@ -307,16 +303,13 @@ it.each(modes)("checks a variant glob in another file on %s", async (mode) => {
       const read = async (index: ProjectIndex) => probeAnswers(root, await snapshotOf(root, index), probe);
       const answers = await read(cold);
       expect(await read(warm), label).toEqual(answers);
-      const resolved = !hasGlob || RUST_ENGINE;
-      expect(answers.gotos, label).toEqual([resolved ? `${model}:1:17` : "not_found"]);
+      expect(answers.gotos, label).toEqual([`${model}:1:17`]);
       const sites = [`${model}:1:17`];
-      if (resolved) {
-        const text = hasGlob ? body("Continue") : body("Step::Continue");
-        sites.unshift(`${consumer}:4:${text.split("\n")[2]!.indexOf("Continue") + 1}`);
-      }
-      expect(answers.references[0], label).toEqual({ coverage: resolved ? "complete" : "partial", sites });
+      const text = hasGlob ? body("Continue") : body("Step::Continue");
+      sites.unshift(`${consumer}:4:${text.split("\n")[2]!.indexOf("Continue") + 1}`);
+      expect(answers.references[0], label).toEqual({ coverage: "complete", sites });
       expect(answers.references[1], label).toMatchObject({ sites: [`${model}:1:27`] });
-      expect(answers.renames[0], label).toMatchObject({ safe: resolved, sites });
+      expect(answers.renames[0], label).toMatchObject({ safe: true, sites });
       expect(answers.calls, label).toEqual([`${consumer}:next -> ${consumer}:matches_continue @${consumer}:3:32`]);
     };
     await check("explicit import", false);
@@ -417,12 +410,10 @@ it.each(modes)("matches %s and cold through conventional module directory change
       expect(await read(warm), label).toEqual(answers);
       // Only the flat module declares the path to orphan.rs. If it is absent
       // the Rust reader does not attach the orphan to either crate.
-      let owner: string | undefined = target && target !== legacy ? rootFile : lib;
-      if (RUST_ENGINE) owner = providers.includes(modern) ? rootFile : undefined;
-      const ownerLine = owner === rootFile ? 5 : 2;
+      const owner = providers.includes(modern) ? rootFile : undefined;
       expect(answers.gotos, label).toEqual([
         target ? `${target}:1:8` : "not_found",
-        owner ? `${owner}:${ownerLine}:20` : "not_found",
+        owner ? `${owner}:5:20` : "not_found",
       ]);
       const calls: string[] = [];
       if (owner) calls.push(`${child}:linked -> ${owner}:depth @${child}:1:${placeOf(sources, depth).column}`);
@@ -469,7 +460,7 @@ it.each(modes)("matches %s and cold through conventional module directory change
       await rename(at(moved), at(recased));
       const spelling = mode === "reopened disk" ? modern : recased;
       // The indexed path, unlike a filesystem lookup on Windows, is case sensitive.
-      const exact = !RUST_ENGINE || spelling === modern;
+      const exact = spelling === modern;
       await check("case-only flat rename", [spelling], exact ? spelling : undefined);
       await rename(at(recased), at(moved));
       await rename(at(moved), at(modern));
@@ -488,7 +479,7 @@ it("keeps the rename of a module that names a file unsafe", async () => {
     const declarations = [{ file: "src/lib.rs", line: 1, token: "model" }];
     const answers = await probeAnswers(root, await coldSnapshot(root), { uses: [], declarations, rename: true });
     expect(answers.references[0]).toMatchObject({
-      coverage: RUST_ENGINE ? "partial" : "complete",
+      coverage: "partial",
       sites: ["src/lib.rs:1:5", "src/lib.rs:2:9"],
     });
     expect(answers.renames[0]).toMatchObject({ safe: false });
@@ -516,16 +507,14 @@ it.each(modes)("offers a rename through an inline forward only where it is prove
       const read = async (index: ProjectIndex) => probeAnswers(root, await snapshotOf(root, index), probe);
       const expected = await read(cold);
       expect(await read(warm), label).toEqual(expected);
-      const reaches = publicForward || !RUST_ENGINE;
-      expect(expected.gotos, label).toEqual([reaches ? `${model}:1:8` : "not_found"]);
+      expect(expected.gotos, label).toEqual([publicForward ? `${model}:1:8` : "not_found"]);
       const importColumn = publicForward ? 33 : 29;
       const sites = [`${model}:1:8`, `${model}:2:${importColumn}`];
       if (publicForward) {
-        if (RUST_ENGINE) sites.unshift(`${consumer}:1:38`);
-        // The program compiles with a new name in all three places. The TypeScript engine does not find the call.
-        const coverage = RUST_ENGINE ? "complete" : "partial";
-        expect(expected.references, label).toEqual([{ coverage, sites }]);
-        expect(expected.renames[0], label).toMatchObject({ safe: RUST_ENGINE, sites });
+        sites.unshift(`${consumer}:1:38`);
+        // The program compiles with a new name in all three places.
+        expect(expected.references, label).toEqual([{ coverage: "complete", sites }]);
+        expect(expected.renames[0], label).toMatchObject({ safe: true, sites });
       } else {
         // The qualified call cannot reach the private import, but its unresolved occurrence blocks safety.
         const doubt = `${consumer}:1:38`;
@@ -608,7 +597,7 @@ it.each(modes)("matches %s and cold for a workspace binary's nested and inline s
     await writeFile(path.join(root, main), sources[main]!);
     await check("nested module moved back to binary", main);
     await writeFile(path.join(root, main), mainSource);
-    await check("ordinary mod removed above existing source", RUST_ENGINE ? undefined : lib);
+    await check("ordinary mod removed above existing source", undefined);
     await writeFile(path.join(root, main), sources[main]!);
     await check("ordinary mod restored above existing source", main);
   });
@@ -664,10 +653,10 @@ it.each(modes)("matches %s and cold when a cfg test module is moved, retargeted 
     await check("cfg declaration restored", modern, children[1]);
     await writeFile(path.join(root, modern), model + cfgTest + attribute("b"));
     // The Rust reader includes test modules, as rust-analyzer does for this target.
-    await check("cfg test path under model", RUST_ENGINE ? modern : undefined, children[1]);
+    await check("cfg test path under model", modern, children[1]);
     await writeFile(path.join(root, modern), model);
     await writeFile(path.join(root, rootFile), crate + cfgTest + attribute("b"));
-    await check("cfg test path under crate root", RUST_ENGINE ? rootFile : undefined, children[1]);
+    await check("cfg test path under crate root", rootFile, children[1]);
     await writeFile(path.join(root, rootFile), crate + attribute("b"));
     await check("cfg removed at the same path", rootFile, children[1]);
   });

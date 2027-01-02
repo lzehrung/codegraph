@@ -21,7 +21,7 @@ import * as navigationModule from "../src/indexer/navigation.js";
 import { buildProjectIndexFromFiles } from "../src/indexer/build-index.js";
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
 import { expectRenameDoubt } from "./helpers/coverage-witness.js";
-import { byStylesheetEngine, isInRust } from "./helpers/engine.js";
+import { byStylesheetEngine } from "./helpers/engine.js";
 import { isSymlinkUnavailable, mkTmpDir } from "./helpers/filesystem.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { setAfterConfinedPathVerifiedForTests } from "../src/util/confined-file.js";
@@ -1201,8 +1201,7 @@ describe("rename preview", () => {
           );
           if (!target) throw new Error("Missing class split-method rename target");
           const result = await previewRenameInSnapshot(snapshot, { root, handle: target.handle, newName: "renamed" });
-          // To the TypeScript engine the split method has a parse error and an unlinked base member. No engine knows
-          // whether `this.m()` in a static method means the one of the base.
+          // Nothing tells whether `this.m()` in a static method means the one of the base.
           const isTied = !isStatic;
           const doubt = { reason: "ambiguous_target" };
           expect(result.safe).toBe(isTied);
@@ -2818,11 +2817,9 @@ describe("rename preview", () => {
       { file: "a.js", name: "fire" },
       "shoot",
     );
-    // The TypeScript engine does not see what the pattern takes.
-    const pattern = ["b.js:2 shoot: fire"];
     expect(result.edits.map((edit) => `${edit.file}:${edit.range.start.line} ${edit.newText}`)).toEqual([
       "a.js:1 shoot",
-      ...pattern,
+      "b.js:2 shoot: fire",
     ]);
   });
 
@@ -5158,7 +5155,7 @@ describe("names that are not plain identifiers", () => {
       form: "Zig quoted",
       file: "a.zig",
       name: '@"a b"',
-      handle: isInRust("zig") ? "a b" : undefined,
+      handle: "a b",
       newName: "other",
       lines: ["// quoted", 'const @"a b" = 1;', "const ab = 2;", 'pub fn f() u8 { return @"a b" + ab; }'],
     },

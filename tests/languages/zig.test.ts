@@ -8,7 +8,6 @@ import { parseFile } from "../../src/indexer.js";
 import { supportById } from "../../src/languages.js";
 import { fileIdentityKey, normalizePath } from "../../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "./callable-consumer-fixtures.js";
-import { isInRust } from "../helpers/engine.js";
 import { exportedNameOf } from "../helpers/narrow.js";
 import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
@@ -196,7 +195,7 @@ it("keeps Zig writes and destructuring targets on their declared names through i
           continue;
         }
         const locals = mod?.locals.map(({ localName }) => localName);
-        const fields = isInRust("zig") ? ["value"] : [];
+        const fields = ["value"];
         expect(locals).toEqual(["Row", ...fields, "pair", "run", "total", "first", "second", "third", "fourth", "row"]);
         for (const [line, column] of [
           [5, 5],
@@ -248,50 +247,41 @@ it("does not certify Zig rename edits that confuse fields, labels, or import ali
     await writeFile(file, source);
     const index = await buildProjectIndex(root, { cache: "off", logLevel: "silent" });
     const snapshot = await snapshotOf(root, index);
-    for (const [line, column, use] of [
+    for (const [line, column] of [
       [1, 7, 2],
       [7, 11, 7],
       [11, 7, 11],
     ] as const) {
       const refs = await findReferences(index, { file, line, column });
-      if (!isInRust("zig")) {
-        expect(refs).toMatchObject({
-          status: "ok",
-          referenceCoverage: { state: "partial", unaccountedOccurrence: { range: { start: { line: use } } } },
-        });
-      } else expect(refs).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+      expect(refs).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
       const rename = await previewRenameInSnapshot(snapshot, {
         root,
         handle: `main.zig:${line}:${column}`,
         newName: "changed",
       });
-      expect(rename.safe).toBe(isInRust("zig"));
-      if (isInRust("zig")) {
-        // The label and the imported selector are not uses of the local binding.
-        const edits = new Map([
+      expect(rename.safe).toBe(true);
+      // The label and the imported selector are not uses of the local binding.
+      const edits = new Map([
+        [
+          1,
           [
-            1,
-            [
-              [1, 7],
-              [2, 9],
-            ],
+            [1, 7],
+            [2, 9],
           ],
+        ],
+        [
+          7,
           [
-            7,
-            [
-              [7, 11],
-              [8, 32],
-            ],
+            [7, 11],
+            [8, 32],
           ],
-          [11, [[11, 7]]],
-        ]);
-        expect(rename.edits.map(({ range }) => [range.start.line, range.start.column])).toEqual(edits.get(line));
-      }
+        ],
+        [11, [[11, 7]]],
+      ]);
+      expect(rename.edits.map(({ range }) => [range.start.line, range.start.column])).toEqual(edits.get(line));
     }
     const key = await goToDefinition(index, { file, line: 8, column: 16 });
-    if (isInRust("zig"))
-      expect(key).toMatchObject({ status: "ok", definition: { range: { start: { line: 3, column: 25 } } } });
-    else expect(key.status).toBe("not_found");
+    expect(key).toMatchObject({ status: "ok", definition: { range: { start: { line: 3, column: 25 } } } });
     expect(await goToDefinition(index, { file, line: 13, column: 28 })).toMatchObject({
       status: "ok",
       definition: { range: { start: { line: 12 } } },
@@ -372,7 +362,7 @@ it("keeps repeated and commented Zig import bindings and follows unbound import 
           refs.references
             .filter((ref) => fileIdentityKey(ref.file) === fileIdentityKey(main))
             .map(({ range }) => [range.start.line, range.start.column]),
-      ).toEqual(isInRust("zig") ? uses : [...uses.slice(0, 4), [10, 7], uses[4], [13, 21], ...uses.slice(5)]);
+      ).toEqual(uses);
       const snapshot = await snapshotOf(root, index);
       const graph = snapshot.symbolGraph;
       expect(
@@ -443,9 +433,7 @@ it("distinguishes Zig file names from selectors and refuses competing container 
           line,
           column: columnOf(lines, line, selector) + selector.length,
         });
-        if (isInRust("zig"))
-          expect(field).toMatchObject({ status: "ok", definition: { range: { start: { line: 2, column: 25 } } } });
-        else expect(field.status).toBe("not_found");
+        expect(field).toMatchObject({ status: "ok", definition: { range: { start: { line: 2, column: 25 } } } });
       }
       expect(await goToDefinition(index, { file, line: 6, column: lines[5]!.lastIndexOf("level") + 1 })).toMatchObject({
         status: "ok",
@@ -457,18 +445,17 @@ it("distinguishes Zig file names from selectors and refuses competing container 
       expect(tupleRefs.status === "ok" && tupleRefs.references.map(({ range }) => range.start.line)).toEqual([16, 17]);
 
       const snapshot = await snapshotOf(root, index);
-      for (const [line, name, olderState] of [
-        [1, "level", "partial"],
-        [8, "shared", "partial"],
-        [9, "shared", "partial"],
-        [10, "len", "partial"],
-        [13, "shared", "partial"],
-        [14, "clean", "complete"],
-        [16, "Form", "partial"],
-        [18, '@"budget"', "partial"],
-        [19, "balance", "partial"],
+      for (const [line, name] of [
+        [1, "level"],
+        [8, "shared"],
+        [9, "shared"],
+        [10, "len"],
+        [13, "shared"],
+        [14, "clean"],
+        [16, "Form"],
+        [18, '@"budget"'],
+        [19, "balance"],
       ] as const) {
-        const state = isInRust("zig") ? "complete" : olderState;
         const column = columnOf(lines, line, name);
         const refs = await findReferences(index, { file, line, column });
         expect(
@@ -476,14 +463,14 @@ it("distinguishes Zig file names from selectors and refuses competing container 
           `${name}: ${JSON.stringify(refs.status === "ok" ? refs.referenceCoverage : refs.reason)}`,
         ).toMatchObject({
           status: "ok",
-          referenceCoverage: { state },
+          referenceCoverage: { state: "complete" },
         });
         const rename = await previewRenameInSnapshot(snapshot, {
           root,
           handle: `main.zig:${line}:${column}`,
           newName: "freshName",
         });
-        expect(rename.safe).toBe(state === "complete");
+        expect(rename.safe).toBe(true);
         if (line === 1) {
           expect(rename.edits.map(({ range }) => range.start.column)).toEqual([5, lines[5]!.lastIndexOf("level") + 1]);
         }
@@ -597,7 +584,7 @@ describe("Zig unqualified member lookup", () => {
         line: row + 1,
         column: column + 1,
       });
-      expect(result.status).toBe(isInRust("zig") ? "ok" : "not_found");
+      expect(result.status).toBe("ok");
       if (result.status === "ok") expect(result.definition.range.start.line).toBe(2);
       const references = await findReferences(index, {
         file,
@@ -606,7 +593,7 @@ describe("Zig unqualified member lookup", () => {
       });
       expect(references.status).toBe("ok");
       if (references.status === "ok") {
-        expect(references.references.some((reference) => reference.range.start.line === 4)).toBe(isInRust("zig"));
+        expect(references.references.some((reference) => reference.range.start.line === 4)).toBe(true);
       }
       const graph = await buildSymbolGraphDetailed(index);
       expect(
@@ -619,7 +606,7 @@ describe("Zig unqualified member lookup", () => {
               edge.site.range.start.line === 4,
           )
           .map((edge) => graph.nodes.get(edge.to)?.name),
-      ).toEqual(isInRust("zig") ? ["helper"] : []);
+      ).toEqual(["helper"]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -647,7 +634,7 @@ describe("Zig symbol import aliases", () => {
       const resolved = await goToDefinition(index, { file: use, line: 2, column: columnOf(useLines, 2, "circleArea") });
       expect(resolved.status).toBe("ok");
       if (resolved.status === "ok") {
-        expect(normalizePath(resolved.definition.file)).toBe(isInRust("zig") ? use : source);
+        expect(normalizePath(resolved.definition.file)).toBe(use);
         expect(resolved.definition.range.start.line).toBe(1);
         expect(normalizePath(resolved.definition.file)).not.toBe(decoy);
       }
@@ -660,11 +647,10 @@ describe("Zig symbol import aliases", () => {
       if (references.status === "ok") {
         expect(
           references.references.some((site) => normalizePath(site.file) === use && site.range.start.line === 2),
-        ).toBe(!isInRust("zig"));
-        if (isInRust("zig"))
-          expect(
-            references.references.some((site) => normalizePath(site.file) === use && site.range.start.line === 1),
-          ).toBe(true);
+        ).toBe(false);
+        expect(
+          references.references.some((site) => normalizePath(site.file) === use && site.range.start.line === 1),
+        ).toBe(true);
         expect(references.references.some((site) => normalizePath(site.file) === decoy)).toBe(false);
       }
       const graph = await buildSymbolGraphDetailed(index);
