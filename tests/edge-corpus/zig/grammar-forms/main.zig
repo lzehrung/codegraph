@@ -19,7 +19,7 @@ const Flags = bitpack struct(u32) { // @def Flags
 };
 
 // Lone fields of an enum can be spelled like built-in types.
-const Float = enum {
+const Float = enum { // @def Float
     f80, // @def f80 @coverage f80 complete @rename f80 safe
     c_char, // @def c_char
 };

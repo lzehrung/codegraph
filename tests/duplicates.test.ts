@@ -391,7 +391,7 @@ describe("duplicate detection", () => {
     const shapeAt = (line: number) => units.find((unit) => unit.startLine === line)?.astShapeHash;
 
     expect(shapeAt(1)).toBeDefined();
-    expect(shapeAt(9)).toBe(shapeAt(1));
+    expect(shapeAt(8)).toBe(shapeAt(1));
   });
 
   test("keeps non-import words during import masking", () => {
