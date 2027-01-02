@@ -8,11 +8,12 @@
 //! A column is a member of its table, and so are constraints, triggers and policies.
 
 mod body;
+mod found;
 mod query;
 mod tree;
 mod unread;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -114,6 +115,8 @@ struct Making {
     is_whole: bool,
     /// Takes the place of what has the name: `OR REPLACE`.
     is_replacing: bool,
+    /// `CREATE TEMP TABLE`
+    is_temporary: bool,
 }
 
 pub(super) struct Sql<'b, 's> {
@@ -126,10 +129,34 @@ pub(super) struct Sql<'b, 's> {
     homes: HashMap<Name, Vec<TypePath>>,
     /// The parameters of a function, by their names.
     parameters: HashMap<DeclId, Vec<(Name, DeclId)>>,
+    /// The names that the file has written with capitals between quotes, each with the one in lower case, and back.
+    lower: HashMap<Name, (Name, NameId)>,
+    cased: HashMap<Name, Vec<Name>>,
+    /// The places of the usual schemas ([`USUAL`]), and whether the file writes one of them.
+    usual: [TypePath; 2],
+    writes_usual: bool,
+    /// What the file makes or changes in the usual place without a schema in front of the name.
+    bare: HashSet<Key>,
+    /// What a statement with a mistake declares. Nobody knows what the rest of it says.
+    torn: HashSet<DeclId>,
     /// Terms that stand for the types of a function's parameters.
     types: HashMap<Name, TermId>,
     /// The schemas where a name without one is looked for.
     search_path: Vec<TypePath>,
+    /// Whether the file has said so, only up to the end of the transaction, and whether nobody knows it any more.
+    has_path: bool,
+    is_path_local: bool,
+    is_path_open: bool,
+    /// Names that something else can have by now: a `ROLLBACK` has taken back what the file did with them.
+    open: HashSet<Key>,
+    /// What the transaction has changed so far, with what had the name before. Nothing outside of one.
+    since_begin: Option<BTreeMap<Key, Option<DeclId>>>,
+    /// Schemas that got another name, and the new names. Nobody follows what is in them.
+    moved: HashSet<TypePath>,
+    /// `#variable_conflict use_variable`
+    is_variable_first: bool,
+    /// The tables that a key refers to and nothing has made so far, each with the term of that use.
+    awaited: Vec<(TermId, Key)>,
     /// The statements from here on take back what the file has done, and no other file sees their work.
     is_undoing: bool,
     /// The bodies of functions, which run when the file has.
@@ -140,6 +167,10 @@ pub(super) struct Sql<'b, 's> {
     is_idle: bool,
     /// Whether a statement runs is worked out in a `DO` block.
     is_guarded: bool,
+    /// The statement has a mistake. So it ends nothing: the parser takes `DROP INDEX i ON a` of MySQL for one that drops `a`.
+    is_broken: bool,
+    /// Where the words end that the parser has passed over in the statement.
+    passed_over: Vec<usize>,
     /// Another program makes the SQL out of this text, and can name everything in it.
     is_template: bool,
     /// The query in `WITH` that is being read. Behind its first `UNION` it can name itself. Without `RECURSIVE`, that
@@ -149,38 +180,91 @@ pub(super) struct Sql<'b, 's> {
 
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let builder_source = builder.source;
+    let mut found = found::Found::new(std::mem::take(&mut builder.given));
     let mut sql = Sql {
         b: builder,
         types: HashMap::new(),
+        lower: HashMap::new(),
+        cased: HashMap::new(),
+        usual: usual_places(),
+        writes_usual: false,
+        bare: HashSet::new(),
+        torn: HashSet::new(),
         objects: Vec::new(),
         world: HashMap::new(),
         homes: HashMap::new(),
         parameters: HashMap::new(),
         search_path: vec![ROOT_PATH],
+        has_path: false,
+        is_path_local: false,
+        is_path_open: false,
+        open: HashSet::new(),
+        since_begin: None,
+        moved: HashSet::new(),
+        is_variable_first: false,
+        awaited: Vec::new(),
         is_undoing: false,
         bodies: Vec::new(),
         triggers: HashMap::new(),
         is_idle: false,
         is_guarded: false,
+        is_broken: false,
+        passed_over: Vec::new(),
         itself: None,
         is_template: ["{{", "{%"].iter().any(|mark| builder_source.contains(mark)),
     };
     let mut cursor = root.walk();
-    let statements: Vec<_> = root.named_children(&mut cursor).collect();
-    for statement in statements {
-        if !sql.is_undoing && unread::is_start_of_down(statement, sql.b.source) {
-            sql.end();
-            sql.run_bodies();
-            sql.is_undoing = true;
+    let all: Vec<_> = root.children(&mut cursor).collect();
+    // If the parser gives up on the whole text, the words that it could not place stand between the statements.
+    let is_stray = |node: &Node| root.is_error() && !matches!(node.kind(), "toplevel_stmt" | "comment");
+    let is_bad = |node: &Node| node.has_error() || is_stray(node);
+    for between in all.split(|node| node.kind() == ";") {
+        let before = (sql.b.facts.uses.len(), sql.b.facts.decls.len());
+        for (at, statement) in between.iter().copied().enumerate().filter(|(_, node)| node.is_named()) {
+            if !sql.is_undoing && unread::is_start_of_down(statement, sql.b.source) {
+                sql.end();
+                sql.run_bodies();
+                sql.is_undoing = true;
+            }
+            let first = (sql.b.facts.uses.len(), sql.b.facts.decls.len());
+            let rows = sql.top(statement, &Env::default());
+            sql.hand_out(&rows, false);
+            // `CREATE TABLE a (id int) ENGINE=InnoDB`
+            let is_torn =
+                is_bad(&statement) || between.get(at + 1).is_some_and(|next| next.is_error() || is_stray(next));
+            if is_torn {
+                sql.tear(first.1);
+            }
+            // These parts run in the opposite order of the files, when the later ones are through.
+            if sql.is_undoing || is_torn {
+                sql.doubt_since(first);
+            }
         }
-        let rows = sql.top(statement, &Env::default());
-        sql.hand_out(&rows, false);
+        for stray in between.chunk_by(|one, other| is_stray(one) == is_stray(other)).filter(|part| is_stray(&part[0])) {
+            sql.unread_at(stray[0].start_byte()..stray[stray.len() - 1].end_byte());
+        }
+        let is_broken = between.iter().any(is_bad);
+        if is_broken {
+            sql.declare_found(&mut found, between, before.0);
+        }
+        // Of `RENAME TABLE a TO b` the parser only takes `TABLE a` for a statement.
+        if is_broken && sql.unread_between(between) {
+            sql.doubt_since(before);
+        }
     }
     if !sql.is_undoing {
         sql.end();
     }
     sql.run_bodies();
+    sql.name_found(found);
     in_text_order(&mut builder.facts);
+}
+
+/// `KEY by_name (name)` of MySQL looks like a column with the type `by_name(name)`.
+fn is_key_list(column: Node) -> bool {
+    let is_key = child(column, &["ColId"]).and_then(|name| tree::leaves(name).pop());
+    is_key.is_some_and(|word| matches!(word.kind(), "kw_key" | "kw_index"))
+        && all(column, &["opt_type_modifiers"]).into_iter().any(|list| !all(list, &["ColId"]).is_empty())
 }
 
 /// A query is read from its tables outwards, so its names come in another order than in the text.
@@ -246,13 +330,33 @@ fn quoted(node: Node, source: &str) -> Option<Range<usize>> {
     is_quoted.then(|| range.start + 1..range.end - 1)
 }
 
-/// The place where the objects of a schema stand. The usual one of each database is no schema of its own.
+/// The usual schemas of SQL Server and SQLite. That of PostgreSQL shares the place of the names without a schema, which can
+/// stand for something in any of the three.
+const USUAL: [&str; 2] = ["dbo", "main"];
+
+pub(crate) fn usual_places() -> [TypePath; 2] {
+    USUAL.map(schema_path)
+}
+
+/// Tells other files that this one writes one of these schemas. Most projects have none, and need not look there.
+pub(crate) const WRITES_USUAL: &str = "schema.*usual";
+
+/// The place where the objects of a schema stand.
 fn schema_path(name: &str) -> TypePath {
     match name {
-        "public" | "main" | "dbo" => ROOT_PATH,
+        "public" => ROOT_PATH,
+        "temp" => temporary(),
         _ => of_values(path_of(ROOT_PATH, Name::new(&format!("schema.{name}")))),
     }
 }
+
+/// The schema of `CREATE TEMP TABLE`. Nobody knows how long something stands there.
+pub(crate) fn temporary() -> TypePath {
+    schema_path("pg_temp")
+}
+
+/// Stands for every name of a schema that got another one.
+pub(crate) const ANY: &str = "schema.*";
 
 /// The path of what has a name in a place.
 pub(crate) fn object_path((place, name): Key) -> TypePath {
@@ -268,10 +372,11 @@ pub(crate) fn shown(decl: &Decl) -> DeclPresentation {
         _ if marks::index(of) => 7,
         _ if marks::constraint(of) => 8,
         _ if marks::trigger(of) || decl.kind == DeclKind::Function => 9,
+        _ if of.has(Flags::MEMBER) => 10,
         _ => 0,
     };
     let kind = if marks::of_type(of) { DeclKind::Type } else { decl.kind };
-    DeclPresentation { kind, ending: "", expression_local: false, own }
+    DeclPresentation { kind, ending: "", expression_local: of.has(Flags::LOCAL), own }
 }
 
 impl<'s> Sql<'_, 's> {
@@ -284,10 +389,18 @@ impl<'s> Sql<'_, 's> {
     }
 
     fn named(&mut self, space: &str, node: Node) -> NameId {
-        let known = format!("{space}.{}", self.text(node));
+        let text = self.text(node);
+        let known = format!("{space}.{text}");
         let between = quoted(node, self.b.source);
         let range = between.clone().unwrap_or(node.byte_range());
         let name = self.b.name_as(&known, &self.b.source[range]);
+        let lower = text.to_lowercase();
+        if between.is_some() && lower != text && !self.lower.contains_key(&Name::new(&known)) {
+            let other = self.b.name_as(&format!("{space}.{lower}"), &lower);
+            self.lower.insert(Name::new(&known), (self.known(other), other));
+            self.cased.entry(self.known(other)).or_default().push(Name::new(&known));
+            self.b.facts.use_names.push((name, other));
+        }
         // A new name with capitals is another one there than without quotes.
         if let Some(range) = between {
             let span = self.b.byte_span(&range);
@@ -296,12 +409,35 @@ impl<'s> Sql<'_, 's> {
         name
     }
 
+    /// The name under which lists show an object: as it is written, with its schema and without quotes.
+    fn title(&mut self, space: &str, path: &[Node]) -> NameId {
+        let text = |node: &Node| &self.b.source[quoted(*node, self.b.source).unwrap_or(node.byte_range())];
+        let title = path.iter().map(text).collect::<Vec<_>>().join(".");
+        let known = path.last().map(|last| format!("{space}.{}", self.text(*last))).unwrap_or_default();
+        self.b.name_as(&known, &title)
+    }
+
     fn known(&self, name: NameId) -> Name {
         self.b.facts.name(name)
     }
 
+    /// The names of the file that only differ from this one in capitals. SQLite takes them for the same.
+    fn twins(&self, known: Name) -> Vec<Name> {
+        let lower = self.lower.get(&known).map_or(known, |(lower, _)| *lower);
+        let cased = self.cased.get(&lower).into_iter().flatten().copied();
+        cased.chain([lower]).filter(|each| *each != known).collect()
+    }
+
+    /// Says that a declaration can have uses that the file does not explain.
+    fn open_uses(&mut self, decls: impl IntoIterator<Item = DeclId>) {
+        for decl in decls {
+            self.b.facts.decls[decl].flags |= Flags::OPEN_USES;
+        }
+    }
+
     /// Takes note of a use that the file itself explains.
     fn mean(&mut self, node: Node, name: NameId, decl: DeclId, usage: Usage) -> TermId {
+        let usage = if self.torn.contains(&decl) { Usage::Perhaps } else { usage };
         let id = self.b.add_use_as(node, name, Place::Bare, usage);
         self.b.facts.uses[id].lexical = Lexical::Local(decl);
         self.b.term(Term::Name(id))
@@ -321,6 +457,13 @@ impl<'s> Sql<'_, 's> {
     fn nothing(&mut self) -> TermId {
         let none = self.b.list(&[]);
         self.b.term(Term::Union(none))
+    }
+
+    /// Whether the parser has taken the next best word for a name: `VARCHAR` in `CREATE TABLE \`user\` (id VARCHAR(25))`.
+    fn is_misnamed(&self, path: &[Node]) -> bool {
+        let start = path.first().map_or(0, Node::start_byte);
+        let is_behind = |end: &usize| self.b.source.get(*end..start).is_some_and(|between| between.trim().is_empty());
+        self.passed_over.iter().any(is_behind)
     }
 
     /// A name of which nobody knows what it means.
@@ -347,17 +490,61 @@ impl<'s> Sql<'_, 's> {
         if let Some(schema) = schema {
             let place = schema_path(&self.text(schema));
             self.object("schema", &[schema], Usage::Qualifier);
-            return (vec![place], self.b.term(Term::Space(place)));
+            let mut places = vec![place];
+            if self.usual.contains(&place) {
+                self.writes_usual = true;
+                places.push(ROOT_PATH);
+            }
+            return (places, self.b.term(Term::Space(place)));
         }
-        let places = self.search_path.clone();
+        let mut places = if self.is_path_open { Vec::new() } else { self.search_path.clone() };
         let each: Vec<_> = places.iter().map(|place| self.b.term(Term::Space(*place))).collect();
         let list = self.b.list(&each);
+        if places.contains(&ROOT_PATH) {
+            places.extend(self.usual);
+        }
         (places, self.b.term(Term::OneOf(list)))
+    }
+
+    /// The object of the file that a name stands for in one of these places. One that is there comes before one that is gone.
+    fn standing(&self, places: &[TypePath], known: Name) -> Option<Key> {
+        let is_other = |key: &Key| places.first() != Some(&key.0) && self.is_public(*key);
+        let is_written = places.first().is_some_and(|place| self.usual.contains(place));
+        let all = places.iter().map(|place| (*place, known)).filter(|key| self.world.contains_key(key));
+        let all: Vec<_> = all.filter(|key| !(is_written && is_other(key))).collect();
+        all.iter().find(|key| self.now(**key).is_some()).or(all.first()).copied()
+    }
+
+    /// Whether the file only speaks of it with `public` in front.
+    fn is_public(&self, key: Key) -> bool {
+        key.0 == ROOT_PATH && !self.bare.contains(&key)
+    }
+
+    fn public_mark(&self, key: Key) -> Mark {
+        if self.is_public(key) {
+            marks::PUBLIC
+        } else {
+            marks::NONE
+        }
+    }
+
+    /// Whether nobody can say which object of the file has a name by now.
+    fn is_open(&self, known: Name, places: &[TypePath], is_bare: bool) -> bool {
+        let homes = self.homes.get(&known).filter(|_| is_bare).map_or(&[][..], |homes| &homes[..]);
+        let found = places.iter().find(|place| self.world.contains_key(&(**place, known)));
+        // `public.a` and `dbo.a` are two tables, and `a` is another one of them in each database.
+        let is_usual = |home: &&TypePath| **home == ROOT_PATH || self.usual.contains(home);
+        let usual = homes.iter().filter(is_usual).filter(|home| self.now((**home, known)).is_some()).count();
+        let is_unclear = usual > 1 || homes.len() > 1 && (self.is_path_open || homes.contains(&temporary()));
+        let is_moved = found.is_none() && places.iter().any(|place| self.moved.contains(place));
+        let only = if let [only] = homes { Some(only) } else { None };
+        is_unclear || is_moved || found.or(only).is_some_and(|place| self.open.contains(&(*place, known)))
     }
 
     /// Takes note of the use of an object.
     fn object(&mut self, space: &str, path: &[Node], usage: Usage) -> Option<Named> {
-        let (last, before) = path.split_last()?;
+        // Nobody knows what `{{ ref('orders') }}` leads to.
+        let (last, before) = tree::whole(path).filter(|(last, _)| !self.text(**last).starts_with("{{"))?;
         let name = self.named(space, *last);
         let (places, of) = if space == "schema" {
             (vec![ROOT_PATH], self.b.term(Term::Space(ROOT_PATH)))
@@ -365,13 +552,31 @@ impl<'s> Sql<'_, 's> {
             self.places(before.last().copied())
         };
         let known = self.known(name);
-        let found = places.iter().map(|place| (*place, known)).find(|key| self.world.contains_key(key));
+        let found = self.standing(&places, known);
+        // If the file has made it under a name with other capitals, only SQLite finds it.
+        let twins = if found.is_none() { self.twins(known) } else { Vec::new() };
+        let twins =
+            twins.iter().filter_map(|twin| self.standing(&places, *twin)).filter(|key| self.now(*key).is_some());
+        let twins: Vec<_> = twins.collect();
+        if !twins.is_empty() || self.is_open(known, &places, before.is_empty() && space != "schema") {
+            // What had the name last in the file is likely.
+            let homes = self.homes.get(&known).into_iter().flatten();
+            let keys = places.iter().chain(homes).map(|place| (*place, known)).chain(twins);
+            let all: Vec<_> = keys.filter_map(|key| self.now(key)).filter_map(|at| self.objects[at].decl).collect();
+            self.open_uses(all.iter().copied());
+            let of = self.b.term(Term::Either(of, Builder::unknown()));
+            self.ask(*last, name, of, all.first().copied(), Usage::Perhaps);
+            return None;
+        }
         // Nobody writes the schema if the connection says where names are looked for.
         let home =
             self.homes.get(&known).and_then(|homes| if let [only] = homes[..] { Some((only, known)) } else { None });
         let home = home.filter(|_| found.is_none() && before.is_empty() && space != "schema");
-        let key = found.or(home).unwrap_or((places[0], known));
+        let key = found.or(home).unwrap_or((places.first().copied().unwrap_or(self.search_path[0]), known));
         let at = self.world.get(&key).copied();
+        if at.is_none() && before.is_empty() {
+            self.bare.insert(key);
+        }
         let term = match at {
             Some(None) => {
                 let nothing = self.nothing();
@@ -382,6 +587,11 @@ impl<'s> Sql<'_, 's> {
                 let usage = if object.is_doubted { Usage::Perhaps } else { usage };
                 match object.decl {
                     Some(decl) if !object.is_soft && home.is_none() => self.mean(*last, name, decl, usage),
+                    // If no other file has it, a text that nobody reads can have made it.
+                    None if object.is_doubted => {
+                        let of = self.b.term(Term::Either(of, Builder::unknown()));
+                        self.ask(*last, name, of, None, usage)
+                    }
                     hint => self.ask(*last, name, of, hint, usage),
                 }
             }
@@ -403,9 +613,23 @@ impl<'s> Sql<'_, 's> {
         let flags = flags | if self.is_undoing { Flags::REPLACED } else { Flags::default() };
         let flags = flags | if self.is_template { Flags::OPEN_USES } else { Flags::default() };
         let decl = self.b.declare_at(node, name, kind, flags | mark, Builder::module_scope(), container);
+        // A file gives tables and routines to others. A column belongs to its table, and a schema or a type holds them.
+        let each = &mut self.b.facts.decls[decl];
+        let is_given =
+            [marks::table, marks::view, marks::index, marks::trigger].iter().any(|is_one| is_one(each.flags));
+        if !is_given && kind != DeclKind::Function {
+            each.flags |= Flags::IMPLICIT_PRIVATE;
+        }
         let word = self.text(node).to_lowercase();
         self.also_known(decl, &word);
+        self.also_lower(decl);
         decl
+    }
+
+    /// What is written with capitals between quotes can be used without them in SQLite.
+    fn also_lower(&mut self, decl: DeclId) {
+        let lower = self.lower.get(&self.known(self.b.facts.decls[decl].name)).map(|(_, lower)| *lower);
+        self.b.facts.also.extend(lower.map(|lower| (decl, lower)));
     }
 
     /// Counts uses under another name for a declaration: one of another kind, or a word that no rule reads.
@@ -417,13 +641,22 @@ impl<'s> Sql<'_, 's> {
 
     /// Makes an object, unless it is there already. Says whether it was.
     fn make(&mut self, space: &str, mark: Mark, path: &[Node], making: Making) -> Option<(Key, bool)> {
-        let (last, before) = path.split_last()?;
+        let (last, before) = tree::whole(path).filter(|_| !self.is_misnamed(path))?;
         let name = self.named(space, *last);
         let place = match before.last() {
             Some(schema) => self.places(Some(*schema)).0[0],
+            None if making.is_temporary => temporary(),
             None => self.search_path[0],
         };
         let key = (place, self.known(name));
+        if before.is_empty() {
+            self.bare.insert(key);
+        } else {
+            self.bare.remove(&key);
+        }
+        if !making.is_soft {
+            self.open.remove(&key);
+        }
         if making.is_soft && self.now(key).is_some() {
             self.object(space, path, Usage::Read);
             return Some((key, true));
@@ -433,7 +666,10 @@ impl<'s> Sql<'_, 's> {
         let old = self.now(key).and_then(|at| self.objects[at].decl).filter(|_| making.is_replacing);
         let is_ended = self.world.get(&key) == Some(&None);
         self.take(key);
-        let decl = self.declare(*last, name, DeclKind::Variable, mark, Flags::EXPORTED, place);
+        let title = self.title(space, path);
+        let decl = self.declare(*last, title, DeclKind::Variable, mark, Flags::EXPORTED, place);
+        let public = self.public_mark(key);
+        self.b.facts.decls[decl].flags |= public;
         // Every table is a type as well.
         if space == "table" {
             let known = format!("type.{}", self.text(*last));
@@ -477,7 +713,7 @@ impl<'s> Sql<'_, 's> {
             if flags.has(Flags::LOCAL) {
                 *flags |= marks::PASSED;
                 if is_view {
-                    flags.remove(Flags::LOCAL);
+                    flags.remove(Flags::LOCAL | Flags::OUTLINE_HIDDEN);
                 }
             }
         }
@@ -510,6 +746,7 @@ impl<'s> Sql<'_, 's> {
 
     /// Ends what has a name, with everything that belongs to it.
     fn take(&mut self, key: Key) {
+        self.note_change(key);
         let Some(at) = self.world.insert(key, None).flatten() else { return };
         let object = &self.objects[at];
         let decls: Vec<_> = object.decl.into_iter().chain(object.parts.values().copied().flatten()).collect();
@@ -521,8 +758,17 @@ impl<'s> Sql<'_, 's> {
         others.into_iter().for_each(|other| self.take(other));
     }
 
+    /// Remembers what had a name before the transaction.
+    fn note_change(&mut self, key: Key) {
+        let was = self.now(key).and_then(|at| self.objects[at].decl);
+        self.since_begin.iter_mut().for_each(|keys| {
+            keys.entry(key).or_insert(was);
+        });
+    }
+
     /// An object that a statement changes, also if another file has made it.
     fn changed(&mut self, key: Key) -> &mut Object {
+        self.note_change(key);
         let at = self.now(key).unwrap_or_else(|| self.put(key, Object::at(object_path(key))));
         &mut self.objects[at]
     }
@@ -534,7 +780,7 @@ impl<'s> Sql<'_, 's> {
         let name = self.named(space, to);
         let key = (named.key.0, self.known(name));
         self.changed(named.key);
-        if self.is_guarded {
+        if self.is_guarded || self.is_broken {
             self.changed(named.key).is_doubted = true;
             self.changed(key).is_doubted = true;
             return self.leave_open(space, to);
@@ -542,7 +788,12 @@ impl<'s> Sql<'_, 's> {
         let Some(at) = self.world.insert(named.key, None).flatten() else { return };
         self.hide(self.objects[at].decl);
         self.take(key);
+        if !self.is_public(named.key) {
+            self.bare.insert(key);
+        }
         let decl = self.declare(to, name, DeclKind::Variable, mark, Flags::EXPORTED, key.0);
+        let public = self.public_mark(key);
+        self.b.facts.decls[decl].flags |= public;
         // Another file finds the members that it had before under the old name.
         let was = self.b.term(Term::Either(named.term, places));
         self.b.facts.decls[decl].typing = Typing::Value(was);
@@ -568,6 +819,8 @@ impl<'s> Sql<'_, 's> {
         }
         self.hide(old.flatten());
         let decl = self.declare(node, name, DeclKind::Variable, mark, Flags::MEMBER, path);
+        let public = self.public_mark(to);
+        self.b.facts.decls[decl].flags |= public;
         // `ADD COLUMN` fails if the table has one of the name.
         match old {
             Some(None) => {}
@@ -585,7 +838,7 @@ impl<'s> Sql<'_, 's> {
     fn take_part(&mut self, space: &str, node: Node, of: Key) {
         let name = self.named(space, node);
         let known = self.known(name);
-        if !self.is_guarded {
+        if !self.is_guarded && !self.is_broken {
             let old = self.changed(of).parts.insert(known, None);
             self.hide(old.flatten());
         }
@@ -593,18 +846,27 @@ impl<'s> Sql<'_, 's> {
 
     /// Says at the end of the file which names it has ended, and what nobody can know about the others.
     fn end(&mut self) {
+        self.meet_awaited();
         let mut said = Vec::new();
         for ((place, name), now) in &self.world {
+            let public = self.public_mark((*place, *name));
+            let (own, member) = (Flags::UNLISTED | public, Flags::UNLISTED | Flags::MEMBER | public);
             match now.map(|at| &self.objects[at]) {
-                None => said.push((*place, *name, marks::GONE, Flags::UNLISTED, None)),
+                None => said.push((*place, *name, own | marks::GONE, None)),
                 Some(object) => {
-                    if object.is_doubted {
-                        said.push((*place, *name, marks::DOUBTED, Flags::UNLISTED, None));
+                    if object.is_doubted || object.path != object_path((*place, *name)) {
+                        said.push((*place, *name, own | marks::DOUBTED, None));
                     }
                     let ended = object.parts.iter().filter(|(_, part)| part.is_none() && !object.is_whole);
-                    said.extend(
-                        ended.map(|(part, _)| (object.path, *part, marks::GONE, Flags::UNLISTED | Flags::MEMBER, None)),
-                    );
+                    said.extend(ended.map(|(part, _)| (object.path, *part, member | marks::GONE, None)));
+                    if let (Some((lower, _)), Some(decl)) = (self.lower.get(name), object.decl) {
+                        said.push((*place, *lower, own | marks::CASED, Some(query::Known::Here(decl))));
+                    }
+                    let cased =
+                        object.parts.iter().filter_map(|(part, decl)| Some((self.lower.get(part)?.0, (*decl)?)));
+                    said.extend(cased.map(|(lower, decl)| {
+                        (object.path, lower, member | marks::CASED, Some(query::Known::Here(decl)))
+                    }));
                     let rows = object.rows.as_ref().filter(|_| object.decl.is_some());
                     // The list of names behind `AS` and `DROP COLUMN` say something else.
                     let is_passed = |name: &Name| match object.parts.get(name) {
@@ -612,15 +874,22 @@ impl<'s> Sql<'_, 's> {
                         known => known.is_none(),
                     };
                     let passed = rows.iter().flat_map(|rows| &rows.own).filter(|(name, _)| is_passed(name));
-                    said.extend(passed.map(|(name, known)| {
-                        (object.path, *name, marks::PASSED, Flags::UNLISTED | Flags::MEMBER, Some(*known))
-                    }));
+                    said.extend(passed.map(|(name, known)| (object.path, *name, member | marks::PASSED, Some(*known))));
                 }
             }
         }
+        if !self.moved.is_empty() {
+            let any = self.b.name_as(ANY, "*");
+            let any = self.known(any);
+            said.extend(self.moved.iter().map(|place| (*place, any, Flags::UNLISTED | marks::DOUBTED, None)));
+        }
+        if self.writes_usual {
+            let usual = self.b.name_as(WRITES_USUAL, "*");
+            said.push((ROOT_PATH, self.known(usual), Flags::UNLISTED | marks::DOUBTED, None));
+        }
         said.sort_unstable_by_key(|(place, name, ..)| (*place, *name));
         let names: HashMap<Name, NameId> = self.b.facts.names.iter().map(|(id, name)| (name, id)).collect();
-        for (container, known, mark, flags, passed) in said {
+        for (container, known, flags, passed) in said {
             // Every name of the world has a word in the text, unless only a text without rules spells it.
             let Some(&known) = names.get(&known) else { continue };
             let typing = match passed.map(|passed| self.passed(passed)) {
@@ -628,7 +897,7 @@ impl<'s> Sql<'_, 's> {
                 Some(Some(from)) => Typing::Value(from),
                 Some(None) => continue,
             };
-            self.note(known, container, flags | mark, typing);
+            self.note(known, container, flags, typing);
         }
     }
 
@@ -691,7 +960,7 @@ impl<'s> Sql<'_, 's> {
             scope: Builder::module_scope(),
             container,
             path,
-            stable: hash_of((path, "state", marks::gone(flags))),
+            stable: hash_of((path, "state", marks::gone(flags), marks::cased(flags))),
             visible_from: 0,
             typing,
             signature: None,
@@ -712,6 +981,12 @@ impl<'s> Sql<'_, 's> {
             statement = inner;
         }
         self.b.arrive(statement);
+        let first = (self.b.facts.uses.len(), self.b.facts.decls.len());
+        let was_broken = std::mem::replace(&mut self.is_broken, node.has_error());
+        let errors = if self.is_broken { tree::errors(statement) } else { Vec::new() };
+        let has_word = |error: &&Node| self.b.source[error.byte_range()].contains(char::is_alphabetic);
+        let passed_over = errors.iter().filter(has_word).map(Node::end_byte).collect();
+        let was_passed_over = std::mem::replace(&mut self.passed_over, passed_over);
         let rows = if query::QUERIES.contains(&statement.kind()) {
             self.result(statement, env)
         } else {
@@ -719,15 +994,48 @@ impl<'s> Sql<'_, 's> {
             Rows::unread()
         };
         // What the parser could not place can hold a statement of its own.
-        for broken in all(statement, &["ERROR"]) {
+        for broken in errors {
             self.broken(broken);
+        }
+        self.passed_over = was_passed_over;
+        if std::mem::replace(&mut self.is_broken, was_broken) {
+            self.doubt_since(first);
         }
         rows
     }
 
+    /// Makes everything likely that a statement with a mistake has declared.
+    fn tear(&mut self, first: usize) {
+        let is_new = |decl: &DeclId| decl.index() >= first;
+        self.objects.iter_mut().rev().take_while(|object| object.decl.as_ref().is_none_or(is_new)).for_each(|object| {
+            object.is_doubted |= object.decl.is_some();
+        });
+        self.torn.extend(self.b.facts.decls.ids().skip(first));
+    }
+
+    /// Nothing is certain in a statement with a mistake, and nothing in it can get another name. T-SQL needs no `;`, and
+    /// then the parser takes two for one.
+    fn doubt_since(&mut self, (first, first_decl): (usize, usize)) {
+        for each in &mut self.b.facts.decls.as_mut_slice()[first_decl..] {
+            each.flags |= Flags::OPEN_USES;
+        }
+        for each in &mut self.b.facts.uses.as_mut_slice()[first..] {
+            // Only the word for a schema is the same wherever the statement ends.
+            let is_found = match each.place {
+                Place::Bare => true,
+                Place::Key(_) | Place::KeyOrName(_) => each.usage != Usage::Qualifier,
+                _ => false,
+            };
+            if is_found {
+                each.usage = Usage::Perhaps;
+            }
+        }
+    }
+
     fn making(&self, node: Node) -> Making {
         let is_replacing = has(node, "opt_or_replace") || has(node, "kw_replace");
-        Making { is_soft: has(node, "kw_exists") || self.is_guarded, is_whole: false, is_replacing }
+        let is_temporary = has(node, "OptTemp");
+        Making { is_soft: has(node, "kw_exists") || self.is_guarded, is_whole: false, is_replacing, is_temporary }
     }
 
     fn row(&self, of: Option<Named>) -> Row {
@@ -750,7 +1058,7 @@ impl<'s> Sql<'_, 's> {
         match node.kind() {
             "CreateSchemaStmt" => {
                 if let Some(name) = child(node, &["ColId"]).or_else(|| all(node, &["ColId"]).first().copied()) {
-                    self.make("schema", marks::SCHEMA, &[name], making);
+                    self.make("schema", marks::NONE, &[name], making);
                 }
                 for inner in all(node, &["schema_stmt"]).into_iter().filter_map(tree::first) {
                     self.statement(inner, env);
@@ -762,7 +1070,7 @@ impl<'s> Sql<'_, 's> {
             "CreateSeqStmt" | "AlterSeqStmt" => {
                 let name = child(node, &["qualified_name"]);
                 match name.filter(|_| node.kind() == "CreateSeqStmt") {
-                    Some(name) => drop(self.make("table", marks::SEQUENCE, &words(name), making)),
+                    Some(name) => drop(self.make("table", marks::NONE, &words(name), making)),
                     None => drop(self.relation(name)),
                 }
                 self.owners(node);
@@ -798,14 +1106,46 @@ impl<'s> Sql<'_, 's> {
             }
             "DoStmt" => self.run_block(node),
             "VariableSetStmt" => self.set_search_path(node),
+            "VariableResetStmt" | "DiscardStmt" => {
+                let text = self.b.source[node.byte_range()].to_lowercase();
+                if self.has_path && (text.contains("search_path") || text.contains("all")) {
+                    (self.is_path_open, self.search_path) = (true, vec![ROOT_PATH]);
+                }
+            }
+            "TransactionStmt" | "TransactionStmtLegacy" => self.transaction(node),
             "CopyStmt" => {
                 let table = self.relation(child(node, &["qualified_name"]));
                 let row = self.row(table);
                 self.columns(node, &row);
                 self.walk_all(parts(node).filter(|part| part.kind() == "PreparableStmt"), env);
             }
-            "CreateExtensionStmt" | "CreateRoleStmt" | "TransactionStmt" => {}
+            "CreateExtensionStmt" | "CreateRoleStmt" => {}
             _ => self.mention(node, env),
+        }
+    }
+
+    /// `ROLLBACK` takes back what has happened since `BEGIN`, and a part of it behind a `SAVEPOINT`.
+    fn transaction(&mut self, node: Node) {
+        let has_one = |words: &[&str]| words.iter().any(|word| has(node, word));
+        if has_one(&["kw_rollback", "kw_abort"]) {
+            self.is_path_open |= self.has_path;
+            for (key, was) in self.since_begin.take().unwrap_or_default() {
+                self.take(key);
+                if let Some(decl) = was {
+                    self.b.facts.decls[decl].flags.remove(Flags::REPLACED);
+                    self.put(key, Object { decl: Some(decl), ..Object::at(object_path(key)) });
+                }
+                self.changed(key).is_doubted = true;
+                self.open.insert(key);
+            }
+            self.since_begin = has_one(&["kw_to"]).then(BTreeMap::new);
+        } else if has_one(&["kw_begin", "kw_start"]) {
+            self.since_begin = Some(BTreeMap::new());
+        } else if has_one(&["kw_commit", "kw_end"]) {
+            self.since_begin = None;
+            if self.is_path_local {
+                (self.is_path_open, self.search_path) = (true, vec![ROOT_PATH]);
+            }
         }
     }
 
@@ -813,6 +1153,8 @@ impl<'s> Sql<'_, 's> {
         if !self.b.source[node.byte_range()].to_lowercase().contains("search_path") {
             return;
         }
+        self.is_path_open |= self.has_path;
+        (self.has_path, self.is_path_local) = (true, self.is_path_local || has(node, "kw_local"));
         let values = all(node, &["var_value"]);
         let name = |value: &Node| self.b.source[value.byte_range()].trim_matches(['\'', '"']).to_lowercase();
         let places: Vec<_> = values.iter().map(name).filter(|name| !name.is_empty() && name != "pg_catalog").collect();
@@ -860,7 +1202,7 @@ impl<'s> Sql<'_, 's> {
             self.pass_on(key, Rows::of_rows(others));
         }
         fn defined<'t>(element: &Node<'t>) -> Option<Node<'t>> {
-            child(*element, &["columnDef", "columnOptions"])
+            child(*element, &["columnDef", "columnOptions"]).filter(|column| !is_key_list(*column))
         }
         for name in elements.iter().filter_map(defined).filter_map(|column| child(column, &["ColId"])) {
             self.add_part("column", marks::NONE, name, key, Making { is_soft: is_old, ..Making::default() });
@@ -901,7 +1243,8 @@ impl<'s> Sql<'_, 's> {
     }
 
     fn constraint(&mut self, node: Node, key: Key, row: &Row) {
-        if let Some(name) = child(node, &["name"]) {
+        // Around a mistake the parser takes some other word for the name.
+        if let Some(name) = child(node, &["name"]).filter(|_| !node.has_error()) {
             self.add_part("constraint", marks::CONSTRAINT, name, key, Making::default());
         }
         let Some(rule) = child(node, &["ConstraintElem", "ColConstraintElem"]) else { return };
@@ -912,6 +1255,9 @@ impl<'s> Sql<'_, 's> {
                 "columnList" => self.columns(part, row),
                 "qualified_name" => {
                     let table = self.relation(Some(part));
+                    if let Some(Named { key, at: None, term, .. }) = table {
+                        self.awaited.push((term, key));
+                    }
                     other = Some(self.row(table));
                 }
                 "opt_column_list" | "opt_column_and_period_list" => {
@@ -923,6 +1269,18 @@ impl<'s> Sql<'_, 's> {
                     all(part, &["index_elem"]).into_iter().for_each(|each| self.indexed(each, row));
                 }
                 _ => self.walk(part, &env),
+            }
+        }
+    }
+
+    /// SQLite and MySQL let a key refer to a table that a later statement makes. PostgreSQL refuses that.
+    fn meet_awaited(&mut self) {
+        for (term, key) in std::mem::take(&mut self.awaited) {
+            let Some(decl) = self.now(key).and_then(|at| self.objects[at].decl) else { continue };
+            let Term::Name(id) = self.b.facts.terms[term] else { continue };
+            let each = &mut self.b.facts.uses[id];
+            if let Place::Key(of) = each.place {
+                (each.place, each.lexical, each.usage) = (Place::KeyOrName(of), Lexical::Local(decl), Usage::Perhaps);
             }
         }
     }
@@ -947,7 +1305,7 @@ impl<'s> Sql<'_, 's> {
             // The indexes of an older table are gone with it.
             let on = table.and_then(|table| table.at);
             let is_new = on.is_some_and(|at| self.objects[at].decl.is_some() && !self.objects[at].is_soft);
-            let making = Making { is_soft: making.is_soft && !is_new, is_whole: true, is_replacing: is_new };
+            let making = Making { is_soft: making.is_soft && !is_new, is_whole: true, is_replacing: is_new, ..making };
             if let Some((key, false)) = self.make("table", marks::INDEX, &words(name), making) {
                 let object = self.changed(key);
                 object.on = on;
@@ -982,12 +1340,13 @@ impl<'s> Sql<'_, 's> {
         }
         rows.own.drain(..own.len().min(rows.own.len()));
         // Other files find the columns that the query itself names.
-        let path = self.changed(key).path;
+        let (path, public) = (self.changed(key).path, self.public_mark(key));
         for (known, decl) in rows.labels() {
             let decl = &mut self.b.facts.decls[decl];
             if decl.scope == scope {
                 decl.flags |= Flags::MEMBER;
-                decl.flags.remove(Flags::LOCAL);
+                decl.flags.remove(Flags::LOCAL | Flags::OUTLINE_HIDDEN);
+                decl.flags |= public;
                 decl.container = path;
                 if self.is_undoing {
                     decl.flags |= Flags::REPLACED;
@@ -1072,6 +1431,10 @@ impl<'s> Sql<'_, 's> {
     }
 
     fn rename_any(&mut self, node: Node) {
+        if has(node, "kw_schema") {
+            let names: Vec<_> = parts(node).filter(|part| part.kind() == "name").map(|name| self.text(name)).collect();
+            return self.moved.extend(names.iter().map(|name| schema_path(name)));
+        }
         let Some(of) = child(node, &["relation_expr", "qualified_name", "any_name", "function_with_argtypes"]) else {
             return;
         };
@@ -1088,7 +1451,7 @@ impl<'s> Sql<'_, 's> {
                 ("kw_domain", "type", marks::TYPE),
                 ("kw_view", "table", marks::VIEW),
                 ("kw_index", "table", marks::INDEX),
-                ("kw_sequence", "table", marks::SEQUENCE),
+                ("kw_sequence", "table", marks::NONE),
             ];
             let kind = kinds.iter().find(|(word, ..)| has(node, word) && !has(node, "kw_table"));
             let (space, mark) = kind.map_or(("table", marks::TABLE), |(_, space, mark)| (space, *mark));
@@ -1189,6 +1552,7 @@ impl<'s> Sql<'_, 's> {
 
     fn drop_object(&mut self, space: &str, path: &[Node]) {
         match self.object(space, path, Usage::Read) {
+            Some(_) if self.is_broken => {}
             // Nobody knows whether it is there afterwards.
             Some(named) if self.is_guarded => self.changed(named.key).is_doubted = true,
             Some(named) => self.take(named.key),
@@ -1219,10 +1583,20 @@ impl<'s> Sql<'_, 's> {
         most: Option<u16>,
         is_replacing: bool,
     ) -> Option<DeclId> {
-        let (last, before) = path.split_last()?;
+        let (last, before) = tree::whole(path).filter(|_| !self.is_misnamed(path))?;
         let name = self.named("function", *last);
         let place = before.last().map_or(self.search_path[0], |schema| self.places(Some(*schema)).0[0]);
-        let decl = self.declare(*last, name, DeclKind::Function, marks::NONE, Flags::EXPORTED, place);
+        let known = self.known(name);
+        self.open.remove(&(place, known));
+        if before.is_empty() {
+            self.bare.insert((place, known));
+        } else {
+            self.bare.remove(&(place, known));
+        }
+        let title = self.title("function", path);
+        let decl = self.declare(*last, title, DeclKind::Function, marks::NONE, Flags::EXPORTED, place);
+        let public = self.public_mark((place, known));
+        self.b.facts.decls[decl].flags |= public;
         self.sign(decl, &types, least, most);
         let version = Name::new(&types);
         let old = self.changed((place, self.known(name))).parts.insert(version, Some(decl));
@@ -1330,20 +1704,24 @@ impl<'s> Sql<'_, 's> {
     fn function_key(&self, path: &[Node]) -> Option<Key> {
         let (last, before) = path.split_last()?;
         let place = before.last().map_or(self.search_path[0], |schema| schema_path(&self.text(*schema)));
-        Some((place, Name::new(&format!("function.{}", self.text(*last)))))
+        let known = Name::new(&format!("function.{}", self.text(*last)));
+        let usual = self.usual.into_iter().filter(|_| place == ROOT_PATH && before.is_empty());
+        let places: Vec<_> = [place].into_iter().chain(usual).collect();
+        Some(self.standing(&places, known).unwrap_or((place, known)))
     }
 
     /// `f(int, text)`, as a statement names a function without calling it.
     fn function(&mut self, node: Node) -> Option<(Named, Name)> {
-        let path = words(child(node, &["func_name"])?);
+        // `DROP FUNCTION f` writes neither the types nor the brackets around them.
+        let path = child(node, &["func_name"]).map_or_else(|| words(node), words);
         let types = child(node, &["func_args", "aggr_args"]).map(|list| self.types(list));
         for each in all(node, &["Typename"]) {
             self.walk(each, &Env::default());
         }
         let name = self.named("function", *path.last()?);
-        let (_, of) = self.places(path.len().checked_sub(2).map(|at| path[at]));
-        let schema = path.len().checked_sub(2).map(|at| schema_path(&self.text(path[at])));
-        let key = (schema.unwrap_or(self.search_path[0]), self.known(name));
+        let (places, of) = self.places(path.len().checked_sub(2).map(|at| path[at]));
+        let known = self.known(name);
+        let key = self.standing(&places, known).unwrap_or((*places.first().unwrap_or(&self.search_path[0]), known));
         let at = self.now(key);
         let own = at.map_or(HashMap::new(), |at| self.objects[at].parts.clone());
         let mut live = own.iter().filter_map(|(version, decl)| Some((*version, (*decl)?)));
@@ -1377,7 +1755,7 @@ impl<'s> Sql<'_, 's> {
     }
 
     fn drop_function(&mut self, node: Node) {
-        if let Some((named, version)) = self.function(node).filter(|_| !self.is_guarded) {
+        if let Some((named, version)) = self.function(node).filter(|_| !self.is_guarded && !self.is_broken) {
             let old = self.changed(named.key).parts.insert(version, None);
             self.hide(old.flatten());
         }
@@ -1430,9 +1808,16 @@ impl<'s> Sql<'_, 's> {
         for name in all(node, &["qualified_name", "any_name"]) {
             let named = self.object(if is_type { "type" } else { "table" }, &words(name), Usage::Read);
             if let (true, Some(named), Some(schema)) = (is_moved, named, child(node, &["name"])) {
-                // Nobody follows it there yet.
-                self.changed(named.key).is_doubted = true;
+                let to = (schema_path(&self.text(schema)), named.key.1);
                 self.object("schema", &[schema], Usage::Read);
+                // The file itself can follow it, and others only find that something has the name there.
+                let own = named.at.filter(|at| self.objects[*at].decl.is_some());
+                self.changed(named.key).is_doubted = true;
+                self.changed(to).is_doubted = true;
+                if let Some(at) = own {
+                    (self.objects[at].is_doubted, _) = (false, self.world.insert(named.key, None));
+                    self.world.insert(to, Some(at));
+                }
             }
         }
         // `COMMENT ON SCHEMA a` and `GRANT .. ON ALL TABLES IN SCHEMA a, b`

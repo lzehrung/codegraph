@@ -29,6 +29,7 @@ export const RUST_LANGUAGES: Readonly<Record<string, { hasOlderRules: boolean }>
   rust: { hasOlderRules: true },
   scss: { hasOlderRules: true },
   svelte: { hasOlderRules: false },
+  sql: { hasOlderRules: true },
   terraform: { hasOlderRules: true },
   "terraform-values": { hasOlderRules: true },
   ts: { hasOlderRules: false },
@@ -89,6 +90,11 @@ type TypeScriptEnginePart =
   | "syntax tree limits"
   /** Keys, counters and fault injection for TypeScript's detailed graph units. */
   | "detailed graph units"
+  /**
+   * How the scanner of SQL tells names apart in every dialect. Next to the Rust engine it only reads what the grammar of
+   * PostgreSQL cannot, and `sql-engine.test.ts` covers that.
+   */
+  | "SQL scanner"
   /** How `resolveExport` joins the declarations of a C function, and tells a tag from a type name. */
   | "C export lookup"
   /** The key by which the older rules of C and C++ tell functions of one name apart. */
@@ -185,6 +191,10 @@ type DifferenceAfterEdit =
   | "a Python attribute that a function reads"
   /** The grammar reads a file with only carriage returns in another way. */
   | "a Python file with old line ends"
+  /** A SQL definition is the name in its statement, and not the whole statement. */
+  | "the range of a SQL definition"
+  /** An edge between two SQL files has the name of an object, without what the statement does to it: `sql:reads_from:`. */
+  | "the text of a SQL dependency"
   /** The engine keeps the documentation of a Python name, so a name without one can be reported. */
   | "the documentation of a Python name"
   /** The same for Ruby. A comment for the interpreter, such as `# frozen_string_literal: true`, documents nothing. */

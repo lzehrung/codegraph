@@ -8,11 +8,12 @@ import type { BuildOptions } from "../indexer/types.js";
 import { supportById } from "../languages.js";
 import { prepareSFCSourceInput } from "../languages/file-prep.js";
 import { sfcFrameworkForLanguage } from "../languages/sfc.js";
+import { findSqlNames } from "../languages/sql/found-names.js";
 import { specifierTargetPolicyFor } from "../util/resolution/language-specifiers.js";
 import { extractDynamicImportSpecifiers, type ModuleSpecifier } from "../util/specifiers.js";
 import type { WorkspaceConfig } from "../util/workspace.js";
 import type { Edge } from "../types.js";
-import type { EngineScript } from "./contracts.js";
+import type { EngineScript, EngineUpdate } from "./contracts.js";
 import type { EngineModule } from "./modules.js";
 
 /** The name of a tag, or any other name. */
@@ -103,6 +104,32 @@ export function scriptOf(
   const leads: Leads = { script: sup.id, specifiers, isDegraded };
   const note = specifiers.length || isDegraded ? { note: JSON.stringify(leads) } : {};
   return { language: sup.id, text, names, places: Uint32Array.from(places), ...note };
+}
+
+/** What `finish` takes for each stale file beside its text. */
+export function scriptsOf(
+  update: EngineUpdate,
+  files: readonly { file: string; language: string }[],
+  texts: readonly (string | null)[],
+  threads: number,
+  guessesFrom?: string,
+): (EngineScript | undefined)[] {
+  // Only SQL has another reader.
+  const taking = new Set(update.takesFound());
+  const torn = new Set(
+    taking.size
+      ? update.torn(
+          texts.map((text, at) => (taking.has(at) ? text : null)),
+          threads,
+        )
+      : [],
+  );
+  return texts.map((text, at) => {
+    if (text === null) return undefined;
+    if (!torn.has(at)) return scriptOf(files[at]!, text, guessesFrom);
+    const { names, places } = findSqlNames(text);
+    return { language: "sql", text, names, places: Uint32Array.from([0, 0, ...places]) };
+  });
 }
 
 /** Adds the files that `scriptOf` noted for a text. A guess counts only where the engine knows of no import. */

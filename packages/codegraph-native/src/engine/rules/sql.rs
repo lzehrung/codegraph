@@ -21,12 +21,15 @@ pub(super) static RULES: Rules = Rules {
     depends_silently: true,
     relation: |_, _, _| Relation::Together,
     parts: Some(answers::sql::parts),
+    // What only T-SQL, MySQL or SQLite understands is never certain, and better than nothing.
+    takes_found: true,
     // Most names ask a table or a place for what has them, which can be anything.
     reach: &[(At::Key, &[Reach::Shown, Reach::Hidden, Reach::Global, Reach::Member, Reach::Parameter])],
     normal: Some(sql::normal),
     known_as: Some(sql::known_as),
     unproven: |_, _, decl| answers::sql::unproven(decl),
     new_name_obstacle: answers::sql::new_name_obstacle,
+    depends: crate::engine::resolve::sql::depends,
     key: |resolver, id, name, of| resolver.sql_key(id, name, of),
     ..Rules::OPEN
 };

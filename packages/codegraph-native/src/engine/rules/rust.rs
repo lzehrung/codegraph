@@ -53,6 +53,7 @@ pub(super) static RULES: Rules = Rules {
     type_names: Some(Meaning::VALUE),
     applies_types: true,
     takes_text: false,
+    takes_found: false,
     runs_variables: true,
     sharing: Sharing::File,
     build_marker: Some("Cargo.toml"),

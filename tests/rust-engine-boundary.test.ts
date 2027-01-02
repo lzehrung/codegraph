@@ -532,6 +532,7 @@ describe("the files of the Rust engine", () => {
       "ruby",
       "rust",
       "scss",
+      "sql",
       "terraform",
       "zig",
     ]);

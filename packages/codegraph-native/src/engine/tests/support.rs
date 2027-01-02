@@ -92,6 +92,7 @@ fn script_in(path: &str, source: &str) -> Option<Script> {
                     is_own_key,
                     is_set,
                     is_stored,
+                    role: 0,
                     left_out_of: None,
                 });
             }

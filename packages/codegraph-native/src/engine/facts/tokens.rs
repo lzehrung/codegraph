@@ -510,7 +510,7 @@ impl Builder<'_> {
     pub(super) fn beside(&mut self, words: &[Beside]) {
         let mut open = Vec::new();
         let written = self.facts.names.len();
-        for Beside { name, span, is_bare, is_member, is_key, is_own_key, is_set, is_stored, left_out_of } in words {
+        for Beside { name, span, is_bare, is_member, is_key, is_own_key, is_set, is_stored, left_out_of, role: _ } in words {
             if *is_stored && (self.declaring_scope(name).is_none() || self.made.contains(&Name::new(name))) {
                 continue;
             }

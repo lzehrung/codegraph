@@ -15,6 +15,8 @@ export type EngineModule = {
   /** What the names of packages of several files open, by the numbers of the imports. */
   packages: SymbolDef[];
   edges: Edge[];
+  /** Whether `edges` leaves out dependencies because nobody had asked for the file graph. */
+  lacksEdges?: boolean;
   /** The written script specifiers, only requested by the single-text API. */
   specifiers?: ReadonlyArray<{ spec: string; typeOnly: boolean; byRequire: boolean; binding: ImportBinding | null }>;
   /** The Python imports that stand inside of another statement. */
@@ -61,6 +63,7 @@ const TYPE_ONLY = 1;
 const FOR_TESTS = 2;
 const BY_REQUIRE = 4;
 const WITHIN = 8;
+const LIKELY = 16;
 
 /** Program import marks in binding/columns.rs; zero also marks inferred dependencies. */
 const MEMBER_IMPORT = 2;
@@ -118,6 +121,7 @@ const BLOCK_KINDS: readonly SymbolKind[] = [
   SymbolKind.Index,
   SymbolKind.Constraint,
   SymbolKind.Routine,
+  SymbolKind.Column,
 ];
 
 /** The number of an interface, which only C# has a kind of its own for. */
@@ -206,6 +210,7 @@ export function decodeModules(
     const isProgram = (marks & 32) !== 0;
     const isRust = (marks & 64) !== 0;
     const takesText = (marks & 128) !== 0;
+    const lacksEdges = (marks & 512) !== 0;
     // Only a module without export clauses publishes its imported aliases again.
     const isPython = !isProgram && !isEcma && aliases;
     const hasAngular = isEcma && (marks & 2) !== 0;
@@ -241,7 +246,7 @@ export function decodeModules(
     let nested: Set<ImportBinding> | undefined;
     let loadedModule: ImportTarget | undefined;
     const decodeOther = isEcma ? decodeEcmaImport : decodeImport;
-    const addEdge = (raw: string, target: ImportTarget, typeOnly: boolean, form?: IncludeForm): void => {
+    const addEdge = (raw: string, target: ImportTarget, typeOnly: boolean, form?: EdgeForm): void => {
       // Several names from one module are one dependency.
       const key = `${typeof target === "string" ? target : target.external}\0${typeOnly}\0${form?.includeForm ?? ""}`;
       const isOnce = isEcma || isPython || takesText || (isRust && typeof target !== "string");
@@ -314,7 +319,10 @@ export function decodeModules(
       const raw =
         relativePackage && binding?.kind === "namespace" ? from + strings[columns.imports[importAt + 3]! - 1]! : from;
       const mark = columns.imports[importAt + 6]!;
-      if (kind !== AROUND && !isAround && !(isRust && mark === FOR_TESTS)) addEdge(raw, target, !!(mark & TYPE_ONLY));
+      const likely = mark & LIKELY ? LIKELY_EDGE : undefined;
+      if (kind !== AROUND && !isAround && !(isRust && mark === FOR_TESTS)) {
+        addEdge(raw, target, !!(mark & TYPE_ONLY), likely);
+      }
       specifiers?.push({ spec: raw, typeOnly: !!(mark & TYPE_ONLY), byRequire: !!(mark & BY_REQUIRE), binding });
       if (isPython && binding && mark & WITHIN) (nested ??= new Set()).add(binding);
     }
@@ -330,6 +338,7 @@ export function decodeModules(
       imports,
       packages,
       edges,
+      ...(lacksEdges ? { lacksEdges } : {}),
       hasAngular,
       isPython,
       ...(hasGlobs ? { hasGlobs } : {}),
@@ -693,6 +702,10 @@ function rustImportPath(
 }
 
 type IncludeForm = Pick<Edge, "includeForm">;
+type EdgeForm = Pick<Edge, "includeForm" | "confidence">;
+
+/** A dependency that only a likely use of a name says. */
+const LIKELY_EDGE: EdgeForm = { confidence: 0.5 };
 
 /** `"kit.h"` and `<kit.h>` name a text, and `#KIT` one that only a macro knows. Anything else is a C++ module. */
 function writtenInclude(written: string): { from: string; form: IncludeForm } {

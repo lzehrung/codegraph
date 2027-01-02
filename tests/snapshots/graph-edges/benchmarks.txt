@@ -9,7 +9,7 @@ file installer-preservation/tests/installer.test.ts -> installer-preservation/sr
 file mixed-docs-source/docs/request-flow.md -> mixed-docs-source/src/client.ts raw=../src/client.ts
 file mixed-docs-source/docs/request-flow.md -> mixed-docs-source/src/transport.ts raw=../src/transport.ts
 file mixed-docs-source/src/client.ts -> mixed-docs-source/src/transport.ts raw=./transport.js
-file sql-application-review/migrations/001_add_account_status.sql -> sql-application-review/schema.sql resolved=precise confidence=1 raw=sql:alters_table:accounts
+file sql-application-review/migrations/001_add_account_status.sql -> sql-application-review/schema.sql raw=accounts
 file typescript-service/src/routes.ts -> typescript-service/src/handlers/health.ts raw=./handlers/health.js
 file typescript-service/src/server.ts -> typescript-service/src/routes.ts raw=./routes.js
 symbol installer-preservation/src/benchmarks/realpathExisting.ts::preserveExistingBenchmarkDirectory@7:17 -[calls]-> installer-preservation/src/benchmarks/realpathExisting.ts::realpathExistingInstallerBenchmark@3:17 site=8:10

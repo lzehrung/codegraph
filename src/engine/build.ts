@@ -37,7 +37,7 @@ import { readCargoManifests } from "../util/resolution/cargo-targets.js";
 import { readPythonManifests } from "../util/resolution/python-roots.js";
 import { parseSyntaxTree } from "../util/syntax-tree.js";
 import { loadWorkspaceConfig, type WorkspaceConfig } from "../util/workspace.js";
-import { addBlocks, scriptOf } from "./components.js";
+import { addBlocks, scriptsOf } from "./components.js";
 import type { EngineBinding, EngineGeneration, EngineManifest } from "./contracts.js";
 import {
   decodeDeclarations,
@@ -254,11 +254,10 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
       staleAt = remaining;
     }
   }
+  const texts = sources.map(({ text }) => text);
   const finished = update.finish(
-    sources.map(({ text }) => text),
-    sources.map(({ text }, at) => {
-      return text === null ? undefined : scriptOf(stale[at]!, text, guessesImports ? root : undefined);
-    }),
+    texts,
+    scriptsOf(update, stale, texts, threads, guessesImports ? root : undefined),
     signed,
     sources.map(({ isUtf8 }) => isUtf8),
     manifests,
@@ -266,6 +265,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   );
   // What follows keeps this function alive until the index is finished, but not the text of the whole project.
   sources = [];
+  texts.length = 0;
   clock("engine-commit");
   // Discovery leaves out data files and what the project ignores. An import can lead to one all the same, also in place
   // of a listed file that it would find later. The earlier state may have led to some that are gone, and whoever loses
@@ -294,7 +294,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
     const parts = { "engine-commit-facts": factsUs, "engine-commit-tables": tablesUs };
     (opts.report.timings.steps ??= []).push(...Object.entries(parts).map(([name, us]) => ({ name, ms: us / 1000 })));
   }
-  const view = createView(engine, generation, listed, base, guessesImports, !input.hasGraph);
+  const { view, angular } = createView(engine, generation, listed, base, guessesImports, !input.hasGraph);
   const collecting = { ...opts, ...graphOptions };
   await withResolutionProbes(probes, () =>
     mapLimit([...view.files.values()], READ_CONCURRENCY, (row) => addBlocks(row, projectRoot, workspace, collecting)),
@@ -302,7 +302,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   if (probes) await collectResolutionProbes(root, probes, inputs);
   const readText = async (file: string): Promise<string | null> =>
     knownText?.(file) ?? decodeBytes(await readBytes(file)).text;
-  await addAngularJsFacts(view, base, readText, opts?.languageExtensions);
+  await addAngularJsFacts(view, angular, base, readText, opts?.languageExtensions);
   clock("engine-modules");
   /** What this build read. Facts under a signature have to be those of the content that it names. */
   function* factsRead(): Generator<OwnedFile & { facts: Uint8Array }> {
@@ -586,7 +586,7 @@ function createView(
   base: EngineView | undefined,
   guessesImports: boolean,
   hasEdges: boolean,
-): EngineView {
+): { view: EngineView; angular: ReadonlySet<number> } {
   const files = new Map<number, EngineModule>();
   const numbers = new Map<string, number>();
   const paths = new Map<number, string>();
@@ -615,33 +615,41 @@ function createView(
     return decoded.get(number)!;
   };
   const lists = ({ file }: ModuleIndex): EngineDeclarations => declarationsOf(numbers.get(fileIdentityKey(file))!);
-  for (const [number, row] of modulesOf(generation, numbers, pathOf, base, hasEdges)) {
+  const angular = new Set<number>();
+  for (const [number, row] of modulesOf(generation, numbers, pathOf, base, angular, hasEdges)) {
     readListsFrom(row.module, lists);
     files.set(number, row);
   }
-  return { binding, generation, files, numbers, declarationsOf, guessesImports };
+  return { view: { binding, generation, files, numbers, declarationsOf, guessesImports }, angular };
 }
 
 /**
  * The owned files, of which those that say what they said in `base` keep their row. This is no part of `createView`,
  * because whatever a view keeps of that function would keep `base` as well, and through it every state before.
+ * `angular` gets the files with a new row that use AngularJS.
  */
 function modulesOf(
   generation: EngineGeneration,
   numbers: ReadonlyMap<string, number>,
   pathOf: (number: number) => string,
   base: EngineView | undefined,
+  angular: Set<number>,
   hasEdges: boolean,
 ): Map<number, EngineModule> {
   const rows = new Map<number, EngineModule>();
   const news = new Map<number, EngineModule>();
   const decode = (files: Iterable<number>, before?: EngineGeneration): void => {
     const columns = generation.modules(Uint32Array.from(files), ANGULAR_JS_GLOBAL, hasEdges, before);
-    decodeModules(columns, pathOf, (number, module) => news.set(number, module));
+    decodeModules(columns, pathOf, (number, module) => {
+      news.set(number, module);
+      if (module.hasAngular) angular.add(number);
+    });
   };
   decode(numbers.values(), base?.generation);
-  // Where the blocks of a component lead also follows from other files, so its module is a new one each time.
-  decode([...numbers.values()].filter((number) => !news.has(number) && base!.files.get(number)!.note));
+  // Where the blocks of a component lead also follows from other files, so its module is a new one each time. And what a
+  // build left out that had the file graph already is missing for the next one that has to make it.
+  const isStale = ({ note, lacksEdges }: EngineModule): boolean => !!note || (hasEdges && !!lacksEdges);
+  decode([...numbers.values()].filter((number) => !news.has(number) && isStale(base!.files.get(number)!)));
   for (const number of numbers.values()) rows.set(number, news.get(number) ?? base!.files.get(number)!);
   return rows;
 }
@@ -652,12 +660,13 @@ function modulesOf(
  */
 async function addAngularJsFacts(
   { files, generation }: EngineView,
+  users: ReadonlySet<number>,
   base: EngineView | undefined,
   readSource: (file: string) => Promise<string | null>,
   languageExtensions: LanguageExtensionMap | undefined,
 ): Promise<void> {
-  const users = [...files].filter(([number, row]) => row.hasAngular && row !== base?.files.get(number));
-  await mapLimit(users, READ_CONCURRENCY, async ([number, { module }]) => {
+  await mapLimit([...users], READ_CONCURRENCY, async (number) => {
+    const { module } = files.get(number)!;
     const known = base?.files.get(number);
     const text = await readSource(module.file);
     if (text === null || !generation.holds(number, text)) return;

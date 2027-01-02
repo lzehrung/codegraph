@@ -1,6 +1,6 @@
 import path from "node:path";
 import fsp from "node:fs/promises";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { collectGraph } from "../src/index.js";
 import { buildSqlArtifactGraphFromFiles } from "../src/languages/sql/index.js";
 import { buildSqlFactCache, buildSqlModuleIndex, collectSqlEdgesForFile } from "../src/languages/sql/source-graph.js";
@@ -8,6 +8,7 @@ import { SymbolKind } from "../src/indexer/types.js";
 import { computeFileSymbolHashes } from "../src/util/symbol-hash.js";
 import type { GraphCacheEntry } from "../src/graphs/types.js";
 import type { Graph } from "../src/types.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 
 const fixtureRoot = path.resolve(process.cwd(), "tests", "samples", "sql", "graph");
@@ -16,6 +17,9 @@ const sqlFiles = ["001_create_users.sql", "002_alter_users.sql", "report.sql"].m
 );
 
 describe("SQL artifact graph", () => {
+  // An edge of the Rust engine does not say what a statement does. `sql-engine.test.ts` covers those.
+  beforeEach(() => useTypeScriptEngine("the text of a SQL dependency"));
+
   it("groups repeated object mentions into SQL candidates with defines, alters, and reads edges", async () => {
     const graph = await buildSqlArtifactGraphFromFiles(sqlFiles);
     const usersCandidates = graph.nodes.filter((node) => node.kind === "sql_table_candidate" && node.name === "users");

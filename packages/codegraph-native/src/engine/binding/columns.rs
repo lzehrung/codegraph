@@ -24,7 +24,7 @@ use crate::engine::text::Span;
 /// `files`: [file, outcome, imports, errors, build tag, marks, note, public-name count]. The marks are 1 for a file with
 /// export clauses, 2 if it spells the given word, 4 for renameable imports, 8 for an unchecked list, 16 for a literal one,
 /// 32 for a program whose files share their names, 64 for module names relative to the path, 128 for textual
-/// includes and 256 for a language that supplies the names of wildcard imports.
+/// includes, 256 for a language that supplies the names of wildcard imports and 512 if `has_edges` left dependencies out.
 /// The mark 16 identifies a text that passes names on to another reader.
 /// `imports`: [kind, from, local, imported, target kind, target file or path string, marks, local range, imported
 /// range]. The marks are 1 for types only, 2 for tests only and 4 for `require`. The kind 5 is a package around another import, on which the file does not depend by itself.
@@ -292,11 +292,12 @@ pub(super) fn modules(
             imports.push(if is_program(facts) { visibility(from, other, false) } else { u32::from(type_only) });
             imports.extend([0; 12]);
         }
-        for Dependency { from, target: other, is_brought } in dependencies.get(&file).into_iter().flatten() {
+        for Dependency { from, target: other, is_brought, is_likely } in dependencies.get(&file).into_iter().flatten() {
             loads += 1;
             imports.extend([if *is_brought { 3 } else { 4 }, strings.add(from), 0, 0]);
             imports.extend(strings.target(*other));
-            imports.extend([0; 13]);
+            imports.push(u32::from(*is_likely) << 4);
+            imports.extend([0; 12]);
         }
         errors.extend(facts.errors.iter().flat_map(|error| [error.start, error.end]));
         let tag = facts.build_tag.as_ref().and_then(|tag| match tag {
@@ -316,6 +317,7 @@ pub(super) fn modules(
         let marks = marks | u32::from(is_relative) << 6;
         let marks = marks | u32::from(facts.rules().takes_text) << 7;
         let marks = marks | u32::from(facts.rules().globs.is_some()) << 8;
+        let marks = marks | u32::from(!has_edges && facts.rules().depends_silently) << 9;
         let before = public_names.len();
         let marks = if let PublicApi::Listed(names) = &facts.public_api {
             public_names.extend(names.iter().map(|name| strings.add(facts.text(*name))));
@@ -501,7 +503,8 @@ fn exported<'g>(
             let kept = if is_internal {
                 true
             } else if is_program(facts) {
-                [Flags::PRIVATE, Flags::UNLISTED, Flags::PARAMETER].iter().any(|flag| decl.flags.has(*flag))
+                let hidden = [Flags::PRIVATE, Flags::IMPLICIT_PRIVATE, Flags::UNLISTED, Flags::PARAMETER];
+                hidden.iter().any(|flag| decl.flags.has(*flag))
             } else {
                 decl.flags.has(Flags::MEMBER) && !decl.flags.has(Flags::METHOD) || decl.flags.has(Flags::SIGNATURE)
             };

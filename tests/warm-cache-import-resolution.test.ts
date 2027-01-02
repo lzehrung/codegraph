@@ -4204,6 +4204,7 @@ describe("tracked file restoration matches cold builds", () => {
     "keeps %s projection-limited edges and navigation equal to cold across a lifecycle",
     async (kind) => {
       useTypeScriptEngine("module rows", /\bjava\b/);
+      useTypeScriptEngine("syntax tree limits", /\bsql\b/);
       const root = await mkTmpDir("cg-projection-other-lifecycle-");
       const options = { cache: "disk" as const, threads: 1, useNativeWorkers: false, logLevel: "silent" as const };
       const isJava = kind === "java";

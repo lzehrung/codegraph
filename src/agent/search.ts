@@ -1,8 +1,8 @@
 import { MAX_GRAPH_DEPTH } from "../query/limits.js";
 import fs from "node:fs/promises";
 import { type AnalysisBackend, type AnalysisMode, type AnalysisSummary } from "../analysis-summary.js";
-import { isEngineModule } from "../engine/modules.js";
 import { engineFileOf } from "../engine/view.js";
+import { isSqlFilePath } from "../languages/sql/classify-sql-file.js";
 import { SymbolKind, type BuildOptions, type SymbolDef } from "../indexer/types.js";
 import type { Range } from "../types.js";
 import { type SymbolNode } from "../graphs/symbol-graph.js";
@@ -662,7 +662,7 @@ function addSqlResults(
   query: SearchQueryTerms,
 ): void {
   for (const moduleIndex of snapshot.index.byFile.values()) {
-    if (isEngineModule(moduleIndex)) continue;
+    if (!isSqlFilePath(moduleIndex.file, snapshot.index.languageExtensions)) continue;
     for (const local of moduleIndex.locals) {
       if (!isSqlObjectSymbol(local)) continue;
       const nameMatch = matchTokenScore(local.localName, query);
