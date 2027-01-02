@@ -18,6 +18,8 @@ export type WrittenImport = {
   binding?: ImportBinding;
   /** The name that leads to the target, where the engine lists no import of the same form. */
   name?: SyntaxNodeLike;
+  /** The name of a C# alias. Only its target tells whether it stands for a type or for a namespace. */
+  alias?: string;
 };
 
 type ImportReader = (tree: SyntaxTreeLike, source: string) => WrittenImport[];
@@ -134,7 +136,8 @@ function csharpImports(tree: SyntaxTreeLike, source: string): WrittenImport[] {
     const importedRange = csharpRange(path.leaf, source);
     const imported = source.slice(importedRange.start.index, path.leaf.endIndex);
     const binding: ImportBinding = { ...aliased, imported, from: path.value, importedRange, ...global };
-    return [{ specifier: { spec: path.value }, binding, name: path.leaf }];
+    const name = normalizeCsharpIdentifier(alias.text);
+    return [{ specifier: { spec: path.value }, binding, name: path.leaf, alias: name }];
   });
 }
 

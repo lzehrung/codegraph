@@ -290,10 +290,21 @@ export async function importsOfText(
   return beside.length ? await read(beside) : imports;
 }
 
+/** The files that declare a part of a C# type or namespace, in the order of their paths. */
+function filesOfParts(view: EngineView, { file }: SymbolDef, meant: { file: number; decl: number }): string[] {
+  const { twins } = view.generation.references(meant.file, meant.decl);
+  const files = [file];
+  for (let at = 0; at < twins.length; at += 2) {
+    const twin = declarationAt(view, twins[at]!, twins[at + 1]!);
+    if (twin && !files.includes(twin.file)) files.push(twin.file);
+  }
+  return files.sort((left, right) => left.localeCompare(right));
+}
+
 /** The imports as the text writes them, each with the target that the engine has found for it. */
 function withTargets(written: readonly WrittenImport[], row: EngineModule, view: EngineView): ImportBinding[] {
   const number = view.numbers.get(fileIdentityKey(row.module.file))!;
-  return written.flatMap(({ specifier, binding, name }): ImportBinding[] => {
+  return written.flatMap(({ specifier, binding, name, alias }): ImportBinding[] => {
     if (!specifier || !binding) return binding ? [binding] : [];
     const { from } = binding;
     if (name) {
@@ -301,11 +312,28 @@ function withTargets(written: readonly WrittenImport[], row: EngineModule, view:
       const meant = view.generation.definition(number, line, column);
       const target = meant.kind === 0 ? declarationAt(view, meant.file, meant.decl) : undefined;
       const resolved = target?.file ?? { external: from };
+      if (binding.kind === "star") {
+        const [first = resolved, other] = target ? filesOfParts(view, target, meant) : [];
+        const { staticMembersOf, ...plain } = binding;
+        if (!staticMembersOf) return [{ ...plain, resolved: first }];
+        // The static members of a type come from one file, or from nobody knows which.
+        return [target && !other ? { ...binding, resolved } : { ...plain, resolved: { external: from } }];
+      }
       const isNamespace = !!target && view.declarationsOf(meant.file).isNamespace(meant.decl);
-      if (!isNamespace || binding.kind !== "named") return [{ ...binding, resolved }];
-      // `using Kit = Some.Kit;` names a whole namespace.
-      const { local: localNS, localRange } = binding;
-      return [{ kind: "namespace", localNS, from, resolved, typeOnly: false, ...(localRange ? { localRange } : {}) }];
+      if (!alias || binding.kind !== "named" || !isNamespace) return [{ ...binding, resolved }];
+      // `using Kit = Some.Kit;` names a whole namespace, which has a file only if nobody else adds to it.
+      const isDivided = filesOfParts(view, target, meant).length > 1;
+      const { localRange } = binding;
+      return [
+        {
+          kind: "namespace",
+          localNS: alias,
+          from,
+          ...(isDivided ? {} : { resolved }),
+          typeOnly: false,
+          ...(localRange ? { localRange } : {}),
+        },
+      ];
     }
     const known = row.module.imports.filter((each) => isSameImport(each, binding));
     // Each file of a package is a target of its own in an index.

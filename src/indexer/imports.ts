@@ -186,7 +186,6 @@ export async function collectImportsForFile(
   const imports: ImportBinding[] = [];
   assertNativeRequiredAvailable();
   const bindingRow = IMPORT_BINDING_ROWS[resolvedSup.id];
-  const packageSyntax = IMPORT_RESOLUTION_ROWS[resolvedSup.id]?.packageSyntax;
   let nativeExecution: NativeQueryExecution | null = null;
   let resolvedNativeQueries: NativeQueryResults | null = opts?.nativeQueries ?? null;
   if (opts?.nativeQueries === undefined) {
@@ -230,11 +229,6 @@ export async function collectImportsForFile(
 
   const finalizeImports = async (): Promise<void> => {
     await finalizeLanguageSpecificImports(languageContext);
-    for (const binding of imports) {
-      if (binding.kind !== "star" || typeof binding.resolved !== "string") continue;
-      if (binding.jvmStaticWildcardName && packageSyntax?.importKind === "type") {
-      }
-    }
   };
 
   const applyStatementOverride = async (

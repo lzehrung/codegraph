@@ -171,7 +171,7 @@ export async function collectEdgesForFile(
   let src = parsed?.source;
   let embeddedBlocks = parsed?.embeddedBlocks ?? [];
   let compactNativeImports: CompactQueryResults | null = null;
-  let tree = parsed?.tree;
+  const tree = parsed?.tree;
   let graphOnlyLanguage = sup ? isGraphOnlyLanguage(sup.id) : false;
   if (!sup || src === undefined) {
     const prep = await prepareSourceInput(file, { languageExtensions: opts.languageExtensions });

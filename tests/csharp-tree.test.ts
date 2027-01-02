@@ -20,7 +20,6 @@ import type { BuildReport, ProjectIndex } from "../src/indexer/types.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
 import { captureCli } from "./helpers/cli.js";
-import { parseSyntaxTree } from "../src/util/syntax-tree.js";
 import {
   CSHARP_NEARER_RECEIVER_CASES,
   csharpNearerReceiverFixture,
@@ -86,12 +85,6 @@ function setNativeIndexingFailureFor(marker: string, message: string): () => num
 afterEach(() => {
   __resetNativeTreeSitterBindingForTests();
 });
-
-describe("C# syntax-tree outcomes", () => {});
-
-describe("C# namespace declarations in conditional directives", () => {});
-describe("C# namespace type-index completeness", () => {});
-describe("C# partial type selection", () => {});
 describe("C# import tree reuse", () => {
   it("reports an unavailable C# tree as parser degradation while collecting specifiers", () => {
     setNativeTreeParseFailure("forced C# specifier parse failure");
@@ -146,8 +139,6 @@ describe("C# import tree reuse", () => {
     }
   });
 });
-
-describe("C# namespace resolution cache mappings", () => {});
 describe("C# using directive inside a namespace while a project file has no syntax tree", () => {
   const unparsed = "// CSHARP_DIRECTIVE_SCAN_FAILURE\nnamespace Elsewhere; public class Hidden {}\n";
   const global = "namespace N;\npublic class Thing {}\n";
@@ -280,7 +271,6 @@ describe("C# using directive inside a namespace while a project file has no synt
     });
   });
 });
-describe("C# using-directive discovery", () => {});
 describe("C# alias shadowing facts", () => {
   it("decides alias shadowing from the current index's declarations", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-alias-facts-"));

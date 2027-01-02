@@ -46,8 +46,9 @@ type LanguageImportBinding =
       jvmTypeOwnerStartIndex?: number;
       /** Static Java type owner when expanded from a static star import. */
       jvmStaticWildcardName?: string;
-      /** Scalar package wildcard provenance retained without duplicating its file list. */
+      /** @deprecated Always absent, since the Rust engine reads Java and Kotlin. */
       jvmPackageLanguageId?: "java" | "kotlin";
+      /** @deprecated Always absent, since the Rust engine reads Java and Kotlin. */
       jvmPackageIncomplete?: boolean;
       /** Whether the importer shares the declaring JVM package. */
       jvmSamePackage?: boolean;

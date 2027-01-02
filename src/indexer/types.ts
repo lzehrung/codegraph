@@ -44,7 +44,7 @@ export type SymbolDef = {
   isMember?: boolean;
   /** A nonlexical property captured from a named structural type. */
   structuralProperty?: true;
-  /** C# nominal type's own generic parameter count; absent for a non-generic type. */
+  /** @deprecated Always absent, since the Rust engine reads C#. */
   csharpGenericArity?: number;
   /** Direct JVM type owner for nested classifiers and Java members. */
   jvmTypeOwnerStartIndex?: number;
@@ -52,7 +52,7 @@ export type SymbolDef = {
   jvmStaticMember?: boolean;
   /** Non-public Java type or member; static imports remain package-restricted. */
   javaPackagePrivate?: boolean;
-  /** A protected member remains inherited across Java packages. */
+  /** @deprecated Always absent, since the Rust engine reads Java and Kotlin. */
   javaProtectedMember?: boolean;
   /** C tag identity; a reference can introduce an incomplete tag if no visible tag exists. */
   cTag?: "declaration" | "forward" | "reference";
@@ -146,7 +146,7 @@ export type ModuleIndex = {
   moduleResolutionSignature?: string;
   /** Own-file AngularJS registrations and references; project-wide targets are derived at graph assembly time. */
   angularJsFacts?: AngularJsFileFacts;
-  /** Own-file method owners and their written base names; combined across modules only for reference coverage. */
+  /** @deprecated Always absent, since the Rust engine reads Java and Kotlin. */
   inheritedMethodOwners?: InheritedMethodOwnerFact[];
   /** Set only when a syntax tree and supported docstring syntax checked this module. */
   docstringsChecked?: boolean;
@@ -268,7 +268,7 @@ export type ProjectIndex = {
   parsed?: Map<string, ParsedFileContext> | undefined;
   bloomFilters?: import("../util/bloom-filter.js").BloomFilterCache;
   projectFiles?: ProjectFileInfo[];
-  /** Literal global Using items declared by individual project/props files, never resolved across files here. */
+  /** @deprecated Always absent, since the Rust engine reads C#. */
   csharpProjectUsings?: CsharpProjectUsingFacts[];
   referenceCandidates?: ReferenceCandidateIndex;
   sqlNavigation?: SqlNavigationCache;

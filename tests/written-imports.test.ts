@@ -148,4 +148,14 @@ describe("the imports of one text", () => {
       ["star", "*", "System.Text", { external: "System.Text" }],
     ]);
   });
+
+  it("gives a C# alias of a namespace and a static directive a file only if no other file adds to the target", async () => {
+    const main = "using @Far = Some.Kit;\nusing static Some.Kit.Box;\nusing Some.Kit;\nclass Use { }\n";
+    const part = "namespace Some.Kit { public static partial class Box { } }\n";
+    expect(await importsOf({ "Use.cs": main, "A.cs": part, "B.cs": part })).toEqual([
+      ["namespace", "Far", "Some.Kit", undefined],
+      ["star", "*", "Some.Kit.Box", { external: "Some.Kit.Box" }],
+      ["star", "*", "Some.Kit", "A.cs"],
+    ]);
+  });
 });
