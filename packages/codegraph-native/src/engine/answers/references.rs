@@ -944,14 +944,18 @@ impl Search<'_> {
                     continue;
                 }
             }
-            if facts.rules().takes_found && matches!(self.generation.likely(file, id), Some(Resolution::Target(symbol))
-                if Declared::of_symbol(self.generation, symbol).is_some_and(|likely| self.targets.contains(&likely)))
-            {
-                found.sites.push(Site { file, at: id, how: How::Tentative, through: None });
-            }
             // A bare name can be a member after all, if an enum has parts in several files.
             let is_part = each.place == Place::Bare && results.candidates(id).is_some();
-            if is_broken || !is_part && self.unlike.iter().all(|&decl| self.is_ruled_out(decl, file, facts, each)) {
+            let is_ruled_out = !is_part && self.unlike.iter().all(|&decl| self.is_ruled_out(decl, file, facts, each));
+            // A new name goes to what is certain, and to what another reader has found.
+            let is_shown = facts.rules().lists_likely && (!is_rename || facts.rules().takes_found) && !is_ruled_out;
+            if is_shown && matches!(self.generation.likely(file, id), Some(Resolution::Target(symbol))
+                if Declared::of_symbol(self.generation, symbol).is_some_and(|likely| self.targets.contains(&likely)))
+            {
+                let how = if facts.rules().takes_found { How::Tentative } else { How::Likely };
+                found.sites.push(Site { file, at: id, how, through: None });
+            }
+            if is_broken || is_ruled_out {
                 continue;
             }
             found.doubts.push(doubt(DoubtKind::of(reason)));

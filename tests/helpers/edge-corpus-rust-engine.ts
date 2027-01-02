@@ -1,5 +1,28 @@
 /** The markers of the edge corpus that the Rust engine answers otherwise, by the reason why that is right. */
 export const RUST_ENGINE_MARKERS: Readonly<Record<string, readonly string[]>> = {
+  "PHP puts a variable into a text as ${tool} as well.": [
+    "php/braced-string-variable/main.php:5 @ref tool @known-gap missing_dollar_brace_interpolation: expected observed=none, got tool",
+    "php/braced-string-variable/main.php:5 @ref tool @known-gap missing_dollar_brace_interpolation: gap disappeared",
+  ],
+  "A PHP closure has variables of its own, and a parameter is the first of them. The one outside is another variable.":
+    [
+      "php/closure-parameter/main.php:4 @goto param=$size @known-gap wrong_closure_parameter: gap disappeared",
+      "php/closure-parameter/main.php:5 @not-ref outer @known-gap wrong_closure_parameter: gap disappeared",
+    ],
+  "The type that is written at a PHP property gives the class, also of a promoted or an inherited one. It means what the clauses of its own file say, and the name of a property has a case.":
+    [
+      "php/cross-file-receivers/Main.php:10 @goto owner_save @known-gap missing_cross_ctor_prop: gap disappeared",
+      "php/cross-file-receivers/Main.php:14 @goto owner_save @known-gap missing_cross_inherited_field: gap disappeared",
+      "php/cross-file-receivers/Main.php:9 @goto owner_save @known-gap missing_cross_this_field: gap disappeared",
+      "php/receiver-guards/inherited-property-import-scope/Main.php:7 @goto inherited_property_import_scope @known-gap missing_inherited_property_import_scope: gap disappeared",
+      "php/receiver-guards/property-case-sensitive/Main.php:7 @goto property_case_sensitive @known-gap missing_property_case_sensitive: gap disappeared",
+    ],
+  "The label prom: names the promoted parameter. With it and the read in the class the list is whole, because the property is private and no code of the class works out a name. The rename stays unsafe.":
+    [
+      "php/promoted-param-named-arg-rename/Main.php:4 @coverage promoted_param_named_arg_rename: expected partial, observed complete",
+      "php/promoted-param-named-arg-rename/Main.php:8 @ref promoted_param_named_arg_rename @known-gap missing_promoted_param_named_arg_rename_ref: expected observed=none, got promoted_param_named_arg_rename",
+      "php/promoted-param-named-arg-rename/Main.php:8 @ref promoted_param_named_arg_rename @known-gap missing_promoted_param_named_arg_rename_ref: gap disappeared",
+    ],
   "Every read and write of these Sass variables is listed, through @use, @import and the control blocks.": [
     "scss/modules/_lib.import.scss:1 @coverage importSource: expected partial, observed complete",
     "scss/modules/_lib.scss:1 @coverage useSource: expected partial, observed complete",

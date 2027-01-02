@@ -140,6 +140,8 @@ pub(crate) enum How {
     StarImport,
     Member,
     Tentative,
+    /// By rules that leave room for something else, so that a list with such a use is not complete.
+    Likely,
 }
 
 impl How {

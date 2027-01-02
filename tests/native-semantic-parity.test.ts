@@ -2713,7 +2713,7 @@ nativeDescribe("native semantic coverage", () => {
         propertyRefs.references
           .filter((ref) => normalizeFile(ref.file) === consumer)
           .map((ref) => ref.range.start.line),
-      ).toEqual(byEngine("a PHP call at the top of a file", [9], []));
+      ).toEqual([9]);
     })();
   });
 

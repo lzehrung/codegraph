@@ -877,6 +877,11 @@ impl<'s> Php<'_, 's> {
             if is_name(part) {
                 let term = self.class_name(part, Usage::Type);
                 self.b.base(path, BaseKind::Embeds, term, Some(self.b.span(leaf(part))));
+                // The code of a trait asks for members of the classes that take it.
+                let full = Room::Type.full(&self.space.meant(Room::Type, self.b.text(part)).full);
+                let taker = self.b.term(Term::This { class: path, instance: true });
+                let both = self.b.term(Term::Dispatch(term, taker));
+                self.b.base(below(Name::new(&full)), BaseKind::Embeds, both, None);
                 terms.push(term);
                 continue;
             }

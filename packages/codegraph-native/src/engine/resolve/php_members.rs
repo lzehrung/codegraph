@@ -4,8 +4,9 @@
 //! ask for. Each of these can be one that nobody here has read. Then nobody knows what stands behind it either.
 
 use super::*;
+use crate::engine::facts::flags::php as marks;
 use crate::engine::facts::php::Room;
-use crate::engine::facts::{BaseKind, DeclKind, Term, Typing};
+use crate::engine::facts::{below, BaseKind, DeclKind, Term, Typing};
 use crate::engine::tables::FoundBase;
 
 /// More classes above one than anybody writes.
@@ -26,7 +27,7 @@ impl<'g> Resolver<'g> {
     /// What stands behind `->` or `::`.
     pub(crate) fn php_has(&self, ask: &Ask, of: &Ty<'g>) -> Said {
         let (ty, is_object) = if let Ty::TypeName(ty) = of { (ty.as_ref(), false) } else { (of, true) };
-        let Some((class, _)) = ty.thing() else { return Said::Unread(Reason::UnknownReceiver) };
+        let Some((class, symbol)) = ty.thing() else { return Said::Unread(Reason::UnknownReceiver) };
         let class_around = ask.id.and_then(|id| self.php_class_around(id));
         let word = ask.id.map(|id| self.php_word(id));
         let asking = Asking { name: ask.name, word, class: class_around, takes: None };
@@ -35,6 +36,7 @@ impl<'g> Resolver<'g> {
             return *known;
         }
         let member = || match self.php_member(class, asking, &mut Vec::new()) {
+            Said::No if class_around == Some(class) => self.php_taker_has((class, symbol), asking),
             Said::No => Said::Missed(Reason::NoSuchMember),
             said => said,
         };
@@ -55,6 +57,31 @@ impl<'g> Resolver<'g> {
         };
         self.memory.php.members.borrow_mut().insert(key, said);
         said
+    }
+
+    /// What the classes that take a trait have for its code: `$this->name`. Nobody knows for which of them it runs, so they have
+    /// to agree.
+    fn php_taker_has(&self, code: (ThingKey, Option<Symbol>), asking: Asking) -> Said {
+        let (mut takers, mut next) = (vec![code], 0);
+        while let Some(&(taker, symbol)) = takers.get(next).filter(|_| takers.len() <= MOST_ABOVE) {
+            next += 1;
+            let item = symbol.and_then(|symbol| self.item_of(symbol)).filter(|item| marks::is_trait(item.flags));
+            let Some(row) = item.and_then(|item| self.type_key(self.file, below(item.name))) else { continue };
+            for base in self.bases(row) {
+                let Term::Dispatch(above, below) = base.written.term() else { continue };
+                let [above, below] = [above, below].map(|of| self.eval_value(base.written.at(of)).thing());
+                // Two files can declare one trait.
+                let is_it = above.is_some_and(|(above, _)| above == taker);
+                takers.extend(below.filter(|found| is_it && !takers.contains(found)));
+            }
+        }
+        let each = takers[..next].iter().map(|&(taker, _)| {
+            self.php_member(taker, Asking { class: Some(taker), ..asking }, &mut Vec::new())
+        });
+        match self.equals(each.filter(|said| *said != Said::No)) {
+            Said::Here(found) | Said::Perhaps(found) if next == takers.len() => Said::Perhaps(found),
+            _ => Said::Missed(Reason::NoSuchMember),
+        }
     }
 
     /// A private member of the class whose code asks. It comes before whatever a class below has under the name, if the object

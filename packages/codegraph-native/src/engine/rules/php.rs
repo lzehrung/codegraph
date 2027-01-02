@@ -28,6 +28,7 @@ pub(super) static RULES: Rules = Rules {
     known_as: Some(php::known_as),
     normal: Some(php::names::normal),
     sharing: Sharing::Program,
+    lists_likely: true,
     import_target: |resolver, id, from| resolver.php_target(id, from),
     files_behind: |path, _, _| vec![path.to_string()],
     imported: |resolver, at, import, _| resolver.php_imported(at, import),

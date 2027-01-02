@@ -265,6 +265,11 @@ pub(crate) fn path_of(container: TypePath, name: Name) -> TypePath {
     of_values(crate::engine::name::hash_of((container, name))) & !MARKS | container & MARKS
 }
 
+/// Where to find whatever has a module of this name directly above it. The kind of the base says how.
+pub(crate) fn below(module: Name) -> TypePath {
+    of_values(path_of(path_of(EXPORTS_PATH, module), Name::new("<")))
+}
+
 /// The identity of the `nth` declaration with one path, counted from 1.
 pub(crate) fn numbered_path(path: TypePath, nth: u32) -> u64 {
     crate::engine::name::hash_of((path, nth))

@@ -54,6 +54,7 @@ pub(super) static RULES: Rules = Rules {
     applies_types: true,
     takes_text: false,
     takes_found: false,
+    lists_likely: false,
     runs_variables: true,
     sharing: Sharing::File,
     build_marker: Some("Cargo.toml"),

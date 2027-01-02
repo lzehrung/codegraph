@@ -211,11 +211,6 @@ pub(crate) fn read_from(module: Name) -> TypePath {
     of_values(path_of(EXPORTS_PATH, module))
 }
 
-/// Where to find whatever has a module of this name directly above it. The kind of the base says how.
-pub(crate) fn below(module: Name) -> TypePath {
-    of_values(path_of(path_of(EXPORTS_PATH, module), Name::new("<")))
-}
-
 /// Where to find the calls to which a method with this path hands its block.
 pub(crate) fn handed_to(method: TypePath) -> TypePath {
     of_values(path_of(method, Name::new("&")))
