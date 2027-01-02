@@ -7,8 +7,6 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildProjectIndex,
-  buildProjectIndexFromFiles,
-  buildProjectIndexIncremental,
   buildSymbolGraphDetailed,
   findReferences,
   goToDefinition,
@@ -39,12 +37,6 @@ const FILES = {
   "db/10_orders.sql": 'select b."amount", id from bills b;\n',
   "Book.swift": "struct Book { let pages: Int }\n",
   "Reader.swift": "extension Book {\n  func read(from index: Int) -> Int { pages - index }\n}\n",
-  "src/Row.php":
-    "<?php\nnamespace App;\nclass Row {\n  public ?Row $next = null;\n  public function read(): void {}\n}\n",
-  "src/go.php": "<?php\nnamespace App;\nfunction go(Row $row): void { $row->next->read(); }\n",
-  "bin/tool": "#!/usr/bin/env php\n<?php\nuse App\\Row;\n(new Row)->read();\n",
-  "bin/other": "#!/bin/sh\nphp bin/tool\n",
-  "composer.json": '{"autoload": {"psr-4": {"App\\\\": "src/"}}}\n',
   "App.swift": "func open(_ b: Book) -> Int { b.read(from: 1) }\n",
 };
 
@@ -64,8 +56,7 @@ afterEach(() => {
 /** The index of the project with some of the families on trial. */
 async function build(trials: string, opts: BuildOptions = {}, engine = "rust"): Promise<ProjectIndex> {
   vi.stubEnv("CODEGRAPH_ENGINE", engine);
-  for (const name of ["SQL", "SCSS", "SWIFT", "PHP"])
-    vi.stubEnv(`CODEGRAPH_RUST_${name}`, trials.includes(name) ? "1" : "");
+  for (const name of ["SQL", "SCSS", "SWIFT"]) vi.stubEnv(`CODEGRAPH_RUST_${name}`, trials.includes(name) ? "1" : "");
   return await buildProjectIndex(root, { ...BUILD, ...opts });
 }
 
@@ -92,14 +83,13 @@ describe("a language on trial in the Rust engine", () => {
     const engines = async (trials: string, engine?: string): Promise<unknown> =>
       enginesOf(await build(trials, {}, engine));
     const old = "typescript";
-    const today = { [ruby]: "rust", [cpp]: "rust", [sql]: old, scss: old, swift: old, php: old, [go]: "rust" };
+    const today = { [ruby]: "rust", [cpp]: "rust", [sql]: old, scss: old, swift: old, [go]: "rust" };
     expect(await engines("")).toEqual(today);
     expect(await engines("SQL")).toEqual({ ...today, [sql]: "rust" });
     expect(await engines("SCSS")).toEqual({ ...today, scss: "rust" });
     expect(await engines("SWIFT")).toEqual({ ...today, swift: "rust" });
-    expect(await engines("PHP")).toEqual({ ...today, php: "rust" });
     const older = { ...today, [ruby]: old, [cpp]: old };
-    expect(await engines("SQL SCSS SWIFT PHP", "typescript")).toMatchObject(older);
+    expect(await engines("SQL SCSS SWIFT", "typescript")).toMatchObject(older);
   });
 
   it.each([
@@ -588,42 +578,6 @@ describe("a language on trial in the Rust engine", () => {
     const table = await rename("db/1_orders.sql", 2, "orders");
     expect(table.safe).toBe(false);
     expect(table.unsafeSites.map(({ provenance }) => provenance.reason).join()).toContain("database");
-  });
-
-  it("reads PHP scripts without an ending, and finds classes where Composer looks for them", async () => {
-    const trial = await build("PHP");
-    expect(await targetOf(trial, "src/go.php", 3, "read")).toBe("src/Row.php:5");
-    expect(await targetOf(trial, "bin/tool", 4, "read")).toBe("src/Row.php:5");
-    expect(trial.byFile.has(fileIdentityKey(at("bin/other")))).toBe(false);
-    const read = trial.byFile.get(fileIdentityKey(at("src/Row.php")))!.locals.find((def) => def.localName === "read")!;
-    const uses = await findReferences(trial, { def: read });
-    if (uses.status !== "ok") throw new Error(uses.reason);
-    expect(uses.references.map(({ file, range }) => `${path.basename(file)}:${range.start.line}`)).toEqual(
-      expect.arrayContaining(["Row.php:5", "go.php:3", "tool:4"]),
-    );
-
-    await fsp.writeFile(at("composer.json"), '{"autoload": {"psr-4": {"Other\\\\": "src/"}}}\n');
-    const moved = await build("PHP");
-    expect(await targetOf(moved, "src/go.php", 3, "Row")).toBe("not_found");
-  });
-
-  it.each(["off", "memory", "disk"] as const)("follows the first line of a script (%s cache)", async (cache) => {
-    const text = await fsp.readFile(at("bin/tool"), "utf8");
-    const has = async (trials: string): Promise<boolean> => {
-      vi.stubEnv("CODEGRAPH_RUST_PHP", trials);
-      const index = await buildProjectIndexIncremental(root, { ...BUILD, cache });
-      const listed = await buildProjectIndexFromFiles(root, [at("bin/tool"), at("src/Row.php")], BUILD);
-      const isListed =
-        namesIn(index, "src/Row.php").includes("Row") && index.byFile.has(fileIdentityKey(at("bin/tool")));
-      expect(!!listed.byFile.get(fileIdentityKey(at("bin/tool")))?.imports.length).toBe(isListed);
-      return isListed;
-    };
-    expect(await has("1")).toBe(true);
-    await fsp.writeFile(at("bin/tool"), text.replace("env php", "env sh"));
-    expect(await has("1")).toBe(false);
-    await fsp.writeFile(at("bin/tool"), text);
-    expect(await has("1")).toBe(true);
-    expect(await has("")).toBe(false);
   });
 
   it("neither takes nor leaves a stored index of the usual rules", async () => {

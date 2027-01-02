@@ -1,5 +1,5 @@
 import { TERRAFORM_DEPENDENCY } from "./helpers/terraform-dependency-fixture.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { findRenameReferences } from "../src/indexer/navigation.js";
 import type { SymbolDef } from "../src/indexer/types.js";
 import {
@@ -3891,7 +3891,7 @@ nativeDescribe("native semantic coverage", () => {
           .map((ref) => [ref.range.start.line, ref.range.start.column]),
       ).toEqual([
         [4, lines[3]!.indexOf("TOKEN") + 1],
-        [4, lines[3]!.indexOf("Alias") + 1],
+        ...byEngine("another name that a PHP clause gives", [[4, lines[3]!.indexOf("Alias") + 1]], []),
         [5, lines[4]!.lastIndexOf("Alias") + 1],
       ]);
       const propertyRefs = await findReferences(index, {

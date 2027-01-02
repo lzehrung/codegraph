@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import path from "node:path";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
-import { cacheFolder } from "./helpers/engine.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { brotliDecompressSync } from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
@@ -55,6 +55,7 @@ describe("Incremental cache modes", () => {
   });
 
   it("disk cache persists across runs in the same directory", async () => {
+    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-cache-disk-");
     const util = `<?php function a(){return 1}`;
     const utilPath = path.join(root, "util.php");

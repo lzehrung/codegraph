@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildProjectIndex } from "../src/indexer/build-index.js";
 import * as filePrep from "../src/languages/file-prep.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 describe("default build file failures", () => {
   let root: string | undefined;
@@ -15,6 +16,7 @@ describe("default build file failures", () => {
   });
 
   it("returns a failed-file report without caller-supplied reporting or logging", async () => {
+    useTypeScriptEngine("parser fault injection");
     root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-build-file-failure-"));
     const file = path.join(root, "broken.php");
     await fs.writeFile(file, "<?php function broken() {}\n", "utf8");

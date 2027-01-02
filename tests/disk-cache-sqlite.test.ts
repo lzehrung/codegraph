@@ -24,7 +24,7 @@ import type { ModuleIndex, ProjectIndex } from "../src/indexer/types.js";
 import { MANIFEST_VERSION, type IndexManifest } from "../src/indexer/build-cache/manifest.js";
 import { SqliteDatabase, SqliteStatement } from "../src/sqlite-driver.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
-import { cacheFolder } from "./helpers/engine.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 
 function cacheDir(root: string): string {
@@ -1071,6 +1071,7 @@ describe("disk cache uses sqlite backend", () => {
   });
 
   it("migrates absolute-path module cache rows and reuses their payloads", async () => {
+    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-disk-cache-module-abs-migrate-");
     await fsp.writeFile(path.join(root, "a.php"), "<?php const migratedModule = 1;\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
@@ -1163,6 +1164,7 @@ describe("disk cache uses sqlite backend", () => {
   });
 
   it.each([4, 5] as const)("migrates a legacy v%s absolute-path project snapshot and reuses it", async (version) => {
+    useTypeScriptEngine("module rows");
     const root = await mkTmpDir(`dg-disk-cache-snapshot-v${version}-migrate-`);
     await fsp.writeFile(path.join(root, "entry.php"), "<?php const snapshotMigrated = 1;\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });

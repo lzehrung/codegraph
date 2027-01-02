@@ -267,6 +267,7 @@ const isBaseUnnamed = (extension: string): boolean =>
   extension === "py" ||
   (extension === "cpp" && byEngine("a member of a known C or C++ value", false, true)) ||
   (extension === "rb" && byEngine("an override in Ruby", false, true)) ||
+  (extension === "php" && byEngine("an override in PHP", false, true)) ||
   ((extension === "kt" || extension === "java") && byEngine("an override in Java or Kotlin", false, true));
 
 function expectOutsideMember(preview: RenamePreviewResponse, extension: string, external: string) {
@@ -561,6 +562,11 @@ describe("indexed PHP and Swift method rename safety", () => {
         [child, "project base member"],
       ] as const) {
         const preview = await previewMember(snapshot, file, "zap");
+        if (file.endsWith(".php") && byEngine("an override in PHP", false, true)) {
+          expectProvenRename(preview);
+          expect(preview.edits.map((edit) => edit.file).sort()).toEqual([base, child]);
+          continue;
+        }
         expect(preview.safe).toBe(false);
         expect(preview.unsafeSites.map((site) => site.provenance.reason)).toContainEqual(
           expect.stringContaining(reason),
@@ -604,10 +610,14 @@ describe("indexed PHP and Swift method rename safety", () => {
         "implementation.php",
       ]);
       const implementation = await previewMember(snapshot, "implementation.php", "zap");
-      expect(implementation.safe).toBe(false);
-      expect(implementation.unsafeSites.map((site) => site.provenance.reason)).toContainEqual(
-        expect.stringContaining("project base member"),
-      );
+      const isWhole = byEngine("an override in PHP", false, true);
+      expect(implementation.safe).toBe(isWhole);
+      if (isWhole) expect(implementation.edits).toHaveLength(contract.edits.length);
+      else {
+        expect(implementation.unsafeSites.map((site) => site.provenance.reason)).toContainEqual(
+          expect.stringContaining("project base member"),
+        );
+      }
     });
   });
 
@@ -619,10 +629,14 @@ describe("indexed PHP and Swift method rename safety", () => {
     await withBatch3Fixture("cg-rename-php-trait-family-", files, async ({ root }) => {
       const snapshot = await coldSnapshot(root);
       const preview = await previewMember(snapshot, "class.php", "zap");
-      expect(preview.safe).toBe(false);
-      expect(preview.unsafeSites.map((site) => site.provenance.reason)).toContainEqual(
-        expect.stringContaining("project base member"),
-      );
+      const isWhole = byEngine("an override in PHP", false, true);
+      expect(preview.safe).toBe(isWhole);
+      if (isWhole) expect(preview.edits.map((edit) => edit.file).sort()).toEqual(["class.php", "trait.php"]);
+      else {
+        expect(preview.unsafeSites.map((site) => site.provenance.reason)).toContainEqual(
+          expect.stringContaining("project base member"),
+        );
+      }
       const trait = await previewMember(snapshot, "trait.php", "zap");
       expectProvenRename(trait);
       expect(trait.edits.map((edit) => edit.file).sort()).toEqual(["class.php", "trait.php"]);
@@ -834,6 +848,7 @@ describe("outside supertype member rename safety", () => {
         const linked =
           ((row.extension === "kt" || row.extension === "java") &&
             byEngine("an override in Java or Kotlin", false, true)) ||
+          (row.extension === "php" && byEngine("an override in PHP", false, true)) ||
           (row.extension === "cpp" && byEngine("a member of a known C or C++ value", false, true));
         expect(indexed.safe, JSON.stringify(indexed.unsafeSites)).toBe(linked || !!row.indexedSafe);
         if (linked) expect(indexed.edits.map((edit) => edit.file).sort()).toEqual([bases, owner]);
@@ -1048,7 +1063,7 @@ class Rows implements Countable { public function count(): int { return 0; } }
       for (const file of ["global.php", "alias.php"]) {
         const preview = await previewMember(snapshot, file, "count");
         expect(preview.safe).toBe(false);
-        expect(outsideReason(preview)?.provenance.reason).toContain("Countable");
+        expectOutsideMember(preview, "php", "Countable");
       }
       expect((await previewMember(snapshot, "decoy.php", "count")).safe).toBe(true);
     });
@@ -1085,7 +1100,7 @@ class ViaTrait { use Bridge; public function traitSlot() {} }
         const preview = await previewMember(snapshot, "Rows.php", name);
         expect(preview.safe).toBe(false);
         expect(preview.edits).toMatchObject([{ file: "Rows.php", oldText: name }]);
-        expect(outsideReason(preview)?.provenance.reason).toContain(base);
+        expectOutsideMember(preview, "php", base);
       }
       expectProvenRename(await previewMember(snapshot, "Rows.php", "HIDDEN"));
       expectProvenRename(await previewMember(snapshot, "Rows.php", "unrelated"));
@@ -2134,6 +2149,7 @@ describe("rename preview", () => {
     }
   });
   it("marks a proven implementation that cannot resolve back to a definition unsafe", async () => {
+    useTypeScriptEngine("reference collector");
     const root = await mkTmpDir("cg-rename-missing-implementation-");
     const file = path.join(root, "types.php");
     await fsp.writeFile(
@@ -2494,6 +2510,7 @@ describe("rename preview", () => {
   });
 
   it("marks partial implementation-member coverage unsafe", async () => {
+    useTypeScriptEngine("reference collector");
     const root = await mkTmpDir("cg-rename-partial-implementation-");
     await fsp.writeFile(
       path.join(root, "types.php"),
@@ -4765,6 +4782,7 @@ describe("rename preview", () => {
         const preview = await previewRenameWithSession(session, { root, handle: target!.handle, newName });
         expect(preview).toMatchObject({ safe: false, conflicts: [] });
         expect(preview.unsafeSites.map((site) => site.provenance.reason)).toEqual([
+          ...byEngine("the reason of an open PHP list", [], ["A framework or serializer may look up this name."]),
           'Uses of the property "$count" cannot all be proven.',
         ]);
         expect(preview.edits.map((edit) => [edit.range.start.line, edit.oldText, edit.newText])).toEqual([
@@ -4787,11 +4805,15 @@ describe("rename preview", () => {
       ].join("\n"),
     };
     await withPhpRenameSessions(files, async (session, root) => {
-      // Line 5 calls `Inner::foo`, which PHP runs, so the inherited method's rename leaves it alone.
+      // Line 5 calls `Inner::foo`, which PHP runs, so the older rules leave it alone. An object of `C` can stand for one of
+      // `Base`, and then has to keep a method of the same name.
+      const all = ["t.php:2", "t.php:4", "t.php:5", "t.php:6"];
       const base = await phpRename(session, root, "foo", { file: "t.php", line: 4 }, "renamed");
-      expect(base).toMatchObject({ safe: true, edits: ["t.php:4", "t.php:6"], unsafe: [] });
+      const ofBase = byEngine("an override in PHP", ["t.php:4", "t.php:6"], all);
+      expect(base).toMatchObject({ safe: true, edits: ofBase, unsafe: [] });
       const inner = await phpRename(session, root, "foo", { file: "t.php", line: 2 }, "renamed");
-      expect(inner).toMatchObject({ safe: true, edits: ["t.php:2", "t.php:5"], unsafe: [] });
+      const ofInner = byEngine("an override in PHP", ["t.php:2", "t.php:5"], all);
+      expect(inner).toMatchObject({ safe: true, edits: ofInner, unsafe: [] });
     });
   });
 
@@ -4806,6 +4828,11 @@ describe("rename preview", () => {
     await withPhpRenameSessions(files, async (session, root) => {
       const base = await phpRename(session, root, "foo", { file: "t.php", line: 2 }, "renamed");
       expect(base.safe).toBe(false);
+      if (byEngine("the reason of an open PHP list", false, true)) {
+        // The clause of the trait, which can have the method as well, and the call that can mean it.
+        expect(base.unsafe).toEqual(["t.php:3:ambiguous_target", "t.php:3:unaccounted_occurrence"]);
+        return;
+      }
       expect(base.unsafe).toEqual(["t.php:2:unresolved_reference"]);
       // The specific cause, not the generic `strategy_unavailable`.
       expect(base.reasons).toEqual(["Reference coverage is partial (unindexed_trait)."]);
@@ -4833,11 +4860,13 @@ describe("rename preview", () => {
         edits: ["consts.php:4", "imported.php:4", "imported.php:5", "reader.php:3"],
         unsafe: [],
       });
-      // The rooted `\Other\LIMIT` read names the constant through a qualified path, which the preview cannot edit.
+      // The rooted `\Other\LIMIT` read names the constant through a qualified path, of which the older engine has no last part.
       const limit = await phpRename(session, root, "LIMIT", { file: "consts.php", line: 3 }, "RENAMED");
-      expect(limit.safe).toBe(false);
-      expect(limit.edits).toEqual(["consts.php:3", "imported.php:3", "reader.php:3"]);
-      expect(limit.unsafe).toEqual(["imported.php:5:unresolved_reference"]);
+      const isEdited = byEngine("the place of a PHP name behind its namespace", false, true);
+      expect(limit.safe).toBe(isEdited);
+      const rooted = isEdited ? ["imported.php:5"] : [];
+      expect(limit.edits).toEqual(["consts.php:3", "imported.php:3", ...rooted, "reader.php:3"]);
+      expect(limit.unsafe).toEqual(isEdited ? [] : ["imported.php:5:unresolved_reference"]);
       expect(limit.edits.some((edit) => edit.startsWith("decoy.php"))).toBe(false);
     });
   });
@@ -5589,8 +5618,12 @@ it("keeps inherited decoy rename unsafe through an ancestor's adapted PHP trait 
           newName: "renamedShared",
         });
         expect(result.safe).toBe(false);
-        expect(result.unsafeSites).toContainEqual(expect.objectContaining({ reason: "unresolved_reference" }));
-        expect(result.edits.map((edit) => [edit.file, edit.range.start.line])).toEqual([["base.php", 3]]);
+        const reason = byEngine("the reason of an open PHP list", "unresolved_reference", "unaccounted_occurrence");
+        expect(result.unsafeSites).toContainEqual(expect.objectContaining({ reason }));
+        const edits = result.edits.map((edit) => `${edit.file}:${edit.range.start.line}`);
+        // The traits of the classes below give methods that stand in for the one of the base.
+        if (byEngine("an override in PHP", true, false)) expect(edits).toEqual(["base.php:3"]);
+        else expect(edits).toEqual(expect.arrayContaining(["a.php:3", "base.php:3", "conflict.php:2", "records.php:33"]));
       } finally {
         session.invalidate();
       }
@@ -6250,7 +6283,11 @@ describe("names that are not plain identifiers", () => {
   ])("keeps a $form PHP property rename unsafe", async ({ line, member, use }) => {
     const source = `<?php\nclass A {\n  ${member}\n  function g() { ${use} }\n}\nclass B { private $width; }\n`;
     const result = await preview({ "a.php": source }, { file: "a.php", name: "$size", line }, "width");
-    expect(result).toMatchObject({ safe: false, conflicts: [], unsafe: [`${line}:unsupported_syntax:$size`] });
+    const unsafe = [
+      ...byEngine("the reason of an open PHP list", [], [`${line}:dynamic_access:$size`]),
+      `${line}:unsupported_syntax:$size`,
+    ];
+    expect(result).toMatchObject({ safe: false, conflicts: [], unsafe });
     expect(result.edits[0]).toBe(`a.php:${line} $size->$width`);
     for (const edit of result.edits) expect(edit).toMatch(/^a\.php:[34] \$?size->\$?width$/u);
   });

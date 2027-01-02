@@ -29,6 +29,7 @@ pub(crate) enum EdgeLabel {
     Implements,
     Decorates,
     Mixin,
+    Trait,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

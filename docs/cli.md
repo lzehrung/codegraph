@@ -996,7 +996,7 @@ A `conflicts` entry says why the new name does not fit, and where:
 
 This test-name check does not read runner configuration or class hierarchies. It does not cover the markers, declarations, or registration calls used by modern JUnit, NUnit, xUnit, Kotlin, Rust, Zig, or JavaScript tests.
 
-The preview does not look for the new name in base or derived types, among PHP built-in functions, or behind a Go dot import, and it does not refuse a lower-case name for a JSX component.
+The preview does not look for the new name in base or derived types or behind a Go dot import, and it does not refuse a lower-case name for a JSX component.
 
 #### `refactor-plan`
 
@@ -1332,7 +1332,7 @@ Commands that scan a project read `codegraph.config.json` from `--root` when pre
 
 The CLI requires `@lzehrung/codegraph-native` for source parsing; there is no reduced mode. The `--native` flag is removed. If the addon cannot load, the command fails.
 
-The addon also holds the Rust engine, which reads C, C++, Go, Python, C#, Java, Kotlin, Ruby, Rust, Terraform, Zig, JavaScript, and TypeScript ([Engines](./language-parity.md#engines)). For C, C++, C#, Java, Kotlin, Ruby, Rust, Terraform, and Zig you can still compare an answer with the older rules, or go back to them, with `CODEGRAPH_ENGINE=typescript`. The setting changes nothing for the other languages, and Codegraph says so once. Unset and `rust` mean the default, and any other value is an error. Stop a running [shared server](#mcp) after you change it.
+The addon also holds the Rust engine, which reads C, C++, Go, Python, C#, Java, Kotlin, PHP, Ruby, Rust, Terraform, Zig, JavaScript, and TypeScript ([Engines](./language-parity.md#engines)). For C, C++, C#, Java, Kotlin, PHP, Ruby, Rust, Terraform, and Zig you can still compare an answer with the older rules, or go back to them, with `CODEGRAPH_ENGINE=typescript`. The setting changes nothing for the other languages, and Codegraph says so once. Unset and `rust` mean the default, and any other value is an error. Stop a running [shared server](#mcp) after you change it.
 
 Oversized source files appear as `sourceTooLarge` in backend reports (`backend.native.byLanguage`), and failed native queries appear as `queryFailure` with no regex fallback. Graph-only document and stylesheet formats keep their supported extractors.
 

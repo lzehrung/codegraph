@@ -21,6 +21,7 @@ import { compareQuestion } from "../scripts/conform/gaps.mjs";
 import { decode, encode, compare, digest, Ineligible } from "../scripts/conform/format.mjs";
 import { judged } from "../scripts/conform/contract.mjs";
 import { replayCase } from "../scripts/conform/replay.mjs";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 async function recording() {
   const root = await mkTmpDir("cg-record-");
@@ -171,6 +172,7 @@ describe("engine conformance", () => {
   });
 
   it("hydrates a closed disk generation from its own manifest before querying it", async () => {
+    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("cg-record-reopen-");
     const file = path.join(root, "lib.php");
     fs.writeFileSync(file, "<?php\nclass Value {}\n");

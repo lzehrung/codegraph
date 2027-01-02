@@ -19,6 +19,7 @@ import {
   wakesClosedTaskHandle,
   windowsProcessDrainIsRequired,
 } from "../src/util/windows-process-drain.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 /** Whether loading the addon alone makes this Node release wait at exit. */
 const waitsForLoadedAddon = wakesClosedTaskHandle(process.versions.node);
@@ -129,6 +130,7 @@ describe("required native runtime", () => {
   });
 
   it("counts a failed native extraction once per file", async () => {
+    useTypeScriptEngine("parser fault injection");
     const root = await mkTmpDir("cg-native-failure-count-");
     await fsp.writeFile(path.join(root, "a.php"), "<?php function a() {}\n");
     await fsp.writeFile(path.join(root, "b.swift"), "func b() {}\n");

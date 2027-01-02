@@ -35,7 +35,7 @@ pub(super) static RULES: Rules = Rules {
     has: |resolver, ask, of| resolver.php_has(ask, of),
     constructor: Some("__construct()"),
     member_edges: MemberEdges::Calls,
-    embeds: answers::EdgeLabel::Mixin,
+    embeds: answers::EdgeLabel::Trait,
     reach: &[
         (At::Bare, &[Reach::Shown, Reach::Hidden, Reach::Global]),
         (At::Clause, &[Reach::Shown, Reach::Hidden, Reach::Global]),

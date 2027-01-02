@@ -1,0 +1,1 @@
+Read PHP with the Rust engine by default, and scripts without an ending that PHP runs.

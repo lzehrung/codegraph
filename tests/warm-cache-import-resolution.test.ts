@@ -25,7 +25,7 @@ import {
 import type { BuildOptions, ProjectIndex } from "../src/indexer/types.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
-import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine, cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import {
   bindings,
   detailedEdges,
@@ -2125,7 +2125,8 @@ describe("PHP incomplete declaration cache parity", () => {
             const files = await writeFixtureFiles(root, { ...fixture.files, [fixture.owner]: fixture.missingSource });
             const owner = files[fixture.owner]!;
             const consumer = files["Use.php"]!;
-            const hasPathFallback = mapping === "plain" || form.role === "class";
+            const hasPathFallback =
+              (mapping === "plain" || form.role === "class") && byEngine("the file where a PHP class should be", true, false);
             const uncertainTargets = hasPathFallback ? [`file:${normalizePath(owner)}`] : ["external:App\\Gadget"];
             const options = { cache, threads: 1 };
             const initial = await buildProjectIndex(root, options);
@@ -2161,6 +2162,7 @@ describe("PHP incomplete declaration cache parity", () => {
   it.each(["parse errors", "parser degradation"] as const)(
     "keeps uncertainty from legacy cached %s without a marker",
     async (diagnostic) => {
+    useTypeScriptEngine("module rows");
       const root = await mkTmpDir("cg-php-legacy-incomplete-");
       const options = { cache: "disk" as const, threads: 1 };
       try {

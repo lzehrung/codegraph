@@ -25,21 +25,74 @@ struct Asking {
 impl<'g> Resolver<'g> {
     /// What stands behind `->` or `::`.
     pub(crate) fn php_has(&self, ask: &Ask, of: &Ty<'g>) -> Said {
-        let ty = if let Ty::TypeName(ty) = of { ty.as_ref() } else { of };
+        let (ty, is_object) = if let Ty::TypeName(ty) = of { (ty.as_ref(), false) } else { (of, true) };
         let Some((class, _)) = ty.thing() else { return Said::Unread(Reason::UnknownReceiver) };
         let class_around = ask.id.and_then(|id| self.php_class_around(id));
         let word = ask.id.map(|id| self.php_word(id));
         let asking = Asking { name: ask.name, word, class: class_around, takes: None };
-        let key = (class, asking.name, asking.class);
+        let key = (class, asking.name, asking.class, is_object);
         if let Some(known) = self.memory.php.members.borrow().get(&key) {
             return *known;
         }
-        let said = match self.php_member(class, asking, &mut Vec::new()) {
+        let member = || match self.php_member(class, asking, &mut Vec::new()) {
             Said::No => Said::Missed(Reason::NoSuchMember),
             said => said,
         };
+        let is_open = matches!(ty, Ty::Named { kind: DeclKind::Interface, .. });
+        let said = match asking.class.filter(|_| is_object).and_then(|around| self.php_hidden(class, around, asking, is_open)) {
+            Some((own, true)) => Said::Here(own),
+            // Mostly it is what the written type says.
+            Some(_) if self.reader.is_trusting => member(),
+            Some((own, false)) => match member() {
+                Said::Here(found) | Said::Perhaps(found) => {
+                    let both = [own, found].into_iter().filter_map(|one| self.item_behind(one));
+                    Said::Here(self.at_most(both.map(|item| item.symbol), Reason::SeveralMembers))
+                }
+                Said::Missed(_) => Said::Perhaps(own),
+                said => said,
+            },
+            None => member(),
+        };
         self.memory.php.members.borrow_mut().insert(key, said);
         said
+    }
+
+    /// A private member of the class whose code asks. It comes before whatever a class below has under the name, if the object
+    /// is one of those: `$below->read()`. No such rule holds for `::`. The second part is whether the object certainly is one.
+    fn php_hidden(&self, class: ThingKey, around: ThingKey, asking: Asking, is_open: bool) -> Option<(Resolution, bool)> {
+        if class == around {
+            return None;
+        }
+        let asking = Asking { class: Some(around), takes: None, ..asking };
+        let has = |class: ThingKey| match self.php_declared_in(class, asking) {
+            Said::No => self.php_taken(class, &self.bases(class), asking, &mut Vec::new()),
+            said => said,
+        };
+        let own = match has(around) {
+            Said::Here(found) | Said::Perhaps(found) => found,
+            _ => return None,
+        };
+        if !self.item_behind(own).is_some_and(|item| item.flags.has(Flags::PRIVATE)) {
+            return None;
+        }
+        if is_open {
+            return Some((own, false));
+        }
+        let mut at = class;
+        for _ in 0..MOST_ABOVE {
+            let bases = self.bases(at);
+            let extended = bases.iter().find(|base| base.kind == BaseKind::Extends)?;
+            let Some((above, _)) = self.eval_value(extended.written).thing() else { return Some((own, false)) };
+            at = above;
+            if at == around {
+                return Some((own, true));
+            }
+            // The code of a trait runs for each class that takes it, and nobody knows for which one it does here.
+            if [Said::Here(own), Said::Perhaps(own)].contains(&has(at)) {
+                return Some((own, false));
+            }
+        }
+        None
     }
 
     /// The name of a member without what its room adds to it.
@@ -65,40 +118,19 @@ impl<'g> Resolver<'g> {
             return Said::Unread(Reason::Unsupported);
         }
         seen.push(class);
-        let mut own = self.reader.members(class, Meaning::VALUE, asking.name);
-        if own.found.iter().any(|each| !each.flags.has(Flags::ALIAS)) {
-            own.found.retain(|each| !each.flags.has(Flags::ALIAS));
-        }
-        match own.found[..] {
-            [] => {
-                let is_word = |word| self.reader.members(class, Meaning::VALUE, word).is_open;
-                if own.is_open || asking.word.is_some_and(is_word) {
-                    return Said::Unread(Reason::Unsupported);
-                }
-            }
-            [other, ..] if other.flags.has(Flags::ALIAS) => return self.php_adapted(other),
-            // Only the class itself sees what is private, whatever it is called on.
-            [only] if only.flags.has(Flags::PRIVATE) && ![Some(class), asking.takes].contains(&asking.class) => {
-                return Said::Unread(Reason::NoSuchMember);
-            }
-            // A parameter of the constructor can declare a property, and nothing else can have the name then.
-            _ => return self.said(&own),
+        let own = self.php_declared_in(class, asking);
+        if own != Said::No {
+            return own;
         }
         let bases = self.bases(class);
         let of_kind = |kind: BaseKind| bases.iter().filter(move |base| base.kind == kind);
-        let taken = self.php_peers(of_kind(BaseKind::Embeds), Asking { takes: asking.takes.or(Some(class)), ..asking }, seen);
+        let taken = self.php_taken(class, &bases, asking, seen);
         let is_asked_for = |said: &Said| {
             matches!(said, Said::Here(found) | Said::Perhaps(found)
                 if self.item_behind(*found).is_some_and(|item| item.flags.has(Flags::SIGNATURE)))
         };
-        match taken {
-            Said::No => {}
-            // Each class has a property of its own, which others that take the trait do not share.
-            Said::Here(found) if self.item_behind(found).is_some_and(|item| item.kind != DeclKind::Function) => {
-                return Said::Perhaps(found);
-            }
-            _ if is_asked_for(&taken) => {}
-            _ => return taken,
+        if taken != Said::No && !is_asked_for(&taken) {
+            return taken;
         }
         let asking = Asking { takes: None, ..asking };
         let extended = self.php_peers(of_kind(BaseKind::Extends), asking, seen);
@@ -112,8 +144,36 @@ impl<'g> Resolver<'g> {
         self.php_peers(of_kind(BaseKind::Implements), asking, seen)
     }
 
-    /// The method of a trait that a class has under a name that it chooses: `Sized::go as run`.
-    fn php_adapted(&self, other: Found) -> Said {
+    /// What the body of a class says.
+    fn php_declared_in(&self, class: ThingKey, asking: Asking) -> Said {
+        let mut own = self.reader.members(class, Meaning::VALUE, asking.name);
+        if own.found.iter().any(|each| !each.flags.has(Flags::ALIAS)) {
+            own.found.retain(|each| !each.flags.has(Flags::ALIAS));
+        }
+        let is_word = |word| self.reader.members(class, Meaning::VALUE, word).is_open;
+        match own.found[..] {
+            [] if own.is_open || asking.word.is_some_and(is_word) => Said::Unread(Reason::Unsupported),
+            [] => Said::No,
+            [other, ..] if other.flags.has(Flags::ALIAS) => self.php_adapted(other, asking.name),
+            // Only the class itself sees what is private, whatever it is called on.
+            [only] if only.flags.has(Flags::PRIVATE) && ![Some(class), asking.takes].contains(&asking.class) => {
+                Said::Unread(Reason::NoSuchMember)
+            }
+            // A parameter of the constructor can declare a property, and nothing else can have the name then.
+            _ => self.said(&own),
+        }
+    }
+
+    /// What a class has from the traits that it takes.
+    fn php_taken(&self, class: ThingKey, bases: &[FoundBase<'g>], asking: Asking, seen: &mut Vec<ThingKey>) -> Said {
+        let traits = bases.iter().filter(|base| base.kind == BaseKind::Embeds);
+        let asking = Asking { takes: asking.takes.or(Some(class)), ..asking };
+        self.php_peers(traits, asking, seen)
+    }
+
+    /// The method of a trait that a class chooses: `Sized::go insteadof Named`. `Sized::go as run` is another name for it, as
+    /// an import can give one.
+    fn php_adapted(&self, other: Found, name: Name) -> Said {
         let item = self.item_of(other.symbol);
         let of = item.and_then(|item| match item.typing {
             Typing::Written(term) => Some(item.written(term)),
@@ -122,10 +182,18 @@ impl<'g> Resolver<'g> {
         match of.map(|of| (of, of.term())) {
             Some((of, Term::Name(id))) => match self.meaning(of, id) {
                 Resolution::Unresolved(why) => Said::Unread(why),
-                found => Said::Perhaps(found),
+                found if self.item_behind(found).is_some_and(|item| item.name == name) => Said::Here(found),
+                _ => Said::Here(self.found(&other)),
             },
             _ => Said::Unread(Reason::SeveralMembers),
         }
+    }
+
+    /// Whether what somebody said is a method with a body.
+    fn php_runs(&self, said: &Said) -> bool {
+        let Said::Here(found) = said else { return false };
+        let item = self.item_behind(*found);
+        item.is_some_and(|item| item.kind == DeclKind::Function && !item.flags.has(Flags::SIGNATURE))
     }
 
     /// What some classes of one rank have together.
@@ -146,8 +214,16 @@ impl<'g> Resolver<'g> {
         match each[..] {
             [] => Said::No,
             [only] => only,
-            _ if each.contains(&Said::Unread(Reason::MissingModule)) => Said::Unread(Reason::MissingModule),
-            _ => self.equals(each.into_iter()),
+            _ => {
+                let missing = Said::Unread(Reason::MissingModule);
+                let mut read = each.iter().filter(|said| **said != missing);
+                match (each.contains(&missing), read.next(), read.next()) {
+                    (false, ..) => self.equals(each.into_iter()),
+                    // PHP does not take two bodies of one name, so the trait that nobody has read has none.
+                    (true, Some(only), None) if self.php_runs(only) => *only,
+                    _ => missing,
+                }
+            }
         }
     }
 }

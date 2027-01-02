@@ -679,6 +679,7 @@ describe("declaration import rechecks are bounded by changed declaration names",
       [...new Set(calls.map(([file]) => normalize(path.relative(root, file))))].sort();
 
     it("does no importer recheck after a body-only PHP edit beside many external imports", async () => {
+    useTypeScriptEngine("importers of an edit");
       const files = phpExternalImportFiles();
       const root = await indexedProject(files);
       const edited = path.join(root, "units/C0.php");
@@ -696,6 +697,7 @@ describe("declaration import rechecks are bounded by changed declaration names",
     });
 
     it("rechecks only the importers that name a declaration after a namespace-only move and back", async () => {
+    useTypeScriptEngine("importers of an edit");
       const root = await indexedProject({
         ...phpExternalImportFiles(),
         "lib/Gadget.php": declarer("Lib2"),
@@ -729,6 +731,7 @@ describe("declaration import rechecks are bounded by changed declaration names",
     });
 
     it("binds a namespace import when its declarer moves from a deeper namespace into it", async () => {
+    useTypeScriptEngine("importers of an edit");
       const root = await indexedProject({
         ...phpExternalImportFiles(),
         "lib/Gadget.php": declarer("Lib\\Sub"),
@@ -748,6 +751,7 @@ describe("declaration import rechecks are bounded by changed declaration names",
     });
 
     it("re-resolves unresolved imports when a syntax error appears or is fixed, and extracts none that stay unresolved", async () => {
+    useTypeScriptEngine("importers of an edit");
       const files = {
         ...phpExternalImportFiles(),
         "lib/Other.php": declarer("Lib", "class Other {}"),

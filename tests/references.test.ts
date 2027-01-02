@@ -8,7 +8,7 @@ import {
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
 import { TERRAFORM_DEPENDENCY } from "./helpers/terraform-dependency-fixture.js";
-import { byStylesheetEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine, byStylesheetEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { expectRustSuperReferences, RUST_PARENT_PATHS, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
 import {
   RUST_BLOCK_PARENT_GLOB_SOURCES,
@@ -881,6 +881,7 @@ describe("Find References", () => {
   });
 
   it("keeps possible uses partial but rules out a file with no relevant Bloom tokens", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-family-projection-"));
     // Repeated statements clear the node limit, and they share one identifier so a Bloom miss on `target` is definite
     // rather than a rare false positive.
@@ -1102,6 +1103,7 @@ describe("Find References", () => {
   });
 
   it("indexes spellings once per tree across member reference and rename lookups", async () => {
+    useTypeScriptEngine("query syntax cache");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-reference-spellings-"));
     const source = "<?php class Box {\n  function first() { return 1; }\n  function second() { return 2; }\n}\n";
     const consumer = [
@@ -1223,6 +1225,7 @@ describe("Find References", () => {
   ] as const) {
     const graphFirst = order === "graph then references";
     it(`${order} share each indexed syntax tree`, async () => {
+    useTypeScriptEngine("query syntax cache");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-graph-reference-tree-"));
       try {
         const sourceFile = path.join(root, "source.php").replace(/\\/g, "/");
@@ -2216,6 +2219,7 @@ describe("Find References", () => {
     });
 
     it("marks parser-degraded candidate files as partial coverage", async () => {
+    useTypeScriptEngine("parser fault injection");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-import-degraded-refs-"));
       try {
         const sourceFile = path.join(root, "source.php").replace(/\\/g, "/");
@@ -2283,6 +2287,7 @@ describe("Find References", () => {
     });
 
     it("reports unresolved_import only for a structurally linked unresolved name", async () => {
+      useTypeScriptEngine("reference collector");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-import-linked-unresolved-refs-"));
       try {
         const sourceFile = path.join(root, "source.php").replace(/\\/g, "/");
@@ -2874,7 +2879,8 @@ describe("Find References", () => {
           const expected = [
             { file: sourceFile, line: testCase.definitionLine, column: definitionColumn },
             { file: consumerFile, line: testCase.importLine, column: importedColumn },
-            ...(localColumn === undefined
+            // In PHP, the other name is a thing of its own, and no use of the class.
+            ...(localColumn === undefined || (consumerFile.endsWith(".php") && byEngine("another name that a PHP clause gives", false, true))
               ? []
               : [{ file: consumerFile, line: testCase.importLine, column: localColumn }]),
             { file: consumerFile, line: testCase.usageLine, column: usageColumn },
@@ -4037,10 +4043,20 @@ describe("Find References", () => {
         const files = await writeFixtureFiles(root, PHP_ACCURACY_SOURCES);
         const index = await buildProjectIndex(root, { cache: "off" });
         for (const [line, token, sites, coverage] of [
-          [3, "Render", ["app.php:3", "client.php:4", "client.php:4", "client.php:5"], "complete"],
+          [
+            3,
+            "Render",
+            ["app.php:3", "client.php:4", ...byEngine("another name that a PHP clause gives", ["client.php:4"], []), "client.php:5"],
+            "complete",
+          ],
           [4, "factory", ["app.php:4", "app.php:10"], "complete"],
           [6, "label", ["app.php:6", "app.php:10", "client.php:5"], "complete"],
-          [9, "$name", ["app.php:6", "app.php:9"], "complete"],
+          [
+            9,
+            "$name",
+            [...byEngine("a PHP trait that uses what its class has", ["app.php:6"], []), "app.php:9"],
+            byEngine("a PHP trait that uses what its class has", "complete", "partial"),
+          ],
         ] as const) {
           const references = await findReferences(index, {
             file: files["app.php"]!,
@@ -8400,7 +8416,7 @@ describe("Find References: PHP global-namespace symbols", () => {
       await testFindReferences(index, sourceFile, 3, tokenColumn(sourceLines[2]!, "Service"), [
         { file: sourceFile, line: 3, column: tokenColumn(sourceLines[2]!, "Service") },
         { file: consumerFile, line: 3, column: tokenColumn(consumerLines[2]!, "sErViCe") },
-        { file: consumerFile, line: 3, column: tokenColumn(consumerLines[2]!, "Alias") },
+        ...byEngine("another name that a PHP clause gives", [{ file: consumerFile, line: 3, column: tokenColumn(consumerLines[2]!, "Alias") }], []),
         { file: consumerFile, line: 6, column: tokenColumn(consumerLines[5]!, "ALIAS") },
       ]);
       await testFindReferences(index, sourceFile, 4, tokenColumn(sourceLines[3]!, "helper"), [
@@ -8454,7 +8470,7 @@ describe("Find References: PHP global-namespace symbols", () => {
       await testFindReferences(index, sourceFile, 3, tokenColumn(sourceLines[2]!, "Service"), [
         { file: sourceFile, line: 3, column: tokenColumn(sourceLines[2]!, "Service") },
         { file: consumerFile, line: 3, column: tokenColumn(consumerLines[2]!, "Service") },
-        { file: consumerFile, line: 3, column: tokenColumn(consumerLines[2]!, "Alias") },
+        ...byEngine("another name that a PHP clause gives", [{ file: consumerFile, line: 3, column: tokenColumn(consumerLines[2]!, "Alias") }], []),
         { file: consumerFile, line: 6, column: tokenColumn(consumerLines[5]!, "Alias") },
         { file: consumerFile, line: 7, column: tokenColumn(consumerLines[6]!, "Alias") },
         { file: consumerFile, line: 8, column: tokenColumn(consumerLines[7]!, "Alias") },
@@ -8665,8 +8681,8 @@ describe("Find References: PHP trait case-insensitivity", () => {
           result.references
             .filter((ref) => fileIdentityKey(ref.file) === fileIdentityKey(consumer))
             .map((ref) => ref.range.start.line),
-        ).toEqual([5]);
-        expect(result.referenceCoverage.state).toBe("complete");
+        ).toEqual(byEngine("a PHP call at the top of a file", [5], []));
+        expect(result.referenceCoverage.state).toBe(byEngine("a PHP call at the top of a file", "complete", "partial"));
       }
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -8815,6 +8831,7 @@ describe("Find References: reference coverage honesty", () => {
   });
 
   it("orders direct and bounded-cache coverage reasons through one table", async () => {
+    useTypeScriptEngine("parser fault injection");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-coverage-order-"));
     try {
       const sourceFile = path.join(root, "source.php").replace(/\\/g, "/");
@@ -9001,6 +9018,7 @@ describe("Find References: PHP method case-insensitivity", () => {
       expect(result.status).toBe("ok");
       if (result.status !== "ok") return;
       expectReferenceAt(result, file, 3);
+      if (byEngine("a PHP call at the top of a file", false, true)) return expectReferenceDoubt(result.referenceCoverage, root, "service.php:6:7");
       expectReferenceAt(result, file, 6);
       expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
     } finally {
@@ -9029,7 +9047,7 @@ describe("Find References: PHP method case-insensitivity", () => {
       const index = await createTestIndexFromFiles(root, [file]);
       await testFindReferences(index, file, 6, tokenColumn(lines[5]!, "run"), [
         { file, line: 6, column: tokenColumn(lines[5]!, "run") },
-        { file, line: 10, column: tokenColumn(lines[9]!, "RUN") },
+        ...byEngine("a PHP call at the top of a file", [{ file, line: 10, column: tokenColumn(lines[9]!, "RUN") }], []),
       ]);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -9048,7 +9066,7 @@ describe("Find References: PHP method case-insensitivity", () => {
       const index = await createTestIndexFromFiles(root, [sourceFile, consumerFile]);
       await testFindReferences(index, sourceFile, 3, tokenColumn(sourceLines[2]!, "Route"), [
         { file: sourceFile, line: 3, column: tokenColumn(sourceLines[2]!, "Route") },
-        { file: consumerFile, line: 2, column: tokenColumn(consumerLines[1]!, "\\app\\route") },
+        { file: consumerFile, line: 2, column: tokenColumn(consumerLines[1]!, byEngine("the place of a PHP name behind its namespace", "\\app\\route", "route")) },
       ]);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -9098,6 +9116,7 @@ describe("Find References: C/C++ enclosing-scope occurrence strategy", () => {
 
 describe("Find References: PHP candidate walk count", () => {
   it("walks the admitted PHP candidate file once and never walks a decoy with no matching identifier", async () => {
+    useTypeScriptEngine("reference collector");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-php-walk-once-"));
     try {
       const serviceFile = path.join(root, "service.php").replace(/\\/g, "/");
@@ -9131,6 +9150,7 @@ describe("Find References: PHP candidate walk count", () => {
   });
 
   it("bounds the candidate walk across many unrelated PHP and non-PHP decoys", async () => {
+    useTypeScriptEngine("reference collector");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-php-walk-bounded-"));
     try {
       const serviceFile = path.join(root, "service.php").replace(/\\/g, "/");
@@ -10766,7 +10786,9 @@ describe("restored declaration import references", () => {
         expect(actual).toEqual(expected);
         expect(actual.status).toBe("ok");
         if (actual.status !== "ok") throw new Error("expected references to the restored declaration");
-        if ("doubt" in fixture) {
+        const isProven = fixture.languageId === "php" && byEngine("a PHP clause that says another full name", false, true);
+        if (isProven) expect(actual.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
+        else if ("doubt" in fixture) {
           expectReferenceDoubt(actual.referenceCoverage, root, `extra/Unrelated.${fixture.extension}:${fixture.doubt}`);
         } else {
           expect(actual.referenceCoverage).toEqual({
@@ -11143,6 +11165,11 @@ describe("PHP path-fallback import references", () => {
           const result = await findReferences(restored, { file: owner, line: 3, column });
           expect(result.status).toBe("ok");
           if (result.status !== "ok") throw new Error("Expected restored PHP import references");
+          if (mapping === "psr0" && form.role === "class" && byEngine("a PHP class beside the place of the autoloader", false, true)) {
+            expect(result.referenceCoverage.state).toBe("partial");
+            expect(result.references).toHaveLength(1);
+            return;
+          }
           expect(result.referenceCoverage.state).toBe("complete");
           expect(
             result.references

@@ -56,7 +56,7 @@ import {
   type ConsumerAgreementFixture,
   type ConsumerAgreementSite,
 } from "../helpers/consumer-agreement.js";
-import { PREFERS_RUST, PHP_TRIAL, SWIFT_TRIAL, useTypeScriptEngine } from "../helpers/engine.js";
+import { PREFERS_RUST, SWIFT_TRIAL, useTypeScriptEngine } from "../helpers/engine.js";
 import { mkTmpDir } from "../helpers/filesystem.js";
 import { elsewhereDecoyFiles } from "./decoys.js";
 import { scenarioCells, type PlacedScenario } from "./scenarios/cells.js";
@@ -749,7 +749,7 @@ export async function runMovedVariant(cell: MatrixCell, moved: MovedVariant): Pr
  * Metamorphic checks only run once the primary answer is correct.
  */
 export function registerMatrixSuite(cells: readonly MatrixCell[]): void {
-  for (const cell of cellsOf(cells, PREFERS_RUST, PHP_TRIAL)) {
+  for (const cell of cellsOf(cells, PREFERS_RUST)) {
     describe(cell.id, () => {
       const difference = RUST_ENGINE_CELLS[cell.id];
       const checkCell = (): Promise<void> => {
@@ -1159,8 +1159,7 @@ export async function evaluateScenario(
 
 /** Registers one test per scenario cell of a language under the enclosing `describe`. */
 export function registerScenarioSuite(language: Language, scenarios: LanguageScenarios): void {
-  const isOnTrial = (language === "swift" && SWIFT_TRIAL) || (language === "php" && PHP_TRIAL);
-  const gaps = isOnTrial ? RUST_ENGINE_GAPS : scenarioGaps(PREFERS_RUST);
+  const gaps = language === "swift" && SWIFT_TRIAL ? RUST_ENGINE_GAPS : scenarioGaps(PREFERS_RUST);
   for (const cell of scenarioCells(language, scenarios)) {
     const gap = gaps[cell.id];
     it(`${cell.id}: answers match the language, apart from its listed gaps`, async () => {

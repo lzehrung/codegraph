@@ -92,9 +92,11 @@ fn of_file(generation: &Generation, file: FileId) -> Option<Vec<Dependency>> {
 fn brought(facts: &FileFacts) -> impl Iterator<Item = UseId> + '_ {
     // The bases of a type belong to its declaration, and those of a block to none.
     let blocks = facts.bases.iter().filter(|base| base.at.is_some() && facts.first_with_path(base.of).is_none());
-    let aliases = facts.decls.iter().filter(|(_, decl)| decl.flags.has(Flags::ALIAS));
+    let aliases = facts.decls.iter().filter(|(_, decl)| decl.flags.has(Flags::ALIAS) && !decl.flags.has(Flags::MEMBER));
     let named = aliases.filter_map(|(_, decl)| if let Typing::Written(term) = decl.typing { Some(term) } else { None });
-    blocks.map(|base| base.term).chain(named).filter_map(|term| name_in(facts, term))
+    let names = blocks.map(|base| base.term).chain(named).filter_map(|term| name_in(facts, term));
+    // An import says itself where it leads.
+    names.filter(|name| !matches!(facts.uses[*name].place, Place::Import(_)))
 }
 
 /// A name with all that stands in front of it: `System.Text.Json`.

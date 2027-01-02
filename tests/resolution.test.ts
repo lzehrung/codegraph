@@ -27,7 +27,7 @@ import { resolveExport, resolveModuleExports } from "../src/indexer/navigation-r
 import { getCompilationUnitPeers } from "../src/indexer/compilation-units.js";
 import { createTestIndexFromFiles } from "./test-utils.js";
 import { mkTmpDir, tryCreateDirectorySymlink } from "./helpers/filesystem.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 
 describe("Import Resolution", () => {
   it("should resolve .js imports to .ts source files", async () => {
@@ -846,7 +846,7 @@ describe("Import Resolution", () => {
     await fsp.mkdir(srcDir, { recursive: true });
     await fsp.writeFile(
       path.join(root, "composer.json"),
-      JSON.stringify({ autoload: { "psr-4": { "App\\\\": "src/" } } }, null, 2),
+      JSON.stringify({ autoload: { "psr-4": { "App\\": "src/" } } }, null, 2),
       "utf8",
     );
     await fsp.writeFile(
@@ -883,7 +883,7 @@ describe("Import Resolution", () => {
     await fsp.mkdir(srcDir, { recursive: true });
     await fsp.writeFile(
       path.join(root, "composer.json"),
-      JSON.stringify({ "autoload-dev": { "psr-4": { "Dev\\\\": "dev-tools/" } } }, null, 2),
+      JSON.stringify({ "autoload-dev": { "psr-4": { "Dev\\": "dev-tools/" } } }, null, 2),
       "utf8",
     );
     await fsp.writeFile(toolFile, ["<?php", "", "namespace Dev;", "", "class Harness {}", ""].join("\n"), "utf8");
@@ -922,8 +922,8 @@ describe("Import Resolution", () => {
       path.join(root, "composer.json"),
       JSON.stringify(
         {
-          autoload: { "psr-4": { "App\\\\": "src/" } },
-          "autoload-dev": { "psr-4": { "App\\\\": "dev-tools/" } },
+          autoload: { "psr-4": { "App\\": "src/" } },
+          "autoload-dev": { "psr-4": { "App\\": "dev-tools/" } },
         },
         null,
         2,
@@ -1166,7 +1166,7 @@ describe("Import Resolution", () => {
     await fsp.mkdir(srcDir, { recursive: true });
     await fsp.writeFile(
       path.join(root, "composer.json"),
-      JSON.stringify({ autoload: { "psr-4": { "App\\\\": "src/" } } }, null, 2),
+      JSON.stringify({ autoload: { "psr-4": { "App\\": "src/" } } }, null, 2),
       "utf8",
     );
     await fsp.writeFile(
@@ -1199,7 +1199,7 @@ describe("Import Resolution", () => {
     await fsp.mkdir(srcDir, { recursive: true });
     await fsp.writeFile(
       path.join(root, "composer.json"),
-      JSON.stringify({ autoload: { "psr-4": { "App\\\\": "src/" } } }, null, 2),
+      JSON.stringify({ autoload: { "psr-4": { "App\\": "src/" } } }, null, 2),
       "utf8",
     );
     await fsp.writeFile(
@@ -1264,7 +1264,7 @@ describe("Import Resolution", () => {
     await fsp.mkdir(srcDir, { recursive: true });
     await fsp.writeFile(
       path.join(root, "composer.json"),
-      JSON.stringify({ autoload: { "psr-4": { "App\\\\": "src/" } } }, null, 2),
+      JSON.stringify({ autoload: { "psr-4": { "App\\": "src/" } } }, null, 2),
       "utf8",
     );
     await fsp.writeFile(
@@ -1421,7 +1421,7 @@ describe("Import Resolution", () => {
     await fsp.mkdir(srcDir, { recursive: true });
     await fsp.writeFile(
       path.join(root, "composer.json"),
-      JSON.stringify({ autoload: { "psr-4": { "App\\\\": "src/" } } }, null, 2),
+      JSON.stringify({ autoload: { "psr-4": { "App\\": "src/" } } }, null, 2),
       "utf8",
     );
     await fsp.writeFile(
@@ -1752,7 +1752,7 @@ describe("Import Resolution", () => {
       graph.edges.some(
         (edge) => edge.from === consumerPath && edge.to.type === "file" && edge.to.path === bootstrapPath,
       ),
-    ).toBe(false);
+    ).toBe(byEngine("the file where a PHP class should be", false, true));
 
     const index = await buildProjectIndex(root);
     const result = await goToDefinition(index, {

@@ -8,11 +8,12 @@ import {
   type PhpRenameAnswer,
   type PhpScopeSite,
 } from "./php-composer-scope-fixture.js";
+import { byEngine } from "./engine.js";
 
 /**
  * `Child` takes `m` from `Base` and implements `I`, which declares `m` too. Goto follows the class chain, but a rename of
- * either method alone leaves `Child` without an implementation of `I::m`: both keep partial references, naming `Child`,
- * and an unsafe rename. `Decoy::m` belongs to no interface, and `Own` declares `J::m` itself, so the implementation
+ * either method alone leaves `Child` without an implementation of `I::m`. The Rust engine renames both, and the older rules
+ * keep partial references, naming `Child`, and an unsafe rename. `Decoy::m` belongs to no interface, and `Own` declares `J::m` itself, so the implementation
  * lookup links it: both keep complete references and a safe rename. Each variant calls the inherited method through
  * another receiver.
  */
@@ -97,13 +98,13 @@ export async function expectPhpInheritedImplementationReferences(
   const project = { root, sources: phpInheritedImplementationSources(variant) };
   const references = async (file: string): Promise<PhpReferencesAnswer> =>
     await phpReferencesAnswer(index, project, { file, line: 5, token: "m(" });
-  const inherited = (sites: string[]): PhpReferencesAnswer => ({
-    state: "partial",
-    reasons: ["strategy_unavailable"],
-    affected: ["Child.php"],
-    sites,
-  });
   const complete = (sites: string[]): PhpReferencesAnswer => ({ state: "complete", reasons: [], affected: [], sites });
+  const inherited = (sites: string[]): PhpReferencesAnswer =>
+    byEngine(
+      "a PHP method that a base gives to an interface",
+      { state: "partial", reasons: ["strategy_unavailable"], affected: ["Child.php"], sites },
+      complete(sites),
+    );
   expect(await references("I.php")).toEqual(inherited(["I.php:5", "Use.php:4"]));
   expect(await references("Base.php")).toEqual(inherited(["Base.php:5", inheritedSite(variant)]));
   expect(await references("Decoy.php")).toEqual(complete(["Decoy.php:5", "Use.php:5"]));
@@ -117,8 +118,16 @@ export async function expectPhpInheritedImplementationRenames(
   const rename = async (file: string): Promise<PhpRenameAnswer> =>
     await phpRenameAnswer(root, { file, line: 5, name: "m" }, "n");
   const unsafe = ["unresolved_reference: Reference coverage is partial (strategy_unavailable)."];
-  expect(await rename("I.php")).toEqual({ safe: false, edits: ["I.php:5", "Use.php:4"], unsafe });
-  expect(await rename("Base.php")).toEqual({ safe: false, edits: ["Base.php:5", inheritedSite(variant)], unsafe });
+  const alone = (edits: string[]): PhpRenameAnswer => ({ safe: false, edits, unsafe });
+  // `Child` has to keep a method of the interface, so both take the new name, with every call of either.
+  const edits = ["Base.php:5", "I.php:5", "Use.php:4", inheritedSite(variant)].sort();
+  const together: PhpRenameAnswer = { safe: true, edits, unsafe: [] };
+  expect(await rename("I.php")).toEqual(
+    byEngine("a PHP method that a base gives to an interface", alone(["I.php:5", "Use.php:4"]), together),
+  );
+  expect(await rename("Base.php")).toEqual(
+    byEngine("a PHP method that a base gives to an interface", alone(["Base.php:5", inheritedSite(variant)]), together),
+  );
   expect(await rename("Decoy.php")).toEqual({ safe: true, edits: ["Decoy.php:5", "Use.php:5"], unsafe: [] });
   expect(await rename("J.php")).toEqual({ safe: true, edits: ["J.php:5", "Own.php:5", "Use.php:6"], unsafe: [] });
 }

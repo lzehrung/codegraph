@@ -29,7 +29,7 @@ import { edgeKey, toRelativeEdge } from "../src/util/graph-edges.js";
 import type { BuildOptions } from "../src/indexer/types.js";
 import { normalizePath } from "../src/util/paths.js";
 import { createProjectDiscoveryContext } from "../src/util/project-files.js";
-import { cacheFolder } from "./helpers/engine.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import {
@@ -204,6 +204,7 @@ describe("module rows that belong to another generation than the project snapsho
       { name: "without Git", git: false },
       { name: "under Git", git: true },
     ])("does not serve its row once the source returns to the snapshot's bytes ($name)", async ({ git }) => {
+    useTypeScriptEngine("module rows");
       const root = await seededProject({ "export.php": ORIGINAL, "other.php": OTHER }, { git });
       await stopAfterRows(root, { "export.php": MODIFIED }, { git });
       await writeSources(root, { "export.php": ORIGINAL }, !git);
@@ -228,6 +229,7 @@ describe("module rows that belong to another generation than the project snapsho
     });
 
     it("serves the rows of the files it did not edit and rejects only the newer ones", async () => {
+    useTypeScriptEngine("module rows");
       const files = Object.fromEntries(
         ["a", "b", "c", "d"].map((name) => [`${name}.php`, `<?php const ${name}0 = 1;\n`]),
       );
@@ -248,6 +250,7 @@ describe("module rows that belong to another generation than the project snapsho
     });
 
     it("does not list a file that the stopped update added and the user then deleted", async () => {
+    useTypeScriptEngine("module rows");
       const root = await seededProject({ "export.php": ORIGINAL, "other.php": OTHER }, { git: false });
       await stopAfterRows(root, { "added.php": "<?php const added = 3;\n" }, { git: false });
       expect(rowSignature(root, "added.php")).toBeDefined();
@@ -259,6 +262,7 @@ describe("module rows that belong to another generation than the project snapsho
     });
 
     it("does not serve rows that a stopped update wrote under other graph options", async () => {
+    useTypeScriptEngine("module rows");
       const root = await seededProject({ "a.php": PHP("original"), "b.php": PHP("other") }, { git: false });
       // Other graph options extract every module again, and each row is written under the key of those options.
       const build = { graph: { resolutionHints: ["lib"] } };
@@ -270,6 +274,7 @@ describe("module rows that belong to another generation than the project snapsho
     });
 
     it("does not serve a row that a stopped update extracted under a manifest the user then restored", async () => {
+    useTypeScriptEngine("module rows");
       const composer = (directory: string): string =>
         `${JSON.stringify({ autoload: { "psr-4": { "Lib\\": directory } } })}\n`;
       const gadget = (value: number): string =>
@@ -379,6 +384,7 @@ describe("recovery of published answers", () => {
     { reader: "same process", reopened: false },
     { reader: "reopened", reopened: true },
   ])("keeps the previous publication when an update row write fails ($reader)", async ({ reopened }) => {
+    useTypeScriptEngine("module rows");
     const root = await seededProject(
       {
         "use.php": call("./lib"),
@@ -421,6 +427,7 @@ describe("recovery of published answers", () => {
   });
 
   it("keeps the previous publication when a full build row write fails", async () => {
+    useTypeScriptEngine("module rows");
     const root = await seededProject({ "decoy.php": declare(1) }, { git: false });
     const manifestPath = path.join(cacheDir(root), "manifest.json");
     const snapshotPath = path.join(cacheDir(root), "project-index-snapshot.json");
@@ -455,6 +462,7 @@ describe("recovery of published answers", () => {
       restoredEdge: "use.php -> src/Gadget.php",
     },
   ])("does not keep unpublished file edges after reverting $manifest", async (fixture) => {
+    useTypeScriptEngine("module rows");
     const { manifest, before, after, files, editedEdge, restoredEdge } = fixture;
     const root = await seededProject({ ...files, [manifest]: before }, { git: false });
     await writeSources(root, { [manifest]: after }, false);
@@ -695,6 +703,7 @@ describe("module rows written under the key inputs of a build", () => {
     { name: "under Git", git: true },
   ])("$name", ({ git }) => {
     it.each(KEY_INPUTS)("serves the unchanged snapshot with $name", async ({ files, options, scoped }) => {
+    useTypeScriptEngine("module rows", / with '(?:PHP|a PHP)/);
       const root = await roots.create("cg-row-generation-keys-");
       await writeSources(root, files, !git);
       if (git) {
@@ -843,6 +852,7 @@ describe("an update that finds nothing changed", () => {
   // An update reads each row by the key of its file's current signature instead, as a build does, and writes a snapshot
   // that records the keys, which the next update serves.
   it("trusts no row of a snapshot that recorded no row keys, and records them on its next write", async () => {
+    useTypeScriptEngine("module rows");
     const root = await seededProject(PROJECT, { git: false });
     const snapshotFile = path.join(cacheDir(root), "project-index-snapshot.json");
     const snapshot = JSON.parse(brotliDecompressSync(await fsp.readFile(snapshotFile)).toString("utf8")) as {
@@ -863,6 +873,7 @@ describe("an update that finds nothing changed", () => {
   // A row's key records the key options it was written under, so the keys a snapshot recorded under other options prove
   // no row: a load under them serves only the modules the snapshot embeds, here none.
   it("serves rows only under the key options the snapshot recorded their keys with", async () => {
+    useTypeScriptEngine("module rows");
     const root = await seededProject({ "a.php": ORIGINAL, "b.php": OTHER }, { git: false });
     await reopen(root);
     const signatures = new Map<string, SnapshotComparableSignature>();
@@ -974,6 +985,7 @@ describe("an update that follows a changing update, in a later process", () => {
     use: Site;
     definition: string | undefined;
   }>)("serves the rows and answers as a cold build after $name", async ({ change, use, definition }) => {
+    useTypeScriptEngine("module rows");
     const root = await seededProject(PROJECT, { git: false });
     await change(root);
     const changing = await matchingCold(diskUpdate, root);

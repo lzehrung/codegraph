@@ -146,6 +146,8 @@ pub(super) fn quoted(text: &str) -> Vec<String> {
 pub(crate) fn in_comment(text: &str) -> Vec<std::ops::Range<usize>> {
     const TAGS: [(&str, bool); 4] = [("@dataProvider", false), ("@depends", false), ("@covers", true), ("@uses", true)];
     let mut found = Vec::new();
+    // Only a doc comment has tags.
+    let text = if text.starts_with("/**") { text } else { "" };
     for (at, tag, needs_class) in TAGS.iter().flat_map(|(tag, needs)| text.match_indices(tag).map(|(at, tag)| (at, tag, *needs))) {
         let line = text[at + tag.len()..].lines().next().unwrap_or_default();
         // `@dependsUsingShallowClone other`
@@ -189,13 +191,16 @@ mod tests {
     }
 }
 
-/// Whether PHP itself has a function or a class with the name, so that nobody can declare another one without a namespace.
+/// Whether PHP itself has a function, a class or a constant with the name. Then nobody can declare another one without a
+/// namespace.
 pub(crate) fn is_built_in(room: Room, name: &str) -> bool {
     let line = match room {
         Room::Function => 1,
         Room::Type => 2,
+        Room::Constant => 3,
         _ => return false,
     };
     let names = include_str!("built_in.txt").lines().nth(line).unwrap_or_default();
-    names.split(' ').any(|each| each.eq_ignore_ascii_case(name))
+    let is_it = |each: &str| if room == Room::Constant { each == name } else { each.eq_ignore_ascii_case(name) };
+    names.split(' ').any(is_it)
 }

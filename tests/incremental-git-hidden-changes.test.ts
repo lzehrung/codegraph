@@ -37,6 +37,7 @@ import { fileIdentityKey, normalizePath, resetFileIdentityCaseSensitivityForTest
 import { createProjectDiscoveryContext } from "../src/util/project-files.js";
 import { createTempRootRegistry, tryCreateDirectorySymlink } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 const links: string[] = [];
@@ -1472,6 +1473,7 @@ describe("file signatures of text that is not valid UTF-8", () => {
   });
 
   it("rebuilds an unpublished file-list row and reuses it once the project publishes it", async () => {
+    useTypeScriptEngine("module rows");
     const { root, file } = await createInvalidRepo();
     const main = path.join(root, "main.php");
     const options = { cache: "disk", threads: 1, logLevel: "silent" } as const;

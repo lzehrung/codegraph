@@ -12,6 +12,7 @@ import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-c
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { requestAt, warmMatchingCold, WARM_BUILDS, writeFiles, type Site } from "./helpers/warm-builds.js";
+import { byEngine } from "./helpers/engine.js";
 
 const coldOptions = { cache: "off", threads: 1, logLevel: "silent" } as const;
 const keyUse = { line: 2, token: "key" };
@@ -222,7 +223,7 @@ async function assertTarget(
 
 it.each(fixtures)("limits $file ($specifier, $target) to its import family", async (fixture) => {
   const root = await mkTmpDir("cg-import-family-");
-  const { file, source, target, declaration, decoy, extraFiles } = fixture;
+  const { file, source, specifier, target, declaration, decoy, extraFiles } = fixture;
   const files = { ...extraFiles, [file]: source, [target]: declaration };
   if (decoy) {
     if (decoy.endsWith(".go")) files[decoy] = "package pkg\nvar Config = 0\n";
@@ -233,7 +234,9 @@ it.each(fixtures)("limits $file ($specifier, $target) to its import family", asy
   }
   const options = { ...coldOptions, graph: { dynamicImportHeuristics: fixture.kind === "heuristic" } };
   await writeFiles(root, files);
-  await assertTarget(await buildProjectIndex(root, options), root, fixture, target);
+  // PHP includes the file with exactly the written name.
+  const isExact = file.endsWith(".php") && !path.extname(specifier) && byEngine("the file where a PHP class should be", false, true);
+  await assertTarget(await buildProjectIndex(root, options), root, fixture, isExact ? undefined : target);
   await fsp.rm(path.join(root, target));
   await assertTarget(await buildProjectIndex(root, options), root, fixture, undefined);
 });

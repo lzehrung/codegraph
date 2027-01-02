@@ -66,6 +66,8 @@ const WITHIN = 8;
 const MEMBER_IMPORT = 2;
 const PACKAGE_IMPORT = 4;
 const SAME_PACKAGE = 8;
+/** What a PHP clause takes, by the number behind these marks. */
+const PHP_IMPORT_TYPES = [undefined, "class", "function", "const"] as const;
 
 const FILE_WORDS = 8;
 const IMPORT_WORDS = 19;
@@ -273,6 +275,8 @@ export function decodeModules(
       if (isProgram && !aliases && (binding?.kind === "star" || binding?.kind === "named")) {
         const visibility = columns.imports[importAt + 6]!;
         if (visibility & SAME_PACKAGE) binding.jvmSamePackage = true;
+        const phpImportType = PHP_IMPORT_TYPES[visibility >> 4];
+        if (phpImportType && binding.kind === "named") Object.assign(binding, { mechanism: "php", phpImportType });
         if (binding.kind === "star") {
           if (visibility & MEMBER_IMPORT) binding.jvmStaticWildcardName = from.slice(from.lastIndexOf(".") + 1);
           else if (visibility & PACKAGE_IMPORT && typeof target === "string") binding.jvmPackageFiles = [target];

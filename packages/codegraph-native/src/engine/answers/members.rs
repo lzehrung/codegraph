@@ -72,6 +72,17 @@ pub(crate) fn related(
     new_name: Option<Name>,
     threads: usize,
 ) -> Related {
+    related_if(generation, targets, new_name, threads, |_, _| true)
+}
+
+/// [`related`] for a language in which some members have nothing to do with those of the same name above and below.
+pub(super) fn related_if(
+    generation: &Generation,
+    targets: &[Declared],
+    new_name: Option<Name>,
+    threads: usize,
+    is_shared: fn(&FileFacts, &Decl) -> bool,
+) -> Related {
     let mut found = Related::default();
     let own = targets.iter().find_map(|target| {
         let decl = target.get(generation).filter(|decl| decl.flags.has(Flags::MEMBER))?;
@@ -95,7 +106,8 @@ pub(crate) fn related(
         let Some(facts) = generation.facts(file) else { continue };
         let side = if is_static { of_name(path) } else { path };
         let doubt = |kind, at| Doubt { kind, file, at };
-        let declared: Vec<_> = facts.declared_in(side, name).collect();
+        let counts = |decl: &DeclId| holder == own || is_shared(facts, &facts.decls[*decl]);
+        let declared: Vec<_> = facts.declared_in(side, name).filter(counts).collect();
         if is_static && holder != own && !declared.is_empty() {
             // `this.name()` in a static method can mean this one, and the compiler does not connect the two.
             found.obstacles.push(doubt(DoubtKind::Linked, facts.declaring_use(declared[0])));
@@ -127,7 +139,7 @@ pub(crate) fn related(
             let (mut is_outside, mut is_open) = (behind.is_outside, behind.is_open);
             for ty in behind.types {
                 let known = kin.seen.get(&ty).copied();
-                if is_tied && (known.is_some() || kin.has(ty, name)) {
+                if is_tied && (known.is_some() || kin.has_such(ty, name, is_shared)) {
                     let is_other = is_static && known.is_none();
                     found.obstacles.extend(is_other.then(|| doubt(DoubtKind::Linked, at)));
                     if !is_static {
@@ -226,7 +238,7 @@ pub(super) struct Kin<'g> {
 impl<'g> Kin<'g> {
     pub(super) fn new(generation: &'g Generation, family: Family) -> Self {
         let (seen, open, above) = (HashMap::new(), Vec::new(), RefCell::default());
-        let embeds = family.rules().embeds == super::EdgeLabel::Mixin;
+        let embeds = family.rules().embeds != super::EdgeLabel::Implements;
         Self { generation, family, is_static: false, embeds, threads: 1, seen, open, above }
     }
 
@@ -254,11 +266,30 @@ impl<'g> Kin<'g> {
     }
 
     /// Whether a type declares a member or gets it from another one.
-    fn has(&self, holder: Holder, name: Name) -> bool {
+    pub(super) fn has(&self, holder: Holder, name: Name) -> bool {
+        self.has_such(holder, name, |_, _| true)
+    }
+
+    fn has_such(&self, holder: Holder, name: Name, is_it: fn(&FileFacts, &Decl) -> bool) -> bool {
         self.above(holder).types.iter().any(|(file, path)| {
             let side = if self.is_static { of_name(*path) } else { *path };
-            self.generation.facts(*file).is_some_and(|facts| facts.declared_in(side, name).next().is_some())
+            let facts = self.generation.facts(*file);
+            facts.is_some_and(|facts| facts.declared_in(side, name).any(|decl| is_it(facts, &facts.decls[decl])))
         })
+    }
+
+    /// The names of the types that a type gets members from, or that ask for some, and that nobody here has read.
+    pub(super) fn unread(&self, holder: Holder) -> Vec<(FileId, UseId)> {
+        let of = |&(file, path): &Holder| {
+            let facts = self.generation.facts(file)?;
+            let bases = bases(facts, path).filter(|base| self.gives(base));
+            let unread = bases.filter(|base| {
+                let behind = self.behind(file, base.term, 0);
+                behind.is_open || behind.types.is_empty()
+            });
+            Some(unread.filter_map(|base| Some((file, name_in(facts, base.term)?))).collect::<Vec<_>>())
+        };
+        self.above(holder).types.iter().filter_map(of).flatten().collect()
     }
 
     /// A type and all that it gets members from, step by step.

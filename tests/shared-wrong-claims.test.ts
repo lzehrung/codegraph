@@ -112,7 +112,7 @@ describe("a new name that the language keeps or another declaration takes", () =
       ].join("\n"),
     };
     expect(await renaming(files, { file: "main.php", line: 2, token: "load" }, ["FETCH", "list", "read"])).toEqual({
-      FETCH: "shadowing",
+      FETCH: byEngine("a PHP variable", "shadowing", "name_collision"),
       list: "invalid_identifier",
       read: "safe",
     });
@@ -567,6 +567,7 @@ describe("a label that can name a parameter", () => {
       const called = source.indexOf("width", source.lastIndexOf("area("));
       const isFollowed =
         language === "Python" ||
+        (language === "PHP" && byEngine("an argument that PHP passes by name", false, true)) ||
         (language === "Kotlin" && byEngine("a Java or Kotlin call among overloads", false, true));
       if (isFollowed) {
         expect(state).toBe("complete");

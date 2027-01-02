@@ -215,9 +215,9 @@ function go(Row $row, Both $both, Open $open, Far $far, ?Row $maybe, Row|Both $e
         &files,
         &[
             ("$row->|title", "", "name = ''; public function |title"),
-            ("$both->|title", "likely", "trait Loud { public function |title"),
+            ("$both->|title", "", "trait Loud { public function |title"),
             ("$both->|shout", "", "function |shout"),
-            ("$both->|label", "likely", "name = ''; public function |title"),
+            ("$both->|label", "", "name = ''; public function |title"),
             ("$open->|size", "", "UNIT = 1; public function |size"),
             ("$far->|size", "MissingModule", ""),
             ("$maybe?->|title", "", "name = ''; public function |title"),
@@ -233,7 +233,7 @@ function go(Row $row, Both $both, Open $open, Far $far, ?Row $maybe, Row|Both $e
             ("$this->|own", "NoSuchMember", ""),
             ("parent::|title", "", "class Base { public function |title"),
             ("self::|$all", "", "static |$all"),
-            ("static::|UNIT", "likely", "const |UNIT"),
+            ("static::|UNIT", "", "const |UNIT"),
         ],
     );
 }
@@ -507,7 +507,8 @@ class Box extends Base { use Sized, Named { Sized::size insteadof Named; size as
     for quote in ["{ use Sized { |size as", "$this->|size"] {
         assert_eq!(ask(&now, "a.php", code, quote), size, "{quote}");
     }
-    assert_eq!(ask(&now, "a.php", code, "$this->|length"), [format!("one of {}", size[0])]);
+    // The name in the clause stands for the method, as an import can give another name.
+    assert_eq!(ask(&now, "a.php", code, "$this->|length"), ask(&now, "a.php", code, "as protected |length"));
     assert_ne!(ask(&now, "a.php", code, "insteadof Named; |size"), size);
 }
 
@@ -546,4 +547,259 @@ fn a_method_of_a_trait_that_hides_one_of_a_base_takes_its_new_name() {
             assert!(edits.is_none_or(|edits| edits >= least), "{choice} {quote}: {edits:?}");
         }
     }
+}
+
+#[test]
+fn a_constant_takes_no_name_that_php_has() {
+    let shown = |space: &str, next: &str| {
+        let code = format!("<?php\n{space}const SIZE = 1;\n");
+        renamed(&[("a.php", code.as_str())], "a.php", "const |SIZE", next).is_some()
+    };
+    assert!(!shown("", "PHP_EOL"));
+    assert!(!shown("", "E_ALL"));
+    // Constants have a case.
+    assert!(shown("", "Php_Eol"));
+    assert!(shown("namespace App;\n", "PHP_EOL"));
+}
+
+#[test]
+fn a_private_member_of_the_class_around_comes_before_one_of_a_class_below() {
+    let code = "<?php
+interface Reads { function read(); }
+class Base {
+    private $size; private function read() {} private static function make() {} private const ONE = 1;
+    function go(Sub $sub, Deep $deep, Reads $any, Far $far, Apart $apart) {
+        $sub->read(); $sub->size; $deep->read(); fn() => $sub->read(1); $sub->make();
+        $sub::make(); Sub::make(); static::make(); $sub::ONE; $any->read(); $far->read(); $apart->read();
+    }
+}
+class Sub extends Base implements Reads { public $size; public function read() {} public static function make() {} const ONE = 2; }
+class Deep extends Sub {}
+class Far extends Library { public function read() {} }
+class Apart { public function read() {} function out(Sub $sub) { $sub->read(2); } }
+trait Taken { private function load() {} function pass(TakesBelow $one, HidesBelow $two) { $one->load(); $two->load(); } }
+class Takes { use Taken; function go(TakesBelow $one) { $one->load(1); } }
+class TakesBelow extends Takes { public function load() {} }
+class Hides { use Taken; public function load() {} }
+class HidesBelow extends Hides { public function load() {} }
+";
+    check(
+        &[("a.php", code)],
+        &[
+            ("$sub->|read();", "", "private function |read"),
+            ("$sub->|size", "", "private |$size"),
+            ("$deep->|read", "", "private function |read"),
+            ("$sub->|read(1)", "", "private function |read"),
+            ("$sub->|make", "", "private static function |make"),
+            // Behind `::`, the class of the object answers.
+            ("$sub::|make", "", "public static function |make"),
+            ("Sub::|make", "", "public static function |make"),
+            ("$sub::|ONE", "", "const |ONE = 2"),
+            // The object can also be one of a class below `Base`.
+            ("$any->|read", "likely", "interface Reads { function |read"),
+            ("$far->|read", "likely", "class Far extends Library { public function |read"),
+            ("$apart->|read", "", "class Apart { public function |read"),
+            ("$sub->|read(2)", "", "public $size; public function |read"),
+            ("$one->|load();", "likely", "class TakesBelow extends Takes { public function |load"),
+            ("$two->|load", "", "class HidesBelow extends Hides { public function |load"),
+            ("$one->|load(1)", "", "trait Taken { private function |load"),
+        ],
+    );
+    let files = [("a.php", code)];
+    assert_eq!(listed(&files, "a.php", "private function |read"), (3, false));
+    // The call on the interface is a use of its method.
+    assert_eq!(listed(&files, "a.php", "public $size; public function |read"), (1, true));
+}
+
+#[test]
+fn a_private_member_takes_no_name_that_a_class_below_has() {
+    let code = "<?php
+class Base { private function load() {} private function keep() {} function go(Sub $sub) { $sub->read(); } }
+class Sub extends Base { public function read() {} public function other() {} }
+";
+    let files = [("a.php", code)];
+    assert_eq!(renamed(&files, "a.php", "private function |load", "read"), None);
+    assert_eq!(renamed(&files, "a.php", "private function |load", "other"), None);
+    assert_eq!(renamed(&files, "a.php", "private function |load", "fetch"), Some(0));
+    // The call would run the private one.
+    assert_eq!(renamed(&files, "a.php", "public function |read", "keep"), None);
+}
+
+#[test]
+fn another_name_for_a_method_of_a_trait_is_a_use_of_it() {
+    let traits = "<?php\ntrait Source { public function read() {} public function keep() {} }\ntrait Other { public function read() {} }\n";
+    let row = "<?php
+class Row { use Source { read as selected; keep as protected; } }
+class Both { use Source, Other { Source::read insteadof Other; Other::read as protected second; } function go() { $this->second(); } }
+function go(Row $row, Both $both) { $row->selected(); $row->read(); $both->read(); }
+";
+    let files = [("traits.php", traits), ("row.php", row)];
+    // The clauses of both classes, and the three calls.
+    assert_eq!(listed(&files, "traits.php", "trait Source { public function |read"), (5, true));
+    assert_eq!(listed(&files, "traits.php", "trait Other { public function |read"), (2, true));
+    assert_eq!(listed(&files, "traits.php", "public function |keep"), (1, true));
+    assert_eq!(renamed(&files, "traits.php", "trait Source { public function |read", "selected"), None);
+    assert!(renamed(&files, "traits.php", "trait Source { public function |read", "fetch").is_some());
+}
+
+#[test]
+fn a_file_shares_its_variables_with_the_code_that_includes_it() {
+    let view = "<?php\n$shown = 1;\n$alone = 2;\necho $alone;\n";
+    let page = "<?php
+function render($kept) { $own = 1; require __DIR__ . '/view.php'; return $shown + $own + $kept; }
+function other() { $alone = 3; $row = new Row; return $alone; }
+class Row { public function read() {} }
+function late() { $row = new Row; include $GLOBALS['any']; $row->read(); }
+";
+    let files = [("view.php", view), ("page.php", page)];
+    let is_complete = |path, quote| listed(&files, path, quote).1;
+    assert!(!is_complete("view.php", "|$shown"));
+    // `other` includes nothing, and the view has no name of `render`.
+    assert!(is_complete("view.php", "|$alone"));
+    assert!(is_complete("page.php", "|$own") && is_complete("page.php", "render(|$kept"));
+    assert!(is_complete("page.php", "|$alone"));
+    let files = [("view.php", "<?php\necho $own, $kept;\n"), ("page.php", page)];
+    for quote in ["|$own", "render(|$kept"] {
+        assert_eq!(renamed(&files, "page.php", quote, "fresh"), None, "{quote}");
+    }
+    // The other file can put something else into the variable.
+    check(&files, &[("$row->|read", "likely", "function |read")]);
+    // Both can give the variable a value.
+    for page in ["$shown = 2; include 'view.php';", "$run = fn() => $shown; include 'view.php';", "global $shown; include 'view.php';"] {
+        let page = format!("<?php\nfunction render() {{ {page} }}\n");
+        assert!(!listed(&[("view.php", view), ("page.php", &page)], "view.php", "|$shown").1, "{page}");
+    }
+    // Two scripts can be parts of one run.
+    let files = [("a.php", "<?php\n$row = 1;\necho $row;\n"), ("b.php", "<?php\necho $row;\n")];
+    assert!(!listed(&files, "a.php", "|$row").1);
+}
+
+#[test]
+fn a_trait_that_nobody_has_read_has_no_second_body() {
+    let code = "<?php
+trait Sized { public function size() {} abstract public function other(); public $wide; }
+class Row { use Sized, \\Far\\Missing; function go() { $this->size(); $this->other(); $this->any(); } }
+class Line { use \\Far\\Missing; function size() {} }
+";
+    check(
+        &[("a.php", code)],
+        &[
+            ("$this->|size", "", "function |size() {} abstract"),
+            ("$this->|other", "MissingModule", ""),
+            ("$this->|any", "MissingModule", ""),
+        ],
+    );
+}
+
+#[test]
+fn only_a_constructor_declares_properties_among_its_parameters() {
+    let code = "<?php
+class Row {
+    function __Construct(public int $size) {}
+    function read(public int $wide) { return $this->size + $this->wide; }
+}
+";
+    check(&[("a.php", code)], &[("$this->|size", "", "public int |$size"), ("$this->|wide", "Unsupported", "")]);
+}
+
+#[test]
+fn only_what_a_type_from_outside_can_need_keeps_its_name() {
+    let code = "<?php
+use Countable as Sizes;
+trait Bridge { use \\Far\\Source; }
+class Row extends \\Far\\Base { protected function boot() {} private function own() {} public function testRow() {} }
+class Line extends Row { public function draw() {} const SIZE = 1; }
+class Rows implements \\Countable, \\JsonSerializable { public function Count() {} public function other() {} }
+class Held { use Bridge; public function slot() {} }
+class Plain { public function late() {} public function size() {} }
+class Below extends Plain implements \\Far\\Sized {}
+class Aliased implements Sizes { public function count() {} public function wide() {} }
+class RowTest extends \\PHPUnit\\Framework\\TestCase { protected function setUp() {} function client() {} }
+";
+    for (path, quote, name, is_safe) in [
+        ("a.php", "|boot", "start", false),
+        ("a.php", "|own", "other", true),
+        ("a.php", "|draw", "show", false),
+        ("a.php", "|SIZE", "WIDTH", false),
+        ("a.php", "function |Count", "size", false),
+        ("a.php", "|other", "size", true),
+        ("a.php", "|slot", "place", false),
+        // `Far\\Sized` can ask for it, and `Below` has it from `Plain`.
+        ("a.php", "|late", "early", false),
+        ("a.php", "Sizes { public function |count", "size", false),
+        ("a.php", "|wide", "broad", true),
+        ("a.php", "|setUp", "start", false),
+        ("a.php", "|client", "browser", true),
+        ("a.php", "|testRow", "testLine", false),
+        ("RowTest.php", "|testRow", "testLine", true),
+    ] {
+        let now = Fixture::new(&[(path, code)]).now();
+        let found = rename_references(&now, declared_in(&now, path, code, quote), name, 1);
+        let told: Vec<_> = found.doubts.iter().chain(&found.obstacles).map(|doubt| doubt.kind).collect();
+        assert_eq!(told.is_empty(), is_safe, "{path} {quote} {told:?}");
+    }
+}
+
+#[test]
+fn a_private_method_has_nothing_to_do_with_one_of_a_class_below() {
+    let code = "<?php
+class Base { private function go() {} }
+class Left extends Base { public function go() {} }
+class Right extends Base { public function go() {} }
+";
+    for quote in ["private function |go", "class Left extends Base { public function |go", "class Right extends Base { public function |go"] {
+        assert_eq!(renamed(&[("a.php", code)], "a.php", quote, "run"), Some(0), "{quote}");
+    }
+}
+
+#[test]
+fn a_short_text_has_to_be_spelled_like_a_class_or_a_method() {
+    let code = "<?php\nclass Row { function read() {} }\nfunction open() {}\n";
+    for (text, is_class, is_method, is_function) in [
+        ("'row'", true, true, true),
+        ("'Row'", false, true, true),
+        ("'\\row'", false, true, true),
+        ("'READ'", true, true, true),
+        ("'Row::read'", false, false, true),
+        ("'OPEN'", true, true, false),
+        ("1; /* @depends read */", true, true, true),
+        ("1; /** @depends read */", true, false, true),
+    ] {
+        let other = format!("<?php\n$any = {text};\n");
+        let is_complete = |quote| listed(&[("a.php", code), ("b.php", &other)], "a.php", quote).1;
+        let found = (is_complete("class |Row"), is_complete("function |read"), is_complete("function |open"));
+        assert_eq!(found, (is_class, is_method, is_function), "{text}");
+    }
+}
+
+#[test]
+fn a_trait_inside_of_a_trait_shares_the_name_of_a_base() {
+    let code = "<?php
+trait Inner { public function foo() { return 1; } }
+trait Outer { use Inner; }
+class Base { public function foo() { return 2; } }
+class C extends Base { use Outer; public function run() { return $this->foo(); } }
+class E extends Base { public function run() { return $this->foo(); } }
+";
+    let now = Fixture::new(&[("t.php", code)]).now();
+    for quote in ["Inner { public function |foo", "Base { public function |foo"] {
+        let found = rename_references(&now, declared_in(&now, "t.php", code, quote), "bar", 1);
+        assert!(found.is_complete() && found.obstacles.is_empty(), "{quote}: {:?} {:?} {:?}", found.doubts, found.obstacles, found.twins);
+    }
+}
+
+#[test]
+fn the_manifest_of_the_code_can_name_a_class_of_another_package() {
+    let (kit, other) = (r#"{ "autoload": { "psr-4": { "Kit\\": "../lib/src/" } } }"#, r#"{ "autoload": { "psr-4": { "Lib\\": "src/" } } }"#);
+    let user = "<?php\nnew \\Kit\\Row;\n";
+    let files = [
+        ("lib/composer.json", other),
+        ("lib/src/Row.php", "<?php\nnamespace Kit;\nclass Row {}\n"),
+        ("app/composer.json", kit),
+        ("app/go.php", user),
+    ];
+    let now = Fixture::new(&files).now();
+    assert_eq!(ask(&now, "app/go.php", user, "|Row"), ask(&now, "lib/src/Row.php", files[1].1, "class |Row"));
+    let now = Fixture::new(&[files[0], files[1], files[3]]).now();
+    assert_ne!(ask(&now, "app/go.php", user, "|Row"), ask(&now, "lib/src/Row.php", files[1].1, "class |Row"));
 }

@@ -9,6 +9,7 @@ import type { ProjectIndex } from "../../src/indexer/types.js";
 import { normalizePath } from "../../src/util/paths.js";
 import { columnOf } from "../languages/callable-consumer-fixtures.js";
 import { referenceDoubtSite } from "./coverage-witness.js";
+import { byEngine } from "./engine.js";
 
 /**
  * Consumer answers for a PHP project under Composer manifests, written as project-relative `file:line` strings so a test
@@ -140,6 +141,8 @@ const composerJson = (autoload: Readonly<Record<string, unknown>>): string => `$
 
 const STORE = "src/Lib/Cache/Store.php";
 const ORDER = "src/Lib/Cache/Order.php";
+/** Composer looks for the whole name below a PSR-0 directory. Only the older rules leave the prefix out. */
+const RELIC = byEngine("a PHP class beside the place of the autoloader", "legacy0/Relic.php", "legacy0/Old_/Relic.php");
 
 /**
  * A monorepo laid out like Laravel's framework. The root composer.json maps `Lib\` by PSR-4, a helper file, and a
@@ -227,7 +230,7 @@ export const PHP_NESTED_MANIFEST_FILES: Readonly<Record<string, string>> = {
   "src/Lib/Gone/Other.php": "<?php\nnamespace Gone;\nclass Other {}\n",
   "src/Lib/classmap/Old.php": "<?php\nnamespace Legacy;\nclass Old {}\n",
   "legacy/Old.php": "<?php\nnamespace Legacy;\nclass Old {}\n",
-  "legacy0/Relic.php": "<?php\nnamespace Old_;\nclass Relic {}\n",
+  [RELIC]: "<?php\nnamespace Old_;\nclass Relic {}\n",
   "legacy/OldThing.php": "<?php\nnamespace Legacy;\nclass OldThing {}\n",
   "tests/Fixtures/PusherStub.php": "<?php\nnamespace Pusher;\nclass Pusher {}\n",
 };
@@ -287,8 +290,8 @@ export async function expectPhpNestedManifestGoto(index: ProjectIndex, root: str
     "Order 11 Item": "gone/Item.php:3",
     "Order 5 Old": "src/Lib/classmap/Old.php:3",
     "Order 12 Old": "src/Lib/classmap/Old.php:3",
-    "Order 6 Relic": "legacy0/Relic.php:3",
-    "Order 13 Relic": "legacy0/Relic.php:3",
+    "Order 6 Relic": `${RELIC}:3`,
+    "Order 13 Relic": `${RELIC}:3`,
     "Order 7 Renamed": "not_found",
     "Order 14 Renamed": "not_found",
   });
@@ -326,11 +329,16 @@ export async function expectPhpNestedManifestReferences(index: ProjectIndex, roo
   expect(await references("src/Lib/Cache/Arr.php", 5, "first")).toEqual(complete(["src/Lib/Cache/Arr.php:5"]));
   // No manifest maps `Pusher\` and nothing requires the stub, so the `use` binds nothing: whether `new Pusher()` names
   // the stub is unproven.
+  const stub = ["tests/Fixtures/PusherStub.php:3"];
   expect(await references("tests/Fixtures/PusherStub.php", 3, "Pusher")).toEqual({
     state: "partial",
     reasons: ["unresolved_import"],
     affected: ["src/Lib/Cache/Store.php"],
-    sites: ["src/Lib/Cache/Store.php:13", "tests/Fixtures/PusherStub.php:3"],
+    ...byEngine<Partial<PhpReferencesAnswer>>(
+      "the reason of an open PHP list",
+      { sites: ["src/Lib/Cache/Store.php:13", ...stub] },
+      { sites: stub, unaccountedOccurrence: "src/Lib/Cache/Store.php:5:12" },
+    ),
   });
   // The copies `Order` reaches through the nearer manifest have its uses; the root's copies have none.
   expect(await references("src/Lib/Shared/Thing.php", 3, "Thing")).toEqual(
@@ -344,8 +352,8 @@ export async function expectPhpNestedManifestReferences(index: ProjectIndex, roo
   expect(await references("gone/Item.php", 3, "Item")).toEqual(
     complete(["gone/Item.php:3", "src/Lib/Cache/Order.php:11", "src/Lib/Cache/Order.php:4"]),
   );
-  expect(await references("legacy0/Relic.php", 3, "Relic")).toEqual(
-    complete(["legacy0/Relic.php:3", "src/Lib/Cache/Order.php:13", "src/Lib/Cache/Order.php:6"]),
+  expect(await references(RELIC, 3, "Relic")).toEqual(
+    complete([`${RELIC}:3`, "src/Lib/Cache/Order.php:13", "src/Lib/Cache/Order.php:6"]),
   );
   // The file on the root's path for `Lib\Support\Renamed` declares another class, which `Order` never uses.
   expect(await references("src/Lib/Support/Renamed.php", 3, "Different")).toEqual(
@@ -379,7 +387,7 @@ export async function expectPhpNestedManifestGraph(index: ProjectIndex, root: st
     help: ["calls src/Lib/Support/helpers.php#helper", "uses src/Lib/Support/helpers.php#helper"],
     thing: ["instantiates src/Lib/Shared/Thing.php#Thing", "uses src/Lib/Shared/Thing.php#Thing"],
     item: ["instantiates gone/Item.php#Item", "uses gone/Item.php#Item"],
-    relic: ["instantiates legacy0/Relic.php#Relic", "uses legacy0/Relic.php#Relic"],
+    relic: [`instantiates ${RELIC}#Relic`, `uses ${RELIC}#Relic`],
     renamed: [],
   });
   const orderFile = path.join(root, ORDER);
@@ -392,9 +400,9 @@ export async function expectPhpNestedManifestGraph(index: ProjectIndex, root: st
     .sort();
   expect(fileEdges).toEqual([
     "Gone\\Item -> gone/Item.php",
-    "Legacy\\Old -> external",
+    `Legacy\\Old -> ${byEngine("the file where a PHP class should be", "external", "src/Lib/classmap/Old.php")}`,
     "Lib\\Support\\Renamed -> external",
-    "Old_\\Relic -> legacy0/Relic.php",
+    `Old_\\Relic -> ${RELIC}`,
     "Shared\\Thing -> src/Lib/Shared/Thing.php",
   ]);
 }
@@ -428,8 +436,17 @@ export async function expectPhpNestedManifestRenames(root: string): Promise<void
     await phpRenameAnswer(root, { file: "tests/Fixtures/PusherStub.php", line: 3, name: "Pusher" }, "Notifier"),
   ).toEqual({
     safe: false,
-    edits: ["src/Lib/Cache/Store.php:13", "tests/Fixtures/PusherStub.php:3"],
-    unsafe: ["unresolved_reference: Reference coverage is partial (unresolved_import)."],
+    ...byEngine(
+      "the reason of an open PHP list",
+      {
+        edits: ["src/Lib/Cache/Store.php:13", "tests/Fixtures/PusherStub.php:3"],
+        unsafe: ["unresolved_reference: Reference coverage is partial (unresolved_import)."],
+      },
+      {
+        edits: ["tests/Fixtures/PusherStub.php:3"],
+        unsafe: ["unaccounted_occurrence:src/Lib/Cache/Store.php:5:12"],
+      },
+    ),
   });
   // A rename of the copy `Order` reaches edits its uses; one of the root's copy edits only its declaration.
   expect(await phpRenameAnswer(root, { file: "src/Lib/Shared/Thing.php", line: 3, name: "Thing" }, "Piece")).toEqual({

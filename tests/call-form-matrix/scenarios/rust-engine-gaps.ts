@@ -16,15 +16,7 @@ export const RUST_ENGINE_CELLS: Readonly<Record<string, Parameters<typeof useTyp
   "cpp/qualified-inherited-member": "a C or C++ function that several files declare",
   "cpp/conditional-same-signature": "a C or C++ name that each build has for itself",
   "cpp/inherited-member-static-hides": "a likely definition",
-  "php/named-argument-label": "an argument that PHP passes by name",
-  "php/imported-alias-renamed-path": "another name that a PHP clause gives",
-  "php/adapted-trait-blocks-parent": "a PHP method that a class takes with a choice",
-  "php/trait-as-keeps-original": "a PHP method that a class takes with a choice",
-  "php/adapted-trait-subclass-blocks-parent": "a PHP method that a class takes with a choice",
-  "php/adapted-trait-parent-call-blocks-grandparent": "a PHP method that a class takes with a choice",
-  "php/trait-unqualified-alias-blocks-parent": "a PHP method that a class takes with a choice",
-  "php/bare-call-excludes-trait-method": "a PHP method with the name of a called function",
-  "php/bare-class-call-excludes-composed-method": "a PHP method with the name of a called function",
+  "php/trait-unqualified-alias-blocks-parent": "a likely definition",
   "swift/untyped-shadow": "a Swift receiver with a known result",
   "swift/named-argument-label": "a Swift call with a shared argument label",
   "swift/construction": "a Swift construction",
@@ -79,18 +71,17 @@ export const RUST_ENGINE_CELLS: Readonly<Record<string, Parameters<typeof useTyp
 };
 
 /** The cells whose known gap only the TypeScript engine has. */
-const CLOSED_BY_RUST: ReadonlySet<string> = new Set(["ruby/inherited-field"]);
-const CLOSED_ON_TRIAL: ReadonlySet<string> = new Set([
+const CLOSED_BY_RUST: ReadonlySet<string> = new Set([
   "php/this-field",
   "php/constructor-property",
   "php/inherited-field",
+  "ruby/inherited-field",
 ]);
 
 /** The cells as the engine in question answers them, each with the gaps that this engine has. */
-export function cellsOf(cells: readonly MatrixCell[], isRust: boolean, isOnTrial = false): readonly MatrixCell[] {
+export function cellsOf(cells: readonly MatrixCell[], isRust: boolean): readonly MatrixCell[] {
   return cells.map(({ knownGap, ...cell }) => {
-    const isClosed = (isRust && CLOSED_BY_RUST.has(cell.id)) || (isOnTrial && CLOSED_ON_TRIAL.has(cell.id));
-    const isOpen = knownGap && !isClosed;
+    const isOpen = knownGap && !(isRust && CLOSED_BY_RUST.has(cell.id));
     return isOpen ? { ...cell, knownGap } : cell;
   });
 }
@@ -134,11 +125,6 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
     frequency: "rare",
     reason: "A module-level construction has no call edge.",
     failures: ["cautious: graph u2: no call edge"],
-  },
-  "php/override-rename": {
-    frequency: "everyday",
-    reason: "Code at the top of the file calls the method on a value that any including file can change.",
-    failures: ["cautious: rename impl to size: says unsafe"],
   },
   "php/redeclared-member": {
     frequency: "everyday",
@@ -516,7 +502,9 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
 
 /** The gaps of the engines that answer: those of the TypeScript engine, except where the Rust engine owns the language. */
 export function scenarioGaps(isRust: boolean): Readonly<Record<string, ScenarioGap>> {
-  const owned = isRust ? /^(?:c|cpp|go|java|js|kotlin|python|ruby|rust|ts|tsx|zig)\//u : /^(?:go|js|python|ts|tsx)\//u;
+  const owned = isRust
+    ? /^(?:c|cpp|go|java|js|kotlin|php|python|ruby|rust|ts|tsx|zig)\//u
+    : /^(?:go|js|python|ts|tsx)\//u;
   const own = Object.entries(RUST_ENGINE_GAPS).filter(([id]) => owned.test(id));
   const others = Object.entries(SCENARIO_GAPS).filter(([id]) => !owned.test(id));
   return Object.fromEntries([...others, ...own]);

@@ -33,7 +33,7 @@ import {
 } from "../src/util/paths.js";
 import { spyOnDetailedGraphBuilds } from "./helpers/detailed-graph-builds.js";
 import { detailedSidecarPath } from "./helpers/detailed-sidecar.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import {
@@ -692,7 +692,8 @@ describe("warm builds re-resolve the files below a manifest that changes, like a
               for (const file of step.untouched) {
                 expect(extracted.has(file), `${step.name}: ${file} is not extracted again`).toBe(false);
               }
-              for (const file of step.extractedAgain ?? []) {
+              // The Rust engine keeps the facts of a file, and works out again where they lead.
+              for (const file of rust ? [] : (step.extractedAgain ?? [])) {
                 expect(extracted.has(file), `${step.name}: ${file} is extracted again`).toBe(true);
               }
               previous = step.resolved;

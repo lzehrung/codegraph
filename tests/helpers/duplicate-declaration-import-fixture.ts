@@ -10,6 +10,7 @@ import { fileIdentityKey } from "../../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "../languages/callable-consumer-fixtures.js";
 import { mkTmpDir } from "./filesystem.js";
 import { declarationImportTargets } from "./restored-declaration-import-fixture.js";
+import { byEngine } from "./engine.js";
 
 /**
  * Two files declare the same imported name, so an importer cannot bind either one. PHP is the exception: it
@@ -96,7 +97,7 @@ export const DUPLICATE_DECLARATION_FIXTURES = [
     useLine: 4,
     declarationLine: 3,
     specifier: "Lib\\Gadget",
-    duplicatedTarget: "first",
+    duplicatedTarget: byEngine("a PHP class that several files declare", "first", "ambiguous"),
   },
   {
     languageId: "cpp",

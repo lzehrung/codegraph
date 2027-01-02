@@ -64,9 +64,7 @@ export async function prepareViewScore(data, probe, check, options = {}) {
   );
   const records = new Map(data.declarations.map((record) => [positionKey(record.at), record]));
   // A receiver the compiler cannot type may or may not be a use.
-  // A declaration says what it is in its reason.
-  const isCaseless = ({ declares, reason, role }) => data.caseless?.includes(declares ? reason : role);
-  const spelled = (site) => (isCaseless(site) ? site.name.toLowerCase() : site.name);
+  const spelled = data.spelled ?? ((site) => site.name);
   const unknownByName = new Map(
     [...group(data.sites.filter((s) => s.unknown).map((s) => [spelled(s), positionKey(s.at)]))].map(([name, ids]) => [
       name,

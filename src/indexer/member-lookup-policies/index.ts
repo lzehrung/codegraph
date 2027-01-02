@@ -185,7 +185,10 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
   },
   php: {
     ...phpMemberLookupPolicy,
-    renameCompanions: externalSupertypeRenames.php,
+    renameCompanions(args) {
+      if (engineFileOf(args.index, args.target.file)) return Promise.resolve(undefined);
+      return externalSupertypeRenames.php(args);
+    },
     engineFindsRelatives: true,
     graph: graphRulesFor("php"),
   },

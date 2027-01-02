@@ -39,6 +39,8 @@ pub(super) struct Slots<'s> {
     pub spelled: HashedSet<&'s str>,
     /// Whether code finds variables by names that nobody can read.
     pub is_computed: bool,
+    /// Whether the code of another file runs with the variables of this function.
+    pub has_include: bool,
     /// The places that hand a variable to a function, which can take it by reference and change it.
     passes: HashedMap<&'s str, Vec<usize>>,
     /// Those with a second name, or with a value from another call of the function: `&$row`, `static $row`.
@@ -73,7 +75,7 @@ impl<'s> Slots<'s> {
 
     /// Whether the value that a write gives is certainly the one at a place behind it in the same block.
     pub(super) fn is_settled(&self, name: &str, write: &Write, at: usize) -> bool {
-        if self.is_computed || self.has_jumps || self.shared.contains(name) {
+        if self.is_computed || self.has_include || self.has_jumps || self.shared.contains(name) {
             return false;
         }
         let passes = self.passes.get(name).map_or(&[][..], |passes| &passes[..]);
@@ -233,9 +235,8 @@ impl<'s> Scan<'s> {
                 self.slots.globals.extend(names);
             }
             "dynamic_variable_name" => self.slots.is_computed |= in_braces(node).is_none(),
-            // The other file sees the variables around the statement. Those of a file are looked for there.
             "include_expression" | "include_once_expression" | "require_expression" | "require_once_expression" => {
-                self.slots.is_computed |= !self.is_file;
+                self.slots.has_include = true;
             }
             "function_call_expression" => self.call(node),
             _ => {}

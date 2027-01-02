@@ -35,6 +35,7 @@ import {
   isFileIdentityCaseInsensitive,
   resetFileIdentityCaseSensitivityForTests,
 } from "../src/util/paths.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 const SEMANTIC_ANALYSIS = {
   mode: "semantic" as const,
   backend: "unknown" as const,
@@ -225,6 +226,7 @@ describe("workspace symbol lookup", () => {
   });
 
   it("shares a disk-cached file parse between workspace symbols and references", async () => {
+    useTypeScriptEngine("query syntax cache");
     const project = await fs.mkdtemp(path.join(os.tmpdir(), "cg-workspace-reference-"));
     try {
       const source = path.join(project, "source.php").replace(/\\/g, "/");
@@ -287,6 +289,7 @@ describe("workspace symbol lookup", () => {
   });
 
   it("shares the parsed tree with every scope-cache entry across query consumers", async () => {
+    useTypeScriptEngine("query syntax cache");
     const project = await fs.mkdtemp(path.join(os.tmpdir(), "cg-scope-parsed-identity-"));
     try {
       const source = path.join(project, "source.php").replace(/\\/g, "/");

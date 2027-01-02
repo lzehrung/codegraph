@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { buildSymbolGraphDetailed, type DetailedSymbolGraph } from "../src/graphs/symbol-graph-detailed.js";
 import { buildProjectIndex, findReferences, goToDefinition } from "../src/index.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots: string[] = [];
 
@@ -178,7 +178,6 @@ describe("Ruby and PHP cross-file navigation", () => {
   });
 
   it("resolves PHP new self, static, and parent, and leaves an unproven parent unresolved", async () => {
-    useTypeScriptEngine("a PHP class by `self` and `static`");
     const source = [
       "<?php",
       "class ParentDecoy {}",
@@ -481,7 +480,6 @@ describe("Ruby and PHP cross-file navigation", () => {
     expect(graph.edges.some((edge) => edge.from === badType && edge.label === "extends")).toBe(false);
   });
   it("treats PHP constructor promotions as properties and ignores plain and non-constructor promotions", async () => {
-    useTypeScriptEngine("a PHP variable");
     const source = [
       "<?php",
       "class Box {",
@@ -526,7 +524,9 @@ describe("Ruby and PHP cross-file navigation", () => {
     expect(lines).not.toContain(11);
     const module = [...index.byFile.values()].find((entry) => path.basename(entry.file) === "box.php");
     expect(module?.locals.some((local) => local.localName === "$y" && local.isMember)).toBe(false);
-    expect(module?.locals.some((local) => local.localName === "$plain")).toBe(false);
+    const plain = module?.locals.find((local) => local.localName === "$plain");
+    if (byEngine("a PHP variable", false, true)) expect(plain).toMatchObject({ functionScoped: true });
+    else expect(plain).toBeUndefined();
   });
 
   it("resolves Ruby block parameters inside the block and not outside it", async () => {

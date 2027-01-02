@@ -11,9 +11,9 @@ const PHP_LINE = /^#![^\n]*\bphp[\d.]*(?:\s|$)/;
 /** What the first line said when a listing or a build last looked at it. */
 const known = new Map<string, boolean>();
 
-/** Whether only the text can tell the language. Nobody asks before the Rust rules for PHP do. */
+/** Whether only the text can tell the language. The older rules never read such a file. */
 export function mayBePhpScript(file: string): boolean {
-  return !path.basename(file).includes(".") && path.isAbsolute(file) && engineChoice().trials.has("php");
+  return !path.basename(file).includes(".") && path.isAbsolute(file) && engineChoice().isRust;
 }
 
 /**
@@ -47,5 +47,5 @@ function startsWithPhpLine(file: string): boolean {
 
 /** What a scan of the file system has to list beside the usual patterns to find the scripts. */
 export function phpScriptPatterns(): readonly string[] {
-  return engineChoice().trials.has("php") ? ["**/!(*.*)"] : [];
+  return engineChoice().isRust ? ["**/!(*.*)"] : [];
 }

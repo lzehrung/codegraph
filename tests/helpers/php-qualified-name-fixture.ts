@@ -9,6 +9,7 @@ import type { ProjectIndex } from "../../src/indexer/types.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
 import { columnOf } from "../languages/callable-consumer-fixtures.js";
 import { expectReferenceDoubt } from "./coverage-witness.js";
+import { byEngine } from "./engine.js";
 
 const use = [
   "<?php",
@@ -122,7 +123,7 @@ export async function expectPhpQualifiedReferences(
     [
       declaration,
       test.uses.map((line) => {
-        const spelling = useSpelling(test, line);
+        const spelling = byEngine("the place of a PHP name behind its namespace", useSpelling(test, line), test.name);
         return [site(files, "Use.php", line, spelling), spelling] as const;
       }),
     ],
@@ -196,11 +197,16 @@ export async function expectPhpUnindexedRootedExceptionReferences(index: Project
   const result = await findReferences(index, site(files, "ImportedException.php", 3, exceptionName));
   expect(result.status).toBe("ok");
   if (result.status !== "ok") throw new Error("Expected references to the imported exception");
-  expectReferenceDoubt(
-    result.referenceCoverage,
-    path.dirname(files["ImportedException.php"]!),
-    "ExceptionUses.php:4:37",
-  );
+  // `\\InvalidArgumentException` is the one of PHP, whatever a clause brings.
+  if (byEngine("a PHP constant of another namespace", false, true))
+    expect(result.referenceCoverage.state).toBe("complete");
+  else {
+    expectReferenceDoubt(
+      result.referenceCoverage,
+      path.dirname(files["ImportedException.php"]!),
+      "ExceptionUses.php:4:37",
+    );
+  }
   const expected = (
     [
       ["ImportedException.php", 3],
@@ -252,12 +258,16 @@ export async function expectPhpQualifiedRenames(root: string, test: QualifiedCas
     );
     if (!target) throw new Error(`Expected ${test.name} qualified target`);
     const realRename = await previewRenameWithSession(session, { root, handle: target.handle, newName: "Replacement" });
-    expect(realRename.safe).toBe(false);
+    const edits = realRename.edits.map(({ file, range }) => [file, range.start.line]).sort();
+    const isEdited = byEngine("the place of a PHP name behind its namespace", false, true);
+    expect(realRename.safe).toBe(isEdited);
+    if (isEdited)
+      expect(edits).toEqual([[test.owner, test.line], ...test.uses.map((line) => ["Use.php", line])].sort());
     const unresolved = realRename.unsafeSites
       .filter(({ location, reason }) => location.file === "Use.php" && reason === "unresolved_reference")
       .map(({ location, text }) => [location.range.start.line, text])
       .sort();
-    expect(unresolved).toEqual(test.uses.map((line) => [line, useSpelling(test, line)]));
+    expect(unresolved).toEqual(isEdited ? [] : test.uses.map((line) => [line, useSpelling(test, line)]));
   } finally {
     session.invalidate();
   }

@@ -803,7 +803,14 @@ impl Search<'_> {
         found.obstacles.extend(is_documented.then_some(documented));
         let is_of_type = self.unlike.iter().any(|(_, decl)| decl.flags.has(Flags::MEMBER));
         if self.purpose == Purpose::Rename && is_of_type {
-            let own = facts.quotes.iter().filter(|(name, _)| facts.name(*name) == self.name);
+            // Where a name has no case, `'USER'` is hardly the one of `user`.
+            let is_spelled = |text: &str| {
+                let own = |(of, decl): &(FileId, &Decl)| {
+                    self.generation.facts(*of).is_some_and(|facts| facts.text(decl.name) != text && facts.text(decl.name).eq_ignore_ascii_case(text))
+                };
+                !self.unlike.iter().any(own)
+            };
+            let own = facts.quotes.iter().filter(|(name, _)| facts.name(*name) == self.name && is_spelled(facts.text(*name)));
             found.obstacles.extend(own.map(|(_, at)| Doubt { kind: DoubtKind::Quoted(*at), file, at: None }));
         }
         let is_rename = self.purpose == Purpose::Rename;

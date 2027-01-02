@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildSymbolGraphDetailed } from "../../src/graphs/symbol-graph-detailed.js";
 import { buildSymbolGraph, defNodeId } from "../../src/graphs/symbol-graph.js";
 import {
@@ -23,7 +23,7 @@ import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
 import { expectUnicodeSymbolRangeIdentity } from "./unicode-symbol-range.js";
 import { expectReferenceDoubt } from "../helpers/coverage-witness.js";
-import { askTypeScriptEngine, useTypeScriptEngine } from "../helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "../helpers/engine.js";
 import {
   RESTORED_DECLARATION_FIXTURES,
   declarationImportTargets,
@@ -119,6 +119,8 @@ import {
 } from "../helpers/keyword-argument-fixture.js";
 import { WARM_BUILDS, probeAnswers, snapshotOf, warmMatchingCold, writeFiles } from "../helpers/warm-builds.js";
 
+type GraphEdges = NonNullable<NonNullable<LanguageTestDefinition["parity"]>["exact"]["dependencyGraph"]>;
+
 const definition: LanguageTestDefinition = {
   id: "php",
   samples: [
@@ -213,14 +215,24 @@ const definition: LanguageTestDefinition = {
           from: "composer-excluded-classmap-consumer.php",
           to: { type: "external", name: "ClassMap\\Excluded\\Hidden" },
         },
-        {
-          from: "main.php",
-          to: { type: "external", name: "App\\Utils\\UtilityClass" },
-        },
-        {
-          from: "main.php",
-          to: { type: "external", name: "App\\Utils\\helper_function" },
-        },
+        // `main.php` includes the file that declares both, and Composer loads the files with the helpers.
+        ...byEngine<GraphEdges>(
+          "the file where a PHP class should be",
+          [
+            { from: "main.php", to: { type: "external", name: "App\\Utils\\UtilityClass" } },
+            { from: "main.php", to: { type: "external", name: "App\\Utils\\helper_function" } },
+          ],
+          [
+            { from: "main.php", to: { type: "file", path: "utils.php" } },
+            { from: "main.php", to: { type: "file", path: "utils.php" } },
+            { from: "composer-files-consumer.php", to: { type: "file", path: "autoload/global_helper.php" } },
+            { from: "composer-files-consumer.php", to: { type: "file", path: "autoload/dev_helper.php" } },
+            {
+              from: "composer-excluded-files-consumer.php",
+              to: { type: "file", path: "classmap/Excluded/excluded_helper.php" },
+            },
+          ],
+        ),
         {
           from: "function-import-consumer.php",
           to: { type: "file", path: "src/Collision/ThingFunction.php" },
@@ -248,6 +260,14 @@ const definition: LanguageTestDefinition = {
             { file: "utils.php", line: 5 },
             { file: "main.php", line: 6 },
             { file: "main.php", line: 10 },
+            ...byEngine(
+              "a PHP class by `self`",
+              [],
+              [
+                { file: "utils.php", line: 7 },
+                { file: "utils.php", line: 9 },
+              ],
+            ),
           ],
         },
         {
@@ -259,6 +279,14 @@ const definition: LanguageTestDefinition = {
             { file: "src/Support/Toolbox.php", line: 5 },
             { file: "grouped-consumer.php", line: 6 },
             { file: "grouped-consumer.php", line: 8 },
+            ...byEngine(
+              "a PHP class by `self`",
+              [],
+              [
+                { file: "src/Support/Toolbox.php", line: 7 },
+                { file: "src/Support/Toolbox.php", line: 9 },
+              ],
+            ),
           ],
         },
         {
@@ -297,6 +325,16 @@ const definition: LanguageTestDefinition = {
             { file: "composer-static-constant-consumer.php", line: 3 },
             { file: "composer-static-property-consumer.php", line: 3 },
             { file: "composer-type-qualified-consumer.php", line: 3 },
+            ...byEngine(
+              "a PHP class by `self`",
+              [],
+              [
+                { file: "src/Domain/Service.php", line: 11 },
+                { file: "src/Domain/Service.php", line: 13 },
+                { file: "src/Domain/Service.php", line: 16 },
+                { file: "src/Domain/Service.php", line: 23 },
+              ],
+            ),
           ],
         },
         {
@@ -306,8 +344,14 @@ const definition: LanguageTestDefinition = {
           column: 7,
           references: [
             { file: "legacy/Tools/Box.php", line: 5 },
-            { file: "composer-psr0-consumer.php", line: 3 },
-            { file: "composer-psr0-consumer.php", line: 5 },
+            ...byEngine(
+              "a PHP class beside the place of the autoloader",
+              [
+                { file: "composer-psr0-consumer.php", line: 3 },
+                { file: "composer-psr0-consumer.php", line: 5 },
+              ],
+              [],
+            ),
           ],
         },
         {
@@ -328,8 +372,14 @@ const definition: LanguageTestDefinition = {
           column: 7,
           references: [
             { file: "dev-legacy/Tools/Box.php", line: 5 },
-            { file: "composer-dev-psr0-consumer.php", line: 3 },
-            { file: "composer-dev-psr0-consumer.php", line: 5 },
+            ...byEngine(
+              "a PHP class beside the place of the autoloader",
+              [
+                { file: "composer-dev-psr0-consumer.php", line: 3 },
+                { file: "composer-dev-psr0-consumer.php", line: 5 },
+              ],
+              [],
+            ),
           ],
         },
         {
@@ -439,6 +489,7 @@ const definition: LanguageTestDefinition = {
             { name: "$shared", kind: "variable" },
             { name: "make", kind: "function" },
             { name: "fromQualified", kind: "function" },
+            ...byEngine("a PHP variable", [], [{ name: "$service", kind: "variable" }]),
             { name: "run", kind: "function" },
           ],
         },
@@ -449,7 +500,13 @@ const definition: LanguageTestDefinition = {
             { name: "make", kind: "function" },
           ],
         },
-        { file: "src/Support/support_helper.php", symbols: [{ name: "support_helper", kind: "function" }] },
+        {
+          file: "src/Support/support_helper.php",
+          symbols: [
+            { name: "support_helper", kind: "function" },
+            ...byEngine("a PHP variable", [], [{ name: "$name", kind: "variable" }]),
+          ],
+        },
         { file: "src/Support/DEFAULT_NAME.php", symbols: [{ name: "DEFAULT_NAME", kind: "variable" }] },
         { file: "src/Collision/Thing.php", symbols: [{ name: "Thing", kind: "class" }] },
         { file: "src/Collision/ThingFunction.php", symbols: [{ name: "Thing", kind: "function" }] },
@@ -695,18 +752,9 @@ const definition: LanguageTestDefinition = {
   },
 };
 
-// The lists of the samples are those of the TypeScript engine. The answers of PHP itself judge the samples for the Rust engine.
-describe("PHP samples", () => {
-  let restore: () => void;
-  beforeAll(() => {
-    restore = askTypeScriptEngine();
-  });
-  afterAll(() => restore());
-  runLanguageTests(definition);
-});
+runLanguageTests(definition);
 
 it("keeps PHP call and attribute argument labels out of imported constant rename edits", async () => {
-  useTypeScriptEngine("another name that a PHP clause gives");
   const fixture = KEYWORD_ARGUMENT_FIXTURES.php;
   await withKeywordArgumentProject(fixture, async (root) => {
     await expectKeywordArgumentConsumers(root, await buildProjectIndex(root, { cache: "off" }), fixture);
@@ -766,7 +814,6 @@ describe("PHP-only index work", () => {
 
 describe("PHP import symbol namespaces", () => {
   it("resolves each same-spelled alias declaration by its import role", async () => {
-    useTypeScriptEngine("another name that a PHP clause gives");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-php-alias-role-declarations-"));
     const sourceFile = path.join(root, "source.php");
     const consumerFile = path.join(root, "consumer.php");
@@ -804,7 +851,8 @@ describe("PHP import symbol namespaces", () => {
         });
         expect(result.status).toBe("ok");
         if (result.status !== "ok") continue;
-        expect(fileIdentityKey(result.definition.file)).toBe(fileIdentityKey(sourceFile));
+        const declaring = byEngine("another name that a PHP clause gives", sourceFile, consumerFile);
+        expect(fileIdentityKey(result.definition.file)).toBe(fileIdentityKey(declaring));
         expect(result.definition.range.start.line).toBe(expectedLine);
       }
     } finally {
@@ -812,7 +860,6 @@ describe("PHP import symbol namespaces", () => {
     }
   });
   it("resolves instanceof, catch, and constructor-argument aliases by PHP import role", async () => {
-    useTypeScriptEngine("a PHP call at the top of a file");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-php-alias-type-contexts-"));
     const sourceFile = path.join(root, "source.php");
     const consumerFile = path.join(root, "consumer.php");
@@ -896,13 +943,12 @@ describe("PHP import symbol namespaces", () => {
         propertyRefs.references
           .filter((ref) => fileIdentityKey(ref.file) === fileIdentityKey(consumerFile))
           .map((ref) => ref.range.start.line),
-      ).toEqual([12]);
+      ).toEqual(byEngine("a PHP call at the top of a file", [12], []));
     } finally {
       await rm(root, { recursive: true, force: true });
     }
   });
   it("keeps same-spelled class, function, and constant imports distinct in lists and graphs", async () => {
-    useTypeScriptEngine("the kind of thing that a PHP clause takes");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-php-alias-role-ids-"));
     const sourceFile = path.join(root, "source.php");
     const consumerFile = path.join(root, "consumer.php");
@@ -1084,7 +1130,6 @@ describe("PHP import symbol namespaces", () => {
   });
 
   it("resolves constant reads in PHP namespace order, never to a same-named constant of another namespace", async () => {
-    useTypeScriptEngine("a PHP constant of another namespace");
     await withPhpFiles(PHP_CONSTANT_FILES, async (index, paths) => {
       await expectPhpConstantGoto(index, paths);
       await expectPhpConstantReferences(index, paths);
@@ -1092,7 +1137,6 @@ describe("PHP import symbol namespaces", () => {
   });
 
   it("leaves a constant read unresolved, and its declarations in use, when several constants compete for it", async () => {
-    useTypeScriptEngine("a PHP class that several files declare");
     await withPhpFiles(PHP_COMPETING_CONSTANT_FILES, async (index, paths) => {
       await expectPhpCompetingConstants(index, paths);
     });
@@ -1101,7 +1145,6 @@ describe("PHP import symbol namespaces", () => {
   it.each(["disk", "memory"] as const)(
     "keeps constant reads equal to a cold build across an add, an edit, a delete, and a restore (%s cache)",
     async (cache) => {
-      useTypeScriptEngine("a PHP class that several files declare");
       const temporary = await mkdtemp(path.join(os.tmpdir(), "cg-php-constant-warm-"));
       const root = path.join(temporary, "project");
       const diskOptions = { cache: "disk", cacheDir: path.join(temporary, "cache") } as const;
@@ -1148,7 +1191,14 @@ describe("PHP import symbol namespaces", () => {
           {
             name: "a competing App constant is added",
             mutate: async () => write("rival.php", "<?php\nnamespace App;\nconst LIMIT = 3;\n"),
-            expected: ["3->Ambiguous PHP constant", "4->other.php:3"],
+            expected: [
+              byEngine(
+                "the reason of an open PHP list",
+                "3->Ambiguous PHP constant",
+                "3->Several members have this name",
+              ),
+              "4->other.php:3",
+            ],
           },
           {
             name: "the rival moves to its own namespace",
@@ -1158,7 +1208,14 @@ describe("PHP import symbol namespaces", () => {
           {
             name: "the Other constant is deleted",
             mutate: async () => rm(path.join(root, "other.php")),
-            expected: ["3->app.php:3", "4->No matching PHP constant"],
+            expected: [
+              "3->app.php:3",
+              byEngine(
+                "the reason of an open PHP list",
+                "4->No matching PHP constant",
+                "4->No declaration of the name is visible here",
+              ),
+            ],
           },
           {
             name: "the Other constant is restored",
@@ -1247,7 +1304,6 @@ describe("PHP interface inheritance", () => {
 
 describe("PHP explicit method receivers", () => {
   it("resolves instance and static receiver calls while preserving function imports", async () => {
-    useTypeScriptEngine("a PHP class by `self` and `static`");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-php-member-navigation-"));
     const classFile = path.join(root, "example.php");
     const helperFile = path.join(root, "helpers.php");
@@ -1332,13 +1388,23 @@ class Example {
 
 describe("PHP full sample use declarations", () => {
   it("keeps imported class and function declaration sites in navigation and complete references", async () => {
-    useTypeScriptEngine("a PHP class by `self` and `static`");
     const root = path.resolve(process.cwd(), "tests", "samples", "php");
     const mainFile = path.join(root, "main.php");
     const utilsFile = path.join(root, "utils.php");
     const index = await buildProjectIndex(root, { cache: "off" });
     for (const [line, column, definitionLine, definitionColumn, sites] of [
-      [6, 15, 5, 7, ["main.php:6:15", "main.php:10:12", "utils.php:5:7"]],
+      [
+        6,
+        15,
+        5,
+        7,
+        [
+          "main.php:6:15",
+          "main.php:10:12",
+          "utils.php:5:7",
+          ...byEngine("a PHP class by `self`", [], ["utils.php:7:38", "utils.php:9:20"]),
+        ],
+      ],
       [7, 24, 19, 10, ["main.php:7:24", "main.php:9:11", "utils.php:19:10"]],
     ] as const) {
       const result = await goToDefinition(index, { file: mainFile, line, column });
@@ -1395,7 +1461,6 @@ describe("PHP property_element and const_element initializer references", () => 
   });
 
   it("finds a reference to a property used as another property's default value", async () => {
-    useTypeScriptEngine("a PHP variable");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-php-prop-init-"));
     const file = path.join(root, "props.php");
     const source = ["<?php", "class C {", "  public $y = 1;", "  public $x = $y;", "}", ""].join("\n");
@@ -1413,7 +1478,9 @@ describe("PHP property_element and const_element initializer references", () => 
       const references = await findReferences(index, { file, line: 3, column: 11 });
       expect(references.status).toBe("ok");
       if (references.status === "ok") {
-        expect(references.references.map((entry) => entry.range.start.line)).toContain(4);
+        // PHP refuses this program. A variable is no property, so only the older rules list it.
+        const lines = references.references.map((entry) => entry.range.start.line);
+        expect(lines).toEqual(byEngine("a PHP variable", [3, 4], [3]));
       }
     } finally {
       await rm(root, { recursive: true, force: true });
@@ -1498,7 +1565,6 @@ describe("PHP parent:: member navigation", () => {
 
 describe("PHP qualified name aliases", () => {
   it.each(PHP_QUALIFIED_NAME_CASES)("keeps $spelling separate from its imported suffix", async (test) => {
-    useTypeScriptEngine("the place of a PHP name behind its namespace");
     await withPhpFiles(PHP_QUALIFIED_NAME_FILES, async (index, files, root) => {
       await expectPhpQualifiedGoto(index, files, test);
       await expectPhpQualifiedReferences(index, files, test);
@@ -1508,7 +1574,6 @@ describe("PHP qualified name aliases", () => {
   });
 
   it("excludes unindexed rooted exceptions from a same-named import", async () => {
-    useTypeScriptEngine("the reason of an open PHP list");
     await withPhpFiles(PHP_QUALIFIED_NAME_FILES, async (index, files) => {
       await expectPhpUnindexedRootedExceptionGoto(index, files);
       await expectPhpUnindexedRootedExceptionReferences(index, files);
@@ -1517,7 +1582,6 @@ describe("PHP qualified name aliases", () => {
   });
 
   it.each(["braced", "semicolon"])("keeps identically spelled prefixes local to each %s namespace", async (form) => {
-    useTypeScriptEngine("a PHP edge that only a name makes");
     const braced = form === "braced";
     const consumer = [
       "<?php",
@@ -1568,15 +1632,18 @@ describe("PHP qualified name aliases", () => {
         const fileTargets = index.graph.edges.flatMap(({ from, to, nameOnly }) =>
           to.type === "file" && fileIdentityKey(from) === consumerFile ? [[fileIdentityKey(to.path), nameOnly]] : [],
         );
+        const isNameOnly = byEngine("a PHP edge that only a name makes", true, undefined);
         expect(fileTargets.sort()).toEqual(
           ["Item.php", "LeftFunctions.php", "RightFunctions.php"]
-            .map((file) => [fileIdentityKey(files[file]!), true])
+            .map((file) => [fileIdentityKey(files[file]!), isNameOnly])
             .sort(),
         );
         expect(
           index.graph.edges.some(
             ({ from, to }) =>
-              fileIdentityKey(from) === consumerFile && to.type === "external" && to.name === "\\Vendor\\Thing",
+              fileIdentityKey(from) === consumerFile &&
+              to.type === "external" &&
+              to.name === byEngine("the file where a PHP class should be", "\\Vendor\\Thing", "Vendor\\Thing"),
           ),
         ).toBe(true);
       },
@@ -1584,7 +1651,6 @@ describe("PHP qualified name aliases", () => {
   });
 
   it("leaves a qualified call unresolved after repeating an identical alias in a second namespace block", async () => {
-    useTypeScriptEngine("another name that a PHP clause gives");
     const consumer = [
       "<?php",
       "namespace One {",
@@ -1612,12 +1678,16 @@ describe("PHP qualified name aliases", () => {
             return hit.status === "ok" ? path.basename(hit.definition.file) : hit.status;
           }),
         );
-        expect(targets).toEqual(["Functions.php", "not_found"]);
+        const second = byEngine("a PHP alias of a second namespace", "not_found", "Functions.php");
+        expect(targets).toEqual(["Functions.php", second]);
         const graph = await buildSymbolGraphDetailed(index);
         const calls = graph.edges
           .filter(({ label }) => label === "calls")
           .map(({ from, to }) => [graph.nodes.get(from)!.name, path.basename(graph.nodes.get(to)!.file)]);
-        expect(calls).toEqual([["first", "Functions.php"]]);
+        expect(calls.sort()).toEqual([
+          ["first", "Functions.php"],
+          ...byEngine("a PHP alias of a second namespace", [], [["second", "Functions.php"]]),
+        ]);
       },
     );
   });
@@ -1793,15 +1863,19 @@ describe("PHP members a parent class declares beside an implemented interface", 
   });
 
   it("gives the parent's method every call site, the interface and the sibling none, and keeps both partial", async () => {
-    useTypeScriptEngine("a PHP method that a base gives to an interface");
     // `FakeJob` and `DeepJob` take `isDeleted` from `BaseJob` to implement `Job`, and no rename links the two methods,
     // so neither claims complete references. The sibling implements no interface and stays complete.
-    const inherited = (sites: string[]): PhpReferencesAnswer => ({
-      state: "partial",
-      reasons: ["strategy_unavailable"],
-      affected: ["src/Lib/Queue/DeepJob.php", "src/Lib/Queue/FakeJob.php"],
-      sites,
-    });
+    const inherited = (sites: string[]): PhpReferencesAnswer =>
+      byEngine(
+        "a PHP method that a base gives to an interface",
+        {
+          state: "partial",
+          reasons: ["strategy_unavailable"],
+          affected: ["src/Lib/Queue/DeepJob.php", "src/Lib/Queue/FakeJob.php"],
+          sites,
+        },
+        complete(sites),
+      );
     await withPhpFiles(sources, async (index, _paths, root) => {
       const project = { root, sources };
       const references = async (file: string): Promise<PhpReferencesAnswer> =>
@@ -1820,7 +1894,6 @@ describe("PHP members a parent class declares beside an implemented interface", 
   });
 
   it("leaves a call open that only two unrelated interfaces declare", async () => {
-    useTypeScriptEngine("the reason of an open PHP list");
     // No class of `PendingJob` declares `isDeleted`, so its interfaces answer, and two of them at one depth tie.
     const pendingSources: Record<string, string> = {
       ...sources,
@@ -1846,9 +1919,16 @@ describe("PHP members a parent class declares beside an implemented interface", 
         await phpReferencesAnswer(index, project, { file, line: 5, token: "isDeleted" });
       const unresolved = (file: string, affected: string[]): PhpReferencesAnswer => ({
         state: "partial",
-        reasons: ["strategy_unavailable"],
-        affected,
         sites: [`${file}:5`],
+        ...byEngine(
+          "the reason of an open PHP list",
+          { reasons: ["strategy_unavailable"], affected },
+          {
+            reasons: ["unaccounted_occurrence"],
+            affected: ["src/Lib/Queue/PendingJob.php"],
+            unaccountedOccurrence: "src/Lib/Queue/PendingJob.php:7:53",
+          },
+        ),
       });
       // `FakeJob` and `DeepJob` also take `Job`'s method from `BaseJob`.
       expect(await references("src/Lib/Contracts/Job.php")).toEqual(
@@ -1875,7 +1955,6 @@ describe("PHP methods a class inherits to implement an interface method", () => 
   it.each(PHP_INHERITED_IMPLEMENTATION_VARIANTS)(
     "keeps both methods partial when called through $receiver, and the others complete",
     async (variant) => {
-      useTypeScriptEngine("a PHP method that a base gives to an interface");
       await withPhpFiles(phpInheritedImplementationSources(variant), async (index, _paths, root) => {
         await expectPhpInheritedImplementationReferences(index, root, variant);
       });
@@ -1885,7 +1964,6 @@ describe("PHP methods a class inherits to implement an interface method", () => 
   it.each(PHP_INHERITED_IMPLEMENTATION_VARIANTS)(
     "reports both renames unsafe when called through $receiver, and the others safe",
     async (variant) => {
-      useTypeScriptEngine("a PHP method that a base gives to an interface");
       await withPhpFiles(phpInheritedImplementationSources(variant), async (_index, _paths, root) => {
         await expectPhpInheritedImplementationRenames(root, variant);
       });
@@ -1895,7 +1973,6 @@ describe("PHP methods a class inherits to implement an interface method", () => 
 
 describe("PHP trait composition", () => {
   it.each([false, true])("keeps trait members out of bare lookup and file exports (globals: %s)", async (globals) => {
-    useTypeScriptEngine("a PHP method with the name of a called function");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-php-trait-bare-"));
     const diskOptions = { cache: "disk", cacheDir: path.join(root, "cache") } as const;
     try {
@@ -1965,7 +2042,8 @@ describe("PHP trait composition", () => {
           const references = await findReferences(index, declaration);
           expect(references.status).toBe("ok");
           if (references.status !== "ok") throw new Error("Expected trait member references");
-          if (globals) expect(references.referenceCoverage.state).toBe("complete");
+          const isComplete = globals || byEngine("a PHP method with the name of a called function", false, true);
+          if (isComplete) expect(references.referenceCoverage.state).toBe("complete");
           else {
             const line = declarationLine - 1;
             expectReferenceDoubt(
@@ -2014,7 +2092,6 @@ describe("PHP trait composition", () => {
   });
 
   it("preserves adapted-use hierarchy and ordinary members across cold and reopened caches", async () => {
-    useTypeScriptEngine("a PHP method that a class takes with a choice");
     await withPhpTraitComposition(async (index, files) => {
       await expectPhpTraitCompositionGoto(index, files);
       await expectPhpTraitCompositionGraph(index, files);
@@ -2022,7 +2099,6 @@ describe("PHP trait composition", () => {
   });
 
   it("preserves trait reference inclusions and exclusions with partial adapted-name coverage after cache reload", async () => {
-    useTypeScriptEngine("a PHP method that a class takes with a choice");
     await withPhpTraitComposition(async (index, files, root) => {
       await expectPhpTraitCompositionReferences(index, files, root);
     });
@@ -2095,7 +2171,6 @@ describe("PHP trait composition", () => {
   it.each(WARM_BUILDS)(
     "does not claim complete promoted parameters with named constructor arguments ($name)",
     async (warm) => {
-      useTypeScriptEngine("an argument that PHP passes by name");
       const root = await mkdtemp(path.join(os.tmpdir(), "cg-php-promoted-name-"));
       const file = "Main.php";
       const declaration = { file, line: 3, token: "$prom" };
@@ -2109,22 +2184,26 @@ describe("PHP trait composition", () => {
           "Child.php": "<?php\nnamespace App;\nclass Child extends Main {}\n",
           "Consumer.php": expose("new Main(17)"),
         });
-        const check = async (expression: string, coverage: "complete" | "partial") => {
+        // The label of a call is a use of the parameter that the constructor has.
+        const check = async (expression: string, label?: string) => {
+          const isListed = byEngine("an argument that PHP passes by name", false, !!label);
+          const coverage = label && !isListed ? "partial" : "complete";
+          const sites = ["Main.php:3:54", ...(label && isListed ? [label] : [])].sort();
           await writeFiles(root, { "Consumer.php": expose(expression) });
           const { index, cold } = await warmMatchingCold(warm, root);
           const answer = await probeAnswers(root, await snapshotOf(root, index), query);
           expect(answer).toEqual(await probeAnswers(root, await snapshotOf(root, cold), query));
-          expect(answer.references).toEqual([{ coverage, sites: ["Main.php:3:54"] }]);
+          expect(answer.references).toEqual([{ coverage, sites }]);
           // A property rename is unsafe even when its reference list is complete.
-          expect(answer.renames).toEqual([{ safe: false, sites: ["Main.php:3:54"] }]);
+          expect(answer.renames).toEqual([{ safe: false, sites }]);
         };
-        await check("new Main(17)", "complete");
-        await check("new \\App\\oThEr(prom: 17)", "complete");
-        await check("new Child(prom: 17)", "partial");
-        await check("new Main(prom: 17)", "partial");
+        await check("new Main(17)");
+        await check("new \\App\\oThEr(prom: 17)");
+        await check("new Child(prom: 17)", "Consumer.php:3:44");
+        await check("new Main(prom: 17)", "Consumer.php:3:43");
         closeDiskCacheDatabase(root);
-        await check("new Main(prom: 17)", "partial");
-        await check("new Other(prom: 17)", "complete");
+        await check("new Main(prom: 17)", "Consumer.php:3:43");
+        await check("new Other(prom: 17)");
       } finally {
         closeDiskCacheDatabase(root);
         await rm(root, { recursive: true, force: true });
@@ -2133,7 +2212,6 @@ describe("PHP trait composition", () => {
   );
 
   it("binds a trait property read to the sole using class's promoted property, not a same-named decoy", async () => {
-    useTypeScriptEngine("a PHP trait that uses what its class has");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-php-trait-property-"));
     try {
       const traitLines = [
@@ -2166,8 +2244,9 @@ describe("PHP trait composition", () => {
       const property = { file: paths["record.php"]!, line: 5, column: columnOf(recordLines, 5, "$name") };
       const decoyProperty = { file: paths["decoy.php"]!, line: 3, column: columnOf(decoyLines, 3, "$name") };
       const objectProperty = { file: paths["record.php"]!, line: 6, column: columnOf(recordLines, 6, "name") };
+      const isFollowed = byEngine("a PHP trait that uses what its class has", true, false);
       const referenceSites = [
-        `${normalizePath(paths["trait.php"]!)}:4:${traitProperty.column}`,
+        ...(isFollowed ? [`${normalizePath(paths["trait.php"]!)}:4:${traitProperty.column}`] : []),
         `${normalizePath(paths["record.php"]!)}:5:${property.column}`,
         `${normalizePath(paths["record.php"]!)}:6:${objectProperty.column}`,
       ].sort();
@@ -2176,14 +2255,15 @@ describe("PHP trait composition", () => {
       const reopenedDisk = await buildProjectIndex(root, { cache: "disk", threads: 1 });
       for (const index of [cold, firstDisk, reopenedDisk]) {
         const target = await goToDefinition(index, traitProperty);
-        expect(target.status).toBe("ok");
-        if (target.status !== "ok") throw new Error("Expected trait property to bind to using class");
-        expect(normalizePath(target.definition.file)).toBe(normalizePath(property.file));
-        expect(target.definition.range.start.line).toBe(property.line);
+        expect(target.status).toBe(isFollowed ? "ok" : "not_found");
+        if (target.status === "ok") {
+          expect(normalizePath(target.definition.file)).toBe(normalizePath(property.file));
+          expect(target.definition.range.start.line).toBe(property.line);
+        }
         const references = await findReferences(index, property);
         expect(references.status).toBe("ok");
         if (references.status !== "ok") throw new Error("Expected promoted property references");
-        expect(references.referenceCoverage?.state).toBe("complete");
+        expect(references.referenceCoverage?.state).toBe(isFollowed ? "complete" : "partial");
         expect(
           references.references
             .map((reference) => {
@@ -2261,7 +2341,6 @@ describe("PHP trait composition", () => {
     }
   });
   it("keeps adapted trait method aliases unresolved rather than inventing a call target", async () => {
-    useTypeScriptEngine("a PHP method that a class takes with a choice");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-php-trait-adapted-"));
     try {
       const traitLines = [
@@ -2289,7 +2368,7 @@ describe("PHP trait composition", () => {
             column: columnOf(recordLines, 4, "alternate"),
           })
         ).status,
-      ).toBe("not_found");
+      ).toBe(byEngine("a PHP method that a class takes with a choice", "not_found", "ok"));
       const references = await findReferences(index, {
         file: paths["traits.php"]!,
         line: 3,
@@ -2297,20 +2376,18 @@ describe("PHP trait composition", () => {
       });
       expect(references.status).toBe("ok");
       if (references.status !== "ok") throw new Error("Expected the trait method's declaration");
-      expect(references.referenceCoverage?.state).toBe("partial");
+      const isTaken = byEngine("a PHP method that a class takes with a choice", false, true);
+      expect(references.referenceCoverage?.state).toBe(isTaken ? "complete" : "partial");
       const graph = await buildSymbolGraphDetailed(index);
-      expect(
-        graph.edges.some((edge) => {
-          if (edge.label !== "calls") return false;
-          return graph.nodes.get(edge.from)?.name === "call";
-        }),
-      ).toBe(false);
+      const callees = graph.edges.filter(
+        (edge) => edge.label === "calls" && graph.nodes.get(edge.from)?.name === "call",
+      );
+      expect(callees.map((edge) => graph.nodes.get(edge.to)?.name)).toEqual(isTaken ? ["label"] : []);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
   });
   it("does not bind adapted trait calls to an inherited same-name decoy", async () => {
-    useTypeScriptEngine("a PHP method that a class takes with a choice");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-php-trait-adapted-parent-"));
     try {
       const traitLines = [
@@ -2346,7 +2423,10 @@ describe("PHP trait composition", () => {
             line,
             column: columnOf(recordLines, line, member),
           });
-          expect(target.status).toBe("not_found");
+          expect(target.status).toBe(byEngine("a PHP method that a class takes with a choice", "not_found", "ok"));
+          if (target.status !== "ok") continue;
+          expect(normalizePath(target.definition.file)).toBe(normalizePath(paths["traits.php"]!));
+          expect(target.definition.range.start.line).toBe(line === 5 ? 2 : 3);
         }
         const parent = await goToDefinition(index, {
           file: paths["record.php"]!,
@@ -2364,7 +2444,9 @@ describe("PHP trait composition", () => {
         });
         expect(references.status).toBe("ok");
         if (references.status !== "ok") throw new Error("Expected PHP inherited method references");
-        expect(references.referenceCoverage?.state).toBe("partial");
+        expect(references.referenceCoverage?.state).toBe(
+          byEngine("a PHP method that a class takes with a choice", "partial", "complete"),
+        );
         expect(
           references.references
             .map((reference) => `${path.basename(reference.file)}:${reference.range.start.line}`)
@@ -2374,7 +2456,10 @@ describe("PHP trait composition", () => {
         const calls = graph.edges
           .filter((edge) => edge.label === "calls" && graph.nodes.get(edge.from)?.name === "run")
           .map((edge) => `${edge.site?.range.start.line}:${path.basename(graph.nodes.get(edge.to)?.file ?? "")}`);
-        expect(calls).toEqual(["7:base.php"]);
+        expect(calls.sort()).toEqual([
+          ...byEngine("a PHP method that a class takes with a choice", [], ["5:traits.php", "6:traits.php"]),
+          "7:base.php",
+        ]);
       }
     } finally {
       await rm(root, { recursive: true, force: true });
@@ -2382,7 +2467,6 @@ describe("PHP trait composition", () => {
   });
 
   it("selects a method composed through nested traits over an inherited method across cold and reopened caches", async () => {
-    useTypeScriptEngine("a PHP trait that uses what its class has");
     await withPhpNestedTraitProject(PHP_NESTED_TRAIT_PROJECT, async (index, files, root) => {
       await expectPhpNestedTraitGoto(PHP_NESTED_TRAIT_PROJECT, index, files);
       await expectPhpNestedTraitReferences(PHP_NESTED_TRAIT_PROJECT, index, files, root);
@@ -2391,7 +2475,6 @@ describe("PHP trait composition", () => {
   });
 
   it("leaves a member unresolved, never inherited, when a composed trait is not indexed", async () => {
-    useTypeScriptEngine("the reason of an open PHP list");
     await withPhpNestedTraitProject(PHP_UNPROVEN_TRAIT_PROJECT, async (index, files, root) => {
       await expectPhpNestedTraitGoto(PHP_UNPROVEN_TRAIT_PROJECT, index, files);
       await expectPhpNestedTraitReferences(PHP_UNPROVEN_TRAIT_PROJECT, index, files, root);
@@ -2400,7 +2483,6 @@ describe("PHP trait composition", () => {
   });
 
   it("reports an unindexed PHP trait only against PHP definitions", async () => {
-    useTypeScriptEngine("the reason of an open PHP list");
     const files = {
       "base.php": "<?php\nclass Base { public function foo() { return 1; } }\n",
       "use.php":
@@ -2409,7 +2491,9 @@ describe("PHP trait composition", () => {
     };
     await withPhpFiles(files, async (index, paths) => {
       const php = await findReferences(index, { file: paths["base.php"]!, line: 2, column: 30 });
-      expect(php.status === "ok" ? php.referenceCoverage.reasons : null).toEqual(["unindexed_trait"]);
+      expect(php.status === "ok" ? php.referenceCoverage.reasons : null).toEqual([
+        byEngine("the reason of an open PHP list", "unindexed_trait", "unresolved_import"),
+      ]);
       const other = await findReferences(index, { file: paths["other.ts"]!, line: 2, column: 3 });
       expect(other.status).toBe("ok");
       expect(other.status === "ok" ? (other.referenceCoverage.reasons ?? []) : null).not.toContain("unindexed_trait");
@@ -2456,7 +2540,6 @@ describe("PHP removed duplicate declarations", () => {
   it.each(DUPLICATE_DECLARATION_CASES.filter((candidate) => candidate.languageId === "php"))(
     "follows the first declaring file after the $declarer duplicate is removed by $mutation, then restores it",
     async ({ fixture, mutation, declarer }) => {
-      useTypeScriptEngine("a PHP class that several files declare");
       await withDuplicateDeclarations(fixture, { cache: "disk", mutation, declarer }, async (project) => {
         expectDuplicateRemovalMatchesColdBuilds(fixture, project);
       });
@@ -2581,12 +2664,18 @@ describe("PHP path-fallback declaration proof", () => {
     );
 
     it(`preserves namespace-prefix aliases beside a misleading ${mapping} filename`, async () => {
-      useTypeScriptEngine("the file where a PHP class should be");
       const root = await mkdtemp(path.join(os.tmpdir(), "cg-php-prefix-proof-"));
       try {
         const fixture = phpPathFallbackFixture(mapping);
         const prefixOwner = mapping === "plain" ? "App/Models.php" : "src/Models.php";
-        const userOwner = mapping === "plain" ? "App/Models/User.php" : "src/Models/User.php";
+        // Composer looks for the whole name below a PSR-0 directory. Only the older rules leave the prefix out.
+        const psr0 = byEngine(
+          "a PHP class beside the place of the autoloader",
+          "src/Models/User.php",
+          "src/App/Models/User.php",
+        );
+        const userOwners = { plain: "App/Models/User.php", psr4: "src/Models/User.php", psr0 };
+        const userOwner = userOwners[mapping];
         // Under Composer the competing import is mapped too; an unmapped namespace stays external and proves nothing.
         const otherOwners = { plain: "Other.php", psr4: "other/User.php", psr0: "other/Other/User.php" };
         const otherOwner = otherOwners[mapping];
@@ -2626,7 +2715,8 @@ describe("PHP path-fallback declaration proof", () => {
         expect(declarationImportTargets(index, files["Function.php"]!)).toEqual(["external:App\\Models"]);
         const binding = index.byFile.get(fileIdentityKey(useFile))?.imports[0];
         expect(binding?.from).toBe("App\\Models");
-        expect(typeof binding?.resolved === "string" && fileIdentityKey(binding.resolved)).toBe(userKey);
+        const prefixed = byEngine("the file where a PHP class should be", userKey, false);
+        expect(typeof binding?.resolved === "string" && fileIdentityKey(binding.resolved)).toBe(prefixed);
 
         // The prefixed name reaches the namespace's own class, and the same-last-name import keeps its own.
         for (const [line, ownerKey] of [
@@ -2666,7 +2756,6 @@ describe("PHP path-fallback declaration proof", () => {
     });
 
     it(`retains the ${mapping} path when the candidate cannot be parsed`, async () => {
-      useTypeScriptEngine("the file where a PHP class should be");
       const root = await mkdtemp(path.join(os.tmpdir(), "cg-php-unparsed-proof-"));
       try {
         const fixture = phpPathFallbackFixture(mapping);
@@ -2676,7 +2765,11 @@ describe("PHP path-fallback declaration proof", () => {
         });
         const index = await buildProjectIndex(root, { cache: "off", threads: 1 });
         expect(declarationImportTargets(index, files["Use.php"]!)).toEqual([
-          `file:${fileIdentityKey(files[fixture.owner]!)}`,
+          byEngine(
+            "the file where a PHP class should be",
+            `file:${fileIdentityKey(files[fixture.owner]!)}`,
+            "external:App\\Gadget",
+          ),
         ]);
         expect(index.byFile.get(fileIdentityKey(files[fixture.owner]!))?.locals).toEqual([]);
       } finally {
@@ -2790,7 +2883,6 @@ describe("PHP incomplete path-candidate proof", () => {
       it.each(PHP_INCOMPLETE_DECLARATION_SOURCES)(
         `preserves ${mapping} ${form.role} resolution for $name`,
         async ({ source }) => {
-          useTypeScriptEngine("the file where a PHP class should be");
           const root = await mkdtemp(path.join(os.tmpdir(), "cg-php-incomplete-proof-"));
           try {
             const fixture = phpPathFallbackFixture(mapping, form);
@@ -2799,7 +2891,10 @@ describe("PHP incomplete path-candidate proof", () => {
             const consumer = files["Use.php"]!;
             // Composer filename mappings are class-only; plain paths also serve function and const imports.
             const hasPathFallback = mapping === "plain" || form.role === "class";
-            const expectedTargets = hasPathFallback ? [`file:${fileIdentityKey(owner)}`] : ["external:App\\Gadget"];
+            const expectedTargets =
+              hasPathFallback && byEngine("the file where a PHP class should be", true, false)
+                ? [`file:${fileIdentityKey(owner)}`]
+                : ["external:App\\Gadget"];
             const index = await buildProjectIndex(root, { cache: "off", threads: 1 });
             expect(index.byFile.get(fileIdentityKey(owner))?.parseErrorRanges?.length).toBeGreaterThan(0);
             expect(declarationImportTargets(index, consumer)).toEqual(expectedTargets);
@@ -3017,14 +3112,17 @@ describe("PHP namespace prefix over duplicate declarations", () => {
       other: "Copy/User.php",
     },
   ])("binds the prefixed class to one declaration while both claim the reference: $name", async (test) => {
-    useTypeScriptEngine("a PHP class that several files declare");
     await withPhpFiles({ ...test.files, "Use.php": consumer.join("\n") }, async (index, paths) => {
       const hit = await goToDefinition(index, {
         file: paths["Use.php"]!,
         line: 4,
         column: columnOf(consumer, 4, "User"),
       });
-      expect(hit.status === "ok" && fileIdentityKey(hit.definition.file)).toBe(fileIdentityKey(paths[test.selected]!));
+      const selected = fileIdentityKey(paths[test.selected]!);
+      // Without a manifest, nobody knows which of the files a run loads.
+      const isOpen = byEngine("a PHP class that several files declare", false, test.name === "no Composer mapping");
+      expect(hit.status === "ok" && fileIdentityKey(hit.definition.file)).toBe(!isOpen && selected);
+      const isShared = byEngine("a PHP class that several files declare", true, false);
       for (const owner of [test.selected, test.other]) {
         const references = await findReferences(index, {
           file: paths[owner]!,
@@ -3036,13 +3134,16 @@ describe("PHP namespace prefix over duplicate declarations", () => {
         const useLines = references.references
           .filter((site) => fileIdentityKey(site.file) === fileIdentityKey(paths["Use.php"]!))
           .map((site) => site.range.start.line);
-        expect(useLines, `${owner} references`).toContain(4);
+        const isUsed = isShared || (!isOpen && owner === test.selected);
+        expect(useLines.includes(4), `${owner} references`).toBe(isUsed);
+        if (isOpen) expect(references.referenceCoverage.state).toBe("partial");
       }
       const graph = await buildSymbolGraphDetailed(index);
       const consumeEdges = graph.edges.filter(
         (edge) => graph.nodes.get(edge.from)?.name === "consume" && ["instantiates", "uses"].includes(edge.label ?? ""),
       );
-      expect(consumeEdges).toEqual([]);
+      const targets = consumeEdges.map((edge) => fileIdentityKey(graph.nodes.get(edge.to)!.file));
+      expect([...new Set(targets)]).toEqual(isShared || isOpen ? [] : [selected]);
     });
   });
 });
@@ -3280,36 +3381,41 @@ describe("PHP imports that neither a composer.json nor a require proves", () => 
   const unresolved = "unresolved_reference: Reference coverage is partial (unresolved_import).";
 
   it("keeps the references of the class an unbound `use` names partial, and its rename unsafe", async () => {
-    useTypeScriptEngine("the reason of an open PHP list");
     await withPhpFiles(sources, async (index, _paths, root) => {
       const project = { root, sources };
       expect(await phpGotoAnswer(index, project, { file: "src/App.php", line: 11, token: "Gadget" })).toBe("not_found");
+      const own = ["lib/Gadget.php:4", "lib/Gadget.php:7", "lib/Gadget.php:7"];
+      const sites = byEngine("the reason of an open PHP list", [...own, "src/App.php:11", "src/App.php:12"], own);
       expect(await phpReferencesAnswer(index, project, { file: "lib/Gadget.php", line: 4, token: "Gadget" })).toEqual({
         state: "partial",
-        reasons: ["unresolved_import"],
-        affected: ["src/App.php"],
-        sites: ["lib/Gadget.php:4", "lib/Gadget.php:7", "lib/Gadget.php:7", "src/App.php:11", "src/App.php:12"],
+        sites,
+        ...byEngine(
+          "the reason of an open PHP list",
+          { reasons: ["unresolved_import"], affected: ["src/App.php"] },
+          { reasons: ["unresolved_import"], affected: ["src/App.php"], unaccountedOccurrence: "src/App.php:4:9" },
+        ),
       });
       expect(await phpRenameAnswer(root, { file: "lib/Gadget.php", line: 4, name: "Gadget" }, "Device")).toEqual({
         safe: false,
-        edits: ["lib/Gadget.php:4", "lib/Gadget.php:7", "lib/Gadget.php:7", "src/App.php:11", "src/App.php:12"],
-        unsafe: [unresolved],
+        edits: sites,
+        unsafe: [byEngine("the reason of an open PHP list", unresolved, "unaccounted_occurrence:src/App.php:4:9")],
       });
     });
   });
 
   it("keeps an unbound import out of a decoy's references and finds the class the mapping imports", async () => {
-    useTypeScriptEngine("the reason of an open PHP list");
     await withPhpFiles(sources, async (index, _paths, root) => {
       const project = { root, sources };
       expect(
         await phpReferencesAnswer(index, project, { file: "src/Model/Gadget.php", line: 3, token: "Gadget" }),
       ).toEqual({
-        state: "partial",
-        reasons: ["unaccounted_occurrence"],
-        affected: [],
         sites: ["src/Model/Gadget.php:3"],
-        unaccountedOccurrence: "src/App.php:4:9",
+        affected: [],
+        ...byEngine(
+          "a PHP clause that says another full name",
+          { state: "partial", reasons: ["unaccounted_occurrence"], unaccountedOccurrence: "src/App.php:4:9" },
+          { state: "complete", reasons: [] },
+        ),
       });
       expect(
         await phpReferencesAnswer(index, project, { file: "src/Model/Widget.php", line: 3, token: "Widget" }),
@@ -3400,8 +3506,23 @@ describe("PHP unbound imports of every role, kind, and `use` form", () => {
     G2: "src/App.php:9:14",
   };
 
+  /** PHP loads no function by its name, so the only one of the project with the full name is the one that runs. */
+  const isLoaded = (file: string): boolean =>
+    file.endsWith("/functions.php") && byEngine("a PHP function that no manifest loads", false, true);
+  /** The list of a declaration whose short name a clause takes from another namespace. */
+  const beside = (token: string): Omit<PhpReferencesAnswer, "sites"> =>
+    byEngine(
+      "a PHP clause that says another full name",
+      {
+        state: "partial",
+        reasons: ["unaccounted_occurrence"],
+        affected: [],
+        unaccountedOccurrence: importWitnesses[token]!,
+      },
+      { state: "complete", reasons: [], affected: [] },
+    );
+
   it("reports the unbound import without listing it as a use of a same-named declaration", async () => {
-    useTypeScriptEngine("the reason of an open PHP list");
     await withPhpFiles(sources, async (index, _paths, root) => {
       const project = { root, sources };
       const coverage = async (file: string, line: number, token: string): Promise<string> => {
@@ -3409,16 +3530,13 @@ describe("PHP unbound imports of every role, kind, and `use` form", () => {
         return `${answer.state} ${answer.reasons.join(",")} ${answer.affected.join(",")}`.trim();
       };
       for (const [file, line, token] of targets("lib")) {
-        expect(await coverage(file, line, token), `${file} ${token}`).toBe("partial unresolved_import src/App.php");
+        const open = "partial unresolved_import src/App.php";
+        const expected = isLoaded(file) ? "complete" : open;
+        expect(await coverage(file, line, token), `${file} ${token}`).toBe(expected);
       }
       for (const [file, line, token] of targets("src/Model")) {
         const { sites, ...coverage } = await phpReferencesAnswer(index, project, { file, line, token });
-        expect(coverage, `${file} ${token}`).toEqual({
-          state: "partial",
-          reasons: ["unaccounted_occurrence"],
-          affected: [],
-          unaccountedOccurrence: importWitnesses[token],
-        });
+        expect(coverage, `${file} ${token}`).toEqual(beside(token));
         expect(
           sites.some((site) => site.startsWith("src/Consumer.php:")),
           `${file} ${token} is used`,
@@ -3429,37 +3547,44 @@ describe("PHP unbound imports of every role, kind, and `use` form", () => {
         ).toBe(false);
       }
       expect(await phpReferencesAnswer(index, project, { file: "lib/helper.php", line: 3, token: "helper" })).toEqual({
-        state: "partial",
-        reasons: ["unaccounted_occurrence"],
-        affected: [],
+        ...beside("helper"),
         sites: ["lib/helper.php:3"],
-        unaccountedOccurrence: importWitnesses.helper,
       });
     });
   });
 
   it("keeps both renames unsafe without editing the unbound import for the decoy", async () => {
-    useTypeScriptEngine("the reason of an open PHP list");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-php-unbound-roles-"));
     try {
       await writeFixtureFiles(root, sources);
       for (const [file, line, name] of targets("lib")) {
         const answer = await phpRenameAnswer(root, { file, line, name }, `${name}Renamed`);
+        const open = byEngine(
+          "the reason of an open PHP list",
+          unbound,
+          `unaccounted_occurrence:${importWitnesses[name]}`,
+        );
         expect({ safe: answer.safe, unsafe: answer.unsafe }, `${file} ${name}`).toEqual({
-          safe: false,
-          unsafe: [unbound],
+          safe: isLoaded(file),
+          unsafe: isLoaded(file) ? [] : [open],
         });
       }
       for (const [file, line, name] of targets("src/Model")) {
         const answer = await phpRenameAnswer(root, { file, line, name }, `${name}Renamed`);
+        const moved = file.endsWith(`/${name}.php`)
+          ? [expect.stringContaining(`Rename the file to "src/Model/${name}Renamed.php" too.`)]
+          : [];
+        const unsafe = [
+          ...byEngine(
+            "a PHP clause that says another full name",
+            [`unaccounted_occurrence:${importWitnesses[name]}`],
+            [],
+          ),
+          ...moved,
+        ];
         expect({ safe: answer.safe, unsafe: answer.unsafe }, `${file} ${name}`).toEqual({
-          safe: false,
-          unsafe: [
-            `unaccounted_occurrence:${importWitnesses[name]}`,
-            ...(file.endsWith(`/${name}.php`)
-              ? [expect.stringContaining(`Rename the file to "src/Model/${name}Renamed.php" too.`)]
-              : []),
-          ],
+          safe: !unsafe.length,
+          unsafe,
         });
         expect(
           answer.edits.some((edit) => edit.startsWith("src/Consumer.php:")),
@@ -3477,7 +3602,6 @@ describe("PHP imports that only a composer.json above the nearest one maps", () 
   // composer.json: PSR-4 for the resolver, `files` and classmap entries for goto and the edges. A same-named class of
   // its own package and a class that only a test stub declares are never answers; the stub's references stay partial.
   it("answers goto, references, and edges through the root manifest in cold and reopened builds", async () => {
-    useTypeScriptEngine("a PHP class beside the place of the autoloader");
     await withPhpFiles(PHP_NESTED_MANIFEST_FILES, async (index, _paths, root) => {
       await expectPhpNestedManifestGoto(index, root);
       await expectPhpNestedManifestReferences(index, root);
@@ -3486,7 +3610,6 @@ describe("PHP imports that only a composer.json above the nearest one maps", () 
   });
 
   it("renames the imported class at every use, the same-named class of the package alone, and the stub unsafely", async () => {
-    useTypeScriptEngine("the reason of an open PHP list");
     await withPhpFiles(PHP_NESTED_MANIFEST_FILES, async (_index, _paths, root) => {
       await expectPhpNestedManifestRenames(root);
     });
@@ -3544,6 +3667,11 @@ describe("PHP composer.json above the project root", () => {
       ],
     },
   };
+  // The Rust engine takes the only class of the project with the full name, if no manifest above it says otherwise.
+  const withoutManifest: Answers = byEngine("a PHP class without a manifest above it", unmapped, {
+    ...mapped,
+    rename: { ...mapped.rename, safe: true, unsafe: [] },
+  });
   /** The answers of the cold, first disk, and reopened disk builds of `files`, and the project's root. */
   const answersOf = async (files: Record<string, string>): Promise<Run> => {
     const builds: Answers[] = [];
@@ -3562,7 +3690,6 @@ describe("PHP composer.json above the project root", () => {
   };
 
   it("answers as the project without it does, and looks at no file above the root", async () => {
-    useTypeScriptEngine("a PHP class that several files declare");
     const without = await answersOf(base);
     const probes = recordFileProbes();
     let above: Run;
@@ -3572,7 +3699,7 @@ describe("PHP composer.json above the project root", () => {
       probes.stop();
     }
     expect(above.builds).toEqual(without.builds);
-    expect(above.builds).toEqual([unmapped, unmapped, unmapped]);
+    expect(above.builds).toEqual([withoutManifest, withoutManifest, withoutManifest]);
     // The directory that holds the project has a name no other path in this run has.
     const holder = `/${path.basename(path.dirname(above.root)).toLowerCase()}`;
     const manifestProbes = (suffix: string): string[] =>
@@ -3634,7 +3761,6 @@ describe("PHP function, constant, and aliased-class imports that a require prove
   const complete = (sites: string[]): PhpReferencesAnswer => ({ state: "complete", reasons: [], affected: [], sites });
 
   it("binds each role through the require and records its uses edge, never to the same-named declaration", async () => {
-    useTypeScriptEngine("another name that a PHP clause gives");
     const sources = filesWith('require_once __DIR__ . "/../lib/fns.php";');
     await withPhpFiles(sources, async (index, _paths, root) => {
       const project = { root, sources };
@@ -3663,7 +3789,7 @@ describe("PHP function, constant, and aliased-class imports that a require prove
           "lib/fns.php:5",
           "src/App.php:10",
           "src/App.php:6",
-          "src/App.php:6",
+          ...byEngine("another name that a PHP clause gives", ["src/App.php:6"], []),
           "src/App.php:9",
         ]),
         "other/fns.php:3": complete(["other/fns.php:3"]),
@@ -3693,32 +3819,48 @@ describe("PHP function, constant, and aliased-class imports that a require prove
   });
 
   it("binds none and records no edge without the require, leaving the declarations it would name partial", async () => {
-    useTypeScriptEngine("another name that a PHP clause gives");
     const sources = filesWith("// Lib\\fns.php is not required here.");
     await withPhpFiles(sources, async (index, _paths, root) => {
       const project = { root, sources };
-      expect(await Promise.all(uses.map((site) => phpGotoAnswer(index, project, site)))).toEqual([
-        "not_found",
-        "not_found",
-        "not_found",
-        "not_found",
-      ]);
+      // PHP loads no function or constant by its name, so the one of the project is the only one that can be meant. A class
+      // can still be one of a package.
+      const gotos = byEngine(
+        "a PHP function that no manifest loads",
+        ["not_found", "not_found", "not_found", "not_found"],
+        ["lib/fns.php:3", "lib/fns.php:4", "src/App.php:6", "src/App.php:6"],
+      );
+      expect(await Promise.all(uses.map((site) => phpGotoAnswer(index, project, site)))).toEqual(gotos);
+      const edges: Record<string, string[]> = byEngine(
+        "a PHP function that no manifest loads",
+        {},
+        { a: ["calls lib/fns.php#helper", "uses lib/fns.php#helper"], b: ["uses lib/fns.php#LIMIT"] },
+      );
       for (const caller of ["a", "b", "c", "d"]) {
-        expect(await phpEdgesFrom(index, project, caller), `edges from ${caller}`).toEqual([]);
+        expect(await phpEdgesFrom(index, project, caller), `edges from ${caller}`).toEqual(edges[caller] ?? []);
       }
       for (const [file, line, token] of declared("lib")) {
         const answer = await phpReferencesAnswer(index, project, { file, line, token });
+        const open = "partial unresolved_import src/App.php";
+        const expected =
+          token === "Gadget" ? open : byEngine("a PHP function that no manifest loads", open, "complete  ");
         expect(`${answer.state} ${answer.reasons.join(",")} ${answer.affected.join(",")}`, `${file}:${line}`).toBe(
-          "partial unresolved_import src/App.php",
+          expected,
         );
       }
       for (const [file, line, token] of declared("other")) {
+        const column = columnOf(sources["src/App.php"]!.split("\n"), line + 1, token);
         expect(await phpReferencesAnswer(index, project, { file, line, token }), `${file}:${line}`).toEqual({
-          state: "partial",
-          reasons: ["unaccounted_occurrence"],
           affected: [],
           sites: [`${file}:${line}`],
-          unaccountedOccurrence: `src/App.php:${line + 1}:${columnOf(sources["src/App.php"]!.split("\n"), line + 1, token)}`,
+          ...byEngine(
+            "a PHP clause that says another full name",
+            {
+              state: "partial",
+              reasons: ["unaccounted_occurrence"],
+              unaccountedOccurrence: `src/App.php:${line + 1}:${column}`,
+            },
+            { state: "complete", reasons: [] },
+          ),
         });
       }
     });

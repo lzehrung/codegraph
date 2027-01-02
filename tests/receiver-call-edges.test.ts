@@ -21,7 +21,7 @@ import * as filePrep from "../src/languages/file-prep.js";
 import { ProjectedSyntaxTree } from "../src/native/projected-tree.js";
 import { getNativeSyntaxTreeExecution, isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { useTypeScriptEngine, isInRust } from "./helpers/engine.js";
+import { byEngine, isInRust, useTypeScriptEngine } from "./helpers/engine.js";
 import { cppCells } from "./call-form-matrix/languages/cpp.js";
 import { goCells } from "./call-form-matrix/languages/go.js";
 import { phpCells } from "./call-form-matrix/languages/php.js";
@@ -2278,9 +2278,11 @@ nativeDescribe("receiver construction, reassignment, typed parameters, and stati
     const run = nodeIn(graph, "scope.php", "run");
     const instanceOnly = nodeIn(graph, "scope.php", "instanceOnly");
     const staticOnly = nodeIn(graph, "scope.php", "staticOnly");
-    expect(callsiteTexts(graph, instanceOnly, run, files)).toBeNull();
+    // PHP finds the method first, and then says that it needs an object.
+    const isFound = byEngine("a PHP class by `self`", false, true);
+    expect(callsiteTexts(graph, instanceOnly, run, files)).toEqual(isFound ? ["instanceOnly"] : null);
     expect(callsiteTexts(graph, staticOnly, run, files)).toEqual(["staticOnly"]);
-    expect(outgoingCallCount(graph, run)).toBe(1);
+    expect(outgoingCallCount(graph, run)).toBe(isFound ? 2 : 1);
   });
 });
 

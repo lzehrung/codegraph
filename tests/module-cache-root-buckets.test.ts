@@ -15,6 +15,7 @@ import { SymbolKind, type ModuleIndex, type ProjectIndex } from "../src/indexer/
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { tryLoadFromCache, writeToCache } from "./helpers/module-cache.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const MEMORY = { cache: "memory" } as const;
 const CAPACITY = 5000;
@@ -83,6 +84,7 @@ describe("memory module cache rows of colliding roots", () => {
   });
 
   it("does not delete the other root's row when a build of the sibling retires its candidates", async () => {
+    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-memory-root-collision-");
     const other = `${normalizePath(root)}::b`;
     try {

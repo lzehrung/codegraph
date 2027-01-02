@@ -21,6 +21,7 @@ impl<'s> Php<'_, 's> {
             let key = Room::Variable.member(name);
             let decl = self.declare(node, &key, DeclKind::Variable, Flags::default().into(), scope, TOP);
             self.frames[depth - 1].decls.insert(name, (decl, from));
+            self.share(decl);
             return Builder::unknown();
         }
         let id = self.b.add_use_as(node, known, Place::Bare, usage);
@@ -28,6 +29,14 @@ impl<'s> Php<'_, 's> {
         let guard = self.active.iter().rev().find(is_about).copied();
         self.frames[depth - 1].open.push(Open { id, name, at: node.start_byte(), guard, is_rewritten: false, is_passed: false });
         self.b.term(Term::Name(id))
+    }
+
+    /// A file that a function includes has the variables of the function. So a question about one of them has to come here.
+    pub(super) fn share(&mut self, decl: DeclId) {
+        if self.frames.last().is_some_and(|frame| frame.slots.has_include) {
+            let name = self.b.facts.decls[decl].name;
+            self.b.facts.use_names.push((name, name));
+        }
     }
 
     /// Ends a function: each use of a variable in it gets what it means.
@@ -44,7 +53,7 @@ impl<'s> Php<'_, 's> {
                         outer.open.push(Open { guard: None, is_rewritten, is_passed, ..open });
                     }
                     // Nothing gives it a value, and it is none of another function.
-                    None if !frame.is_file && !frame.slots.globals.contains(open.name) => {
+                    None if !frame.is_file && !frame.slots.has_include && !frame.slots.globals.contains(open.name) => {
                         let lonely = self.b.name_as(&format!("${} ", open.name), &format!("${}", open.name));
                         self.b.facts.uses[open.id].name = lonely;
                     }
@@ -241,7 +250,12 @@ impl<'s> Php<'_, 's> {
         let of = node.child_by_field_name("object").or(node.child_by_field_name("scope")).or(first_part(node));
         match of {
             Some(of) if is_name(of) => self.class_name(of, Usage::Type),
-            Some(of) => self.node(of),
+            Some(of) => {
+                let value = self.node(of);
+                // `$row::make()` asks the class of the object.
+                let is_object = node.child_by_field_name("object").is_some();
+                if is_object { value } else { self.b.term(Term::TypeOf(value)) }
+            }
             None => Builder::unknown(),
         }
     }

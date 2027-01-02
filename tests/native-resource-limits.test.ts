@@ -23,6 +23,7 @@ import type { NativeBinding, NativeSyntaxTree } from "../src/native/contracts.js
 import { createStubNativeSyntaxTree } from "./helpers/native.js";
 import { writeToCache } from "./helpers/module-cache.js";
 import type { BuildReport } from "../src/indexer/types.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -142,6 +143,7 @@ describe("native extraction resource limits", () => {
   });
 
   it("uses the main-thread bloom path when native workers are disabled", async () => {
+    useTypeScriptEngine("native workers");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "codegraph-main-thread-bloom-"));
     const file = path.join(root, "main-thread.php");
     await fsp.writeFile(file, "<?php const mainThreadBloomIdentifier = 1;\n", "utf8");
@@ -289,6 +291,7 @@ describe.runIf(isNativeTreeSitterAvailable())("resource-limited worker cache beh
   }, 30_000);
 
   it("does not persist or reuse an empty module after a byte-limit fallback", async () => {
+    useTypeScriptEngine("native workers");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "codegraph-resource-limit-cache-"));
     const file = path.join(root, "oversized.php");
     const normalizedFile = normalizePath(file);
@@ -328,6 +331,7 @@ describe.runIf(isNativeTreeSitterAvailable())("resource-limited worker cache beh
   }, 30_000);
 
   it("hydrates a worker-built bloom filter through Piscina", async () => {
+    useTypeScriptEngine("native workers");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "codegraph-worker-bloom-"));
     const file = path.join(root, "worker-bloom.php");
     const source = "<?php const workerPiscinaBloom = 1;\n";

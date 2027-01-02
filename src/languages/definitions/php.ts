@@ -20,6 +20,8 @@ const PHP_IMPORT_QUERY = `
 export const PHP_DEF: LanguageDefinition = {
   id: "php",
   extensions: [".php", ".phtml", ".php4", ".php8"],
+  rustEngineManifests: "composer",
+  hasOlderRules: true,
   bloomAlternateKey: foldPhpIdentifierCase,
   usesQueryDrivenLocals: true,
   identifierValidation: {

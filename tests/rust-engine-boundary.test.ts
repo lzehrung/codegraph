@@ -341,6 +341,27 @@ describe("the files of the Rust engine", () => {
     }
   });
 
+  it("uses Rust by default for PHP and keeps the two readers' stored answers separate", async () => {
+    const root = await project({
+      "Repo.php": "<?php\nclass Repo { function save() {} }\n",
+      "Row.php": "<?php\nclass Row {\n  private Repo $repo;\n  function go() { $this->repo->save(); }\n}\n",
+    });
+    const current = await build(root, "");
+    const older = await build(root, "typescript");
+    expect(current.buildReport?.engine?.families.php).toEqual({ engine: "rust", files: 2 });
+    expect(older.buildReport?.engine?.families.php).toEqual({ engine: "typescript", files: 2 });
+    expect(await uses(root, current, "save")).toEqual(["complete", "Repo.php:2:23", "Row.php:4:32"]);
+    const use = { file: at(root, "Row.php"), line: 4, column: 32 };
+    expect(await goToDefinition(current, use)).toMatchObject({ status: "ok", definition: { localName: "save" } });
+    expect(await goToDefinition(older, use)).toMatchObject({ status: "not_found" });
+    for (const engine of ["rust", "typescript", "rust"] as const) {
+      const disk = await build(root, engine, { ...BUILD, cache: "disk" });
+      const cold = engine === "rust" ? current : older;
+      expect(await goToDefinition(disk, use)).toEqual(await goToDefinition(cold, use));
+      expect(listSymbols(disk, { file: at(root, "Repo.php") }).map(({ name }) => name)).toContain("Repo");
+    }
+  });
+
   it("uses Rust by default for Zig and keeps a local alias separate from its imported function", async () => {
     const root = await project({
       "api.zig": "pub fn add() void {}",
@@ -528,6 +549,7 @@ describe("the files of the Rust engine", () => {
       "go",
       "js",
       "jvm",
+      "php",
       "python",
       "ruby",
       "rust",
@@ -1167,16 +1189,16 @@ describe("a native addon without the engine that this version reads", () => {
 
   it("leaves the languages with older rules to the TypeScript engine, and says why for each family", () => {
     vi.stubEnv("CODEGRAPH_ENGINE", "");
-    const files = ["/p/Box.java", "/p/Kit.cs", "/p/notes.php"];
+    const files = ["/p/Box.java", "/p/Kit.cs", "/p/notes.html"];
     const select = (): [readonly string[] | undefined, unknown] => {
       const report: BuildReport = { timings: {} };
       const selected = selectEngine(files, BUILD, report);
       return [selected?.families, report.engine?.families];
     };
-    expect(select()).toEqual([["jvm", "csharp"], { jvm: owned, csharp: owned, php: unported }]);
+    expect(select()).toEqual([["jvm", "csharp"], { jvm: owned, csharp: owned, html: unported }]);
     for (const layout of [1, undefined]) {
       loadOtherAddon(layout);
-      expect(select()).toEqual([undefined, { jvm: left, csharp: left, php: unported }]);
+      expect(select()).toEqual([undefined, { jvm: left, csharp: left, html: unported }]);
       __resetNativeTreeSitterBindingForTests();
     }
   });
@@ -1185,10 +1207,10 @@ describe("a native addon without the engine that this version reads", () => {
     vi.stubEnv("CODEGRAPH_ENGINE", "");
     __resetNativeTreeSitterBindingForTests();
     const report: BuildReport = { timings: {} };
-    expect(selectEngine(["/p/notes.php"], BUILD, report)).toBeUndefined();
-    expect(report.engine).toEqual({ families: { php: unported } });
+    expect(selectEngine(["/p/notes.html"], BUILD, report)).toBeUndefined();
+    expect(report.engine).toEqual({ families: { html: unported } });
     expect(getCurrentNativeBindingOrigin()).toBeUndefined();
-    expect(selectEngine(["/p/notes.php", "/p/main.go"], BUILD)?.families).toEqual([]);
+    expect(selectEngine(["/p/notes.html", "/p/main.go"], BUILD)?.families).toEqual([]);
     expect(getCurrentNativeBindingOrigin()).toBeDefined();
   });
 });

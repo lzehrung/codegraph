@@ -5,6 +5,7 @@ import { mkTmpDir } from "./helpers/filesystem.js";
 import { buildProjectIndex } from "../src/indexer.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import type { BuildReport } from "../src/indexer/types.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const normalizePath = (value: string): string => value.replace(/\\/g, "/");
 
@@ -86,6 +87,7 @@ describe("detailed symbol graph in native-only installs", () => {
   });
 
   it("builds the project index without per-file warnings when both tree paths are unavailable", async () => {
+    useTypeScriptEngine("parser fault injection");
     const root = await mkTmpDir("cg-index-native-only-");
     await fsp.writeFile(path.join(root, "legacy.php"), "<?php function legacy() { return 1; }\n", "utf8");
 

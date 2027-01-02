@@ -3,6 +3,7 @@ import { expect } from "vitest";
 import { findReferences, goToDefinition } from "../../src/indexer/navigation.js";
 import type { ProjectIndex } from "../../src/indexer/types.js";
 import { expectReferenceDoubt } from "./coverage-witness.js";
+import { byEngine } from "./engine.js";
 
 /**
  * Constant reads in PHP's namespace order beside same-named decoys: another namespace's constant, a class with the
@@ -149,8 +150,11 @@ type ConstantReferencesCase = readonly [
   line: number,
   token: string,
   sites: readonly string[],
-  doubt?: string,
+  doubt?: string | undefined,
 ];
+
+/** The other name in a clause, which only the older engine lists as a use of the constant. */
+const aliasOf = (site: string): string[] => byEngine("another name that a PHP clause gives", [site], []);
 
 const CONSTANT_REFERENCES_CASES: readonly ConstantReferencesCase[] = [
   ["app.php", 3, "LIMIT", ["app.php:3", "app.php:4", "reader.php:3", "reader.php:6", "reader.php:7", "reader.php:8"]],
@@ -158,11 +162,30 @@ const CONSTANT_REFERENCES_CASES: readonly ConstantReferencesCase[] = [
   ["consts.php", 2, "LIMIT", ["consts.php:2", "third.php:3"]],
   ["consts.php", 4, "NEVER_READ", ["consts.php:4"]],
   ["consts.php", 3, "GLOBAL_LIMIT", ["consts.php:3", "reader.php:4", "reader.php:8"]],
-  ["other.php", 4, "ONLY_OTHER", ["other.php:4"], "third.php:4:33"],
-  // An import clause lists the imported name and its alias, and a read through the alias is a reference.
-  ["deep.php", 3, "LIMIT", ["deep.php:3", "forms.php:3", "forms.php:3", "forms.php:6", "forms.php:8", "forms.php:9"]],
+  // A bare name in another namespace is never this one.
+  [
+    "other.php",
+    4,
+    "ONLY_OTHER",
+    ["other.php:4"],
+    byEngine("a PHP constant of another namespace", "third.php:4:33", undefined),
+  ],
+  // An import clause lists the imported name, and in the older engine its alias too. A read through the alias is a
+  // reference.
+  [
+    "deep.php",
+    3,
+    "LIMIT",
+    ["deep.php:3", "forms.php:3", ...aliasOf("forms.php:3"), "forms.php:6", "forms.php:8", "forms.php:9"],
+  ],
   ["deep.php", 4, "MAX", ["deep.php:4", "forms.php:4", "forms.php:7"]],
-  ["deep.php", 5, "MIN", ["deep.php:5", "forms.php:4", "forms.php:4", "forms.php:7"], "forms.php:11:33"],
+  [
+    "deep.php",
+    5,
+    "MIN",
+    ["deep.php:5", "forms.php:4", ...aliasOf("forms.php:4"), "forms.php:7"],
+    byEngine("a PHP constant of another namespace", "forms.php:11:33", undefined),
+  ],
   ["braced.php", 3, "BR", ["braced.php:3", "braced.php:4"]],
   ["braced.php", 7, "GL", ["braced.php:7", "braced.php:8"]],
   // The class positions that spell `Foo` are not references of the constant.
@@ -190,7 +213,9 @@ export async function expectPhpCompetingConstants(index: ProjectIndex, paths: Re
     ...locate(PHP_COMPETING_CONSTANT_LINES, "reader.php", 2, "LIMIT"),
   });
   expect(open.status).toBe("not_found");
-  expect(open.status === "not_found" ? open.reason : "").toBe("Ambiguous PHP constant");
+  expect(open.status === "not_found" ? open.reason : "").toBe(
+    byEngine("the reason of an open PHP list", "Ambiguous PHP constant", "Several members have this name"),
+  );
   // The file that requires one of them reads that one.
   const required = await gotoAnswer(
     index,

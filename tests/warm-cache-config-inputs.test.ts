@@ -18,6 +18,7 @@ import {
 } from "./helpers/config-consumers.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { edges, moveFile, snapshotOf, writeFiles } from "./helpers/warm-builds.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 // What an index build does with the TypeScript configs it resolves through costs file system calls on every update of
 // every project, so the calls are pinned as well as the answers: an update that adds a source reads only what the added
@@ -282,6 +283,7 @@ describe("the configs an update reads as sources are added, renamed, deleted and
 });
 
 it("takes the edges between package manifests from the snapshot in an update of PHP files alone", async () => {
+    useTypeScriptEngine("resolver reads");
   const root = await roots.create("cg-config-package-edges-");
   await writeFiles(root, {
     "src/first.php": "<?php\nfunction first() {}\n",

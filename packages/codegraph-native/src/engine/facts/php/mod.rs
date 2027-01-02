@@ -121,7 +121,7 @@ pub(crate) fn lower(root: Node, b: &mut Builder) {
         guards: Vec::new(),
         active: Vec::new(),
         tested: None,
-        known: HashedSet::default(),
+        known: HashedMap::default(),
     };
     php.file(root);
     let found = std::mem::take(&mut php.known);
@@ -188,7 +188,7 @@ struct Php<'a, 's> {
     /// The variable that the condition tests which was read last, and the type.
     tested: Option<(&'s str, TermId)>,
     /// The full names of types that the file uses, without those of its clauses.
-    known: HashedSet<String>,
+    known: HashedMap<String, bool>,
 }
 
 fn is_name(node: Node) -> bool {
@@ -409,8 +409,9 @@ impl<'s> Php<'_, 's> {
             let own = self.b.facts.uses[id].name;
             self.b.facts.use_names.push((own, other));
         }
-        if room == Room::Type && import.is_none() {
-            self.known.insert(full);
+        let is_qualified = word != node;
+        if room == Room::Type && (is_qualified || import.is_none()) {
+            *self.known.entry(full).or_default() |= is_qualified;
         }
         self.b.term(Term::Name(id))
     }
@@ -455,7 +456,7 @@ impl<'s> Php<'_, 's> {
         };
         let Some(key) = key else {
             self.excluded(node);
-            return path.map_or(Builder::unknown(), |path| self.itself(path, &text));
+            return path.map_or(Builder::unknown(), |path| self.itself(path));
         };
         let name = self.b.name_as(&keyword(&key), self.b.text(node));
         let id = self.b.add_use_as(node, name, Place::Bare, usage);
@@ -463,15 +464,14 @@ impl<'s> Php<'_, 's> {
             self.b.facts.uses[id].lexical = Lexical::Local(decl);
         }
         match path {
-            Some(path) => self.itself(path, &text),
+            Some(path) => self.itself(path),
             None => self.b.term(Term::Name(id)),
         }
     }
 
-    /// The class itself. Code can also run for a class below it, for which `static` stands.
-    fn itself(&mut self, class: TypePath, keyword: &str) -> TermId {
-        let own = Term::This { class, instance: false };
-        if keyword == "static" { self.likely(own) } else { self.b.term(own) }
+    /// The class itself. Code can also run for a class below it. `static` names that one then, as `$this` has its methods.
+    fn itself(&mut self, class: TypePath) -> TermId {
+        self.b.term(Term::This { class, instance: false })
     }
 
     /// Something that only helps a reader.
@@ -550,7 +550,12 @@ impl<'s> Php<'_, 's> {
         import.local = Some(own);
         let id = self.b.import(import);
         self.prefix(target);
-        let of = self.b.add_use_as(word, taken, Place::Import(id), Usage::Read);
+        let usage = match room {
+            Room::Function => Usage::Named,
+            Room::Constant => Usage::Read,
+            _ => Usage::Type,
+        };
+        let of = self.b.add_use_as(word, taken, Place::Import(id), usage);
         // The other name is a thing of this file, also where nobody here knows what it stands for.
         let alias = other.map(|other| {
             let kind = match room {
@@ -580,12 +585,15 @@ impl<'s> Php<'_, 's> {
     }
 
     /// The types of which another file can hold the declaration without being listed. A clause says that by itself.
-    fn sought(&mut self, known: HashedSet<String>) {
+    fn sought(&mut self, known: HashedMap<String, bool>) {
         let own: HashedSet<_> = self.b.facts.decls.iter().map(|(_, decl)| self.b.facts.name(decl.name)).collect();
-        let mut known: Vec<_> = known.into_iter().filter(|full| !own.contains(&Name::new(&Room::Type.full(full)))).collect();
+        let is_other = |full: &str| !own.contains(&Name::new(&Room::Type.full(full)));
+        let mut known: Vec<_> = known.into_iter().filter(|(full, _)| is_other(full)).collect();
         known.sort_unstable();
-        for full in known {
-            self.b.facts.imports.push(Import::new(full.into(), ImportKind::Around, Builder::module_scope()));
+        for (full, is_qualified) in known {
+            // `new \Far\Row` needs the package like a clause.
+            let kind = if is_qualified { ImportKind::Effect } else { ImportKind::Around };
+            self.b.facts.imports.push(Import::new(full.trim_start_matches('\\').into(), kind, Builder::module_scope()));
         }
     }
 
@@ -909,7 +917,7 @@ impl<'s> Php<'_, 's> {
                 let scope = self.b.enter(ScopeKind::Function, self.b.byte_span(&(part.start_byte()..node.end_byte())));
                 let each = &mut self.b.facts.scopes[scope];
                 each.decl = decl;
-                each.unnamed = if node.kind() == "arrow_function" { Unnamed::Arrow } else { Unnamed::Closure };
+                each.unnamed = if node.kind() == "arrow_function" { Unnamed::Arrow } else { Unnamed::Function };
                 self.frames.push(Frame {
                     scope,
                     slots: Slots::of(self.b.source, body.into_iter(), false),
@@ -924,7 +932,10 @@ impl<'s> Php<'_, 's> {
             }
             match part.kind() {
                 "formal_parameters" => {
-                    self.parameters(part, &mut signature);
+                    // PHP accepts a property among the parameters of the constructor alone.
+                    let name = node.child_by_field_name("name").map(|name| self.b.text(name));
+                    let makes = name.is_some_and(|name| name.eq_ignore_ascii_case("__construct"));
+                    self.parameters(part, makes, &mut signature);
                 }
                 "anonymous_function_use_clause" => self.taken(part),
                 "name" => self.excluded(part),
@@ -953,7 +964,7 @@ impl<'s> Php<'_, 's> {
         if is_closure { self.b.term(Term::Function(id)) } else { Builder::unknown() }
     }
 
-    fn parameters(&mut self, list: Node, signature: &mut Signature) {
+    fn parameters(&mut self, list: Node, makes: bool, signature: &mut Signature) {
         let (mut params, mut is_open) = (Vec::new(), false);
         for each in parts(list) {
             let name = each.child_by_field_name("name");
@@ -967,7 +978,8 @@ impl<'s> Php<'_, 's> {
             let (mut ty, mut declared) = (Builder::unknown(), None);
             for part in parts(each) {
                 if Some(part) == name {
-                    declared = Some(self.parameter(each, word, ty));
+                    let is_property = makes && each.kind() == "property_promotion_parameter";
+                    declared = Some(self.parameter(each, word, ty, is_property));
                 } else if Some(part) == each.child_by_field_name("type") {
                     ty = self.written(part);
                 } else {
@@ -991,10 +1003,10 @@ impl<'s> Php<'_, 's> {
     }
 
     /// A parameter, which can be a property as well. Both stand for the same value only when the object is made.
-    fn parameter(&mut self, each: Node, word: Node, ty: TermId) -> DeclId {
+    fn parameter(&mut self, each: Node, word: Node, ty: TermId, is_property: bool) -> DeclId {
         let text = self.b.text(word);
         let key = Room::Variable.member(text);
-        if let Some(class) = self.classes.last().filter(|_| each.kind() == "property_promotion_parameter") {
+        if let Some(class) = self.classes.last().filter(|_| is_property) {
             let (scope, path) = (class.scope, class.path);
             let flags = self.visibility(each) | marks::PROMOTED;
             let property = self.declare(word, &key, DeclKind::Variable, flags, scope, path);
@@ -1007,6 +1019,7 @@ impl<'s> Php<'_, 's> {
         if is_fixed && each.kind() != "variadic_parameter" {
             self.b.facts.decls[decl].typing = Typing::Written(ty);
         }
+        self.share(decl);
         decl
     }
 

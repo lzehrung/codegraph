@@ -8,7 +8,7 @@ import { buildProjectIndex, buildProjectIndexIncremental, findReferences, goToDe
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { referenceDoubtSite } from "./helpers/coverage-witness.js";
-import { useTypeScriptEngine, isInRust } from "./helpers/engine.js";
+import { byEngine, isInRust, useTypeScriptEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { coldSnapshot, snapshotOf, writeFiles } from "./helpers/warm-builds.js";
 
@@ -157,6 +157,8 @@ function run() {
 `,
     },
     memberPartial: true,
+    // The function of the same name stands at the top of the program, where a call inside of `make` declares it.
+    decoyRenameUnsafe: byEngine("a PHP name that code works out", false, true),
   },
   {
     name: "Ruby method declared in the initializer",

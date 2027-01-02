@@ -11,6 +11,7 @@ import { fileIdentityKey } from "../../src/util/paths.js";
 import { writeFixtureFiles } from "../languages/callable-consumer-fixtures.js";
 import { mkTmpDir } from "./filesystem.js";
 import { positionOf, type Site } from "./qualified-base-fixture.js";
+import { byEngine } from "./engine.js";
 
 export const PHP_TRAIT_COMPOSITION_FILES = {
   "a.php": [
@@ -130,12 +131,24 @@ export const PHP_TRAIT_COMPOSITION_CALLS: readonly TraitCall[] = [
   { site: recordCall("$this->shared(); // mixed"), target: declaration("a.php", "shared") },
   { site: recordCall("$this->only(); // mixed"), target: declaration("a.php", "only") },
   { site: recordCall("$this->other(); // mixed"), target: declaration("b.php", "other") },
-  { site: recordCall("$this->otherAlias(); // mixed"), target: null },
+  {
+    site: recordCall("$this->otherAlias(); // mixed"),
+    target: byEngine("a PHP method that a class takes with a choice", null, declaration("b.php", "other")),
+  },
   { site: recordCall("$this->shared(); // visibility"), target: declaration("a.php", "shared") },
   { site: recordCall("$this->hidden(); // visibility"), target: declaration("a.php", "hidden") },
-  { site: recordCall("$this->shared(); // child"), target: null },
-  { site: recordCall("$this->alt(); // child"), target: null },
-  { site: recordCall("parent::shared(); // child", 8), target: null },
+  {
+    site: recordCall("$this->shared(); // child"),
+    target: byEngine("a PHP method that a class takes with a choice", null, declaration("a.php", "shared")),
+  },
+  {
+    site: recordCall("$this->alt(); // child"),
+    target: byEngine("a PHP method that a class takes with a choice", null, declaration("conflict.php", "shared")),
+  },
+  {
+    site: recordCall("parent::shared(); // child", 8),
+    target: byEngine("a PHP method that a class takes with a choice", null, declaration("a.php", "shared")),
+  },
   { site: recordCall("$this->only(); // child"), target: declaration("a.php", "only") },
   { site: recordCall("parent::only(); // child", 8), target: declaration("a.php", "only") },
   { site: recordCall("$this->survivor(); // child"), target: declaration("conflict.php", "survivor") },
@@ -148,7 +161,10 @@ export const PHP_TRAIT_COMPOSITION_CALLS: readonly TraitCall[] = [
   },
   { site: recordCall("$this->other(); // unrelated"), target: declaration("all.php", "other") },
   { site: recordCall("$this->only(); // unrelated"), target: declaration("all.php", "only") },
-  { site: recordCall("$this->alt(); // unrelated"), target: null },
+  {
+    site: recordCall("$this->alt(); // unrelated"),
+    target: byEngine("a PHP method that a class takes with a choice", null, declaration("all.php", "shared")),
+  },
   { site: recordCall("$this->shared(); // unrelated"), target: declaration("all.php", "shared") },
   {
     site: { file: "requirement.php", marker: "$this->REQUEST()", offset: 7 },
@@ -240,7 +256,9 @@ export async function expectPhpTraitCompositionReferences(
       .sort();
     expect(calls, key).toEqual(expected);
     if (uncertainDecoys.has(key)) {
-      expect(references.referenceCoverage.state, key).toBe("partial");
+      expect(references.referenceCoverage.state, key).toBe(
+        byEngine("a PHP method that a class takes with a choice", "partial", "complete"),
+      );
     }
     if (target.file === "requirement.php") expect(references.referenceCoverage.state, key).toBe("complete");
   }

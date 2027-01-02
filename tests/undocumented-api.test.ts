@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildProjectIndexFromFiles, getUndocumentedApiSurface } from "../src/index.js";
 import { captureCli } from "./helpers/cli.js";
-import { byEngine } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 
 const fixtures = [
   {
@@ -36,7 +36,7 @@ const fixtures = [
     language: "php",
     extension: "php",
     source: "<?php\n/** documented */\nfunction documented() {}\nfunction undocumented() {}\n",
-    captures: false,
+    captures: byEngine("the documentation of a Ruby name", false, true),
   },
   {
     language: "go",
@@ -236,6 +236,7 @@ describe("undocumented public API", () => {
   });
 
   it("keeps verified exports while reporting mixed-language CLI coverage", async () => {
+    useTypeScriptEngine("the documentation of a Ruby name");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-undocumented-mixed-"));
     try {
       await writeFile(path.join(root, "api.ts"), "export function missing() {}\n", "utf8");

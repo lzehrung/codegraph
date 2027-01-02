@@ -411,6 +411,7 @@ describe("reference coverage accounts for same-name tokens", () => {
   });
 
   it("reuses the positioned answer at a site omitted after collection lookup", async () => {
+    useTypeScriptEngine("reference collector");
     const root = await roots.create("cg-proof-memo-");
     await writeFiles(root, {
       "Target.php": "<?php class Target { function calculate() { return 1; } }\n",

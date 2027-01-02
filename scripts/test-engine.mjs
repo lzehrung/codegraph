@@ -39,7 +39,7 @@ const WITHOUT_ENGINE = [
   "release-script.test.ts",
 ];
 
-// That engine still has older rules for C, C++, C#, Java, Kotlin, Ruby, Rust, Terraform and Zig. They change no more, so these suites are enough:
+// That engine still has older rules for C, C++, C#, Java, Kotlin, PHP, Ruby, Rust, Terraform and Zig. They change no more, so these suites are enough:
 // definitions, references, renames, calls, imports, and updates of a cache and a session.
 const GUARD = [
   "c-cpp-swift-navigation",
@@ -50,6 +50,7 @@ const GUARD = [
   "call-form-matrix.csharp",
   "call-form-matrix.java",
   "call-form-matrix.kotlin",
+  "call-form-matrix.php",
   "call-form-matrix.ruby",
   "call-form-matrix.rust",
   "call-form-matrix.zig",
@@ -77,6 +78,7 @@ const GUARD = [
   "languages/csharp",
   "languages/java",
   "languages/kotlin",
+  "languages/php",
   "languages/ruby",
   "languages/rust",
   "languages/terraform",
@@ -133,6 +135,7 @@ try {
     "route.go": "package route\nfunc Route() int { return 1 }\n",
     "route.ts": "export function typed(): number { return 1; }\n",
     "route.js": "export function plain() { return 1; }\n",
+    "route.php": "<?php\nfunction route() { return 1; }\n",
     "route.py": "def script(): return 1\n",
     "route.rb": "def route = 1\n",
     "route.rs": "pub fn route() -> i32 { 1 }\n",
@@ -143,7 +146,7 @@ try {
   const files = Object.keys(sources).map((name) => path.join(probe, name));
   const index = await api.buildProjectIndexFromFiles(probe, files, { cache: "off", threads: 1, logLevel: "silent" });
   api.checkEngine(index, files, "test-engine positive control");
-  for (const family of ["cfamily", "js", "go", "python", "csharp", "jvm", "ruby", "rust", "terraform", "zig"]) {
+  for (const family of ["cfamily", "js", "go", "python", "csharp", "jvm", "php", "ruby", "rust", "terraform", "zig"]) {
     if (index.buildReport.engine.families[family].fallback) {
       throw new Error(`ENGINE_ROUTE test-engine positive control fell back for ${family}`);
     }

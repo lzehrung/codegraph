@@ -100,6 +100,7 @@ nativeDescribe("native worker parity", () => {
   }
 
   it("records worker startup failures in the build report", async () => {
+    useTypeScriptEngine("native workers", /for php fixtures/);
     const files = await listProjectFiles(path.join(sampleRoot, "php"));
     expect(files.length).toBeGreaterThan(0);
 

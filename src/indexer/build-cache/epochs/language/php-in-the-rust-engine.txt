@@ -1,0 +1,1 @@
+Route PHP source files to the Rust engine unless the older rules are requested, and read the first line of a file without an ending.

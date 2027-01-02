@@ -10,7 +10,7 @@ import {
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
 import { TERRAFORM_DEPENDENCY } from "./helpers/terraform-dependency-fixture.js";
-import { byStylesheetEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine, byStylesheetEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { expectRustSuperGoto, RUST_PARENT_PATHS, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
 import {
   RUST_BLOCK_PARENT_GLOB_SOURCES,
@@ -1868,7 +1868,7 @@ describe("Go to Definition", () => {
           ["client.php", 5, "LABEL", 6],
           ["app.php", 10, "FaCtOrY", 4],
           ["app.php", 10, "LaBeL", 6],
-          ["app.php", 6, "name", 9],
+          ...byEngine("a PHP trait that uses what its class has", [["app.php", 6, "name", 9]] as const, []),
         ] as const) {
           const result = await goToDefinition(index, {
             file: files[useFile],
@@ -2274,7 +2274,7 @@ describe("Go to Definition", () => {
       if (result.status === "ok") {
         expect(result.provenance).toEqual({
           backend: "native",
-          resolution: "php-qualified",
+          resolution: byEngine("the place of a PHP name behind its namespace", "php-qualified", "exact"),
           confidence: "high",
         });
       }

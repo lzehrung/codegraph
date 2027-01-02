@@ -8,6 +8,18 @@ import type { ProjectIndex, ReferenceCoverageReason } from "../../src/indexer/ty
 import { fileIdentityKey } from "../../src/util/paths.js";
 import { withPhpFiles } from "./php-project-fixture.js";
 import { positionOf, type Site } from "./qualified-base-fixture.js";
+import { byEngine } from "./engine.js";
+
+const UNREAD_TRAIT = byEngine(
+  "the reason of an open PHP list",
+  UNINDEXED_PHP_TRAIT_REASON,
+  "The imported module was not found",
+);
+const UNREAD_TRAIT_COVERAGE: readonly ReferenceCoverageReason[] = byEngine(
+  "the reason of an open PHP list",
+  ["unindexed_trait"],
+  ["unresolved_import"],
+);
 
 /** A project, the call sites it holds with the declaration each must reach, and the inherited decoys. */
 export type PhpNestedTraitProject = {
@@ -287,20 +299,20 @@ export const PHP_UNPROVEN_TRAIT_PROJECT: PhpNestedTraitProject = {
     ].join("\n"),
   },
   calls: [
-    { site: call("$this->foo(); // direct foo"), target: null, reason: UNINDEXED_PHP_TRAIT_REASON },
-    { site: call("$this->baseOnly(); // direct baseOnly"), target: null, reason: UNINDEXED_PHP_TRAIT_REASON },
-    { site: call("$this->foo(); // nested foo"), target: null, reason: UNINDEXED_PHP_TRAIT_REASON },
+    { site: call("$this->foo(); // direct foo"), target: null, reason: UNREAD_TRAIT },
+    { site: call("$this->baseOnly(); // direct baseOnly"), target: null, reason: UNREAD_TRAIT },
+    { site: call("$this->foo(); // nested foo"), target: null, reason: UNREAD_TRAIT },
     { site: call("$this->foo(); // known foo"), target: declaration("traits.php", "foo") },
     { site: call("$this->foo(); // own foo"), target: declaration("records.php", "foo") },
     // The parent's own traits are not consulted, so its unindexed trait is no reason to doubt the base method.
     { site: call("parent::foo(); // parent of unproven user", 8), target: declaration("base.php", "foo") },
     { site: call("parent::foo(); // parent of known and unproven user", 8), target: declaration("base.php", "foo") },
-    { site: call("$this->foo(); // child foo"), target: null, reason: UNINDEXED_PHP_TRAIT_REASON },
-    { site: call("parent::foo(); // child parent", 8), target: null, reason: UNINDEXED_PHP_TRAIT_REASON },
+    { site: call("$this->foo(); // child foo"), target: null, reason: UNREAD_TRAIT },
+    { site: call("parent::foo(); // child parent", 8), target: null, reason: UNREAD_TRAIT },
   ],
   decoys: [
-    { site: declaration("base.php", "foo"), coverage: "partial", reasons: ["unindexed_trait"] },
-    { site: declaration("base.php", "baseOnly"), coverage: "partial", reasons: ["unindexed_trait"] },
+    { site: declaration("base.php", "foo"), coverage: "partial", reasons: UNREAD_TRAIT_COVERAGE },
+    { site: declaration("base.php", "baseOnly"), coverage: "partial", reasons: UNREAD_TRAIT_COVERAGE },
   ],
 };
 

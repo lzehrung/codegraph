@@ -162,7 +162,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
     "cargo",
     "csharp-project",
     "jvm",
-    "php",
+    "composer",
   ] as const) {
     const files = groups.get(kind);
     if (!files) continue;
@@ -191,7 +191,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
       case "jvm":
         pending.push(readBuildDirectories(root, files, inputs));
         break;
-      case "php":
+      case "composer":
         pending.push(readComposerManifests(root, files, readFound));
         break;
     }
@@ -399,20 +399,16 @@ export function readsManifests(language: string | undefined, manifests: Manifest
   return !!language && getLanguageById(language)?.rustEngineManifests === manifests;
 }
 
-/** Families whose languages name no kind of manifest: all of them have the same one, or they are on trial. */
-const KIND_BY_FAMILY: Readonly<Record<string, "jvm" | "php">> = { jvm: "jvm", php: "php" };
-type FamilyManifestKind = ManifestKind | "jvm" | "php";
-
 /** Group files once; a language only asks for manifests it knows how to use. */
-function filesByManifestKind(listed: readonly ListedFile[]): Map<FamilyManifestKind, string[]> {
-  const byLanguage = new Map<string, FamilyManifestKind>();
-  const groups = new Map<FamilyManifestKind, string[]>();
+function filesByManifestKind(listed: readonly ListedFile[]): Map<ManifestKind | "jvm", string[]> {
+  const byLanguage = new Map<string, ManifestKind | "jvm">();
+  const groups = new Map<ManifestKind | "jvm", string[]>();
   for (const { file, language } of listed) {
     if (!language) continue;
     let kind = byLanguage.get(language);
     if (!kind) {
       const manifest = getLanguageById(language)?.rustEngineManifests;
-      kind = KIND_BY_FAMILY[dependencyFamilyOfLanguage(language)] ?? manifest ?? "none";
+      kind = dependencyFamilyOfLanguage(language) === "jvm" ? "jvm" : (manifest ?? "none");
       byLanguage.set(language, kind);
     }
     if (kind === "none") continue;

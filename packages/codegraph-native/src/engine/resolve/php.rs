@@ -25,7 +25,7 @@ pub(crate) struct Memory {
     /// By the name in a namespace, the one without.
     global: OnceCell<HashedMap<Name, Name>>,
     /// What a class has under a name for the code of a class.
-    pub(super) members: RefCell<HashMap<(ThingKey, Name, Option<ThingKey>), Said>>,
+    pub(super) members: RefCell<HashMap<(ThingKey, Name, Option<ThingKey>, bool), Said>>,
     /// The files that this one reads itself.
     included: OnceCell<HashSet<FileId>>,
 }
@@ -129,19 +129,25 @@ impl<'g> Resolver<'g> {
         })
     }
 
-    /// Whether the code of a file gets a class from the file that declares it. Without any manifest, nobody says that it
-    /// does not.
+    /// Whether the code of a file gets a class from the file that declares it. The manifests above either of them can say
+    /// so. Without any manifest above the class, nobody says that it does not.
     fn php_loads(&self, from: FileId, class: &Found, name: Name) -> Loads {
         let file = class.symbol.file;
         if file == from || from == self.file && self.php_included().contains(&file) {
             return Loads::Yes;
         }
         let (path, is_named) = (self.reader.path_of(file), marks::named(class.flags));
-        let each = self.reader.build_manifests(file, MANIFEST).map(|(_, manifest)| match manifest {
-            Manifest::Composer(composer) => composer.loads(path, name, is_named),
-            _ => Loads::Perhaps,
-        });
-        each.max().unwrap_or(Loads::Yes)
+        let loads = |above: FileId| {
+            let each = self.reader.build_manifests(above, MANIFEST).map(|(_, manifest)| match manifest {
+                Manifest::Composer(composer) => composer.loads(path, name, is_named),
+                _ => Loads::Perhaps,
+            });
+            each.max()
+        };
+        match loads(file) {
+            None | Some(Loads::Yes) => Loads::Yes,
+            Some(own) => loads(from).map_or(own, |other| own.max(other)),
+        }
     }
 
     fn php_included(&self) -> &HashSet<FileId> {
@@ -200,9 +206,9 @@ impl<'g> Resolver<'g> {
             _ => None,
         };
         if let Some(file) = found {
-            // The use of the name says it already.
-            let is_written = import.local.is_some();
-            return Lead::only(if is_written { ImportTarget::File(file) } else { ImportTarget::Outside });
+            // The use of a short name says it already.
+            let is_short = import.kind == ImportKind::Around;
+            return Lead::only(if is_short { ImportTarget::Outside } else { ImportTarget::File(file) });
         }
         let places = self.reader.build_manifests(self.file, MANIFEST).flat_map(|(_, manifest)| match manifest {
             Manifest::Composer(composer) => composer.places(from).collect(),

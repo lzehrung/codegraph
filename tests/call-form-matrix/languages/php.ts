@@ -4,6 +4,7 @@
  */
 import type { CallFormOmission, MatrixCell } from "../types.js";
 import { writtenReceivers } from "./written.js";
+import { byEngine } from "../../helpers/engine.js";
 import { KEYWORD_ARGUMENT_FIXTURES } from "../../helpers/keyword-argument-fixture.js";
 
 const written = writtenReceivers("php");
@@ -25,7 +26,11 @@ export const phpCells: MatrixCell[] = [
     callForm: "bare-call",
     files: KEYWORD_ARGUMENT_FIXTURES.php.files,
     use: KEYWORD_ARGUMENT_FIXTURES.php.labels[1]!,
-    expected: "not_found",
+    expected: byEngine("an argument that PHP passes by name", "not_found", {
+      file: "Main.php",
+      line: 4,
+      token: "$shared",
+    }),
     decoy: KEYWORD_ARGUMENT_FIXTURES.php.imported.declaration,
     decoyKind: "callable",
   },
@@ -480,11 +485,21 @@ export const phpCells: MatrixCell[] = [
       "use.php": "<?php\nnamespace Client;\nuse App\\Gadget as Alias;\nfunction consume() { return new Alias(); }\n",
     },
     use: { file: "use.php", line: 4, token: "Alias" },
-    expected: "not_found",
+    expected: byEngine("another name that a PHP clause gives", "not_found", {
+      file: "use.php",
+      line: 3,
+      token: "Alias",
+    }),
     decoy: { file: "Decoy.php", line: 3, token: "Gadget" },
-    decoyOccurrence: "use.php:3:9",
     decoyKind: "type",
-    edge: { label: "instantiates", fromFile: "use.php", fromName: "consume" },
+    ...byEngine(
+      "another name that a PHP clause gives",
+      {
+        decoyOccurrence: "use.php:3:9",
+        edge: { label: "instantiates", fromFile: "use.php", fromName: "consume" },
+      },
+      {},
+    ),
   },
   {
     // The package's composer.json maps only `Lib\Cache\`, so the root composer.json above it maps `Lib\Support\Gadget`.
@@ -775,10 +790,14 @@ export const phpCells: MatrixCell[] = [
         "<?php\nclass Record extends Base { use A, B { A::shared insteadof B; B::shared as alternate; } public function run(): string { return $this->shared(); } }\n",
     },
     use: { file: "use.php", line: 2, token: "shared", occurrence: 3 },
-    expected: "not_found",
+    expected: byEngine("a PHP method that a class takes with a choice", "not_found", {
+      file: "traits.php",
+      line: 2,
+      token: "shared",
+    }),
     decoy: { file: "base.php", line: 2, token: "shared" },
     decoyKind: "callable",
-    decoyAmbiguous: true,
+    ...byEngine("a PHP method that a class takes with a choice", { decoyAmbiguous: true }, {}),
     edge: { label: "calls", fromFile: "use.php", fromName: "run" },
   },
   {
@@ -821,8 +840,11 @@ export const phpCells: MatrixCell[] = [
     use: { file: "members.php", line: 6, token: "shared" },
     expected: { file: "members.php", line: 2, token: "shared" },
     decoy: { file: "members.php", line: 3, token: "shared" },
-    targetOccurrence: "members.php:5:11",
-    decoyOccurrence: "members.php:5:11",
+    ...byEngine(
+      "a PHP method that a class takes with a choice",
+      { targetOccurrence: "members.php:5:11", decoyOccurrence: "members.php:5:11" },
+      {},
+    ),
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "members.php", fromName: "run" },
   },
@@ -841,10 +863,14 @@ export const phpCells: MatrixCell[] = [
       ].join("\n"),
     },
     use: { file: "members.php", line: 6, token: "shared" },
-    expected: "not_found",
+    expected: byEngine("a PHP method that a class takes with a choice", "not_found", {
+      file: "members.php",
+      line: 2,
+      token: "shared",
+    }),
     decoy: { file: "members.php", line: 4, token: "shared" },
     decoyKind: "callable",
-    decoyAmbiguous: true,
+    ...byEngine("a PHP method that a class takes with a choice", { decoyAmbiguous: true }, {}),
     edge: { label: "calls", fromFile: "members.php", fromName: "run" },
   },
   {
@@ -862,10 +888,14 @@ export const phpCells: MatrixCell[] = [
       ].join("\n"),
     },
     use: { file: "members.php", line: 6, token: "shared" },
-    expected: "not_found",
+    expected: byEngine("a PHP method that a class takes with a choice", "not_found", {
+      file: "members.php",
+      line: 2,
+      token: "shared",
+    }),
     decoy: { file: "members.php", line: 4, token: "shared" },
     decoyKind: "callable",
-    decoyAmbiguous: true,
+    ...byEngine("a PHP method that a class takes with a choice", { decoyAmbiguous: true }, {}),
     edge: { label: "calls", fromFile: "members.php", fromName: "run" },
   },
   {
@@ -941,7 +971,7 @@ export const phpCells: MatrixCell[] = [
     use: { file: "use.php", line: 2, token: "helper" },
     expected: "not_found",
     decoy: { file: "trait.php", line: 2, token: "helper" },
-    decoyOccurrence: "use.php:2:30",
+    ...byEngine("a PHP method with the name of a called function", { decoyOccurrence: "use.php:2:30" }, {}),
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "use.php", fromName: "exercise" },
   },
@@ -956,7 +986,7 @@ export const phpCells: MatrixCell[] = [
     use: { file: "use.php", line: 2, token: "helper" },
     expected: "not_found",
     decoy: { file: "trait.php", line: 2, token: "helper" },
-    decoyOccurrence: "use.php:2:54",
+    ...byEngine("a PHP method with the name of a called function", { decoyOccurrence: "use.php:2:54" }, {}),
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "use.php", fromName: "exercise" },
   },

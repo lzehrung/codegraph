@@ -1,5 +1,5 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -195,7 +195,8 @@ describe("declaration-order visibility", () => {
     await withFile("variable-order.php", source, async (file) => {
       const index = await buildProjectIndex(path.dirname(file), { cache: "off" });
       const earlier = await goToDefinition(index, { file, line: 2, column: columnOf(source, 2, "$value") });
-      expect(earlier.status).toBe("not_found");
+      // A file has one variable of the name. Whoever includes the file can have given it a value before.
+      expect(earlier.status).toBe(byEngine("a PHP variable", "not_found", "ok"));
       const later = await goToDefinition(index, { file, line: 4, column: columnOf(source, 4, "$value") });
       expect(later.status).toBe("ok");
       if (later.status === "ok") expect(later.definition.range.start.line).toBe(3);

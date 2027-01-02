@@ -314,6 +314,7 @@ export interface LanguageDefinition {
    * call a list of uses complete although another file uses the name too.
    */
   rustEngineManifests?:
+    | "composer"
     | "csharp-project"
     | "go-module"
     | "node-package"

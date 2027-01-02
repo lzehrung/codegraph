@@ -15,7 +15,7 @@ import {
   type CodegraphLifecycleSyncResult,
 } from "../src/lifecycle/manifest.js";
 import { resolveNativeWorkerPath } from "../src/worker/native-worker-pool.js";
-import { cacheFolder } from "./helpers/engine.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 
 const execFileAsync = promisify(execFile);
@@ -272,6 +272,7 @@ describe("lifecycle cache anchoring", () => {
   });
 
   it("a native-worker initialization warms the same subproject anchor for the next session", async () => {
+    useTypeScriptEngine("native workers");
     expect(resolveNativeWorkerPath()).toBe(
       fileURLToPath(new URL("../dist/worker/native-extract-worker.js", import.meta.url)),
     );

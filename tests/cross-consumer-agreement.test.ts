@@ -1591,6 +1591,7 @@ suite("cross-consumer agreement", () => {
         );
         useTypeScriptEngine("a Java or Kotlin call among overloads", /'Kotlin explicit import beside a same-…' 'use'/);
         useTypeScriptEngine("a Ruby class that several files open", /Ruby Widget/);
+        useTypeScriptEngine("a PHP class by `self`", /'PHP new self\(\) and new static\(\)' 'use'/);
         await runAgreementRow(row);
       });
       // Beyond the named sites, every call site in each fixture must agree between goto and the graph.

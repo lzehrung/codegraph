@@ -9,6 +9,7 @@ import { mkTmpDirSync } from "./helpers/filesystem.js";
 import { createStdioTransport } from "./helpers/stdio.js";
 import { NATIVE_WORKER_AUTO_BYTES, NATIVE_WORKER_AUTO_FILE_THRESHOLD } from "../src/indexer/build-workers.js";
 import { isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const bundledCli = path.join(rootDir, "dist", "bin", "cli.js");
@@ -135,6 +136,7 @@ describe("bundled CLI entry", () => {
   it.runIf(isNativeTreeSitterAvailable() && fs.existsSync(bundledCli))(
     "starts a Piscina pool from the built bundle and submits native extract work",
     () => {
+    useTypeScriptEngine("native workers");
       expect(fs.existsSync(path.join(rootDir, "dist", "worker", "native-extract-worker.js"))).toBe(true);
 
       const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "codegraph-bundle-workers-"));

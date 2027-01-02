@@ -218,6 +218,58 @@ struct Box {
 }
 `;
 
+const PHP_LABELS = [
+  {
+    file: "Main.php",
+    line: 7,
+    token: "dest",
+    target: { file: "Main.php", line: 4, token: "$dest" },
+  },
+  {
+    file: "Main.php",
+    line: 11,
+    token: "shared",
+    target: { file: "Main.php", line: 4, token: "$shared" },
+  },
+  {
+    file: "Main.php",
+    line: 12,
+    token: "shared",
+    target: { file: "Main.php", line: 15, token: "$shared" },
+  },
+  {
+    file: "Main.php",
+    line: 16,
+    token: "shared",
+    occurrence: 2,
+    target: { file: "Main.php", line: 15, token: "$shared" },
+  },
+  {
+    file: "Main.php",
+    line: 23,
+    token: "shared",
+    target: { file: "Main.php", line: 15, token: "$shared" },
+  },
+  {
+    file: "Main.php",
+    line: 24,
+    token: "shared",
+    target: { file: "Main.php", line: 16, token: "$shared" },
+  },
+  {
+    file: "Main.php",
+    line: 25,
+    token: "shared",
+    target: { file: "Main.php", line: 17, token: "$shared" },
+  },
+  {
+    file: "Main.php",
+    line: 26,
+    token: "shared",
+    target: { file: "Main.php", line: 21, token: "$shared" },
+  },
+];
+
 export const KEYWORD_ARGUMENT_FIXTURES: Record<Fixture["language"], Fixture> = {
   python: {
     language: "python",
@@ -490,16 +542,11 @@ fun Factory(metric: Int = 0, spare: Int = 0): Factory {
     language: "php",
     file: "Main.php",
     files: { "Main.php": PHP_SOURCE, "Defs.php": "<?php\nnamespace Defs;\nconst shared = 7;\n" },
-    labels: [
-      { file: "Main.php", line: 7, token: "dest" },
-      { file: "Main.php", line: 11, token: "shared" },
-      { file: "Main.php", line: 12, token: "shared" },
-      { file: "Main.php", line: 16, token: "shared", occurrence: 2 },
-      { file: "Main.php", line: 23, token: "shared" },
-      { file: "Main.php", line: 24, token: "shared" },
-      { file: "Main.php", line: 25, token: "shared" },
-      { file: "Main.php", line: 26, token: "shared" },
-    ],
+    labels: byEngine(
+      "an argument that PHP passes by name",
+      PHP_LABELS.map(({ target: _target, ...label }) => label),
+      PHP_LABELS,
+    ),
     local: {
       declaration: { file: "Main.php", line: 6, token: "$dest" },
       reads: [

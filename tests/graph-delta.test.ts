@@ -1219,6 +1219,7 @@ describe("Graph delta consumer oracle", () => {
   });
 
   it("withholds the graph proof after a failed edge replacement and reloads after recovery", async () => {
+    useTypeScriptEngine("file edge collector");
     const root = await createProject(
       { "main.php": "<?php require_once './util.php';\n", "util.php": "<?php function util() {}\n" },
       "no git",
@@ -3038,6 +3039,7 @@ describe("Graph delta consumer oracle", () => {
       }
 
       it("extracts again only what changed in a project without Git", async () => {
+    useTypeScriptEngine("file edge collector");
         const root = await createProject(CLI_FILES, "no git");
         const cacheDir = await roots.create("dg-graph-delta-cli-cache-");
         const extracted = async (...flags: string[]): Promise<string[]> =>

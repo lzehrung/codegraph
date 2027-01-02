@@ -18,6 +18,7 @@ import { createTempRootRegistry, isSymlinkUnavailable } from "./helpers/filesyst
 import { runGit } from "./helpers/git.js";
 import { absoluteSnapshotPathPatterns } from "../scripts/snapshot-paths-lib.mjs";
 import { evidenceCache, identityKey, LEDGER_FILES, workerEvidence } from "../scripts/review-evidence-cache.mjs";
+import { byEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 const api = await loadAnswerApi();
@@ -287,7 +288,8 @@ describe("cross-language answer snapshots", () => {
       records.some((line) =>
         line.startsWith(`goto main.php:3:${keywordColumn} "new" -> ok main.php:2:7-2:13 class "Widget"`),
       ),
-    ).toBe(true);
+      // `self` is the name of the class here, and `new` is none.
+    ).toBe(byEngine("a PHP class by `self`", true, false));
     expect(records.some((line) => line.startsWith('goto main.php:5:1 "new" -> not_found '))).toBe(true);
     expect(records.some((line) => line.startsWith('goto main.php:5:5 "Widget" -> ok '))).toBe(true);
   });

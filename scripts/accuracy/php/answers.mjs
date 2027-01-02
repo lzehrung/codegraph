@@ -72,6 +72,14 @@ function count(data) {
   return { evidence: data.coverage, undecidedByReason: Object.fromEntries(unknown) };
 }
 
+/** The name of a site as PHP looks for it: some have no case, and `$row->size` reads the property `$size`. */
+function spelled({ declares, name, reason, role }) {
+  // A declaration says what it is in its reason.
+  const kind = declares ? reason : role;
+  if (["method", "type", "function"].includes(kind)) return name.toLowerCase();
+  return ["property", "property-parameter"].includes(kind) ? name.replace(/^\$/, "") : name;
+}
+
 export const checker = createChecker({
   language: "PHP",
   folder: "php",
@@ -81,7 +89,7 @@ export const checker = createChecker({
   answers: ANSWERS,
   extra: ["relations", "disagreements", "errors", "coverage", "witness"],
   hasUnseen: true,
-  caseless: ["method", "type", "function"],
+  spelled,
   projects,
   projectInput,
   inputSha,

@@ -250,7 +250,7 @@ pub(super) fn modules(
                 _ => import.kind == ImportKind::Whole,
             };
             imports.push(if is_program(facts) {
-                visibility(&import.from, lead, !import.type_only)
+                visibility(&import.from, lead, !import.type_only) | taken_as(facts, import) << 4
             } else {
                 u32::from(import.type_only)
                     | u32::from(import.way == Way::ForTests) << 1
@@ -484,6 +484,17 @@ fn is_type_only(decl: &Decl) -> bool {
 fn arity(facts: &FileFacts, id: SignatureId) -> [u32; 2] {
     let signature = &facts.signatures[id];
     [u32::from(signature.min_args) + 1, signature.max_args.map_or(0, |most| u32::from(most) + 1)]
+}
+
+/// What a clause says that it takes, where types, functions and values can share a name, and 0 where it does not say that.
+fn taken_as(facts: &FileFacts, import: &Import) -> u32 {
+    let clause = import.imported_span.and_then(|span| facts.uses_at(span.start).next());
+    match clause.map(|id| facts.uses[id].usage) {
+        Some(Usage::Type) => 1,
+        Some(Usage::Named) => 2,
+        Some(Usage::Read) => 3,
+        _ => 0,
+    }
 }
 
 fn exported<'g>(
@@ -825,7 +836,8 @@ pub fn engine_edge_labels() -> Vec<String> {
         Implements => "implements",
         Decorates => "decorates",
         Mixin => "mixin",
+        Trait => "trait",
     };
-    let all = [Calls, Uses, Instantiates, MemberOf, Extends, Implements, Decorates, Mixin];
+    let all = [Calls, Uses, Instantiates, MemberOf, Extends, Implements, Decorates, Mixin, Trait];
     all.map(|each| label(each).to_string()).to_vec()
 }
