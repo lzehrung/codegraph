@@ -15,6 +15,7 @@ const PORTED = {
   python: "python",
   ruby: "ruby",
   rust: "rust",
+  sql: "sql",
   terraform: "terraform",
   zig: "zig",
 };

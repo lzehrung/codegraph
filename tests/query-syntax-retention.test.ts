@@ -554,7 +554,7 @@ describe("bounded query syntax retention", () => {
   it.each(["off", "disk"] as const)(
     "rejects changed previously queried source after eviction with %s cache",
     async (cache) => {
-    useTypeScriptEngine("query syntax cache");
+      useTypeScriptEngine("query syntax cache");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-stale-"));
       const libFile = path.join(root, "lib.php").replace(/\\/g, "/");
       const mainFile = path.join(root, "main.php").replace(/\\/g, "/");

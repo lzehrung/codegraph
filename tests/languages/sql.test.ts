@@ -1,3 +1,4 @@
+import { useTypeScriptEngine } from "../helpers/engine.js";
 import { describe, expect, it, vi } from "vitest";
 import path from "node:path";
 import os from "node:os";
@@ -96,6 +97,7 @@ it("indexes SQL object definitions as language symbols", async () => {
 });
 
 it("reports SQL definition lines from each statement's actual start", async () => {
+  useTypeScriptEngine("SQL scanner");
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-sql-statement-lines-"));
   try {
     const schemaFile = path.join(root, "multi_statement_schema.sql").replace(/\\/g, "/");
@@ -126,6 +128,7 @@ it("reports SQL definition lines from each statement's actual start", async () =
 });
 
 it("includes discovered SQL files in the normal repository index", async () => {
+  useTypeScriptEngine("the text of a SQL dependency");
   const samplePath = path.resolve(process.cwd(), "tests", "samples", "sql", "graph");
   const schemaFile = path.join(samplePath, "001_create_users.sql").replace(/\\/g, "/");
   const reportFile = path.join(samplePath, "report.sql").replace(/\\/g, "/");
@@ -191,6 +194,7 @@ describe("native-only SQL support", () => {
   });
 
   it("keeps table edges on a cold build and a warm one", async () => {
+    useTypeScriptEngine("the text of a SQL dependency");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-sql-projection-"));
     const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-sql-projection-cache-"));
     const edgesFrom = (index: ProjectIndex, base: string): string[] =>
@@ -375,6 +379,7 @@ describe("SQL routine call sites", () => {
   }
 
   it("indexes MySQL single-statement compound routines and their contained reads and calls", async () => {
+    useTypeScriptEngine("SQL that only the newer grammar reads");
     const schema = [
       "CREATE TABLE users (id integer);",
       "CREATE TABLE accounts (id integer);",
@@ -432,6 +437,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("finds CALL, T-SQL EXEC and EXECUTE, and trigger EXECUTE FUNCTION calls", async () => {
+    useTypeScriptEngine("the schema in front of a SQL name");
     const defs = [
       "CREATE PROCEDURE audit_user(id integer) LANGUAGE sql AS $$ SELECT 1 $$;",
       "CREATE FUNCTION touch_updated() RETURNS trigger AS $$ BEGIN RETURN NEW; END $$ LANGUAGE plpgsql;",
@@ -473,6 +479,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("finds a call inside a $$ body and inside a BEGIN and END body", async () => {
+    useTypeScriptEngine("the schema in front of a SQL name");
     const defs = [
       "CREATE FUNCTION normalize_email(e text) RETURNS text AS $$ SELECT lower(e) $$ LANGUAGE sql;",
       "CREATE FUNCTION wrap_email(e text) RETURNS text AS $body$",
@@ -505,6 +512,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("does not treat built-ins, same-named columns, strings, comments, or other-language bodies as calls", async () => {
+    useTypeScriptEngine("SQL scanner");
     const schema = ["CREATE FUNCTION normalize_email(e text) RETURNS text AS $$ SELECT lower(e) $$ LANGUAGE sql;"];
     const decoys = [
       "SELECT lower(email), normalize_email FROM users;",
@@ -557,6 +565,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("resolves schema-qualified calls and keeps other schemas, quoted names, and cases apart", async () => {
+    useTypeScriptEngine("the schema in front of a SQL name");
     const schema = [
       "CREATE FUNCTION app.norm(x text) RETURNS text AS $$ SELECT x $$ LANGUAGE sql;",
       "CREATE FUNCTION plain(x text) RETURNS text AS $$ SELECT x $$ LANGUAGE sql;",
@@ -590,6 +599,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("reports partial coverage and no definition for an overloaded routine name", async () => {
+    useTypeScriptEngine("several SQL functions with one name");
     const defs = [
       "CREATE FUNCTION pick(a integer) RETURNS integer AS $$ SELECT a $$ LANGUAGE sql;",
       "CREATE FUNCTION pick(a text) RETURNS text AS $$ SELECT a $$ LANGUAGE sql;",
@@ -622,6 +632,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("reports partial coverage for a routine that two files define", async () => {
+    useTypeScriptEngine("the order of SQL migrations");
     const first = ["CREATE FUNCTION refresh() RETURNS integer AS $$ SELECT 1 $$ LANGUAGE sql;"];
     const second = ["CREATE OR REPLACE FUNCTION refresh() RETURNS integer AS $$ SELECT 2 $$ LANGUAGE sql;"];
     const use = ["SELECT refresh();"];
@@ -636,6 +647,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("keeps a trigger and the function it runs apart when they share a name", async () => {
+    useTypeScriptEngine("SQL that only the newer grammar reads");
     const schema = [
       "CREATE FUNCTION set_updated_at() RETURNS trigger AS $$ BEGIN RETURN NEW; END $$ LANGUAGE plpgsql;",
       "CREATE TRIGGER set_updated_at BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION set_updated_at();",
@@ -824,6 +836,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("resolves refs at a table inside a view to the table, and keeps the enclosing definition for other positions", async () => {
+    useTypeScriptEngine("a column of a SQL table");
     const schema = [
       "CREATE TABLE users (id integer, email text);",
       "CREATE VIEW user_emails AS SELECT id, email FROM users;",
@@ -851,6 +864,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("keeps refs at a column on the enclosing definition when that name is also a table", async () => {
+    useTypeScriptEngine("a column of a SQL table");
     const schema = [
       "CREATE TABLE users (id integer);",
       "CREATE TABLE orders (users integer);",
@@ -914,6 +928,7 @@ describe("SQL routine call sites", () => {
   ])(
     "keeps a trigger apart from a same-named function in impact after a disk-cache reload from %s",
     async (_label, added) => {
+      useTypeScriptEngine("SQL scanner");
       const schema = [
         "CREATE FUNCTION audit() RETURNS trigger AS $$ BEGIN RETURN NEW; END $$ LANGUAGE plpgsql;",
         "CREATE TRIGGER audit BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION audit();",
@@ -980,6 +995,7 @@ describe("SQL routine call sites", () => {
   );
 
   it("returns not_found for a call or table it cannot resolve, not the references of the definition around it", async () => {
+    useTypeScriptEngine("SQL scanner");
     const schema = [
       "CREATE FUNCTION pick(a integer) RETURNS integer AS $$ SELECT a $$ LANGUAGE sql;",
       "CREATE FUNCTION pick(a text) RETURNS text AS $$ SELECT a $$ LANGUAGE sql;",
@@ -1033,6 +1049,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("leaves the declaration out of usage references and keeps it for references and rename", async () => {
+    useTypeScriptEngine("SQL scanner");
     const schema = [
       "CREATE FUNCTION normalize_email(e text) RETURNS text AS $$ SELECT lower(e) $$ LANGUAGE sql;",
       "CREATE TABLE users (id integer, email text);",
@@ -1062,6 +1079,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("keeps two overloads that share a line apart", async () => {
+    useTypeScriptEngine("several SQL functions with one name");
     const defs = [
       "CREATE FUNCTION pick(a integer) RETURNS integer AS $$ SELECT a $$ LANGUAGE sql; CREATE FUNCTION pick(a text) RETURNS text AS $$ SELECT a $$ LANGUAGE sql;",
     ];
@@ -1088,6 +1106,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("finds the references of a copy of an indexed definition, and none for a definition that is not indexed", async () => {
+    useTypeScriptEngine("SQL scanner");
     const schema = [
       "CREATE FUNCTION normalize_email(e text) RETURNS text AS $$ SELECT lower(e) $$ LANGUAGE sql;",
       "CREATE TABLE users (id integer, email text);",
@@ -1128,6 +1147,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("counts a T-SQL table hint as a table reference, not as a call of a routine with the same name", async () => {
+    useTypeScriptEngine("SQL with a mistake");
     const schema = [
       "CREATE TABLE users (id integer);",
       "CREATE FUNCTION users() RETURNS integer AS $$ SELECT 1 $$ LANGUAGE sql;",
@@ -1153,6 +1173,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("renames the name in a schema-qualified reference, keeps the qualifier, and keeps every edit of a file", async () => {
+    useTypeScriptEngine("the schema in front of a SQL name");
     const schema = [
       "CREATE FUNCTION normalize_email(e text) RETURNS text AS $$ SELECT lower(e) $$ LANGUAGE sql;",
       "CREATE TABLE users (id integer, email text);",
@@ -1198,6 +1219,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("reports a call without the schema of a schema-qualified definition as an unsafe rename site, not as an edit", async () => {
+    useTypeScriptEngine("the schema in front of a SQL name");
     const schema = ["CREATE FUNCTION app.normalize_email(e text) RETURNS text AS $$ SELECT lower(e) $$ LANGUAGE sql;"];
     const use = ["SELECT app.normalize_email(email), normalize_email(email);"];
     await withSqlProject({ "schema.sql": schema, "use.sql": use }, async (project) => {
@@ -1213,6 +1235,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("does not count the command variable of a PL/pgSQL EXECUTE as a call of a routine with the same name", async () => {
+    useTypeScriptEngine("a SQL variable");
     const schema = ["CREATE FUNCTION norm(x integer) RETURNS integer AS $$ SELECT x $$ LANGUAGE sql;"];
     const use = [
       "CREATE FUNCTION run_it() RETURNS void AS $$ DECLARE norm text := 'SELECT 1'; BEGIN EXECUTE norm; END $$ LANGUAGE plpgsql;",
@@ -1306,6 +1329,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("does not count the table of an INSERT after a modifier or a column aliased like a CALL as calls", async () => {
+    useTypeScriptEngine("SQL with a mistake");
     const schema = [
       "CREATE FUNCTION norm(x integer) RETURNS integer AS $$ SELECT x $$ LANGUAGE sql;",
       "CREATE FUNCTION audit_user() RETURNS integer AS $$ SELECT 1 $$ LANGUAGE sql;",
@@ -1333,6 +1357,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("does not resolve a qualifier that names a routine in a FROM list to a table of the same name", async () => {
+    useTypeScriptEngine("a column of a SQL table");
     const schema = [
       "CREATE TABLE get_users (id integer);",
       "CREATE FUNCTION get_users() RETURNS TABLE (id integer) AS $$ SELECT 1 $$ LANGUAGE sql;",
@@ -1389,6 +1414,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("scopes routine-result aliases to their query for goto and table references", async () => {
+    useTypeScriptEngine("a column of a SQL table");
     const schema = [
       "CREATE TABLE users (id integer);",
       "CREATE FUNCTION get_users() RETURNS TABLE (id integer) AS $$ SELECT 1 $$ LANGUAGE sql;",
@@ -1431,6 +1457,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("lets an inner unaliased table shadow an outer routine-source alias", async () => {
+    useTypeScriptEngine("SQL scanner");
     const schema = [
       "CREATE TABLE users (id integer);",
       "CREATE FUNCTION get_users() RETURNS TABLE (id integer) AS $$ SELECT 1 $$ LANGUAGE sql;",
@@ -1452,6 +1479,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("gives exact object targets priority over source aliases but keeps column alias binding", async () => {
+    useTypeScriptEngine("a column of a SQL table");
     const schema = ["CREATE TABLE app.users (id integer);", "CREATE TABLE accounts (id integer);"];
     const use = ["SELECT a.id FROM app.users a JOIN accounts app ON app.id = a.id;"];
     await withSqlProject({ "schema.sql": schema, "use.sql": use }, async (project) => {
@@ -1515,6 +1543,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("marks a relation and routine sharing one source alias as unresolved", async () => {
+    useTypeScriptEngine("SQL that only the newer grammar reads");
     const schema = [
       "CREATE TABLE users (id integer);",
       "CREATE FUNCTION get_users() RETURNS TABLE (id integer) AS $$ SELECT 1 $$ LANGUAGE sql;",
@@ -1557,6 +1586,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("reads a nested block comment as one comment, so a call inside it is no call", async () => {
+    useTypeScriptEngine("SQL with a mistake");
     const schema = ["CREATE FUNCTION norm(x integer) RETURNS integer AS $$ SELECT x $$ LANGUAGE sql;"];
     const use = [
       "/* outer /* inner */ SELECT norm(1); */",
@@ -1592,6 +1622,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("keeps each statement's source bindings inside a procedure body", async () => {
+    useTypeScriptEngine("a column of a SQL table");
     const schema = [
       "CREATE TABLE users (id integer);",
       "CREATE FUNCTION get_users() RETURNS TABLE (id integer) AS $$ SELECT 1 $$ LANGUAGE sql;",
@@ -1682,6 +1713,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("does not treat an alias column list after a join predicate as a routine call", async () => {
+    useTypeScriptEngine("SQL that only the newer grammar reads");
     const schema = ["CREATE FUNCTION norm(x integer) RETURNS integer AS $$ SELECT x $$ LANGUAGE sql;"];
     const use = [
       "SELECT * FROM a JOIN b ON a.id = b.id, generate_series(1, 3) norm(i);",
@@ -1711,6 +1743,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("keeps a table read when CASE or END IF closes before the procedure ends", async () => {
+    useTypeScriptEngine("SQL with a mistake");
     const schema = ["CREATE TABLE users (id integer);", "CREATE TABLE accounts (id integer);"];
     const use = [
       "CREATE PROCEDURE p AS BEGIN SELECT CASE WHEN id = 1 THEN 1 ELSE 0 END AS flag FROM users; END;",
@@ -1776,6 +1809,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("indexes the next procedure when case is a variable or a qualified identifier", async () => {
+    useTypeScriptEngine("a column of a SQL table");
     const source = [
       "CREATE TABLE users (id integer);",
       "CREATE PROCEDURE p @case int AS",
@@ -1805,6 +1839,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("indexes the next procedure when case is qualified across space or a comment", async () => {
+    useTypeScriptEngine("a column of a SQL table");
     const schema = ["CREATE TABLE users (id integer);"];
     const use = [
       "CREATE PROCEDURE p AS BEGIN SELECT t . case FROM users t; END",
@@ -1838,6 +1873,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("indexes the next table when a column is named repeat or loop", async () => {
+    useTypeScriptEngine("a column of a SQL table");
     const schema = [
       "CREATE TABLE a (repeat integer);",
       "CREATE TABLE b (id integer);",
@@ -1866,6 +1902,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("binds table aliases across variable and qualified keyword-shaped tokens, not to a decoy table", async () => {
+    useTypeScriptEngine("a column of a SQL table");
     const schema = ["CREATE TABLE users (id integer);", "CREATE TABLE u (id integer);"];
     const use = [
       "SELECT u.id, @update FROM users u;",
@@ -1912,6 +1949,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("references and renames calls in T-SQL computed columns, but not aliases or CAST types", async () => {
+    useTypeScriptEngine("the schema in front of a SQL name");
     const schema = [
       "CREATE FUNCTION dbo.normalize_email(e text) RETURNS text AS $$ SELECT e $$ LANGUAGE sql;",
       "CREATE FUNCTION normalize_email(e text) RETURNS text AS $$ SELECT e $$ LANGUAGE sql;",
@@ -1952,6 +1990,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("excludes ON CONFLICT, OVER, FILTER and WITHIN GROUP clauses from references and rename", async () => {
+    useTypeScriptEngine("SQL that only the newer grammar reads");
     const names = ["conflict", "over", "filter", "group"] as const;
     const schema = names.map(
       (name) => `CREATE FUNCTION ${name}(x integer) RETURNS integer AS $$ SELECT x $$ LANGUAGE sql;`,
@@ -1989,6 +2028,7 @@ describe("SQL routine call sites", () => {
     });
   });
   it("keeps an UPDATE or DELETE alias apart from the previous statement", async () => {
+    useTypeScriptEngine("SQL scanner");
     const schema = ["CREATE TABLE users (id integer);", "CREATE TABLE accounts (id integer);"];
     const use = [
       "CREATE PROCEDURE p AS BEGIN SELECT u.id FROM users u; UPDATE accounts SET id = u.id FROM accounts u; END;",
@@ -2047,6 +2087,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("reads a call in a single-quoted routine body and leaves an ordinary string alone", async () => {
+    useTypeScriptEngine("SQL with a mistake");
     const schema = ["CREATE FUNCTION normalize_email(e text) RETURNS text AS $$ SELECT lower(e) $$ LANGUAGE sql;"];
     const use = [
       "CREATE FUNCTION wrap(e text) RETURNS text AS 'SELECT normalize_email(e)' LANGUAGE sql;",
@@ -2108,6 +2149,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("keeps the table read after a PL/pgSQL or quoted loop label", async () => {
+    useTypeScriptEngine("SQL with a mistake");
     const schema = ["CREATE TABLE users (id integer);", "CREATE TABLE accounts (id integer);"];
     const use = [
       "CREATE PROCEDURE p AS BEGIN <<retry>> LOOP NULL; END LOOP retry; SELECT id FROM users; END;",
@@ -2144,6 +2186,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("keeps the tail read when CASE is inside a WHILE condition", async () => {
+    useTypeScriptEngine("SQL with a mistake");
     const schema = ["CREATE TABLE tail_users (id integer);"];
     const use = [
       "CREATE PROCEDURE p AS BEGIN",
@@ -2172,6 +2215,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("indexes both tables after columns named while and loop", async () => {
+    useTypeScriptEngine("a column of a SQL table");
     const use = [
       "BEGIN",
       "  SELECT while, loop FROM users;",
@@ -2209,6 +2253,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("keeps both procedures and the read after MySQL DO CASE", async () => {
+    useTypeScriptEngine("SQL that only the newer grammar reads");
     const schema = ["CREATE TABLE users (id integer);", "CREATE TABLE accounts (id integer);"];
     const use = [
       "CREATE PROCEDURE p() BEGIN",
@@ -2263,6 +2308,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("keeps the read after a procedure CASE ends at FOR UPDATE", async () => {
+    useTypeScriptEngine("SQL with a mistake");
     const schema = ["CREATE TABLE users (id integer);", "CREATE TABLE accounts (id integer);"];
     const use = [
       "CREATE PROCEDURE p AS BEGIN",
@@ -2300,6 +2346,7 @@ describe("SQL routine call sites", () => {
   });
 
   it("keeps the tail read when END LOOP inside BEGIN closes nothing", async () => {
+    useTypeScriptEngine("a column of a SQL table");
     const schema = ["CREATE TABLE users (id integer);", "CREATE TABLE accounts (id integer);"];
     const use = [
       "CREATE PROCEDURE p AS BEGIN",

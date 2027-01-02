@@ -97,7 +97,7 @@ export function syncBudgetDiagnostics(
 
 function kindPriority(kind: ChangedSymbol["kind"]): number {
   if (CALLABLE_KINDS.has(kind as SymbolKind)) return 0;
-  if (kind === SymbolKind.Variable) return 2;
+  if (kind === SymbolKind.Variable || kind === SymbolKind.Column) return 2;
   return 1;
 }
 

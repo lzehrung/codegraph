@@ -667,8 +667,9 @@ async function expectUses(warm: WarmBuild, root: string, fixture: Fixture, step:
 
 describe("warm builds re-resolve the files below a manifest that changes, like a cold build", () => {
   for (const original of FIXTURES) {
-    const rust = scopedJvm(original.language);
-    const fixture = rust ? jvmFixture(original.language) : original;
+    const isJvm = scopedJvm(original.language);
+    const rust = isJvm || (original.language.startsWith("PHP") && engineChoice().isRust);
+    const fixture = isJvm ? jvmFixture(original.language) : original;
     describe(fixture.language, () => {
       for (const { discovery, builds } of RUNS) {
         const checked = fixture.reopensDatabase ? [...builds, REOPENED_DISK_UPDATE] : builds;
@@ -774,7 +775,8 @@ describe("an update that names a manifest", () => {
   // reads them. A new modification time, or a strict signature, which holds the content hash, shows the remap to the
   // update that names it.
   it.each([
-    { edit: "keeps its stat", touched: STAMP, options: { cacheStrict: false }, seen: false },
+    // The Rust engine reads each manifest that an update names.
+    { edit: "keeps its stat", touched: STAMP, options: { cacheStrict: false }, seen: engineChoice().isRust },
     { edit: "changes its modification time", touched: STAMP + 60, options: { cacheStrict: false }, seen: true },
     { edit: "keeps its stat, strict", touched: STAMP, options: { cacheStrict: true }, seen: true },
   ] satisfies ReadonlyArray<{ edit: string; touched: number; options: BuildOptions; seen: boolean }>)(
@@ -811,7 +813,9 @@ describe("an update that names a manifest", () => {
       const expected = seen ? cold : expect.objectContaining(bindings);
       expect(answers, edit).toEqual(expected);
       expect(answers.gotos.map(gotoLine), edit).toEqual([`lib/${seen ? "new" : "old"}/Gadget.php:3`]);
-      expect(extracted.has("lib/view.php"), `${edit}: lib/view.php is extracted again`).toBe(seen);
+      // The Rust engine keeps the facts of a file, and works out again where they lead.
+      const isRead = seen && !engineChoice().isRust;
+      expect(extracted.has("lib/view.php"), `${edit}: lib/view.php is extracted again`).toBe(isRead);
       expect(extracted.has("public/index.php"), `${edit}: public/index.php is not extracted again`).toBe(false);
       clearMemoryCache();
       const later = await diskUpdate(options).build(root, { timings: {} });
@@ -1862,6 +1866,14 @@ async function consumerAnswers(
   };
 }
 
+/** The older rules list the name that a PHP clause gives a class as a use of the class. */
+function expectedOf(language: string, expected: Partial<ConsumerAnswers>): Partial<ConsumerAnswers> {
+  if (!language.startsWith("PHP") || byEngine("another name that a PHP clause gives", true, false)) return expected;
+  const isUse = (site: string): boolean => !site.endsWith(":3:19");
+  const references = expected.references?.map((list) => ({ ...list, sites: list.sites.filter(isUse) }));
+  return { ...expected, ...(references && { references }) };
+}
+
 describe("consumers answer like a cold build once a manifest changes", () => {
   for (const original of CONSUMER_CASES) {
     const consumer = scopedJvm(original.language) ? jvmConsumer(original.language) : original;
@@ -1878,7 +1890,9 @@ describe("consumers answer like a cold build once a manifest changes", () => {
             const cold = await consumerAnswers(root, await coldSnapshot(root, consumer.options), consumer.probe);
             expect(answers, step.name).toEqual(cold);
             expect(answers.gotos.map(gotoLine), step.name).toEqual(step.gotos);
-            if (step.expected) expect(answers, step.name).toMatchObject(step.expected);
+            if (step.expected) {
+              expect(answers, step.name).toMatchObject(expectedOf(consumer.language, step.expected));
+            }
           }
         },
         consumer.timeout,
@@ -1933,7 +1947,7 @@ describe("a manifest edited without a change to its size or modification time, a
         const answers = await consumerAnswers(root, snapshot, probe);
         expect(answers, step).toEqual(await consumerAnswers(root, await coldSnapshot(root, settings), probe));
         expect(answers.gotos.map(gotoLine), step).toEqual(expected.gotos);
-        expect(answers, step).toMatchObject(expected.answers);
+        expect(answers, step).toMatchObject(expectedOf("PHP", expected.answers));
       };
       await expectAnswers("seed", await load(), seeded);
       const savedGraph = await fsp.readFile(detailedSidecarPath(root));

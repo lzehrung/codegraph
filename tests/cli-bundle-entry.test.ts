@@ -136,7 +136,7 @@ describe("bundled CLI entry", () => {
   it.runIf(isNativeTreeSitterAvailable() && fs.existsSync(bundledCli))(
     "starts a Piscina pool from the built bundle and submits native extract work",
     () => {
-    useTypeScriptEngine("native workers");
+      useTypeScriptEngine("native workers");
       expect(fs.existsSync(path.join(rootDir, "dist", "worker", "native-extract-worker.js"))).toBe(true);
 
       const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "codegraph-bundle-workers-"));

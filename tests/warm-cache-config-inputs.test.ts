@@ -283,7 +283,7 @@ describe("the configs an update reads as sources are added, renamed, deleted and
 });
 
 it("takes the edges between package manifests from the snapshot in an update of PHP files alone", async () => {
-    useTypeScriptEngine("resolver reads");
+  useTypeScriptEngine("resolver reads");
   const root = await roots.create("cg-config-package-edges-");
   await writeFiles(root, {
     "src/first.php": "<?php\nfunction first() {}\n",

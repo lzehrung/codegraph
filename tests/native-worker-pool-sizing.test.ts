@@ -520,7 +520,7 @@ describe.runIf(isNativeTreeSitterAvailable())("native worker pool builds", () =>
     }, 60_000);
 
     it("parses on four workers and gives the output of a build without workers", async () => {
-    useTypeScriptEngine("native workers");
+      useTypeScriptEngine("native workers");
       vi.spyOn(os, "availableParallelism").mockReturnValue(8);
       const opened = trackWorkerPools();
       const report: BuildReport = { timings: {} };

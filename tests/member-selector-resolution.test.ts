@@ -279,7 +279,7 @@ async function checkMatrix(index: ProjectIndex, root: string, file: string, lang
     (decoy === "function" || byEngine("a member of a known Java or Kotlin value", true, false));
   const expectedPartial =
     kotlinDoubt ||
-    language === "php" ||
+    (language === "php" && byEngine("a PHP method with the name of a called function", true, false)) ||
     (decoy === "function" && (PARTIAL_FUNCTIONS.has(language) || (language === "zig" && isInRust("zig"))));
   const locations = references.references.map((reference) => readPosition(reference.range.start));
   expect.soft(locations, `${language}/${decoy} references`).toEqual(expectedSites);

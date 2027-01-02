@@ -595,7 +595,7 @@ describe("Cache invalidation and strict hashing", () => {
     it.each(cacheWriters)(
       "is replaced when $name is written, and the file it pointed to is left alone",
       async ({ name, write }) => {
-    useTypeScriptEngine("snapshot files");
+        useTypeScriptEngine("snapshot files");
         const { root, index, cacheDir } = await cachedProject();
         const outside = await plantLink(cacheDir, name, "outside\n");
         if (!outside) return;
@@ -610,7 +610,7 @@ describe("Cache invalidation and strict hashing", () => {
     );
 
     it("indexing replaces the links at the cache files it rewrites and writes nothing outside the cache", async () => {
-    useTypeScriptEngine("snapshot files");
+      useTypeScriptEngine("snapshot files");
       const { root, cacheDir } = await cachedProject();
       // Each link points at a copy of the cache file, so the cache still reads as valid through the link.
       const planted = new Map<string, { outside: string; content: Buffer }>();
@@ -1141,7 +1141,7 @@ describe("Cache invalidation and strict hashing", () => {
 
   for (const { field, apply } of definitionFieldMutations) {
     it(`rebuilds when language-definition field ${field} changes without source changes`, async () => {
-    useTypeScriptEngine("snapshot files");
+      useTypeScriptEngine("snapshot files");
       const root = await mkTmpDir(`dg-implementation-fingerprint-${field}-`);
       const entryPath = path.join(root, "entry.php");
       const source = "<?php const fingerprinted = 1;\n";
@@ -1554,6 +1554,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("persists SQL corpus signatures so disk graph cache reuses SQL edges", async () => {
+    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-sql-edge-cache-manifest-");
     const schemaPath = path.join(root, "schema.sql");
     const reportPath = path.join(root, "report.sql");
@@ -1584,6 +1585,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("rebuilds cross-file SQL edges when a custom-mapped SQL definition changes", async () => {
+    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-mapped-sql-corpus-cache-");
     const schemaPath = path.join(root, "schema.ddl");
     const reportPath = path.join(root, "report.sql");
@@ -1630,6 +1632,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("reuses cached SQL edges without rereading the SQL corpus", async () => {
+    useTypeScriptEngine("module rows");
     const root = await mkTmpDir("dg-sql-edge-cache-no-read-");
     const schemaPath = path.join(root, "schema.sql");
     const reportPath = path.join(root, "report.sql");

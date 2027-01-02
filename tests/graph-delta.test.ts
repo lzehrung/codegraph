@@ -27,7 +27,7 @@ import type { Edge } from "../src/types.js";
 import { createRootAliasRegistry } from "./helpers/aliased-roots.js";
 import { captureCli } from "./helpers/cli.js";
 import { runGit } from "./helpers/git.js";
-import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine, cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import {
   createTempProjectRoot,
   createTempRootRegistry,
@@ -1369,7 +1369,11 @@ describe("Graph delta consumer oracle", () => {
       "no git",
     );
     const caller = await follow(root);
-    const edge = fileEdge("query.sql", "table.sql", "sql:reads_from:item");
+    const edge = fileEdge(
+      "query.sql",
+      "table.sql",
+      byEngine("the text of a SQL dependency", "sql:reads_from:item", "item"),
+    );
     expect(caller.held()).toContainEqual(edge);
     const delta = await caller.step(() => writeFiles(root, { "table.sql": "CREATE TABLE renamed (id INT);\n" }));
     expect(delta.changedFiles).toEqual(["query.sql", "table.sql"]);
@@ -1387,7 +1391,11 @@ describe("Graph delta consumer oracle", () => {
       "no git",
     );
     const caller = await follow(root);
-    const edge = fileEdge("query.sql", "schema/table.sql", "sql:reads_from:item");
+    const edge = fileEdge(
+      "query.sql",
+      "schema/table.sql",
+      byEngine("the text of a SQL dependency", "sql:reads_from:item", "item"),
+    );
     const changedFiles = ["query.sql", "schema/table.sql"];
     expect(caller.held()).toContainEqual(edge);
     expect(await caller.step(unchanged, { discovery: { ignoreGlobs: ["schema/**"] } })).toStrictEqual({
@@ -3039,7 +3047,7 @@ describe("Graph delta consumer oracle", () => {
       }
 
       it("extracts again only what changed in a project without Git", async () => {
-    useTypeScriptEngine("file edge collector");
+        useTypeScriptEngine("file edge collector");
         const root = await createProject(CLI_FILES, "no git");
         const cacheDir = await roots.create("dg-graph-delta-cli-cache-");
         const extracted = async (...flags: string[]): Promise<string[]> =>

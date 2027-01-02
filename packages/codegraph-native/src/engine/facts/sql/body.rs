@@ -138,7 +138,12 @@ impl Sql<'_, '_> {
             Some(tree)
         });
         match tree {
-            Some(tree) => self.step(tree.root_node(), vars, given),
+            Some(tree) => {
+                let options = all(tree.root_node(), &["comp_option"]);
+                self.is_variable_first = options.iter().any(|option| has(*option, "kw_use_variable"));
+                self.step(tree.root_node(), vars, given);
+                self.is_variable_first = false;
+            }
             None => self.b.inner.push(Tokens::of_part(self.b.source, range)),
         }
     }

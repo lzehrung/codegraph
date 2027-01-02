@@ -29,7 +29,7 @@ import type { ProjectIndex } from "../src/indexer/types.js";
 import type { ProgressUpdate } from "../src/types.js";
 import * as projectFilesModule from "../src/util/project-files.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
-import { cacheFolder } from "./helpers/engine.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { runGit as git } from "./helpers/git.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { limitJsonStringLength } from "./helpers/string-limit.js";
@@ -781,6 +781,7 @@ describe("agent session", () => {
   });
 
   it("invalidates module, project snapshot, and detailed sidecar on core epoch drift", async () => {
+    useTypeScriptEngine("parsed files");
     const root = await mkGitRepo();
     // Builds the cache this test then rewrites with a stale epoch; the returned project is
     // not needed, only the on-disk state it leaves behind.

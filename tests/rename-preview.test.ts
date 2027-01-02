@@ -5623,7 +5623,8 @@ it("keeps inherited decoy rename unsafe through an ancestor's adapted PHP trait 
         const edits = result.edits.map((edit) => `${edit.file}:${edit.range.start.line}`);
         // The traits of the classes below give methods that stand in for the one of the base.
         if (byEngine("an override in PHP", true, false)) expect(edits).toEqual(["base.php:3"]);
-        else expect(edits).toEqual(expect.arrayContaining(["a.php:3", "base.php:3", "conflict.php:2", "records.php:33"]));
+        else
+          expect(edits).toEqual(expect.arrayContaining(["a.php:3", "base.php:3", "conflict.php:2", "records.php:33"]));
       } finally {
         session.invalidate();
       }

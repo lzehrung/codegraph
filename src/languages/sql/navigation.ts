@@ -1,5 +1,6 @@
 import fsp from "node:fs/promises";
 
+import { isEngineModule } from "../../engine/modules.js";
 import { createNavigationProvenance, okGoToResult } from "../../indexer/navigation-provenance.js";
 import { buildIndexedCandidateCoverage } from "../../indexer/navigation-references.js";
 import type {
@@ -935,7 +936,9 @@ export async function sqlChangedSymbolTargets<T extends SqlChangedSymbol>(
     const fileKey = fileIdentityKey(symbol.file);
     let namespaces = namespacesByFile.get(fileKey);
     if (!namespaces) {
-      namespaces = await routineNamespacesByStart(index, symbol.file);
+      const module = index.byFile.get(fileKey);
+      // The edges of the Rust engine name no name space.
+      namespaces = module && isEngineModule(module) ? new Map() : await routineNamespacesByStart(index, symbol.file);
       namespacesByFile.set(fileKey, namespaces);
     }
     const { line, column } = symbol.range.start;

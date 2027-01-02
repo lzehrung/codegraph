@@ -204,7 +204,7 @@ describe("module rows that belong to another generation than the project snapsho
       { name: "without Git", git: false },
       { name: "under Git", git: true },
     ])("does not serve its row once the source returns to the snapshot's bytes ($name)", async ({ git }) => {
-    useTypeScriptEngine("module rows");
+      useTypeScriptEngine("module rows");
       const root = await seededProject({ "export.php": ORIGINAL, "other.php": OTHER }, { git });
       await stopAfterRows(root, { "export.php": MODIFIED }, { git });
       await writeSources(root, { "export.php": ORIGINAL }, !git);
@@ -229,7 +229,7 @@ describe("module rows that belong to another generation than the project snapsho
     });
 
     it("serves the rows of the files it did not edit and rejects only the newer ones", async () => {
-    useTypeScriptEngine("module rows");
+      useTypeScriptEngine("module rows");
       const files = Object.fromEntries(
         ["a", "b", "c", "d"].map((name) => [`${name}.php`, `<?php const ${name}0 = 1;\n`]),
       );
@@ -250,7 +250,7 @@ describe("module rows that belong to another generation than the project snapsho
     });
 
     it("does not list a file that the stopped update added and the user then deleted", async () => {
-    useTypeScriptEngine("module rows");
+      useTypeScriptEngine("module rows");
       const root = await seededProject({ "export.php": ORIGINAL, "other.php": OTHER }, { git: false });
       await stopAfterRows(root, { "added.php": "<?php const added = 3;\n" }, { git: false });
       expect(rowSignature(root, "added.php")).toBeDefined();
@@ -262,7 +262,7 @@ describe("module rows that belong to another generation than the project snapsho
     });
 
     it("does not serve rows that a stopped update wrote under other graph options", async () => {
-    useTypeScriptEngine("module rows");
+      useTypeScriptEngine("module rows");
       const root = await seededProject({ "a.php": PHP("original"), "b.php": PHP("other") }, { git: false });
       // Other graph options extract every module again, and each row is written under the key of those options.
       const build = { graph: { resolutionHints: ["lib"] } };
@@ -274,7 +274,7 @@ describe("module rows that belong to another generation than the project snapsho
     });
 
     it("does not serve a row that a stopped update extracted under a manifest the user then restored", async () => {
-    useTypeScriptEngine("module rows");
+      useTypeScriptEngine("module rows");
       const composer = (directory: string): string =>
         `${JSON.stringify({ autoload: { "psr-4": { "Lib\\": directory } } })}\n`;
       const gadget = (value: number): string =>
@@ -703,7 +703,7 @@ describe("module rows written under the key inputs of a build", () => {
     { name: "under Git", git: true },
   ])("$name", ({ git }) => {
     it.each(KEY_INPUTS)("serves the unchanged snapshot with $name", async ({ files, options, scoped }) => {
-    useTypeScriptEngine("module rows", / with '(?:PHP|a PHP)/);
+      useTypeScriptEngine("module rows", / with '(?:PHP|a PHP)/);
       const root = await roots.create("cg-row-generation-keys-");
       await writeSources(root, files, !git);
       if (git) {

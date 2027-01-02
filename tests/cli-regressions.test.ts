@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { textGrep } from "../src/index.js";
 import { isCliDiscoveryRelativePathInside } from "../src/cli.js";
 import { getSkillTargetDirForAgent, type SkillInstallAgent } from "../src/installer/skill-paths.js";
-import { cacheFolder } from "./helpers/engine.js";
+import { byEngine, cacheFolder } from "./helpers/engine.js";
 import packageJson from "../package.json" with { type: "json" };
 import { runGit as git } from "./helpers/git.js";
 import { captureCli, runCliOrThrow, runTsxScriptOrThrow } from "./helpers/cli.js";
@@ -244,15 +244,25 @@ describe("CLI regressions", () => {
             to: path.basename(edges.files[edge.to.path ?? -1] ?? ""),
             raw: edge.raw,
           })),
-        ).toEqual([{ from: "queries.sql", to: `schema${ext}`, raw: "sql:reads_from:users" }]);
+        ).toEqual([
+          {
+            from: "queries.sql",
+            to: `schema${ext}`,
+            raw: byEngine("the text of a SQL dependency", "sql:reads_from:users", "users"),
+          },
+        ]);
+        const columns = byEngine("a column of a SQL table", [], [{ name: "id", kind: "column" }]);
+        const byName = (left: { name: string }, right: { name: string }) => left.name.localeCompare(right.name);
         expect(
-          symbols.symbols.map((symbol) => ({
-            file: path.basename(symbols.files[symbol.file] ?? ""),
-            name: symbol.name,
-            kind: symbol.kind,
-          })),
-        ).toEqual([{ file: `schema${ext}`, name: "users", kind: "table" }]);
-        expect(exported.rows).toEqual([["users", "table"]]);
+          symbols.symbols
+            .map((symbol) => ({
+              file: path.basename(symbols.files[symbol.file] ?? ""),
+              name: symbol.name,
+              kind: symbol.kind,
+            }))
+            .sort(byName),
+        ).toEqual([...columns, { name: "users", kind: "table" }].map((each) => ({ file: `schema${ext}`, ...each })));
+        expect(exported.rows).toEqual([...columns.map(({ name, kind }) => [name, kind]), ["users", "table"]]);
       });
     });
 
@@ -296,7 +306,8 @@ describe("CLI regressions", () => {
           "queries.sql",
           `schema${ext}`,
         ]);
-        expect(dumpmod.locals).toEqual([expect.objectContaining({ name: "users", kind: "table" })]);
+        const columns = byEngine("a column of a SQL table", [], [expect.objectContaining({ name: "id" })]);
+        expect(dumpmod.locals).toEqual([expect.objectContaining({ name: "users", kind: "table" }), ...columns]);
       });
     });
   });

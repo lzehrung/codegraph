@@ -3964,6 +3964,192 @@ export const ENGINE_DIFFERENCES = table({
       calls: [],
     },
   },
+  "a column of a SQL table": {
+    why: "A column has one place that declares it. In `o.total`, `o` is an alias of the table and no use of its name.",
+    files: {
+      "1_orders.sql": "create table orders (id int, total int);\n",
+      "2_report.sql": "select o.total from orders o;\n",
+    },
+    uses: [
+      { file: "2_report.sql", line: 1, token: "total" },
+      { file: "2_report.sql", line: 1, token: "o" },
+    ],
+    declarations: [
+      { file: "1_orders.sql", line: 1, token: "orders" },
+      { file: "1_orders.sql", line: 1, token: "total" },
+    ],
+    typescript: {
+      gotos: ["1_orders.sql:1:1", "1_orders.sql:1:1"],
+      kinds: ["table", "table"],
+      references: [
+        "complete 1_orders.sql:1:14 2_report.sql:1:21 2_report.sql:1:8",
+        "complete 1_orders.sql:1:14 2_report.sql:1:21 2_report.sql:1:8",
+      ],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["1_orders.sql:1:30", "2_report.sql:1:28"],
+      kinds: ["column", "variable"],
+      references: ["complete 1_orders.sql:1:14 2_report.sql:1:21", "complete 1_orders.sql:1:30 2_report.sql:1:10"],
+      safe: [false, false],
+      calls: [],
+    },
+  },
+  "the schema in front of a SQL name": {
+    why: "Only the name itself is a use. What stands in front of it is the name of the schema.",
+    files: { "1_orders.sql": "create table app.orders (id int);\n", "2_report.sql": "select id from app.orders;\n" },
+    uses: [{ file: "2_report.sql", line: 1, token: "orders" }],
+    declarations: [{ file: "1_orders.sql", line: 1, token: "orders" }],
+    typescript: {
+      gotos: ["1_orders.sql:1:1"],
+      kinds: ["table"],
+      references: ["complete 1_orders.sql:1:14 2_report.sql:1:16"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["1_orders.sql:1:18"],
+      kinds: ["table"],
+      references: ["complete 1_orders.sql:1:18 2_report.sql:1:20"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "the order of SQL migrations": {
+    why: "Files with numbers run one after the other, so the table with the name is the one that the last of them has left.",
+    files: {
+      "1_orders.sql": "create table orders (id int);\n",
+      "2_again.sql": "drop table orders;\ncreate table orders (id bigint);\n",
+      "3_report.sql": "select id from orders;\n",
+    },
+    uses: [
+      { file: "2_again.sql", line: 1, token: "orders" },
+      { file: "3_report.sql", line: 1, token: "orders" },
+    ],
+    declarations: [
+      { file: "1_orders.sql", line: 1, token: "orders" },
+      { file: "2_again.sql", line: 2, token: "orders" },
+    ],
+    typescript: {
+      gotos: ["2_again.sql:2:1", "not_found"],
+      kinds: ["table", "not_found"],
+      references: [
+        "complete 1_orders.sql:1:14 2_again.sql:1:12 2_again.sql:2:14 3_report.sql:1:16",
+        "complete 1_orders.sql:1:14 2_again.sql:1:12 2_again.sql:2:14 3_report.sql:1:16",
+      ],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["1_orders.sql:1:14", "2_again.sql:2:14"],
+      kinds: ["table", "table"],
+      references: ["complete 1_orders.sql:1:14 2_again.sql:1:12", "complete 2_again.sql:2:14 3_report.sql:1:16"],
+      safe: [false, false],
+      calls: [],
+    },
+  },
+  "several SQL functions with one name": {
+    why: "The number of arguments says which one a call means. If several take that number, nobody says which one it is.",
+    files: {
+      "1_functions.sql":
+        "create function size(a int) returns int language sql as $$ select 1 $$;\ncreate function size(a int, b int) returns int language sql as $$ select 2 $$;\ncreate function size(a int, b text) returns int language sql as $$ select 3 $$;\n",
+      "2_use.sql": "select size(1);\nselect size(1, 2);\n",
+    },
+    uses: [
+      { file: "2_use.sql", line: 1, token: "size" },
+      { file: "2_use.sql", line: 2, token: "size" },
+    ],
+    declarations: [
+      { file: "1_functions.sql", line: 1, token: "size" },
+      { file: "1_functions.sql", line: 2, token: "size" },
+    ],
+    typescript: {
+      gotos: ["not_found", "not_found"],
+      kinds: ["not_found", "not_found"],
+      references: ["partial 1_functions.sql:1:17", "partial 1_functions.sql:2:17"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["1_functions.sql:1:17", "not_found"],
+      kinds: ["routine", "not_found"],
+      references: ["complete 1_functions.sql:1:17 2_use.sql:1:8", "partial 1_functions.sql:2:17"],
+      safe: [false, false],
+      calls: [],
+    },
+  },
+  "a SQL variable": {
+    why: "A name in a function body means the variable of that name before anything of another file.",
+    files: {
+      "1_clean.sql": "create function clean() returns text language sql as $$ select 'a' $$;\n",
+      "2_run.sql":
+        "create function run() returns void language plpgsql as $$\ndeclare clean text;\nbegin\n  execute clean;\nend $$;\n",
+    },
+    uses: [{ file: "2_run.sql", line: 4, token: "clean" }],
+    declarations: [{ file: "1_clean.sql", line: 1, token: "clean" }],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial 1_clean.sql:1:17"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["2_run.sql:2:9"],
+      kinds: ["variable"],
+      references: ["complete 1_clean.sql:1:17"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "SQL that only the newer grammar reads": {
+    why: "The statement has no mistake, so nothing in it keeps a list from being complete.",
+    files: {
+      "1_orders.sql": "create table orders (id int primary key);\n",
+      "2_add.sql":
+        "insert into orders (id) values (1) on conflict on constraint orders_pkey do nothing;\ncreate trigger t before update on orders for each row when (new.id is distinct from old.id) execute function f();\n",
+    },
+    uses: [{ file: "2_add.sql", line: 1, token: "orders" }],
+    declarations: [{ file: "1_orders.sql", line: 1, token: "orders" }],
+    typescript: {
+      gotos: ["1_orders.sql:1:1"],
+      kinds: ["table"],
+      references: ["partial 1_orders.sql:1:14 2_add.sql:1:13"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["1_orders.sql:1:14"],
+      kinds: ["table"],
+      references: ["complete 1_orders.sql:1:14 2_add.sql:1:13 2_add.sql:2:35"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "SQL with a mistake": {
+    why: "Nobody knows where a statement ends that does not parse, so nothing in it is certain.",
+    files: {
+      "1_orders.sql": "create table orders (id int);\n",
+      "2_report.sql": "select id from orders where where id = 1;\n",
+    },
+    uses: [{ file: "2_report.sql", line: 1, token: "orders" }],
+    declarations: [{ file: "1_orders.sql", line: 1, token: "orders" }],
+    typescript: {
+      gotos: ["1_orders.sql:1:1"],
+      kinds: ["table"],
+      references: ["partial 1_orders.sql:1:14 2_report.sql:1:16"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["1_orders.sql:1:14"],
+      kinds: ["table"],
+      references: ["partial 1_orders.sql:1:14 2_report.sql:1:16"],
+      safe: [false],
+      calls: [],
+    },
+  },
   "a C or C++ function that several files declare": {
     why: "The header only says that there is such a function. Each of its declarations is one of it, and its body says what it is.",
     files: {

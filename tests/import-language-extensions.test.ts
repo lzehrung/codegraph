@@ -235,7 +235,8 @@ it.each(fixtures)("limits $file ($specifier, $target) to its import family", asy
   const options = { ...coldOptions, graph: { dynamicImportHeuristics: fixture.kind === "heuristic" } };
   await writeFiles(root, files);
   // PHP includes the file with exactly the written name.
-  const isExact = file.endsWith(".php") && !path.extname(specifier) && byEngine("the file where a PHP class should be", false, true);
+  const isExact =
+    file.endsWith(".php") && !path.extname(specifier) && byEngine("the file where a PHP class should be", false, true);
   await assertTarget(await buildProjectIndex(root, options), root, fixture, isExact ? undefined : target);
   await fsp.rm(path.join(root, target));
   await assertTarget(await buildProjectIndex(root, options), root, fixture, undefined);

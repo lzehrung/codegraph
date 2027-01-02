@@ -4,11 +4,12 @@
 //! that fails or that nobody finishes leaves nothing behind. Which generation counts as the newest is up to whoever
 //! asked for the update.
 
-use std::sync::Arc;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use super::facts::{Bytes, Language, Script};
+use super::facts::{lower_sound, Bytes, FileFacts, Language, Script};
 use super::generation::{Change, ChangeKind, Generation, Kept, Outcome, UpdateStats};
-use super::name::HashedSet;
+use super::name::{HashedMap, HashedSet};
 use super::parallel;
 use super::tables::FileId;
 use super::work::{count, Work};
@@ -44,6 +45,8 @@ pub(crate) struct Update {
     stale: Vec<usize>,
     /// What a store had for others that the base does not know, by their positions.
     kept: Vec<(usize, Kept)>,
+    /// What [`Self::torn`] has read on the way, by the position of the file.
+    lowered: Mutex<HashedMap<usize, Arc<FileFacts>>>,
 }
 
 /// Why an update has no result. Its base is as good as before.
@@ -66,7 +69,7 @@ impl Update {
         let is_stale = |(_, each): &(usize, &Listing)| each.language.is_some() && !is_known(each);
         let stale: Vec<_> = listing.iter().enumerate().filter(is_stale).map(|(index, _)| index).collect();
         count(Work::FilesRead, stale.len());
-        Self { base, listing, stale, kept: Vec::new() }
+        Self { base, listing, stale, kept: Vec::new(), lowered: Mutex::default() }
     }
 
     /// Takes what a store has for the stale files, in their order, or nothing for one. A file whose facts came through is
@@ -91,6 +94,29 @@ impl Update {
         &self.stale
     }
 
+    /// The places among the stale files of those whose rules take what another reader has found.
+    pub(crate) fn takes_found(&self) -> impl Iterator<Item = usize> + '_ {
+        let takes = |index: &usize| self.listing[*index].language.is_some_and(|language| language.rules().takes_found);
+        self.stale.iter().enumerate().filter(move |(_, index)| takes(index)).map(|(at, _)| at)
+    }
+
+    /// The stale files with a mistake in their text for which [`Self::finish`] takes what another reader has found there,
+    /// by their place among the stale ones.
+    pub(crate) fn torn(&self, texts: &[Option<String>], threads: usize) -> Vec<usize> {
+        let asked: Vec<_> = self.stale.iter().zip(texts).enumerate().collect();
+        let is_torn = |(at, (index, text)): &(usize, (&usize, &Option<String>))| {
+            let Listing { path, language, .. } = &self.listing[**index];
+            let (language, text) = (language.filter(|language| language.rules().takes_found)?, text.as_ref()?);
+            // Whatever goes wrong here goes wrong in `finish` as well, which says so.
+            let read = catch_unwind(AssertUnwindSafe(|| lower_sound(language, path, text))).ok()?.ok()?;
+            let Some(facts) = read else { return Some(*at) };
+            self.lowered.lock().unwrap_or_else(PoisonError::into_inner).insert(**index, Arc::new(facts));
+            None
+        };
+        let threads = parallel::threads_for(asked.len(), threads);
+        parallel::map(&asked, threads, is_torn).into_iter().flatten().collect()
+    }
+
     /// Makes the next generation from the texts of the stale files, in their order, and all manifests. What has no text
     /// could not be read. Such a file is stale again the next time.
     pub(crate) fn finish(
@@ -102,6 +128,7 @@ impl Update {
         if readings.len() != self.stale.len() {
             return Err(UpdateError::WrongTexts);
         }
+        let mut lowered = std::mem::take(&mut *self.lowered.lock().unwrap_or_else(PoisonError::into_inner));
         let mut numbers = self.base.numbers().clone();
         let rules = self.base.rules();
         let mut number = |path: &str| {
@@ -130,7 +157,10 @@ impl Update {
             let kept = kept.next_if(|(at, _)| *at == index).map(|(_, kept)| ChangeKind::Kept(kept.clone()));
             let kind = match (language, read) {
                 (Some(_), Some(Reading { text, script, .. })) => {
-                    Some(text.map_or(ChangeKind::NoText, |text| ChangeKind::Text(text, script)))
+                    Some(text.map_or(ChangeKind::NoText, |text| match lowered.remove(&index) {
+                        Some(facts) => ChangeKind::Lowered(text, facts),
+                        None => ChangeKind::Text(text, script),
+                    }))
                 }
                 (Some(_), None) => kept,
                 (None, _) if read_below.contains(&rules.key(&path)) => None,

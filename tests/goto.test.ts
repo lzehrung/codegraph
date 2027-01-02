@@ -771,6 +771,7 @@ describe("Go to Definition", () => {
     });
 
     it("resolves schema-qualified SQL references to unqualified definitions", async () => {
+      useTypeScriptEngine("the schema in front of a SQL name");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-sql-qualified-to-unqualified-goto-"));
       try {
         const schemaFile = path.join(root, "schema.sql").replace(/\\/g, "/");
@@ -807,6 +808,7 @@ describe("Go to Definition", () => {
     });
 
     it("resolves alias-qualified and table-qualified SQL object references", async () => {
+      useTypeScriptEngine("a column of a SQL table");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-sql-qualified-goto-"));
       try {
         const schemaFile = path.join(root, "schema.sql").replace(/\\/g, "/");
@@ -915,6 +917,7 @@ describe("Go to Definition", () => {
     });
 
     it("does not resolve CTE aliases as schema object definitions", async () => {
+      useTypeScriptEngine("a column of a SQL table");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-sql-cte-alias-goto-"));
       try {
         const schemaFile = path.join(root, "schema.sql").replace(/\\/g, "/");
@@ -948,6 +951,7 @@ describe("Go to Definition", () => {
     });
 
     it("does not resolve CTE-qualified columns as schema object definitions", async () => {
+      useTypeScriptEngine("a column of a SQL table");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-sql-cte-name-goto-"));
       try {
         const schemaFile = path.join(root, "schema.sql").replace(/\\/g, "/");
@@ -1007,6 +1011,7 @@ describe("Go to Definition", () => {
     });
 
     it("does not resolve SQL objects when the cursor is immediately after the token", async () => {
+      useTypeScriptEngine("SQL scanner");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-sql-token-boundary-goto-"));
       try {
         const schemaFile = path.join(root, "schema.sql").replace(/\\/g, "/");
