@@ -34,6 +34,12 @@ fn a_header_and_its_sources_change_together() {
 }
 
 #[test]
+fn a_string_finds_no_member() {
+    let main = "struct store { int save; };\nint run(struct store *by) { puts(\"save\"); return by->save; }\n";
+    assert_eq!(renamed(&[("main.c", main)], "main.c", "int |save", "keep"), "main.c:2:54 save");
+}
+
+#[test]
 fn what_others_need_by_its_name_keeps_it() {
     let kit = "#include <exception>\nclass Error : public std::exception { public: const char *what() const; int code(); int begin(); };\nint begin(Error &error);\nnamespace kit { int size(); }\n";
     let refuses = |quote: &str, kind: &str| {
@@ -44,7 +50,7 @@ fn what_others_need_by_its_name_keeps_it() {
     refuses("|code", "Outside");
     refuses("int |begin();", "Framework");
     refuses("int |begin(Error", "Framework");
-    refuses("namespace |kit", "Linked");
+    assert_eq!(renamed(&[("main.c", "int begin(void) { return 1; }\n")], "main.c", "|begin", "other"), "");
     assert_eq!(renamed(&[("kit.h", kit)], "kit.h", "|size", "other"), "");
 }
 
@@ -87,6 +93,36 @@ KIT_MAKE(deep);
     assert_eq!(renamed(&files, "main.c", ", |high", "other"), "main.c:3:63 high");
 }
 
+/// A macro with a definition for each build takes a new name in all of them. A build can give it from outside if the text asks.
+#[test]
+fn a_macro_of_each_build_is_renamed_as_one() {
+    let kit = "#if KIT_LARGE
+#define KIT_ROWS 8
+#else
+#define KIT_ROWS 2
+#endif
+#ifndef KIT_SIZE
+#define KIT_SIZE 8
+#endif
+";
+    let main = "#include \"kit.h\"\nint use(void) { return KIT_ROWS + KIT_SIZE; }\n#ifdef KIT_ROWS\n#undef KIT_ROWS\n#endif\n";
+    let files = [("kit.h", kit), ("main.c", main)];
+    for quote in ["|KIT_ROWS 8", "|KIT_ROWS 2"] {
+        let other = if quote.ends_with('8') { "+ kit.h:4:9 KIT_ROWS" } else { "+ kit.h:2:9 KIT_ROWS" };
+        let uses = "main.c:2:24 KIT_ROWS, main.c:3:8 KIT_ROWS, main.c:4:8 KIT_ROWS";
+        assert_eq!(renamed(&files, "kit.h", quote, "KIT_LINES"), format!("{uses}, {other}"));
+    }
+    let asked = renamed(&files, "kit.h", "|KIT_SIZE 8", "KIT_WIDTH");
+    assert!(asked.starts_with("kit.h:6:9 KIT_SIZE, main.c:2:35 KIT_SIZE, ") && asked.contains("Configured"), "{asked}");
+}
+
+#[test]
+fn a_static_function_overrides_nothing() {
+    let kit = "#include <exception>\nclass Error : public std::exception { public: static int make(); private: int code(); };\n";
+    assert_eq!(renamed(&[("kit.h", kit)], "kit.h", "|make", "other"), "");
+    assert!(renamed(&[("kit.h", kit)], "kit.h", "|code", "other").contains("Outside"));
+}
+
 #[test]
 fn a_call_in_a_template_can_mean_another_function_later() {
     let main = "int show(long by);
@@ -108,4 +144,43 @@ template <class T> struct Row { typedef T held; }; template <class T> typename B
     assert!(renamed(&files, "kit.h", "struct Box { typedef T |held", "other").contains("Linked"));
     assert!(renamed(&files, "kit.h", "Box<const T> { typedef T |held", "other").contains("Linked"));
     assert!(!renamed(&files, "kit.h", "struct Row { typedef T |held", "other").contains("Linked"));
+}
+
+#[test]
+fn a_part_of_the_library_keeps_its_name() {
+    let text = "#include <functional>\nstruct Row {};\nnamespace std { template <> struct hash<Row> { int size(); }; }\n";
+    assert!(renamed(&[("main.cpp", text)], "main.cpp", "struct |hash", "other").contains("Outside"));
+}
+
+#[test]
+fn a_namespace_takes_a_new_name_with_all_of_its_parts() {
+    let (kit, main) = ("#include <vector>\nnamespace kit { int size(); }\n", "#include \"kit.hpp\"\nnamespace kit { int by; }\nint use() { return kit::size(); }\n");
+    let new = |kit: &str| renamed(&[("kit.hpp", kit), ("main.cpp", main)], "kit.hpp", "namespace |kit", "box");
+    assert_eq!(new(kit), "main.cpp:3:20 kit, + main.cpp:2:11 kit");
+    // A library can have a part of it, and a macro can open one.
+    assert!(new(&kit.replace("<vector>", "<kit/core.hpp>")).contains("Linked"));
+    assert!(new(&kit.replace("#include <vector>", "#define KIT_BEGIN namespace kit {")).contains("Linked"));
+}
+
+#[test]
+fn only_what_the_library_can_call_keeps_its_name() {
+    let kit = "struct Table { int first(int by); int front(); int size(int by); };\n";
+    assert_eq!(renamed(&[("kit.hpp", kit)], "kit.hpp", "int |first", "other"), "");
+    assert_eq!(renamed(&[("kit.hpp", kit)], "kit.hpp", "int |size", "other"), "");
+    assert!(renamed(&[("kit.hpp", kit)], "kit.hpp", "int |front", "other").contains("Framework"));
+}
+
+#[test]
+fn a_static_function_in_an_arm_is_all_there_is() {
+    let arm = "#ifdef KIT_LOG\nstatic int log_it(void) { return 1; }\nint use(void) { return log_it(); }\n#endif\n";
+    for path in ["main.c", "main.cpp"] {
+        assert_eq!(renamed(&[(path, arm)], path, "int |log_it", "other"), format!("{path}:3:24 log_it"));
+        assert!(renamed(&[(path, &arm.replace("static ", ""))], path, "int |log_it", "other").contains("Linked"));
+    }
+}
+
+#[test]
+fn a_module_keeps_its_name() {
+    let files = [("core.cppm", "export module core;\n"), ("main.cpp", "import core;\n")];
+    assert_eq!(renamed(&files, "core.cppm", "module |core", "other"), "main.cpp:1:8 core, Fixed core.cppm:1:15 core");
 }

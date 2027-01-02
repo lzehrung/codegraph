@@ -2743,6 +2743,7 @@ describe("Go to Definition", () => {
     });
 
     it("points C header tag uses at the tag declaration instead of a self-declaration", async () => {
+      useTypeScriptEngine("a C or C++ function that several files declare");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-c-header-tag-use-goto-"));
       try {
         const headerFile = path.join(root, "shapes.h").replace(/\\/g, "/");
@@ -2835,6 +2836,16 @@ describe("Go to Definition", () => {
   });
 
   describe("C++", () => {
+    it("finds a bare macro and the member it no longer hides", async () => {
+      const root = path.resolve("tests", "edge-corpus", "cpp", "qt-object");
+      const config = path.join(root, "config.hpp").replace(/\\/g, "/");
+      const widget = path.join(root, "widget.hpp").replace(/\\/g, "/");
+      const use = path.join(root, "use.cpp").replace(/\\/g, "/");
+      const index = await createTestIndexFromFiles(root, [config, widget, use]);
+      await testGoToDefinition(index, widget, 6, 3, config, 2);
+      await testGoToDefinition(index, use, 11, 17, widget, 10);
+    });
+
     it("should find definition of included function declaration", async () => {
       const samplePath = path.resolve(process.cwd(), "tests", "samples", "cpp");
       const mainFile = path.join(samplePath, "main.cpp").replace(/\\/g, "/");
@@ -2875,6 +2886,7 @@ describe("Go to Definition", () => {
     });
 
     it("selects same-scope C++ overloads by call argument count", async () => {
+      useTypeScriptEngine("a likely definition");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-local-overload-goto-"));
       try {
         const file = path.join(root, "probe.cpp").replace(/\\/g, "/");
@@ -2931,6 +2943,7 @@ describe("Go to Definition", () => {
     });
 
     it("resolves each C++ overload declaration name to its own callable", async () => {
+      useTypeScriptEngine("a C or C++ function that several files declare");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-overload-decl-goto-"));
       try {
         const file = path.join(root, "tools.hpp").replace(/\\/g, "/");
@@ -2959,6 +2972,7 @@ describe("Go to Definition", () => {
     });
 
     it("groups C++ redeclarations and accepts default and variadic arguments", async () => {
+      useTypeScriptEngine("a likely definition");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-callable-shape-goto-"));
       try {
         const file = path.join(root, "probe.cpp").replace(/\\/g, "/");
@@ -2996,6 +3010,7 @@ describe("Go to Definition", () => {
     });
 
     it("accepts a C++ parameter pack that binds no trailing arguments", async () => {
+      useTypeScriptEngine("a likely definition");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-parameter-pack-goto-"));
       try {
         const file = path.join(root, "probe.cpp").replace(/\\/g, "/");
@@ -3019,6 +3034,7 @@ describe("Go to Definition", () => {
     });
 
     it("resolves C++ declarations whose parameters differ only by language adjustments", async () => {
+      useTypeScriptEngine("a likely definition");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-adjusted-shape-goto-"));
       try {
         const file = path.join(root, "probe.cpp").replace(/\\/g, "/");
@@ -3087,6 +3103,7 @@ describe("Go to Definition", () => {
     });
 
     it("rejects invalid arity for a unique C++ declaration and keeps non-call references", async () => {
+      useTypeScriptEngine("a likely definition");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-unique-arity-goto-"));
       try {
         const file = path.join(root, "probe.cpp").replace(/\\/g, "/");
@@ -3110,6 +3127,7 @@ describe("Go to Definition", () => {
     });
 
     it("resolves header prototypes by arity and qualified owner, separate from a static decoy", async () => {
+      useTypeScriptEngine("a C or C++ function that several files declare");
       const { sources, prototype, call, otherCallables, decoy, decoyUse } = headerCallableFixture("cpp", "hpp");
       await withBatch3Fixture("cg-cpp-header-call-goto-", sources, async (fixture) => {
         const index = await buildProjectIndex(fixture.root, { cache: "off" });
@@ -3120,6 +3138,7 @@ describe("Go to Definition", () => {
     });
 
     it("uses default arguments from a C++ declaration separate from its definition", async () => {
+      useTypeScriptEngine("a likely definition");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-default-decl-def-goto-"));
       try {
         const file = path.join(root, "probe.cpp").replace(/\\/g, "/");
@@ -3142,6 +3161,7 @@ describe("Go to Definition", () => {
     });
 
     it("selects namespace-level using overload aliases by call argument count", async () => {
+      useTypeScriptEngine("a likely definition");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-using-alias-overload-goto-"));
       try {
         const header = path.join(root, "api.hpp").replace(/\\/g, "/");
@@ -3184,6 +3204,7 @@ describe("Go to Definition", () => {
     });
 
     it("keeps overlapping default and variadic C++ using aliases unresolved", async () => {
+      useTypeScriptEngine("a likely definition");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-using-alias-overlap-goto-"));
       try {
         const file = path.join(root, "probe.cpp").replace(/\\/g, "/");
@@ -5954,6 +5975,7 @@ describe("Keyword-receiver member navigation", () => {
   });
 
   it("resolves an export-macro C++ class qualifier separately from its out-of-line static call", async () => {
+    useTypeScriptEngine("a C or C++ function that several files declare");
     const header = [
       "#define API",
       "class API Box {",

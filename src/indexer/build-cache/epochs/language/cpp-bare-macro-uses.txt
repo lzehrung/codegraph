@@ -1,0 +1,1 @@
+Resolve C++ bare macro statements as macro uses and verify their reference occurrences.

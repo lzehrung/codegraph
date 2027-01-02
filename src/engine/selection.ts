@@ -8,7 +8,7 @@ import { engineChoice } from "./choice.js";
 import type { EngineBinding } from "./contracts.js";
 
 /** The version of the column layouts that `modules.ts`, `graph.ts` and `navigation.ts` read. */
-const ENGINE_LAYOUT = 32;
+const ENGINE_LAYOUT = 33;
 
 /** The Rust engine with the files of one project that it indexes. */
 export type EngineSelection = {
@@ -45,7 +45,7 @@ function loadedEngine(): EngineBinding | undefined {
 }
 
 /** The languages that have no rules outside of the Rust engine. */
-const ONLY_IN_RUST = "C#, Go, Java, JavaScript, Kotlin, Python, Rust, Terraform, TypeScript and Zig";
+const ONLY_IN_RUST = "C, C++, C#, Go, Java, JavaScript, Kotlin, Python, Rust, Terraform, TypeScript and Zig";
 
 /** The same for files that nothing else can read. */
 function requiredEngine(): EngineBinding | undefined {

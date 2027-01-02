@@ -288,6 +288,7 @@ describe("incremental updates of star-import and declaration languages", () => {
   });
 
   it("expands a C include again only when the header's names or tags change", async () => {
+    useTypeScriptEngine("a synthetic C-family import symbol");
     const root = await indexedProject({
       "a.h": "struct foo { int x; };\nint f(int v);\n",
       "b.c": '#include "a.h"\nint g(void) {\n  struct foo s;\n  return f(s.x);\n}\n',

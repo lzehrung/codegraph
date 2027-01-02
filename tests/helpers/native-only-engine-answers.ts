@@ -394,4 +394,148 @@ export const NATIVE_ONLY_ENGINE_ANSWERS = {
       calls: [],
     },
   },
+  "a C or C++ function that several files declare": {
+    why: "The header only says that there is such a function. Each of its declarations is one of it, and its body says what it is.",
+    files: {
+      "size.h": "int size(int by);\n",
+      "size.c": '#include "size.h"\n\nint size(int by) { return by; }\n',
+      "main.c": '#include "size.h"\n\nint use(void) { return size(1); }\n',
+    },
+    uses: [{ file: "main.c", line: 3, token: "size" }],
+    declarations: [
+      { file: "size.h", line: 1, token: "size" },
+      { file: "size.c", line: 3, token: "size" },
+    ],
+    rust: {
+      gotos: ["size.c:3:5"],
+      kinds: ["function"],
+      references: ["complete main.c:3:24 size.c:3:5 size.h:1:5", "complete main.c:3:24 size.c:3:5 size.h:1:5"],
+      safe: [true, true],
+      calls: ["main.c:use -> size.c:size @main.c:3:24"],
+    },
+  },
+  "a member of a known C or C++ value": {
+    why: "The written types say which class has the member, also through another name of the class.",
+    files: {
+      "node.hpp":
+        "struct Parent { int check(int by) { return by; } };\n\nstruct Node : Parent {\n  using Base = Parent;\n  int check(int by) { return 0; }\n  int run() { return Base::check(1); }\n};\n",
+    },
+    uses: [{ file: "node.hpp", line: 6, token: "check" }],
+    declarations: [
+      { file: "node.hpp", line: 1, token: "check" },
+      { file: "node.hpp", line: 5, token: "check" },
+    ],
+    rust: {
+      gotos: ["node.hpp:1:21"],
+      kinds: ["function"],
+      references: ["complete node.hpp:1:21 node.hpp:6:28", "complete node.hpp:5:7"],
+      safe: [true, true],
+      calls: ["node.hpp:run -> node.hpp:check @node.hpp:6:28"],
+    },
+  },
+  "a name behind a C++ using directive": {
+    why: "The directive opens the namespace from its line on, up to the end of the block that it stands in.",
+    files: {
+      "kit.hpp": "namespace kit { inline int size() { return 1; } }\n",
+      "main.cpp": '#include "kit.hpp"\n\nint use() { using namespace kit; return size(); }\n',
+    },
+    uses: [{ file: "main.cpp", line: 3, token: "size" }],
+    declarations: [{ file: "kit.hpp", line: 1, token: "size" }],
+    rust: {
+      gotos: ["kit.hpp:1:28"],
+      kinds: ["function"],
+      references: ["complete kit.hpp:1:28 main.cpp:3:41"],
+      safe: [true],
+      calls: ["main.cpp:use -> kit.hpp:size @main.cpp:3:41"],
+    },
+  },
+  "a C or C++ name beside a macro": {
+    why: "The macro is no name of the class, and what it stands for has none either.",
+    files: {
+      "box.hpp":
+        "#define API\n\nclass API Box;\nclass API Box { public: int size; };\nint use(Box &by) { return by.size; }\n",
+    },
+    uses: [
+      { file: "box.hpp", line: 5, token: "Box" },
+      { file: "box.hpp", line: 5, token: "size" },
+    ],
+    declarations: [
+      { file: "box.hpp", line: 3, token: "Box" },
+      { file: "box.hpp", line: 4, token: "Box" },
+      { file: "box.hpp", line: 4, token: "size" },
+    ],
+    rust: {
+      gotos: ["box.hpp:4:11", "box.hpp:4:29"],
+      kinds: ["class", "variable"],
+      references: [
+        "complete box.hpp:3:11 box.hpp:4:11 box.hpp:5:9",
+        "complete box.hpp:3:11 box.hpp:4:11 box.hpp:5:9",
+        "complete box.hpp:4:29 box.hpp:5:30",
+      ],
+      safe: [true, true, true],
+      calls: [],
+    },
+  },
+  "a C or C++ list that needs no doubt": {
+    why: "Each use of the name leads to one declaration, so nothing is left that could belong to the list.",
+    files: {
+      "kit.hpp": "namespace kit { struct Box { enum Kind { Small }; Kind kind; }; }\n",
+      "main.cpp": '#include "kit.hpp"\n\nkit::Box::Kind kind_of(const kit::Box &by) { return by.kind; }\n',
+    },
+    uses: [{ file: "main.cpp", line: 3, token: "Kind" }],
+    declarations: [
+      { file: "kit.hpp", line: 1, token: "Kind" },
+      { file: "kit.hpp", line: 1, token: "kit" },
+    ],
+    rust: {
+      gotos: ["kit.hpp:1:35"],
+      kinds: ["type"],
+      references: [
+        "complete kit.hpp:1:35 kit.hpp:1:51 main.cpp:3:11",
+        "complete kit.hpp:1:11 main.cpp:3:1 main.cpp:3:30",
+      ],
+      safe: [true, true],
+      calls: [],
+    },
+  },
+  "a C++ module that two files declare": {
+    why: "Only the build says which file an import means, so nothing is certain about a name that comes from there.",
+    files: {
+      "a.cppm":
+        "export module kit;\n\nexport int size() { return 1; }\nclass Box {\n  int own();\npublic:\n  int wide();\n};\nexport { int Box::own() { return 1; } }\n",
+      "b.cppm": "export module kit;\n\nexport int size() { return 2; }\n",
+      "main.cpp": "import kit;\n\nint use() { return size(); }\n",
+    },
+    uses: [{ file: "main.cpp", line: 3, token: "size" }],
+    declarations: [
+      { file: "a.cppm", line: 3, token: "size" },
+      { file: "a.cppm", line: 5, token: "own" },
+    ],
+    rust: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial a.cppm:3:12", "partial a.cppm:5:7 a.cppm:9:19"],
+      safe: [false, false],
+      calls: [],
+    },
+  },
+  "a C or C++ name that each build has for itself": {
+    why: "The usual build takes one of the two, which is likely and not certain.",
+    files: {
+      "main.c":
+        "#ifdef KIT_OLD\nstatic int size(void) { return 1; }\n#else\nstatic int size(void) { return 2; }\n#endif\nint use(void) { return size(); }\n",
+    },
+    uses: [{ file: "main.c", line: 6, token: "size" }],
+    declarations: [
+      { file: "main.c", line: 2, token: "size" },
+      { file: "main.c", line: 4, token: "size" },
+    ],
+    rust: {
+      gotos: ["main.c:4:12"],
+      kinds: ["function"],
+      references: ["partial main.c:2:12 main.c:4:12", "partial main.c:2:12 main.c:4:12"],
+      safe: [false, false],
+      calls: [],
+    },
+  },
 } satisfies Record<string, Omit<EngineDifferenceProgram, "typescript">>;

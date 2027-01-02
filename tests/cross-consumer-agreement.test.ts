@@ -1501,6 +1501,7 @@ for (const row of rows) {
 
 suite("cross-consumer agreement", () => {
   it("keeps C header callable consumers in agreement without a declaration-only impact edge", async () => {
+    useTypeScriptEngine("a C or C++ function that several files declare");
     const { sources, prototype, definition, call, decoy, decoyUse } = headerCallableFixture("c", "h");
     await withBatch3Fixture("cg-c-header-impact-", sources, async (fixture) => {
       const { root } = fixture;

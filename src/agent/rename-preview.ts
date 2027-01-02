@@ -44,7 +44,7 @@ import { fileIdentityKey } from "../util/paths.js";
 import { classifySensitiveFile } from "./file-view.js";
 import { normalizeAgentFilePath } from "./normalize.js";
 import type { SemanticLocation, SemanticProvenance, SemanticResponseEnvelope, SemanticSymbol } from "./semantic.js";
-import { requireSemanticSymbol, semanticSymbolFromDef } from "./semantic-symbols.js";
+import { nodeIdIn, requireSemanticSymbol, semanticSymbolFromDef } from "./semantic-symbols.js";
 import {
   checkSessionFreshness,
   createRequestSession,
@@ -231,7 +231,7 @@ export async function previewRenameInSnapshot(
   let resolved = requireSemanticSymbol(snapshot, request.handle);
   const canonical = await canonicalizeReferenceDefinition(snapshot.index, resolved.def);
   if (canonical?.status === "ok") {
-    resolved = { id: defNodeId(canonical.definition), def: canonical.definition };
+    resolved = { id: nodeIdIn(snapshot, canonical.definition), def: canonical.definition };
   }
   const maxEdits = normalizeMaxEdits(request.maxEdits);
   const provenance = semanticRenameProvenance(snapshot);
@@ -242,7 +242,7 @@ export async function previewRenameInSnapshot(
   const written = spellsName ? validation.engineSpelling?.(requested) : undefined;
   const sourceName = spellsName && validation.engineSourceName;
   const conflicts = validateNewName(snapshot, resolved.def, requested, spellsName ? !!written : undefined);
-  const semanticDefinitions = new Map<string, SymbolDef>([[resolved.id, resolved.def]]);
+  const semanticDefinitions = new Map<string, SymbolDef>([[defNodeId(resolved.def), resolved.def]]);
 
   const targetLanguage = targetSupport?.id ?? "";
   // SCSS and PHP edits keep the declared sigil (`$y` for a request of `y`), so the scope checks and the textual
@@ -400,7 +400,10 @@ export async function previewRenameInSnapshot(
     deps: memberLookupDeps,
     relatedTypes(owner, direction) {
       const depth = 10;
-      const result = queryTypeHierarchy(snapshot.symbolGraph, defNodeId(owner), direction, { depth, limit: 500 });
+      const result = queryTypeHierarchy(snapshot.symbolGraph, nodeIdIn(snapshot, owner), direction, {
+        depth,
+        limit: 500,
+      });
       if (result.status !== "ok") return undefined;
       const definitions: SymbolDef[] = [];
       let complete = !result.omitted;
@@ -415,7 +418,9 @@ export async function previewRenameInSnapshot(
       return { definitions, complete, directCount };
     },
     hasImplementers(owner) {
-      const result = queryImplementations(snapshot.index, snapshot.symbolGraph, defNodeId(owner), { limit: 1 });
+      const result = queryImplementations(snapshot.index, snapshot.symbolGraph, nodeIdIn(snapshot, owner), {
+        limit: 1,
+      });
       return result.status === "ok" && !!(result.implementations.length || result.omitted);
     },
     includesDeclaration: (definition) => semanticDefinitions.has(defNodeId(definition)),
@@ -560,7 +565,7 @@ export async function previewRenameInSnapshot(
     loadSource,
   );
   for (const definition of semanticDefinitions.values()) {
-    if (defNodeId(definition) === resolved.id) continue;
+    if (definition === resolved.def) continue;
     await addScopeConflicts(snapshot, definition, newName, [], conflicts, unsafeSites, provenance, loadSource);
   }
   // Terraform exports inputs and outputs in separate namespaces; the Rust engine checks them.
@@ -1245,10 +1250,11 @@ async function addScopeConflicts(
   }
 
   const targetId = defNodeId(target);
-  const ownerId = snapshot.symbolGraph.edges.find((edge) => edge.from === targetId && edge.label === "member_of")?.to;
+  const targetNode = nodeIdIn(snapshot, target);
+  const ownerId = snapshot.symbolGraph.edges.find((edge) => edge.from === targetNode && edge.label === "member_of")?.to;
   const memberCollisionId = ownerId
     ? snapshot.symbolGraph.edges
-        .filter((edge) => edge.to === ownerId && edge.label === "member_of" && edge.from !== targetId)
+        .filter((edge) => edge.to === ownerId && edge.label === "member_of" && edge.from !== targetNode)
         .map((edge) => edge.from)
         .find((id) => snapshot.symbolGraph.nodes.get(id)?.name === newName)
     : undefined;

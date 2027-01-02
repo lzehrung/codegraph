@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import path from "node:path";
 import fsp from "node:fs/promises";
 import { mkTmpDir } from "./helpers/filesystem.js";
@@ -273,6 +274,7 @@ describe("Circular re-exports resolution", () => {
   });
 
   it("keeps a C definition visible past repeated compatible prototypes in an included header", async () => {
+    useTypeScriptEngine("C export lookup");
     const fixture = await buildConsumerAgreementFixture("cg-c-nested-prototypes-", {
       "one.h": "int target(void);\nstruct Item;\n",
       "two.h": "int target(void);\nstruct Item;\n",

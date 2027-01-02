@@ -1,4 +1,4 @@
-import type { SymbolEdge, SymbolGraph, SymbolNode } from "../graphs/symbol-graph.js";
+import { standingNodeId, type SymbolEdge, type SymbolGraph, type SymbolNode } from "../graphs/symbol-graph.js";
 import { boundList, boundedNonNegativeIntegerOption } from "../presentation/bounds.js";
 import { compareCodeUnits } from "../util/collections.js";
 import { resolveSymbolId } from "./symbols.js";
@@ -72,7 +72,8 @@ export function findTypeHierarchy(
   direction: TypeHierarchyDirection,
   options?: { depth?: number; limit?: number },
 ): TypeHierarchyResult {
-  const target = graph.nodes.get(targetId);
+  const standingId = standingNodeId(graph, targetId);
+  const target = graph.nodes.get(standingId);
   if (!target) return { status: "not_found", reason: "No matching symbol for handle." };
   if (!isTypeNode(target)) {
     return { status: "invalid_target", reason: "Type hierarchy requires a class, interface, or type symbol." };
@@ -82,8 +83,8 @@ export function findTypeHierarchy(
   const limit = normalizeLimit(options?.limit);
   const index = getTypeHierarchyIndex(graph);
   const adjacency = direction === "super" ? index.outgoing : index.incoming;
-  const queue: Array<{ id: string; depth: number }> = [{ id: targetId, depth: 0 }];
-  const visited = new Set<string>([targetId]);
+  const queue: Array<{ id: string; depth: number }> = [{ id: standingId, depth: 0 }];
+  const visited = new Set<string>([standingId]);
   const relations: TypeHierarchyRelationMatch[] = [];
 
   for (let cursor = 0; cursor < queue.length; cursor += 1) {
@@ -122,9 +123,10 @@ export function findTypeHierarchy(
 export function findImplementations(
   index: ProjectIndex,
   graph: SymbolGraph,
-  targetId: string,
+  askedId: string,
   options?: { limit?: number },
 ): ImplementationsResult {
+  const targetId = standingNodeId(graph, askedId);
   const targetNode = graph.nodes.get(targetId);
   const targetDef = resolveSymbolId(index, targetId);
   if (!targetNode || !targetDef) return { status: "not_found", reason: "No matching symbol for handle." };

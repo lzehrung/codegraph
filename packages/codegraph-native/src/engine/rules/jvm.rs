@@ -75,6 +75,7 @@ pub(super) const RULES: Rules = Rules {
     renames_imports: false,
     reach: &[(At::Label, &[])],
     parts: None,
+    announcements: None,
     related: Some(names::related),
     unlisted: None,
     unproven: names::unproven,

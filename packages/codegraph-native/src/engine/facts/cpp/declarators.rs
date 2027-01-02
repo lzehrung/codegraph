@@ -31,6 +31,16 @@ const NAMES: [&str; 10] = [
     "qualified_identifier", "template_function", "template_method", "type_identifier",
 ];
 
+/// Whether nothing but the name stands behind a pointer, so that it is the parameter itself.
+fn is_last_pointer(node: Node) -> bool {
+    node.kind().ends_with("pointer_declarator") && node.child_by_field_name("declarator").is_none_or(|own| own.kind() == "identifier")
+}
+
+/// The marks of what a block only says to be there.
+fn of_block() -> Properties {
+    Properties::from(marks::FRIEND) | Flags::UNLISTED | Flags::OUTLINE_HIDDEN | Flags::VARIANT
+}
+
 /// The declarator in one that adds something to the type.
 fn inner(node: Node) -> Option<Node> {
     let is_qualifier = |part: &Node| part.kind().ends_with("_qualifier") || part.kind().starts_with("ms_");
@@ -186,7 +196,7 @@ impl Cpp<'_, '_> {
             let term = match name.child_by_field_name("scope") {
                 Some(scope) => {
                     path = path_of(path, self.name_of(scope));
-                    self.path(scope, of, Usage::Qualifier)
+                    self.in_head(scope, |cpp| cpp.path(scope, of, Usage::Qualifier))
                 }
                 None => {
                     path = ROOT_PATH;
@@ -211,6 +221,19 @@ impl Cpp<'_, '_> {
         }
     }
 
+    /// Where something belongs that a block only says to be there: `int size(int);`, `extern int limit;`. The name counts in
+    /// the block, and what it means stands outside. None outside of code, and where a local of the name makes it unclear.
+    fn linked(&self, name: Node) -> Option<(ScopeId, TypePath)> {
+        if !self.is_inside_code() || !name.kind().ends_with("identifier") || name.kind() == "qualified_identifier" {
+            return None;
+        }
+        let mut scopes = self.b.facts.scopes_from(self.b.scope()).map(|(_, scope)| scope);
+        let start = scopes.find(|scope| scope.kind == ScopeKind::Function).map_or(0, |scope| scope.span.start);
+        let mut before = self.b.facts.decls.as_slice().iter().rev().take_while(|decl| decl.span.start >= start);
+        let is_rival = before.any(|decl| decl.flags.has(Flags::LOCAL) && self.b.facts.text(decl.name) == self.b.text(name));
+        (!is_rival).then(|| self.space_around())
+    }
+
     fn variable(&mut self, name: Node, front: Front) -> Option<DeclId> {
         let around = if front.form == Form::Parameter { self.b.scope() } else { self.outside_of_heads() };
         let before = name.prev_named_sibling().filter(|before| front.form == Form::Parameter && self.is_before_macro(*before));
@@ -221,11 +244,16 @@ impl Cpp<'_, '_> {
         let name = name.filter(|name| name.kind().ends_with("identifier"))?;
         let is_alias = front.form == Form::Alias;
         let mut flags = front.flags;
-        flags |= if front.form == Form::Parameter { of_parameter() } else { self.membership() };
+        flags |= if front.form == Form::Parameter { Flags::PARAMETER } else { self.membership() };
         if is_alias {
             flags |= Flags::ALIAS;
         }
-        let (scope, mut container) = (around, of_values(self.b.container()));
+        let (mut scope, mut container) = (around, of_values(self.b.container()));
+        let outside = Some(name).filter(|_| front.form == Form::Variable && marks::bodiless(flags)).and_then(|name| self.linked(name));
+        if let Some(outside) = outside {
+            (scope, container) = outside;
+            flags |= of_block();
+        }
         if let Some((path, _)) = at {
             flags |= Flags::MEMBER | Flags::VARIANT | marks::OUTSIDE;
             container = path;
@@ -291,6 +319,7 @@ impl Cpp<'_, '_> {
         if let (Some(name), true, Some(list)) = (name, is_inside && front.form == Form::Variable, parameters) {
             if is_value(list) {
                 let decl = self.variable(name, front);
+                decl.into_iter().for_each(|decl| self.b.facts.decls[decl].flags |= marks::CALLED);
                 self.arguments(list);
                 return decl;
             }
@@ -313,7 +342,20 @@ impl Cpp<'_, '_> {
         let entered = std::mem::take(&mut self.entered);
         let is_template = self.b.facts.scopes[self.b.scope()].kind == ScopeKind::Head;
         let friend_of = self.friend_of.take();
-        let membership = if friend_of.is_some() { marks::FRIEND.into() } else { Properties::from(self.membership()) };
+        // `friend int show<T>(Box<T>);` names a template that stands outside. Nobody works out which of several it is.
+        if friend_of.is_some() && name.kind() == "template_function" {
+            self.path(name, None, Usage::Perhaps);
+            self.signature(node, signature);
+            self.entered = entered;
+            return None;
+        }
+        let outside = Some(front.form).filter(|form| *form == Form::Variable && friend_of.is_none()).and_then(|_| self.linked(name));
+        let membership = match outside {
+            Some(_) => of_block(),
+            None if friend_of.is_some() => marks::FRIEND.into(),
+            None => Properties::from(self.membership()),
+        };
+        let friend_of = friend_of.or(outside);
         let (mut around, mut container) = friend_of.unwrap_or((self.outside_of_heads(), of_values(self.b.container())));
         if front.form == Form::Body {
             // No function stands in another one, also where the text in front is broken.
@@ -340,13 +382,25 @@ impl Cpp<'_, '_> {
         if parts(node).any(|part| part.kind() == "type_qualifier" && self.b.text(part) == "const") {
             flags |= marks::READS;
         }
+        // A class below can have another body for it.
+        if parts(node).any(|part| part.kind() == "virtual_specifier" && self.b.text(part) == "override") {
+            flags |= Flags::OVERRIDABLE;
+        }
         let is_asked = |part: Node| part.kind() == "trailing_return_type" && self.b.text(part).contains("decltype(");
         // `typename T::key *` takes only what has such a type.
         let has_asked = is_template && parameters.is_some_and(|list| self.b.text(list).contains("typename "));
-        if has_asked || !self.asked.is_empty() || parts(node).any(is_asked) {
+        let is_concept = self.is_concept || parts(node).any(|part| part.kind() == "requires_clause");
+        if has_asked || is_concept || !self.asked.is_empty() || parts(node).any(is_asked) {
             flags |= marks::PICKY;
         }
+        if is_concept {
+            flags |= marks::CALLED;
+        }
         let decl = name.and_then(|name| self.declare_function(name, flags, (around, container)));
+        let other = name.zip(decl).filter(|_| at.is_some()).and_then(|(name, decl)| self.in_opened_space(whole, name, decl));
+        for head in std::mem::take(&mut self.heads) {
+            self.b.facts.scopes[head].decl = decl.filter(|_| front.form == Form::Body);
+        }
         let scope = self.b.enter(ScopeKind::Function, Span { end: self.b.facts.lines.len(), ..self.b.span(node) });
         self.entered += 1;
         (self.b.facts.scopes[scope].opening, self.b.facts.scopes[scope].decl) = (None, decl);
@@ -354,13 +408,12 @@ impl Cpp<'_, '_> {
         if let Some(decl) = decl {
             let own = parameters.map(|list| self.overload(list, node)).filter(|_| !self.state.is_plain);
             let own = own.map(|own| Name::new(&(own + &self.own_head(whole))));
-            let facts = &mut self.b.facts;
-            facts.decls[decl].signature = Some(signature);
-            if let Some(own) = own {
-                facts.decls[decl].path = of_name(path_of(facts.decls[decl].path, own));
-            }
-            if let Some(name) = name.filter(|_| at.is_some()) {
-                self.in_opened_space(whole, name, decl, own);
+            for decl in std::iter::once(decl).chain(other) {
+                let decl = &mut self.b.facts.decls[decl];
+                decl.signature = Some(signature);
+                if let Some(own) = own {
+                    decl.path = of_name(path_of(decl.path, own));
+                }
             }
         }
         if front.form != Form::Body {
@@ -371,15 +424,9 @@ impl Cpp<'_, '_> {
     }
 
     /// Declares `int Box::fill() {}` behind `using namespace kit;` once more as what it is if the class stands in there.
-    fn in_opened_space(&mut self, whole: Node, name: Node, decl: DeclId, own: Option<Name>) {
-        let Some((path, scope, flags)) = self.opened_place(whole, decl) else { return };
-        let signature = self.b.facts.decls[decl].signature;
-        let Some(other) = self.declare_function(name, flags, (scope, path)) else { return };
-        let other = &mut self.b.facts.decls[other];
-        other.signature = signature;
-        if let Some(own) = own {
-            other.path = of_name(path_of(other.path, own));
-        }
+    fn in_opened_space(&mut self, whole: Node, name: Node, decl: DeclId) -> Option<DeclId> {
+        let (path, scope, flags) = self.opened_place(whole, decl)?;
+        self.declare_function(name, flags, (scope, path))
     }
 
     fn opened_place(&mut self, mut whole: Node, decl: DeclId) -> Option<(TypePath, ScopeId, Properties)> {
@@ -480,10 +527,6 @@ impl Cpp<'_, '_> {
 
     fn declare_function(&mut self, name: Node, mut flags: Properties, (scope, container): (ScopeId, TypePath)) -> Option<DeclId> {
         let own = if name.kind().starts_with("template_") { name.child_by_field_name("name")? } else { name };
-        if own.kind() == "destructor_name" {
-            self.path(own, None, Usage::Type);
-            return None;
-        }
         // The class around the function, or the one in front of its name.
         let class = self.b.facts.scopes_from(self.b.scope()).find_map(|(_, scope)| match scope.opening {
             Some(Opening::MembersOf(of)) => Some(of),
@@ -506,6 +549,10 @@ impl Cpp<'_, '_> {
         let decl = self.b.declare_at(own, known, DeclKind::Function, flags, scope, container);
         self.b.facts.decls[decl].name = plain;
         self.until(decl);
+        // `~Box` has a name of its own, and the one of the class in it.
+        if own.kind() == "destructor_name" {
+            self.path(own, None, Usage::Type);
+        }
         if let Some(arguments) = name.child_by_field_name("arguments") {
             self.children(arguments);
         }
@@ -543,7 +590,8 @@ impl Cpp<'_, '_> {
     pub(super) fn parameters(&mut self, list: Node) -> (List, u16, Option<u16>) {
         let (mut types, mut least, mut has_more) = (Vec::new(), 0, false);
         for part in parts(list) {
-            has_more |= part.kind().starts_with("variadic_");
+            // `int add(first, second) int first; int second; {}` takes whatever it is given.
+            has_more |= part.kind().starts_with("variadic_") || part.kind() == "identifier";
             if !part.kind().ends_with("parameter_declaration") {
                 self.node(part);
                 continue;
@@ -593,6 +641,11 @@ impl Cpp<'_, '_> {
         for part in parts(list).filter(|part| self.b.text(*part) != "void") {
             let mut words = Vec::new();
             self.type_words(part, &mut words);
+            // `int run(int)` as a parameter is a pointer to such a function.
+            let inner = part.child_by_field_name("declarator").filter(|inner| inner.kind().ends_with("function_declarator"));
+            if inner.is_some_and(|inner| inner.child_by_field_name("declarator").is_none_or(|own| own.kind() == "identifier")) {
+                words.push("*");
+            }
             // `const int by` and `int by` are one type to a caller.
             if !words.iter().any(|word| matches!(*word, "*" | "&" | "&&")) {
                 words.retain(|word| *word != "const");
@@ -637,8 +690,20 @@ impl Cpp<'_, '_> {
                 "[" => words.push("*"),
                 "]" | "(" | ")" | "::" | "=" | "class" | "comment" | "enum" | "struct" | "typename" | "union" => {}
                 "identifier" if is_name => {}
-                "qualified_identifier" => open.extend(node.child_by_field_name("name").map(|name| (name, false))),
+                "qualified_identifier" => {
+                    // `::kit::Box` beside another `kit` in the namespace around.
+                    let first = node.child_by_field_name("name").filter(|_| node.child_by_field_name("scope").is_none());
+                    let first = first.map(|first| first.child_by_field_name("scope").unwrap_or(first));
+                    let is_other = |first: Node| self.b.has_declared(path_of(self.space_around().1, Name::new(self.b.text(first))));
+                    if first.is_some_and(|first| self.space_around().1 != ROOT_PATH && is_other(first)) {
+                        words.push("::");
+                    }
+                    open.extend(node.child_by_field_name("name").map(|name| (name, false)));
+                }
+                "parameter_list" if self.b.text(node) == "(void)" => {}
                 _ if node.child_count() == 0 => words.push(self.b.text(node)),
+                // `int *const by` and `int *by` are one type to a caller.
+                "type_qualifier" if node.parent().is_some_and(is_last_pointer) => {}
                 kind => {
                     let is_around = is_name && kind.ends_with("declarator");
                     for at in 0..node.child_count() as u32 {

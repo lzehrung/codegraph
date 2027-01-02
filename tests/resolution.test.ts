@@ -2319,6 +2319,7 @@ describe("Import Resolution", () => {
   );
 
   it("keeps C++ namespace exports and local using declarations out of bare import lookup", async () => {
+    useTypeScriptEngine("C export lookup");
     const root = await mkTmpDir("cg-cpp-import-scope-");
     const header = path.join(root, "api.hpp").replace(/\\/g, "/");
     const consumer = path.join(root, "use.cpp").replace(/\\/g, "/");
@@ -2457,6 +2458,7 @@ describe("Import Resolution", () => {
   });
 
   it("keeps C struct tag and typedef exports distinct and selects each by kind", async () => {
+    useTypeScriptEngine("C export lookup");
     const root = await mkTmpDir("cg-c-tag-typedef-exports-");
     const header = path.join(root, "api.h").replace(/\\/g, "/");
     const consumer = path.join(root, "main.c").replace(/\\/g, "/");
@@ -2526,6 +2528,7 @@ describe("Import Resolution", () => {
   });
 
   it("resolves C++ exports and using aliases for one callable redeclaration group", async () => {
+    useTypeScriptEngine("a likely definition");
     const root = await mkTmpDir("dg-cpp-export-redeclaration-");
     try {
       const file = path.join(root, "probe.cpp").replace(/\\/g, "/");

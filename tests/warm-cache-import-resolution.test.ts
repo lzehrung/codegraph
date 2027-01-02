@@ -1379,6 +1379,7 @@ describe("warm module-cache builds never reuse import bindings resolved against 
   // its rewrite is not a cache hit and not a stale row, so its old declaration is unknown.
   // The importer must re-resolve.
   it("re-resolves a C++ importer when the declarer's evicted payload was rewritten (memory cache)", async () => {
+    useTypeScriptEngine("a C++ module that two files declare");
     const root = await mkTmpDir("cg-module-cache-cpp-evicted-");
     try {
       const alpha = path.join(root, "alpha.cpp");
@@ -1453,6 +1454,7 @@ describe("warm module-cache builds never reuse import bindings resolved against 
   // The LRU is shared by all projects, so another project can evict these rows.
   // After a complete build restores them, unchanged builds must reuse every module.
   it("reuses every module again after a complete build restores rows another project evicted (memory cache)", async () => {
+    useTypeScriptEngine("a C++ module that two files declare");
     const root = await mkTmpDir("cg-module-cache-cpp-restored-");
     const other = await mkTmpDir("cg-module-cache-cpp-restored-other-");
     try {
@@ -1604,6 +1606,7 @@ describe("warm module-cache builds never reuse import bindings resolved against 
     ])(
       "keeps two live declarers ambiguous for every consumer when a scoped build omitted $omitted",
       async ({ scoped }) => {
+        useTypeScriptEngine("a C++ module that two files declare");
         const { root, cacheDir, options } = await seededFixture();
         try {
           await reopenedList(root, options, scoped);
@@ -1648,6 +1651,7 @@ describe("warm module-cache builds never reuse import bindings resolved against 
     ])(
       "resolves to the surviving declarer when a scoped build omitted $omitted after the other was deleted",
       async ({ scoped }) => {
+        useTypeScriptEngine("a C++ module that two files declare");
         const { root, cacheDir, options } = await seededFixture();
         try {
           await fsp.rm(path.join(root, "beta.cpp"));

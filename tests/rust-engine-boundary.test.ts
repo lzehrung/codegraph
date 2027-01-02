@@ -195,7 +195,7 @@ describe("the files of the Rust engine", () => {
     for (const [name, reason] of [
       ["Invoice", /source file/],
       ["fee", /framework/],
-      ["count", /getter/],
+      ["count", /accessor/],
     ] as const) {
       const preview = await rename(name);
       expect(preview.safe, name).toBe(false);
@@ -504,7 +504,7 @@ describe("the files of the Rust engine", () => {
     }
     expect([...ported].filter(([, each]) => each.size > 1)).toEqual([]);
     const isPorted = [...ported].filter(([, each]) => each.has(true)).map(([family]) => family);
-    expect(isPorted.sort()).toEqual(["csharp", "go", "js", "jvm", "python", "rust", "terraform", "zig"]);
+    expect(isPorted.sort()).toEqual(["cfamily", "csharp", "go", "js", "jvm", "python", "rust", "terraform", "zig"]);
   });
 
   it("stand beside Astro pages, whose script nobody reads", async () => {

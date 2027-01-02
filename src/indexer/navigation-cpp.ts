@@ -1370,6 +1370,66 @@ function cppDeclaredBefore(
   };
 }
 
+function cppMayUndefineMacro(parsed: ParsedFileContext, name: string, before: number): boolean {
+  if (!(parsed.tree instanceof ProjectedSyntaxTree)) return true;
+  const { kindIds, kinds } = parsed.tree.columns;
+  const kind = kinds.indexOf("preproc_call");
+  if (kind < 0) return false;
+  for (let id = kindIds.indexOf(kind); id >= 0; id = kindIds.indexOf(kind, id + 1)) {
+    const node = parsed.tree.nodeById(id)!;
+    if (node.startIndex >= before) break;
+    if (!/^#\s*undef$/.test(node.childForFieldName("directive")?.text ?? "")) continue;
+    const argument = node.childForFieldName("argument")?.text.trimStart();
+    if (argument?.startsWith(name) && /^(?:$|\s|\/)/.test(argument.slice(name.length))) return true;
+  }
+  return false;
+}
+
+function* cppMacroFiles(use: BareNameUse, offsets: ReadonlyMap<string, number>): Iterable<FileId> {
+  yield use.file;
+  for (const [key, offset] of offsets) {
+    if (offset >= use.node.startIndex) continue;
+    // path-identity: file-key -- Include entry offsets are already keyed by indexed file identity.
+    const module = use.index.byFile.get(key);
+    if (module) yield module.file;
+  }
+}
+
+/** A bare macro statement reads only a visible object-like macro, not a C++ lexical binding. */
+export function resolveCppMacroStatement(use: BareNameUse): SymbolDef | undefined {
+  const { index, mod, files, name, node, parsed } = use;
+  const offsets = cFamilyIncludeEntryOffsets(index, mod, parsed.tree, use.cppIncludeOffsets);
+  const visible = cppDeclaredBefore(index, mod, parsed.tree, node, use.cppIncludeOffsets);
+  let target: SymbolDef | undefined;
+  // Scope-local declarations can also be preprocessor definitions.
+  for (const file of cppMacroFiles(use, offsets)) {
+    for (const def of moduleLocalDefinitionsNamed(index, file, name)) {
+      const start = def.range.start.index;
+      if (start === undefined || !visible(def)) continue;
+      const context = files.get(def.file);
+      const declaration = context?.tree.rootNode.descendantForIndex(start, start).parent;
+      if (declaration?.type !== "preproc_def") {
+        if (declaration?.type === "preproc_function_def") return undefined;
+        continue;
+      }
+      if (target) return undefined;
+      for (let parent = declaration.parent; parent; parent = parent.parent) {
+        if (parent.type.startsWith("preproc_if") || parent.type === "preproc_else" || parent.type === "preproc_elif") {
+          return undefined;
+        }
+      }
+      target = def;
+    }
+  }
+  if (!target) return undefined;
+  for (const file of cppMacroFiles(use, offsets)) {
+    const context = files.get(file);
+    if (!context || cppMayUndefineMacro(context, name, file === use.file ? node.startIndex : Infinity))
+      return undefined;
+  }
+  return target;
+}
+
 /** An object-like macro can replace a base name before the compiler performs type lookup. */
 export function cppBaseNameMayExpand(use: BareNameUse): boolean {
   const { index, mod, name, node, parsed, files } = use;

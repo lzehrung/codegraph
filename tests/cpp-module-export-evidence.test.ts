@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { withTypeScriptEngine } from "./helpers/engine.js";
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
 import type { AgentProjectSnapshot } from "../src/agent/session.js";
 import {
@@ -21,11 +22,15 @@ afterAll(async () => {
 
 type Project = { root: string; snapshot: AgentProjectSnapshot };
 
-/** A project built cold once, for cases that only read its answers. */
+/**
+ * A project built cold once, for cases that only read its answers. They follow the older rules, which know what of a module that two
+ * files declare an import can reach. For the Rust engine such a module proves nothing (`engine/tests/cpp/lists.rs`).
+ */
 async function openProject(prefix: string, files: Record<string, string>): Promise<Project> {
   const root = await roots.create(prefix);
   await writeFiles(root, files);
-  return { root, snapshot: await coldSnapshot(root) };
+  const snapshot = await withTypeScriptEngine("a C++ module that two files declare", () => coldSnapshot(root));
+  return { root, snapshot };
 }
 
 /** The module unit of `shared`, one line per shape; each unexported `greet` has the exported `greet`'s spelling. */

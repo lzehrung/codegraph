@@ -1,0 +1,45 @@
+[
+  {
+    "id": "guzzle",
+    "url": "https://github.com/guzzle/guzzle.git",
+    "commit": "7d9b1f430bb65ac664e120af227bf9a795ad6333",
+    "license": "MIT",
+    "files": "^(?:src/.*|tests/MessageFormatterTest)\\.php$",
+    "runs": [["unit", "tests/MessageFormatterTest.php"]]
+  },
+  {
+    "id": "demo",
+    "url": "https://github.com/symfony/demo.git",
+    "commit": "850536cf3439526b91bf5fba8aefa960ffd7cae8",
+    "license": "MIT",
+    "files": "^(?:src/.*|tests/(?:Utils/Validator|Form/DataTransformer/TagArrayToStringTransformer)Test)\\.php$",
+    "profile": "demo",
+    "runs": [
+      ["unit", "tests/Utils/ValidatorTest.php"],
+      ["unit", "tests/Form/DataTransformer/TagArrayToStringTransformerTest.php"]
+    ]
+  },
+  {
+    "id": "psysh",
+    "url": "https://github.com/bobthecow/psysh.git",
+    "commit": "ca0fdcf8a7617afa3adfdf1b5fef573dffb69ca1",
+    "license": "MIT",
+    "files": "^(?:src/.*|test/(?:TestCase|ParserTestCase|CodeCleaner/(?:CodeCleanerTestCase|FunctionReturnInWriteContextPassTest)))\\.php$|^bin/psysh$",
+    "runs": [
+      ["file", "bin/psysh", "--version"],
+      ["unit", "test/CodeCleaner/FunctionReturnInWriteContextPassTest.php"]
+    ]
+  },
+  {
+    "id": "password",
+    "url": "https://github.com/roots/wp-password-bcrypt.git",
+    "commit": "e84fb85329c54b99a9176751cfb885497bcdc110",
+    "license": "MIT",
+    "files": "^(?:wp-password-bcrypt|tests/.*)\\.php$",
+    "profile": "password",
+    "runs": [
+      ["unit", "tests/Unit/UserPasswordTest.php", "--bootstrap", "tests/bootstrap.php"],
+      ["unit", "tests/Unit/ApplicationPasswordTest.php", "--bootstrap", "tests/bootstrap.php"]
+    ]
+  }
+]

@@ -77,6 +77,8 @@ const api = await openEngine(path.join(root, "dist"));
 const probe = fs.mkdtempSync(path.join(os.tmpdir(), "cg-engine-route-"));
 try {
   const sources = {
+    "route.c": "int c_route(void) { return 1; }\n",
+    "route.cpp": "int cpp_route() { return 1; }\n",
     "Route.cs": "class Route { }\n",
     "Route.java": "class Route { }\n",
     "Route.kt": "fun route() = Route()\n",
@@ -92,7 +94,7 @@ try {
   const files = Object.keys(sources).map((name) => path.join(probe, name));
   const index = await api.buildProjectIndexFromFiles(probe, files, { cache: "off", threads: 1, logLevel: "silent" });
   api.checkEngine(index, files, "test-engine positive control");
-  for (const family of ["js", "go", "python", "csharp", "jvm", "rust", "terraform", "zig"]) {
+  for (const family of ["cfamily", "js", "go", "python", "csharp", "jvm", "rust", "terraform", "zig"]) {
     if (index.buildReport.engine.families[family].fallback) {
       throw new Error(`ENGINE_ROUTE test-engine positive control fell back for ${family}`);
     }

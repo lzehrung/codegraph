@@ -217,6 +217,7 @@ export function createCFamilyLanguageDefinition(options: CFamilyLanguageDefiniti
   return {
     id: options.id,
     extensions: [...options.extensions],
+    rustEngineManifests: "include-path",
     structure: {
       blocks: options.blocks(functionNameQuery),
       splitPoints: [...(options.splitPoints ?? cFamilyControlSplitPoints)],

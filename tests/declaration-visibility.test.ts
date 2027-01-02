@@ -768,6 +768,7 @@ describe("declaration visibility module exports", () => {
   });
 
   it("keeps C file-scope static names local while non-static siblings stay importable", async () => {
+    useTypeScriptEngine("a static C function in an included file");
     await withTempRoot("cg-vis-c-", async (root) => {
       const visFile = path.join(root, "vis.c").replace(/\\/g, "/");
       const consumerFile = path.join(root, "consumer.c").replace(/\\/g, "/");
@@ -818,6 +819,7 @@ describe("declaration visibility module exports", () => {
   });
 
   it("keeps C++ file-scope static names and in-class members local while types stay exported", async () => {
+    useTypeScriptEngine("a static C function in an included file");
     await withTempRoot("cg-vis-cpp-", async (root) => {
       const visFile = path.join(root, "vis.cpp").replace(/\\/g, "/");
       const consumerFile = path.join(root, "consumer.cpp").replace(/\\/g, "/");

@@ -134,7 +134,7 @@ const OBSTACLES: Readonly<Record<number, Omit<RenameObstacle, "file" | "range">>
   19: { reason: "dynamic_access", message: "A framework or serializer may look up this name." },
   20: {
     reason: "dynamic_access",
-    message: "A tool may generate accessors. A field and its getter are not renamed together.",
+    message: "Code that is made from this name, such as an accessor or the result of a macro, is not renamed with it.",
   },
   21: { reason: "unsupported_syntax", message: "The public type must have the same name as its source file." },
   23: {
@@ -321,7 +321,7 @@ type EngineReferencesOptions = NewNameOptions & {
   includeCounterpart?: (definition: SymbolDef, origin: SymbolDef) => void;
 };
 
-/** The other declarations of the same thing, such as the parts of a type. Nothing for a file of the TypeScript engine. */
+/** The other declarations of the same thing, such as the prototype in a header or the parts of a type. Nothing for a file of the TypeScript engine. */
 export function engineCounterparts(index: ProjectIndex, def: SymbolDef): SymbolDef[] | undefined {
   const target = requestedTarget(index, { def });
   if (!target) return undefined;

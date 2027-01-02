@@ -16,7 +16,29 @@ export const RUST_ENGINE_CELLS: Readonly<Record<string, Parameters<typeof useTyp
   "swift/pattern-bound-local-beside-property-and-method": "the place of a doubt",
 };
 
+const LIKELY_BUILD: ScenarioGap = {
+  frequency: "rare",
+  reason:
+    "The usual build has the second function, so that one is shown as likely. The harness asks for a certain answer.",
+  failures: ["wrong: definition u: opens posix"],
+};
+
+const LIKELY_HEADER: ScenarioGap = {
+  frequency: "rare",
+  reason:
+    "`<math.h>` is the header of the system. The one of the project has a function of the name, which is shown as likely and keeps its list and its rename open.",
+  failures: [
+    "wrong: definition u: opens local",
+    "cautious: references local: says partial",
+    "cautious: rename local to root: says unsafe",
+  ],
+};
+
 export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
+  "c/build-variants": LIKELY_BUILD,
+  "cpp/build-variants": LIKELY_BUILD,
+  "c/neighbour-import": LIKELY_HEADER,
+  "cpp/neighbour-import": LIKELY_HEADER,
   "swift/neighbour-import": {
     frequency: "rare",
     reason: "The hidden type still has a possible use in the adjoining module.",
@@ -273,6 +295,11 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
     reason: "The edits put a keyword or a name that starts with a digit between backticks, which Kotlin accepts.",
     failures: ["wrong: rename fn to when: says safe", "wrong: rename fn to 2load: says safe"],
   },
+  "cpp/redeclared-member": {
+    frequency: "rare",
+    reason: "The qualified base call and its references are found, but renaming either member is still refused.",
+    failures: ["cautious: rename field to count: says unsafe", "cautious: rename base to length: says unsafe"],
+  },
   "rust/unread-text": {
     frequency: "rare",
     reason: "A macro may have replaced the receiver, so the references of the old method stay partial.",
@@ -287,7 +314,7 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
 
 /** Uses the same known limits in both modes, since neither routes a native-only language to TypeScript. */
 export function scenarioGaps(): Readonly<Record<string, ScenarioGap>> {
-  const nativeOnly = /^(?:csharp|go|java|js|kotlin|python|rust|ts|tsx|zig)\//u;
+  const nativeOnly = /^(?:c|cpp|csharp|go|java|js|kotlin|python|rust|ts|tsx|zig)\//u;
   const older = Object.entries(SCENARIO_GAPS).filter(([id]) => !nativeOnly.test(id));
   return { ...Object.fromEntries(older), ...RUST_ENGINE_GAPS };
 }

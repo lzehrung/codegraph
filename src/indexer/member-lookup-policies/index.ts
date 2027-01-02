@@ -56,6 +56,7 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
     receiverResolution: { resolveAccess: resolveCFieldAccess },
     receiverReferenceSyntax: cFieldReferenceSyntax,
     unprovenReference: cFieldArgumentUnproven,
+    engineFindsRelatives: true,
   },
   csharp: { engineFindsRelatives: true },
   cpp: {
@@ -72,7 +73,7 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
       heritage: { scopePaths: true },
     },
     declarationCounterpart: cppUnprovenDeclarationCounterpart,
-    renameCompanions: externalSupertypeRenames.cpp,
+    engineFindsRelatives: true,
     graph: graphRulesFor("cpp"),
   },
   go: { callableDeclarationPairs: goCallableDeclarationPairs, engineContract: interfaceContract },

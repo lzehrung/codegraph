@@ -497,6 +497,7 @@ describe("reference coverage accounts for same-name tokens", () => {
       },
     ],
   ])("names an unrelated file that was %s", async (_label, edit) => {
+    useTypeScriptEngine("query syntax cache");
     const root = await roots.create("cg-proof-unavailable-");
     await writeFiles(root, {
       "definition.c": "int entryPoint(void) { return 1; }\nint use(void) { return entryPoint(); }\n",
