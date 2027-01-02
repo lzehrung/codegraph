@@ -4,11 +4,21 @@ on:
   workflow_dispatch:
     inputs:
       release_type:
-        description: Release type for the root and native packages
+        description: Release type for the root packages, and for the native ones unless they have their own
         required: true
         type: choice
         default: patch
         options:
+          - patch
+          - minor
+          - major
+      native_release_type:
+        description: Release type for the native packages alone. Take major if published versions accept a newer addon that they cannot load
+        required: true
+        type: choice
+        default: same
+        options:
+          - same
           - patch
           - minor
           - major
@@ -86,7 +96,7 @@ jobs:
           const nativePackage = JSON.parse(fs.readFileSync("packages/codegraph-native/package.json", "utf8"));
           console.log(`source_revision=${process.env.GITHUB_SHA}`);
           console.log(`root_version=${bumpVersion(rootPackage.version, "${{ inputs.release_type }}")}`);
-          console.log(`native_version=${bumpVersion(nativePackage.version, "${{ inputs.release_type }}")}`);
+          console.log(`native_version=${bumpVersion(nativePackage.version, "${{ inputs.native_release_type == 'same' && inputs.release_type || inputs.native_release_type }}")}`);
           NODE
           )
           echo "$version" >> "$GITHUB_OUTPUT"
