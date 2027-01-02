@@ -830,7 +830,7 @@ describe("outside supertype member rename safety", () => {
         }
         const indexed = await previewMember(snapshot, owner, "indexed");
         // The member of the project's own base takes the new name as well.
-        const linked = 
+        const linked =
           ["cpp", "java", "kt"].includes(row.extension) ||
           (row.extension === "php" && byEngine("an override in PHP", false, true));
         expect(indexed.safe, JSON.stringify(indexed.unsafeSites)).toBe(linked || !!row.indexedSafe);

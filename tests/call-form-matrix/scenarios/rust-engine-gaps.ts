@@ -18,7 +18,11 @@ export const RUST_ENGINE_CELLS: Readonly<Record<string, Parameters<typeof useTyp
 };
 
 /** The cells whose known gap only the TypeScript engine has. */
-const CLOSED_BY_RUST: ReadonlySet<string> = new Set(["php/this-field", "php/constructor-property", "php/inherited-field"]);
+const CLOSED_BY_RUST: ReadonlySet<string> = new Set([
+  "php/this-field",
+  "php/constructor-property",
+  "php/inherited-field",
+]);
 
 /** The cells as the engine in question answers them, each with the gaps that this engine has. */
 export function cellsOf(cells: readonly MatrixCell[], isRust: boolean): readonly MatrixCell[] {

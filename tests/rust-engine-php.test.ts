@@ -101,7 +101,11 @@ describe("PHP in the Rust engine", () => {
     }
     const graph = await buildSymbolGraphDetailed(index);
     const calls = graph.edges.filter(({ from, label }) => label === "calls" && graph.nodes.get(from)?.name === "run");
-    const lines = calls.map(({ to }) => index.byFile.get(fileIdentityKey(at("src/Cfg.php")))!.locals.find((def) => symbolId(def) === to)?.range.start.line);
+    const lines = calls.map(
+      ({ to }) =>
+        index.byFile.get(fileIdentityKey(at("src/Cfg.php")))!.locals.find((def) => symbolId(def) === to)?.range.start
+          .line,
+    );
     expect(lines.sort()).toEqual([3, 4, 4]);
   });
 
