@@ -1408,5 +1408,75 @@
     "cause": "answer changed",
     "digest": "7c483289bd5be9825b0b3eefbbcedc06155f8ad9bffe6584dd03222d0dbc1dd7",
     "reason": "The workspace search still returns 500 entries. It now reports 20808 candidates, so the omitted count rises by 1720."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "mixed",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto miss explanation changed",
+    "digest": "dbaec0881dc987b1b0537fcc4f8eedfaced98e87b43c30590fd48b7b37a257ca",
+    "reason": "`color` in `.card { color: red; }` is a property of CSS. It names nothing that a project declares."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "mixed",
+    "phase": "after",
+    "surface": "goto",
+    "cause": "goto miss explanation changed",
+    "digest": "dbaec0881dc987b1b0537fcc4f8eedfaced98e87b43c30590fd48b7b37a257ca",
+    "reason": "`color` in `.card { color: red; }` is a property of CSS. It names nothing that a project declares."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "mixed",
+    "phase": "after",
+    "surface": "rename",
+    "cause": "answer changed",
+    "digest": "328b7a740965638ea3d8a21c1c67cc8209546ec87149c4290ab36a7ebc363a78",
+    "reason": "The preview also edits `styles.card` in `panel.ts`, and no longer names a stylesheet as unread. It stays unsafe."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "mixed",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites added",
+    "digest": "5b761ad59bf250d10d7c4711a711409ca9d68d2bf2a2459a5770f948daec8a9b",
+    "reason": "`styles.card` in `panel.ts` reads the class `.card` of the CSS module that the file imports."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "mixed",
+    "phase": "after",
+    "surface": "refs",
+    "cause": "answer changed",
+    "digest": "a2e4dfe872b933bc8e242f4eb6be61be17ccdd294cafce0032928125d3789d91",
+    "reason": "The stylesheets beside the class are all read now, so only the uses that no stylesheet shows leave the list partial."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "mixed",
+    "phase": "after",
+    "surface": "refs",
+    "cause": "reference sites added",
+    "digest": "bdd403f96c4ece5e4812bf78230a321e4730d1ead042286a92205b920954f4bf",
+    "reason": "`styles.card` in `panel.ts` reads the class `.card` of the CSS module that the file imports."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "mixed",
+    "phase": "before",
+    "surface": "rename",
+    "cause": "answer changed",
+    "digest": "932feeef174c9832449229bfa231669bd390dca886b1f07ce2590dccbc604d5e",
+    "reason": "The preview also edits `styles.card` in `panel.ts`, and no longer names a stylesheet as unread. It stays unsafe."
   }
 ]
