@@ -3040,8 +3040,10 @@ async function buildIndexFromFileListInProbeCache(
         // path-identity: spelling -- A confined read stored its text under the listed spelling.
         knownText: (file) => trustedSources?.get(file),
         storedEdges: (file) => {
-          // path-identity: spelling -- Signatures and manifest entries share the spellings of this listing.
-          const [entry, signature] = [manifestFiles[file], fileSignatures.get(file)];
+          // path-identity: spelling -- Manifest entries and signatures share the spellings of this listing.
+          const entry = manifestFiles[file];
+          // path-identity: spelling -- See above.
+          const signature = fileSignatures.get(file);
           if (!canReuseEdges || !entry?.engine || !signature) return undefined;
           return manifestFileSignatureMatches(entry, signature, opts?.cacheStrict) ? entry.edges : undefined;
         },

@@ -110,7 +110,7 @@ goto modules/edge-cases.scss:122:2 "comment-state" -> ok modules/edge-cases.scss
 goto modules/edge-cases.scss:123:10 "$afterComment" -> ok modules/edge-cases.scss:13:1-13:14 variable "$afterComment" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto modules/edge-cases.scss:123:3 "width" -> not_found "No name to resolve at position"
 goto modules/edge-cases.scss:126:2 "url" -> ok modules/edge-cases.scss:126:2-126:5 variable "url" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto modules/edge-cases.scss:127:12 "url" -> not_found "The syntax around the name is not supported"
+goto modules/edge-cases.scss:127:12 "url" -> not_found "No name to resolve at position"
 goto modules/edge-cases.scss:127:45 "css" -> not_found "No name to resolve at position"
 goto modules/edge-cases.scss:13:1 "$afterComment" -> ok modules/edge-cases.scss:13:1-13:14 variable "$afterComment" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto modules/edge-cases.scss:14:1 "$foo-bar" -> ok modules/edge-cases.scss:14:1-14:9 variable "$foo-bar" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -398,7 +398,7 @@ refs modules/_lib.scss:1:1-1:8 variable "$source" -> ok modules/_lib.scss:1:1-1:
 refs modules/_lib.scss:2:1-2:6 variable "$size" -> ok modules/_lib.scss:2:1-2:6 variable "$size" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/_lib.scss:5:11-5:14 function "pad" -> ok modules/_lib.scss:5:11-5:14 function "pad" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["modules/edge-cases.scss"] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/_lib.scss:5:15-5:21 variable "$value" -> ok modules/_lib.scss:5:15-5:21 variable "$value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs modules/_lib.scss:9:11-9:14 function "url" -> ok modules/_lib.scss:9:11-9:14 function "url" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable","unaccounted_occurrence"] affected=["modules/edge-cases.scss"] at=modules/edge-cases.scss:127:12-127:15 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs modules/_lib.scss:9:11-9:14 function "url" -> ok modules/_lib.scss:9:11-9:14 function "url" coverage=partial scope=indexed_candidates reasons=["strategy_unavailable"] affected=["modules/edge-cases.scss"] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/_lib.scss:9:15-9:21 variable "$value" -> ok modules/_lib.scss:9:15-9:21 variable "$value" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/_theme/_index.scss:1:1-1:9 variable "$surface" -> ok modules/_theme/_index.scss:1:1-1:9 variable "$surface" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs modules/_tokens.scss:1:1-1:8 variable "$accent" -> ok modules/_tokens.scss:1:1-1:8 variable "$accent" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=10 prov={"backend":"native","confidence":"high","resolution":"exact"}
