@@ -248,7 +248,9 @@ impl<'g> FileGraph<'g> {
             let is_function = decl.kind == DeclKind::Function && decl.flags.has(Flags::MEMBER);
             is_function || decl.flags.has(Flags::METHOD | Flags::STRUCTURAL | Flags::CALLABLE)
         };
-        for (id, decl) in facts.decls.iter().filter(|(_, decl)| !is_hidden_function(decl)) {
+        // A member that only gives another one a second name is no node.
+        let is_node = |decl: &Decl| !is_hidden_function(decl) && !(is_member(decl) && is_hidden_alias(decl));
+        for (id, decl) in facts.decls.iter().filter(|(_, decl)| is_node(decl)) {
             let from = Declared { file: self.file, decl: id };
             // Structural properties already have membership. Check their callability only when invoked.
             let callable = decl.flags.has(Flags::CHECK_CALLABLE)
@@ -460,6 +462,10 @@ pub(super) fn is_unrun(facts: &FileFacts, scope: ScopeId) -> bool {
 }
 
 /// Whether a function is no node of its own.
+fn is_hidden_alias(decl: &Decl) -> bool {
+    decl.flags.has(Flags::ALIAS) && decl.flags.has(Flags::UNLISTED)
+}
+
 fn is_hidden_function(decl: &Decl) -> bool {
-    decl.kind == DeclKind::Function && decl.flags.has(Flags::UNLISTED) && !decl.flags.has(Flags::ALIAS)
+    decl.kind == DeclKind::Function && decl.flags.has(Flags::UNLISTED) && !is_hidden_alias(decl)
 }

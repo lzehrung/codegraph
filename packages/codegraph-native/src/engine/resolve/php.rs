@@ -76,7 +76,7 @@ impl<'g> Resolver<'g> {
 
     /// What an import clause takes, or the name that it gives it here.
     pub(crate) fn php_imported(&self, at: Written<'g>, import: ImportId) -> Resolution {
-        let (_, ImportKind::Named(name), _) = at.import(import) else { return Resolution::Unresolved(Reason::Unsupported) };
+        let (_, ImportKind::Named(name), _) = at.import(import) else { return Resolution::Unresolved(Reason::MissingModule) };
         let said = match self.php_declared(at.file(), name) {
             Said::No => Said::Missed(Reason::UnknownName),
             said => said,

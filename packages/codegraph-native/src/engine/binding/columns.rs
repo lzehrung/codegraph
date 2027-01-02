@@ -126,7 +126,8 @@ pub(super) fn scopes(facts: &FileFacts) -> ScopeColumns {
 }
 
 /// `edges`: [from file, from declaration, to file, to declaration, label, flags, range of the site], with a line of
-/// 0 when the edge has no site. Flags: 1 for overridable, 2 for a callable field (the target of a call or the member).
+/// 0 when the edge has no site. Flags: 1 for overridable, 2 for a callable field (the target of a call or the member),
+/// 4 where the methods of a type are related to those that an interface or a trait asks for.
 /// `calls`: [file, range of the origin, origin, to file, to declaration, range of the call] for calls outside any named
 /// function. The origin is 0 for the module, or the kind of a function without a name plus one.
 /// `joined`: [file, declaration, file, declaration] for each that only announces something, and what stands for it.
@@ -488,8 +489,11 @@ fn arity(facts: &FileFacts, id: SignatureId) -> [u32; 2] {
     [u32::from(signature.min_args) + 1, signature.max_args.map_or(0, |most| u32::from(most) + 1)]
 }
 
-/// What a clause says that it takes, where types, functions and values can share a name, and 0 where it does not say that.
+/// What a clause says that it takes, and 0 where it does not say that, because it takes all that has the name.
 fn taken_as(facts: &FileFacts, import: &Import) -> u32 {
+    if facts.rules().type_names.is_some() {
+        return 0;
+    }
     let clause = import.imported_span.and_then(|span| facts.uses_at(span.start).next());
     match clause.map(|id| facts.uses[id].usage) {
         Some(Usage::Type) => 1,
@@ -735,7 +739,10 @@ pub(super) fn graph(generation: &Generation, graph: &Graph) -> GraphColumns {
     let mut edges = Vec::with_capacity(graph.edges.len() * 12);
     for edge in &graph.edges {
         edges.extend([edge.from.file.0, edge.from.decl.index() as u32, edge.to.file.0, edge.to.decl.index() as u32]);
-        let flags = u32::from(edge.is_overridable) | u32::from(edge.field_is_callable) << 1;
+        // A trait can ask for a method like an interface does.
+        let has_contracts = |facts: &FileFacts| facts.rules().embeds == EdgeLabel::Trait;
+        let has_contracts = generation.head(edge.from.file).is_some_and(|facts| has_contracts(facts));
+        let flags = u32::from(edge.is_overridable) | u32::from(edge.field_is_callable) << 1 | u32::from(has_contracts) << 2;
         edges.extend([edge.label as u32, flags]);
         let site = edge.site.zip(generation.head(edge.from.file)).map(|(span, facts)| range(facts, span));
         edges.extend(site.unwrap_or_default());

@@ -220,7 +220,8 @@ export interface GlobColumns {
 
 /**
  * `edges`: [from file, from declaration, to file, to declaration, label, flags, range of the site], with a line of
- * 0 when the edge has no site. Flags: 1 for overridable, 2 for a callable field (the target of a call or the member).
+ * 0 when the edge has no site. Flags: 1 for overridable, 2 for a callable field (the target of a call or the member),
+ * 4 where the methods of a type are related to those that an interface or a trait asks for.
  * `calls`: [file, range of the origin, origin, to file, to declaration, range of the call] for calls outside any named
  * function. The origin is 0 for the module, or the kind of a function without a name plus one.
  * `joined`: [file, declaration, file, declaration] for each that only announces something, and what stands for it.

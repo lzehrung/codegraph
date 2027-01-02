@@ -97,7 +97,7 @@ impl<'s> Slots<'s> {
 
     /// Reads the code of one function, or what stands outside of all of them.
     pub(super) fn of<'t>(source: &'s str, code: impl Iterator<Item = Node<'t>>, is_file: bool) -> Self {
-        let mut scan = Scan { source, is_file, slots: Self::default(), loose: Vec::new() };
+        let mut scan = Scan { source, slots: Self::default(), loose: Vec::new() };
         for node in code {
             // The statements of a file are one block.
             scan.node(node, if is_file { 0..source.len() } else { node.byte_range() }, false);
@@ -115,7 +115,6 @@ impl<'s> Slots<'s> {
 
 struct Scan<'s> {
     source: &'s str,
-    is_file: bool,
     slots: Slots<'s>,
     loose: Vec<(&'s str, usize, usize)>,
 }

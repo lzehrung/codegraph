@@ -122,8 +122,14 @@ pub(crate) fn lower(root: Node, b: &mut Builder) {
         active: Vec::new(),
         tested: None,
         known: HashedMap::default(),
+        spaces: HashedMap::default(),
     };
     php.file(root);
+    let spaces = std::mem::take(&mut php.spaces);
+    for (import, _) in spaces.into_iter().filter(|(_, is_space)| *is_space) {
+        // The clause names a namespace, and the file needs the classes behind it.
+        php.b.facts.imports[import].kind = ImportKind::Around;
+    }
     let found = std::mem::take(&mut php.known);
     php.sought(found);
 }
@@ -189,6 +195,8 @@ struct Php<'a, 's> {
     tested: Option<(&'s str, TermId)>,
     /// The full names of types that the file uses, without those of its clauses.
     known: HashedMap<String, bool>,
+    /// The clauses whose name the file uses, and whether it only stands in front of others: `K\Row` after `use App\Kit as K;`.
+    spaces: HashedMap<ImportId, bool>,
 }
 
 fn is_name(node: Node) -> bool {
@@ -418,6 +426,8 @@ impl<'s> Php<'_, 's> {
 
     /// A use of what a clause takes, by the name that it has here.
     fn taken_name(&mut self, word: Node, room: Room, taken: &Taken, usage: Usage) -> UseId {
+        let is_space = usage == Usage::Qualifier;
+        self.spaces.entry(taken.import).and_modify(|all| *all &= is_space).or_insert(is_space);
         let text = self.b.text(word);
         let (key, lexical) = match taken.alias {
             Some(decl) => (text.to_ascii_lowercase(), Lexical::Local(decl)),
@@ -671,7 +681,11 @@ impl<'s> Php<'_, 's> {
 
     fn constants(&mut self, node: Node) {
         let class = self.classes.last().map(|class| (class.scope, class.path)).filter(|(scope, _)| *scope == self.b.scope());
-        let flags = self.visibility(node) | Flags::STATIC;
+        let mut flags = self.visibility(node) | Flags::STATIC;
+        // The API of a file lists the constants of its classes.
+        if !flags.has(Flags::GUARDED) {
+            flags.remove(Flags::IMPLICIT_PRIVATE);
+        }
         for part in parts(node) {
             if part.kind() != "const_element" {
                 self.node(part);
@@ -868,7 +882,7 @@ impl<'s> Php<'_, 's> {
             match class.filter(|_| Some(part) == node.child_by_field_name("name")) {
                 Some((scope, path)) => {
                     let key = Room::Constant.member(self.b.text(part));
-                    let flags = Flags::MEMBER | Flags::EXPORTED | Flags::STATIC | Flags::IMPLICIT_PRIVATE;
+                    let flags = Flags::MEMBER | Flags::EXPORTED | Flags::STATIC;
                     let decl = self.declare(part, &key, DeclKind::Variable, flags.into(), scope, path);
                     let ty = self.b.term(Term::This { class: path, instance: true });
                     self.b.facts.decls[decl].typing = Typing::Written(ty);
@@ -1008,11 +1022,11 @@ impl<'s> Php<'_, 's> {
         let key = Room::Variable.member(text);
         if let Some(class) = self.classes.last().filter(|_| is_property) {
             let (scope, path) = (class.scope, class.path);
-            let flags = self.visibility(each) | marks::PROMOTED;
+            let flags = self.visibility(each);
             let property = self.declare(word, &key, DeclKind::Variable, flags, scope, path);
             self.b.facts.decls[property].typing = Typing::Written(ty);
         }
-        let decl = self.declare(word, &key, DeclKind::Variable, Flags::PARAMETER.into(), self.b.scope(), TOP);
+        let decl = self.declare(word, &key, DeclKind::Variable, (Flags::PARAMETER | Flags::OUTLINE_HIDDEN).into(), self.b.scope(), TOP);
         let frame = self.frames.last_mut().expect("the function has just been entered");
         frame.decls.insert(plain(self.b.source, word), (decl, 0));
         let is_fixed = !frame.slots.writes.contains_key(plain(self.b.source, word));

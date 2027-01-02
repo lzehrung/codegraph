@@ -19,7 +19,9 @@ impl<'s> Php<'_, 's> {
         if let Some((_, from)) = anchor {
             let scope = frame.scope;
             let key = Room::Variable.member(name);
-            let decl = self.declare(node, &key, DeclKind::Variable, Flags::default().into(), scope, TOP);
+            // Code that includes the file gets the variable as well, but it is no part of what the file offers.
+            let flags = if frame.is_file { Flags::IMPLICIT_PRIVATE } else { Flags::default() };
+            let decl = self.declare(node, &key, DeclKind::Variable, flags.into(), scope, TOP);
             self.frames[depth - 1].decls.insert(name, (decl, from));
             self.share(decl);
             return Builder::unknown();

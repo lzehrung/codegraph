@@ -319,7 +319,7 @@ async function buildDetailedGraph(
     const support = supportForIndexedFile(moduleEntry.file);
     const memberPolicy = memberLookupPolicyFor(support?.id ?? "");
     memberPoliciesByFile.set(fileIdentityKey(moduleEntry.file), memberPolicy);
-    if (memberPolicy.namespaceClassNames) hasPhpModules = true;
+    if (memberPolicy.namespaceClassNames && !isEngineModule(moduleEntry)) hasPhpModules = true;
     const pairs = support && memberPolicy.callableDeclarationPairs?.(index, moduleEntry, support);
     if (pairs) for (const pair of pairs) (callableDeclarationPairs ??= []).push(pair);
   }

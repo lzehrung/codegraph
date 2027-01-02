@@ -4,6 +4,7 @@ use super::likely::check;
 use super::stored::{kept, reopen};
 use super::support::{ask, declared_in, everything, uses_of, Fixture};
 use crate::engine::answers::{rename_references, Purpose};
+use crate::engine::facts::ImportKind;
 
 /// The places that a list of the quoted declaration has, and whether nothing is missing.
 fn listed(files: &[(&str, &str)], path: &str, quote: &str) -> (usize, bool) {
@@ -802,4 +803,17 @@ fn the_manifest_of_the_code_can_name_a_class_of_another_package() {
     assert_eq!(ask(&now, "app/go.php", user, "|Row"), ask(&now, "lib/src/Row.php", files[1].1, "class |Row"));
     let now = Fixture::new(&[files[0], files[1], files[3]]).now();
     assert_ne!(ask(&now, "app/go.php", user, "|Row"), ask(&now, "lib/src/Row.php", files[1].1, "class |Row"));
+}
+
+#[test]
+fn a_clause_for_a_namespace_leads_to_no_file() {
+    let user = "<?php\nuse App\\Kit as K;\nuse App\\Kit\\Row;\nuse Far\\Lib;\nnew K\\Row; new Lib\\Tool; new Row;\n";
+    let files = [("kit.php", "<?php\nnamespace App\\Kit;\nclass Row {}\n"), ("user.php", user)];
+    let now = Fixture::new(&files).now();
+    let file = super::support::file_id(&now, "user.php");
+    let facts = now.facts(file).unwrap();
+    let kinds = facts.imports.iter().map(|(_, import)| (&*import.from, import.kind == ImportKind::Around));
+    let named: Vec<_> = kinds.filter(|(_, is_around)| !is_around).map(|(from, _)| from).collect();
+    // The classes behind the two namespaces are needed, and so is the one that has its own clause.
+    assert_eq!(named, ["App\\Kit\\Row", "App\\Kit\\Row", "Far\\Lib\\Tool"]);
 }

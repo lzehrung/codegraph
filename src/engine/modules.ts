@@ -279,9 +279,9 @@ export function decodeModules(
       const binding = decode(columns.imports, importAt, strings, target, loadedModule);
       if (isProgram && !aliases && (binding?.kind === "star" || binding?.kind === "named")) {
         const visibility = columns.imports[importAt + 6]!;
-        if (visibility & SAME_PACKAGE) binding.jvmSamePackage = true;
         const phpImportType = PHP_IMPORT_TYPES[visibility >> 4];
         if (phpImportType && binding.kind === "named") Object.assign(binding, { mechanism: "php", phpImportType });
+        else if (visibility & SAME_PACKAGE) binding.jvmSamePackage = true;
         if (binding.kind === "star") {
           if (visibility & MEMBER_IMPORT) binding.jvmStaticWildcardName = from.slice(from.lastIndexOf(".") + 1);
           else if (visibility & PACKAGE_IMPORT && typeof target === "string") binding.jvmPackageFiles = [target];
@@ -736,8 +736,11 @@ function decodeImport(
   switch (words[at]) {
     case 0:
       return { kind: "namespace", localNS: packageName(words, at, strings), from, resolved };
+    case AROUND:
     case 1: {
-      const imported = strings[words[at + 3]! - 1]!;
+      // A PHP clause can name a namespace, which is no file. The name is bound all the same.
+      if (words[at] === AROUND && !words[at + 2]) return null;
+      const imported = words[at + 3] ? strings[words[at + 3]! - 1]! : from.slice(from.lastIndexOf("\\") + 1);
       const local = words[at + 2] ? strings[words[at + 2]! - 1]! : imported;
       const importedRange = readRange(words, at + 13);
       const localRange = words[at + 7] ? readRange(words, at + 7) : importedRange;

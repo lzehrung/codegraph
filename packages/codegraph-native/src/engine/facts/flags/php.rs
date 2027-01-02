@@ -7,6 +7,4 @@ own_flags! {
     /// A trait. Its code runs in the classes that use it.
     TRAIT = 2 => is_trait,
     ENUM = 3 => is_enum,
-    /// A parameter of a constructor that is a property as well.
-    PROMOTED = 4 => promoted,
 }

@@ -68,18 +68,14 @@ function markDeclarations(declared: EngineDeclarations, nodes: ReadonlyMap<strin
 }
 
 /** Marks a member of a type with what it can be called with, and whether others are meant to implement it. */
-function markMember(
-  node: SymbolNode | undefined,
-  declared: EngineDeclarations,
-  decl: number,
-  isContract: boolean,
-): void {
+function markMember(node: SymbolNode | undefined, declared: EngineDeclarations, decl: number, flags: number): void {
   const { arity, kind, role } = declared.callable(decl) ?? {};
   // Go relates no methods through its interfaces here, so theirs have no arity in the graph.
-  if (!node || !arity || (kind === "function" && !role)) return;
+  const isRelated = kind !== "function" || role || flags & 4;
+  if (!node || !arity || !isRelated) return;
   // The number of written parameters, a variadic one included.
   node.memberArity = arity.maxArgs ?? arity.minArgs + 1;
-  if (isContract) node.implementationTarget = true;
+  if (flags & 1) node.implementationTarget = true;
 }
 
 /** The node id of a declaration. A graph of some files gets the nodes that an edge of `unit` leads to with that unit. */
@@ -130,7 +126,7 @@ function addEdges(
     if (label === "member_of") {
       const node = nodes.get(from) ?? unit.newNodes?.get(from);
       if (node && flags & 2) node.callable = true;
-      markMember(node, view.declarationsOf(words[at]!), words[at + 1]!, !!(flags & 1));
+      markMember(node, view.declarationsOf(words[at]!), words[at + 1]!, flags);
     } else if (label === "calls" && flags & 2) {
       const node = nodes.get(to) ?? unit.newNodes?.get(to);
       if (node) node.callable = true;
