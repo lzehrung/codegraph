@@ -501,7 +501,7 @@ fn exported<'g>(
             let kept = if is_internal {
                 true
             } else if is_program(facts) {
-                [Flags::PRIVATE, Flags::UNLISTED, Flags::PARAMETER].iter().any(|flag| decl.flags.has(*flag))
+                [Flags::PRIVATE, Flags::UNLISTED, Flags::PARAMETER, Flags::IMPLICIT_PRIVATE].iter().any(|flag| decl.flags.has(*flag))
             } else {
                 decl.flags.has(Flags::MEMBER) && !decl.flags.has(Flags::METHOD) || decl.flags.has(Flags::SIGNATURE)
             };

@@ -458,7 +458,6 @@ impl<'s> Php<'_, 's> {
             return path.map_or(Builder::unknown(), |path| self.itself(path, &text));
         };
         let name = self.b.name_as(&keyword(&key), self.b.text(node));
-        let usage = if text == "static" { Usage::Perhaps } else { usage };
         let id = self.b.add_use_as(node, name, Place::Bare, usage);
         if let Some(decl) = decl {
             self.b.facts.uses[id].lexical = Lexical::Local(decl);
@@ -688,7 +687,7 @@ impl<'s> Php<'_, 's> {
 
     /// The flags of a member.
     fn visibility(&self, node: Node) -> Properties {
-        let mut flags = Flags::MEMBER | Flags::EXPORTED;
+        let mut flags = Flags::MEMBER | Flags::EXPORTED | Flags::IMPLICIT_PRIVATE;
         for part in parts(node) {
             match part.kind() {
                 "visibility_modifier" => match &*self.b.text(part).to_ascii_lowercase() {
@@ -779,18 +778,22 @@ impl<'s> Php<'_, 's> {
     /// `use Named, Sized { Named::go insteadof Sized; Sized::go as run; }`
     fn traits(&mut self, node: Node) {
         let Some(path) = self.classes.last().map(|class| class.path) else { return self.children(node) };
+        let mut terms = Vec::new();
         for part in parts(node) {
             if is_name(part) {
                 let term = self.class_name(part, Usage::Type);
                 self.b.base(path, BaseKind::Embeds, term, Some(self.b.span(leaf(part))));
+                terms.push(term);
                 continue;
             }
-            parts(part).for_each(|choice| self.adapted(choice));
+            let only = if let [only] = terms[..] { Some(only) } else { None };
+            parts(part).for_each(|choice| self.adapted(choice, only));
         }
     }
 
-    /// The choice of a method, or another name for it. The class has the name then for what is written here.
-    fn adapted(&mut self, choice: Node) {
+    /// The choice of a method, or another name for it. The class has the name then for what is written here. `only` is the
+    /// trait, if the class takes no other one here.
+    fn adapted(&mut self, choice: Node, only: Option<TermId>) {
         let mut of = None;
         for part in parts(choice) {
             match (part.kind(), of) {
@@ -806,8 +809,8 @@ impl<'s> Php<'_, 's> {
                     }
                 }
                 ("name", Some(of)) if choice.kind() == "use_as_clause" => self.chosen(part, of),
-                // Nobody says from which trait it is.
-                ("name", None) => of = Some(self.method(part, Place::Unplaced)),
+                // With several traits, nobody says from which one it is.
+                ("name", None) => of = Some(self.method(part, only.map_or(Place::Unplaced, Place::Member))),
                 _ => {
                     self.class_name(part, Usage::Type);
                 }
@@ -857,7 +860,7 @@ impl<'s> Php<'_, 's> {
             match class.filter(|_| Some(part) == node.child_by_field_name("name")) {
                 Some((scope, path)) => {
                     let key = Room::Constant.member(self.b.text(part));
-                    let flags = Flags::MEMBER | Flags::EXPORTED | Flags::STATIC;
+                    let flags = Flags::MEMBER | Flags::EXPORTED | Flags::STATIC | Flags::IMPLICIT_PRIVATE;
                     let decl = self.declare(part, &key, DeclKind::Variable, flags.into(), scope, path);
                     let ty = self.b.term(Term::This { class: path, instance: true });
                     self.b.facts.decls[decl].typing = Typing::Written(ty);

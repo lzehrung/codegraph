@@ -16,6 +16,15 @@ export const RUST_ENGINE_CELLS: Readonly<Record<string, Parameters<typeof useTyp
   "cpp/qualified-inherited-member": "a C or C++ function that several files declare",
   "cpp/conditional-same-signature": "a C or C++ name that each build has for itself",
   "cpp/inherited-member-static-hides": "a likely definition",
+  "php/named-argument-label": "an argument that PHP passes by name",
+  "php/imported-alias-renamed-path": "another name that a PHP clause gives",
+  "php/adapted-trait-blocks-parent": "a PHP method that a class takes with a choice",
+  "php/trait-as-keeps-original": "a PHP method that a class takes with a choice",
+  "php/adapted-trait-subclass-blocks-parent": "a PHP method that a class takes with a choice",
+  "php/adapted-trait-parent-call-blocks-grandparent": "a PHP method that a class takes with a choice",
+  "php/trait-unqualified-alias-blocks-parent": "a PHP method that a class takes with a choice",
+  "php/bare-call-excludes-trait-method": "a PHP method with the name of a called function",
+  "php/bare-class-call-excludes-composed-method": "a PHP method with the name of a called function",
   "swift/untyped-shadow": "a Swift receiver with a known result",
   "swift/named-argument-label": "a Swift call with a shared argument label",
   "swift/construction": "a Swift construction",
@@ -71,11 +80,17 @@ export const RUST_ENGINE_CELLS: Readonly<Record<string, Parameters<typeof useTyp
 
 /** The cells whose known gap only the TypeScript engine has. */
 const CLOSED_BY_RUST: ReadonlySet<string> = new Set(["ruby/inherited-field"]);
+const CLOSED_ON_TRIAL: ReadonlySet<string> = new Set([
+  "php/this-field",
+  "php/constructor-property",
+  "php/inherited-field",
+]);
 
 /** The cells as the engine in question answers them, each with the gaps that this engine has. */
-export function cellsOf(cells: readonly MatrixCell[], isRust: boolean): readonly MatrixCell[] {
+export function cellsOf(cells: readonly MatrixCell[], isRust: boolean, isOnTrial = false): readonly MatrixCell[] {
   return cells.map(({ knownGap, ...cell }) => {
-    const isOpen = knownGap && !(isRust && CLOSED_BY_RUST.has(cell.id));
+    const isClosed = (isRust && CLOSED_BY_RUST.has(cell.id)) || (isOnTrial && CLOSED_ON_TRIAL.has(cell.id));
+    const isOpen = knownGap && !isClosed;
     return isOpen ? { ...cell, knownGap } : cell;
   });
 }
@@ -103,6 +118,91 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
   "cpp/build-variants": LIKELY_BUILD,
   "c/neighbour-import": LIKELY_HEADER,
   "cpp/neighbour-import": LIKELY_HEADER,
+  "php/reassignment": {
+    frequency: "everyday",
+    reason:
+      "`global $x` ties the variable of a function to the one of the file. The engine leaves every use of it open.",
+    failures: [
+      "cautious: definition g: not found",
+      "cautious: definition w1: not found",
+      "cautious: definition r1: not found",
+      "cautious: references glob: misses g, w1, r1",
+      "cautious: rename glob to sum: says unsafe",
+    ],
+  },
+  "php/type-and-value": {
+    frequency: "rare",
+    reason: "A module-level construction has no call edge.",
+    failures: ["cautious: graph u2: no call edge"],
+  },
+  "php/override-rename": {
+    frequency: "everyday",
+    reason: "Code at the top of the file calls the method on a value that any including file can change.",
+    failures: ["cautious: rename impl to size: says unsafe"],
+  },
+  "php/redeclared-member": {
+    frequency: "everyday",
+    reason: "A template or a serializer can read a property by its name, so no property is renamed as safe.",
+    failures: ["cautious: rename prop to title: says unsafe"],
+  },
+  "php/parameter-names": {
+    frequency: "everyday",
+    reason:
+      "The parameter declares a property, which is never renamed as safe, and the call at the top of the file stays likely.",
+    failures: [
+      "cautious: rename cls to Payload: says unsafe",
+      "cautious: rename prop to uri: says unsafe",
+      "cautious: rename p2 to route: says unsafe",
+    ],
+  },
+  "php/re-export": {
+    frequency: "everyday",
+    reason: "A call at module level has no edge in the detailed graph.",
+    failures: ["cautious: graph u2: no call edge"],
+  },
+  "php/two-meanings": {
+    frequency: "everyday",
+    reason: "The property is read on a value at the top of the file, which makes the use likely.",
+    failures: ["cautious: references prop: misses u", "cautious: rename prop to title: says unsafe"],
+  },
+  "php/two-spellings": {
+    frequency: "everyday",
+    reason: "The calls stand at the top of the file, and a text spells one of the names.",
+    failures: [
+      "cautious: graph c: no call edge",
+      "cautious: rename fn to readUser: says unsafe",
+      "cautious: rename m to listAll: says unsafe",
+    ],
+  },
+  "php/unread-text": {
+    frequency: "rare",
+    reason: "A text that nobody reads can use the name.",
+    failures: ["cautious: references fn: says partial"],
+  },
+  "php/static-and-mixin": {
+    frequency: "everyday",
+    reason: "Calls on a value at the top of the file are likely. They open the method, and its list keeps the doubt.",
+    failures: [
+      "cautious: graph u1: no call edge",
+      "cautious: graph u2: no call edge",
+      "cautious: graph u3: no call edge",
+      "cautious: references mix: misses u1",
+      "cautious: references st: misses u2, u3",
+      "cautious: rename mix to write: says unsafe",
+      "cautious: rename st to name: says unsafe",
+    ],
+  },
+  "php/gained-member": {
+    frequency: "everyday",
+    reason: "Calls on a value at the top of the file are likely. They open the method, and its list keeps the doubt.",
+    failures: [
+      "cautious: graph u1: no call edge",
+      "cautious: graph u2: no call edge",
+      "cautious: references fn: misses u1",
+      "cautious: references other: misses u2",
+      "cautious: rename fn to cost: says unsafe",
+    ],
+  },
   "swift/neighbour-import": {
     frequency: "rare",
     reason: "The hidden type still has a possible use in the adjoining module.",

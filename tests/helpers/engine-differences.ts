@@ -11,7 +11,7 @@ export type EngineAnswer = { gotos: string[]; kinds: string[]; references: strin
 export type EngineDifferenceProgram = {
   why: string;
   files: Record<string, string>;
-  trial?: "CODEGRAPH_RUST_SCSS";
+  trial?: "CODEGRAPH_RUST_SCSS" | "CODEGRAPH_RUST_PHP";
   uses: Site[];
   declarations: Site[];
   /** What the TypeScript engine says of a language that it still reads. */
@@ -22,6 +22,338 @@ export type EngineDifferenceProgram = {
 const table = <Id extends string>(programs: Record<Id, EngineDifferenceProgram>) => programs;
 
 export const ENGINE_DIFFERENCES = table({
+  "a PHP member behind a written type": {
+    why: "The property has one written type, so the call can only mean the method of that class.",
+    trial: "CODEGRAPH_RUST_PHP",
+    files: {
+      "Row.php":
+        "<?php\nclass Repo { function save() {} }\nclass Row {\n  private Repo $repo;\n  function go() { $this->repo->save(); }\n}\n",
+    },
+    uses: [{ file: "Row.php", line: 5, token: "save" }],
+    declarations: [{ file: "Row.php", line: 2, token: "save" }],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial Row.php:2:23"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["Row.php:2:23"],
+      kinds: ["function"],
+      references: ["complete Row.php:2:23 Row.php:5:32"],
+      safe: [true],
+      calls: ["Row.php:go -> Row.php:save @Row.php:5:32"],
+    },
+  },
+  "a PHP variable": {
+    why: "A function has one variable for each spelling, also for a parameter. A reader is shown the first place that gives it a value.",
+    trial: "CODEGRAPH_RUST_PHP",
+    files: { "Row.php": "<?php\nfunction go($size) {\n  $row = 1;\n  $row = $size;\n  return $row;\n}\n" },
+    uses: [
+      { file: "Row.php", line: 4, token: "$size" },
+      { file: "Row.php", line: 5, token: "$row" },
+    ],
+    declarations: [],
+    typescript: {
+      gotos: ["Row.php:2:13", "Row.php:4:3"],
+      kinds: ["variable", "variable"],
+      references: [],
+      safe: [],
+      calls: [],
+    },
+    rust: {
+      gotos: ["Row.php:2:13", "Row.php:3:3"],
+      kinds: ["variable", "variable"],
+      references: [],
+      safe: [],
+      calls: [],
+    },
+  },
+  "another name that a PHP clause gives": {
+    why: "The clause gives the class a name that only this file has. Without the class, the clause is as far as anybody gets.",
+    trial: "CODEGRAPH_RUST_PHP",
+    files: { "Row.php": "<?php\nuse Lib\\Far as Near;\nnew Near;\n" },
+    uses: [{ file: "Row.php", line: 3, token: "Near" }],
+    declarations: [],
+    typescript: { gotos: ["not_found"], kinds: ["not_found"], references: [], safe: [], calls: [] },
+    rust: { gotos: ["Row.php:2:16"], kinds: ["type"], references: [], safe: [], calls: [] },
+  },
+  "a PHP value that a test proves": {
+    why: "Inside of the test the value has the class, unless something changes it on the way. So the method is likely, and its list keeps the doubt.",
+    trial: "CODEGRAPH_RUST_PHP",
+    files: {
+      "Row.php":
+        "<?php\nclass Row { function read() {} }\nfunction go($any) {\n  if ($any instanceof Row) { $any->read(); }\n}\n",
+    },
+    uses: [{ file: "Row.php", line: 4, token: "read" }],
+    declarations: [{ file: "Row.php", line: 2, token: "read" }],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial Row.php:2:22"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["Row.php:2:22"],
+      kinds: ["function"],
+      references: ["partial Row.php:2:22"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "a PHP name that code works out": {
+    why: "The receiver is a Row, so the unknown name can be any method of Row and none of another class.",
+    trial: "CODEGRAPH_RUST_PHP",
+    files: {
+      "Row.php":
+        "<?php\nclass Row { function read() {} }\nclass Other { function send() {} }\nfunction go(Row $row, $name) { $row->$name(); }\n",
+    },
+    uses: [],
+    declarations: [
+      { file: "Row.php", line: 2, token: "read" },
+      { file: "Row.php", line: 3, token: "send" },
+    ],
+    typescript: {
+      gotos: [],
+      kinds: [],
+      references: ["complete Row.php:2:22", "complete Row.php:3:24"],
+      safe: [true, true],
+      calls: [],
+    },
+    rust: {
+      gotos: [],
+      kinds: [],
+      references: ["partial Row.php:2:22", "complete Row.php:3:24"],
+      safe: [false, true],
+      calls: [],
+    },
+  },
+  "a PHP class that several files declare": {
+    why: "Without a manifest or a `require`, nobody knows which of the files a run loads.",
+    trial: "CODEGRAPH_RUST_PHP",
+    files: {
+      "a.php": "<?php\nclass Row {}\n",
+      "b.php": "<?php\nclass Row {}\n",
+      "use.php": "<?php\nfunction go() { return new Row; }\n",
+    },
+    uses: [{ file: "use.php", line: 2, token: "Row" }],
+    declarations: [{ file: "a.php", line: 2, token: "Row" }],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["complete a.php:2:7 use.php:2:28"],
+      safe: [true],
+      calls: [],
+    },
+    rust: { gotos: ["not_found"], kinds: ["not_found"], references: ["partial a.php:2:7"], safe: [false], calls: [] },
+  },
+  "a PHP method that a class takes with a choice": {
+    why: "The class has the method of the trait that it chooses, also under the name that it gives it, and no longer the one of its base.",
+    trial: "CODEGRAPH_RUST_PHP",
+    files: {
+      "Row.php":
+        "<?php\ntrait One { function read() {} }\ntrait Two { function read() {} }\nclass Base { function read() {} }\nclass Row extends Base {\n  use One, Two { One::read insteadof Two; Two::read as scan; }\n  function go() {\n    $this->read();\n    $this->scan();\n  }\n}\n",
+    },
+    uses: [
+      { file: "Row.php", line: 8, token: "read" },
+      { file: "Row.php", line: 9, token: "scan" },
+    ],
+    declarations: [
+      { file: "Row.php", line: 2, token: "read" },
+      { file: "Row.php", line: 4, token: "read" },
+    ],
+    typescript: {
+      gotos: ["not_found", "not_found"],
+      kinds: ["not_found", "not_found"],
+      references: ["partial Row.php:2:22", "partial Row.php:4:23"],
+      safe: [false, false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["Row.php:2:22", "Row.php:3:22"],
+      kinds: ["function", "function"],
+      references: ["partial Row.php:2:22 Row.php:6:23", "complete Row.php:4:23"],
+      safe: [false, false],
+      calls: [],
+    },
+  },
+  "the place of a PHP name behind its namespace": {
+    why: "Only the last word is the name of the class. What stands before it names the namespace.",
+    trial: "CODEGRAPH_RUST_PHP",
+    files: { "Row.php": "<?php\nnamespace Kit;\nclass Row {}\n", "use.php": "<?php\nnew \\Kit\\Row;\n" },
+    uses: [{ file: "use.php", line: 2, token: "Row" }],
+    declarations: [{ file: "Row.php", line: 3, token: "Row" }],
+    typescript: {
+      gotos: ["Row.php:3:7"],
+      kinds: ["class"],
+      references: ["complete Row.php:3:7 use.php:2:5"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["Row.php:3:7"],
+      kinds: ["class"],
+      references: ["complete Row.php:3:7 use.php:2:10"],
+      safe: [true],
+      calls: [],
+    },
+  },
+  "a PHP method that a base gives to an interface": {
+    why: "The class below says that the method of its base is the one of the interface, so both have one name and every use of it is known.",
+    trial: "CODEGRAPH_RUST_PHP",
+    files: {
+      "Row.php":
+        "<?php\ninterface Shape { function area(); }\nclass Base { function area() {} }\nclass Row extends Base implements Shape {}\nfunction go(Row $row) { $row->area(); }\n",
+    },
+    uses: [{ file: "Row.php", line: 5, token: "area" }],
+    declarations: [
+      { file: "Row.php", line: 2, token: "area" },
+      { file: "Row.php", line: 3, token: "area" },
+    ],
+    typescript: {
+      gotos: ["Row.php:3:23"],
+      kinds: ["function"],
+      references: ["partial Row.php:2:28", "partial Row.php:3:23 Row.php:5:31"],
+      safe: [false, false],
+      calls: ["Row.php:go -> Row.php:area @Row.php:5:31"],
+    },
+    rust: {
+      gotos: ["Row.php:3:23"],
+      kinds: ["function"],
+      references: ["complete Row.php:2:28", "complete Row.php:3:23 Row.php:5:31"],
+      safe: [true, true],
+      calls: ["Row.php:go -> Row.php:area @Row.php:5:31"],
+    },
+  },
+  "a PHP class beside the place of the autoloader": {
+    why: "PSR-0 looks for `Old_\\Row` at `src/Old_/Row.php`, so nothing loads the class from a file beside that.",
+    trial: "CODEGRAPH_RUST_PHP",
+    files: {
+      "composer.json": '{ "autoload": { "psr-0": { "Old_": "src/" } } }\n',
+      "src/Row.php": "<?php\nnamespace Old_;\nclass Row {}\n",
+      "use.php": "<?php\nnew \\Old_\\Row;\n",
+    },
+    uses: [{ file: "use.php", line: 2, token: "Row" }],
+    declarations: [],
+    typescript: { gotos: ["src/Row.php:3:7"], kinds: ["class"], references: [], safe: [], calls: [] },
+    rust: { gotos: ["not_found"], kinds: ["not_found"], references: [], safe: [], calls: [] },
+  },
+  "a PHP trait that uses what its class has": {
+    why: "Another class can take the trait as well, and no line of the trait says what it has to have then.",
+    trial: "CODEGRAPH_RUST_PHP",
+    files: {
+      "Row.php":
+        "<?php\ntrait Named { function go() { return $this->title; } }\nclass Row {\n  use Named;\n  function __construct(private string $title) {}\n}\n",
+    },
+    uses: [{ file: "Row.php", line: 2, token: "title" }],
+    declarations: [],
+    typescript: { gotos: ["Row.php:5:39"], kinds: ["variable"], references: [], safe: [], calls: [] },
+    rust: { gotos: ["not_found"], kinds: ["not_found"], references: [], safe: [], calls: [] },
+  },
+  "an argument that PHP passes by name": {
+    why: "The label names the parameter of the function that runs, so it is a use of the parameter.",
+    trial: "CODEGRAPH_RUST_PHP",
+    files: {
+      "Row.php":
+        "<?php\nclass Row { function __construct(public int $size) {} }\nfunction go() { return new Row(size: 1); }\n",
+    },
+    uses: [{ file: "Row.php", line: 3, token: "size" }],
+    declarations: [{ file: "Row.php", line: 2, token: "$size" }],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial Row.php:2:45"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["Row.php:2:45"],
+      kinds: ["variable"],
+      references: ["complete Row.php:2:45 Row.php:3:32"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "a PHP call at the top of a file": {
+    why: "Every file that includes this one shares its variables and can change them. So the method is likely, and its list keeps the doubt.",
+    trial: "CODEGRAPH_RUST_PHP",
+    files: { "Row.php": "<?php\nclass Row { function read() {} }\n$row = new Row;\n$row->read();\n" },
+    uses: [{ file: "Row.php", line: 4, token: "read" }],
+    declarations: [{ file: "Row.php", line: 2, token: "read" }],
+    typescript: {
+      gotos: ["Row.php:2:22"],
+      kinds: ["function"],
+      references: ["complete Row.php:2:22 Row.php:4:7"],
+      safe: [true],
+      calls: [],
+    },
+    rust: {
+      gotos: ["Row.php:2:22"],
+      kinds: ["function"],
+      references: ["partial Row.php:2:22"],
+      safe: [false],
+      calls: [],
+    },
+  },
+  "a PHP method with the name of a called function": {
+    why: "A call without a receiver never runs a method, so it leaves no doubt about one.",
+    trial: "CODEGRAPH_RUST_PHP",
+    files: { "Row.php": "<?php\nclass Row { function read() {} }\nfunction go() { read(); }\n" },
+    uses: [],
+    declarations: [{ file: "Row.php", line: 2, token: "read" }],
+    typescript: { gotos: [], kinds: [], references: ["partial Row.php:2:22"], safe: [false], calls: [] },
+    rust: { gotos: [], kinds: [], references: ["complete Row.php:2:22"], safe: [true], calls: [] },
+  },
+  "a PHP constant of another namespace": {
+    why: "The full name of a constant says which one is meant. A bare name in `App` is `App\\SIZE` or the one without a namespace.",
+    trial: "CODEGRAPH_RUST_PHP",
+    files: {
+      "Kit.php": "<?php\nnamespace Kit;\nconst SIZE = 1;\n",
+      "use.php": "<?php\nnamespace App;\nfunction go() { return SIZE; }\n",
+    },
+    uses: [{ file: "use.php", line: 3, token: "SIZE" }],
+    declarations: [{ file: "Kit.php", line: 3, token: "SIZE" }],
+    typescript: {
+      gotos: ["not_found"],
+      kinds: ["not_found"],
+      references: ["partial Kit.php:3:7"],
+      safe: [false],
+      calls: [],
+    },
+    rust: { gotos: ["not_found"], kinds: ["not_found"], references: ["complete Kit.php:3:7"], safe: [true], calls: [] },
+  },
+  "a PHP class by `self` and `static`": {
+    why: "`self` is the class itself and one of its uses. `static` can be a class below it as well, so what stands behind it is likely.",
+    trial: "CODEGRAPH_RUST_PHP",
+    files: {
+      "Row.php":
+        "<?php\nclass Row {\n  static function read() {}\n  function go() {\n    self::read();\n    static::read();\n  }\n}\n",
+    },
+    uses: [
+      { file: "Row.php", line: 5, token: "read" },
+      { file: "Row.php", line: 6, token: "read" },
+    ],
+    declarations: [
+      { file: "Row.php", line: 2, token: "Row" },
+      { file: "Row.php", line: 3, token: "read" },
+    ],
+    typescript: {
+      gotos: ["Row.php:3:19", "Row.php:3:19"],
+      kinds: ["function", "function"],
+      references: ["complete Row.php:2:7", "complete Row.php:3:19 Row.php:5:11 Row.php:6:13"],
+      safe: [true, true],
+      calls: ["Row.php:go -> Row.php:read @Row.php:5:11", "Row.php:go -> Row.php:read @Row.php:6:13"],
+    },
+    rust: {
+      gotos: ["Row.php:3:19", "Row.php:3:19"],
+      kinds: ["function", "function"],
+      references: ["complete Row.php:2:7 Row.php:5:5 Row.php:6:5", "partial Row.php:3:19 Row.php:5:11"],
+      safe: [true, false],
+      calls: ["Row.php:go -> Row.php:read @Row.php:5:11"],
+    },
+  },
   "a CSS selector declaration": {
     why: "The Rust reader opens the written selector and lists its declaration, without claiming to have found external uses.",
     trial: "CODEGRAPH_RUST_SCSS",

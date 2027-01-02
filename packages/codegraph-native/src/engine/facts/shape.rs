@@ -167,6 +167,8 @@ impl FileFacts {
         let is_told = || self.openings(id).all(|(_, opening)| matches!(opening, Opening::MembersOf(_)));
         let bound = match (each.place, each.lexical) {
             (Place::Member(_) | Place::Also(_), _) => Bound::Outer,
+            // The clause itself, for a declaration that gives another name to what it takes.
+            (Place::Import(import), _) => Bound::Import(import),
             (Place::Bare, Lexical::Local(decl)) if self.is_placeholder(decl) => Bound::Parameter(self.position(decl)),
             (Place::Bare, Lexical::Local(decl)) if is_reachable(&self.decls[decl]) => {
                 Bound::Here(self.decls[self.meant(decl)].stable)

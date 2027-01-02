@@ -37,6 +37,7 @@ export const RUST_LANGUAGES: Readonly<Record<string, { hasOlderRules: boolean }>
 /** Whether the Rust engine reads a language in this run. */
 export function isInRust(language: string): boolean {
   if (language === "swift") return SWIFT_TRIAL;
+  if (language === "php") return PHP_TRIAL;
   const known = RUST_LANGUAGES[language];
   return !!known && (PREFERS_RUST || !known.hasOlderRules);
 }
@@ -131,6 +132,14 @@ export async function withTypeScriptEngine<T>(
 
 /** Differences that the answers in the table do not show, or that need an edit between two builds. */
 type DifferenceAfterEdit =
+  /** A PHP name that stays open is a doubt at its own place. The TypeScript engine names the file or the kind of the doubt. */
+  | "the reason of an open PHP list"
+  /** A clause depends on the file that declares the class, and not on one that has the right name and declares something else. */
+  | "the file where a PHP class should be"
+  /** The TypeScript engine marks such an edge, which nobody shows. */
+  | "a PHP edge that only a name makes"
+  /** `use`, `use function` and `use const` can give one name to three things, which then share a number in an outline. */
+  | "the kind of thing that a PHP clause takes"
   /** A file that another one includes is a part of it, with its `static` functions. */
   | "a static C function in an included file"
   /** A comment before a declaration documents it. */
@@ -230,3 +239,4 @@ export function byStylesheetEngine<T, R = T>(
 }
 
 export const SWIFT_TRIAL = PREFERS_RUST && engineChoice().trials.has("swift");
+export const PHP_TRIAL = PREFERS_RUST && engineChoice().trials.has("php");

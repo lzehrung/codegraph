@@ -115,11 +115,11 @@ pub(crate) fn related(
             // No type but the class itself has it.
             break;
         }
-        let given = bases(facts, path).filter(|base| gives(base, is_static));
+        let given = bases(facts, path).filter(|base| kin.gives(base));
         let given: Vec<_> = given.map(|base| (base, kin.behind(file, base.term, 0))).collect();
         // In a class with two of them, what one says itself can run in place of what the other one says.
-        let is_met =
-            given.iter().filter(|(base, behind)| base.kind == BaseKind::Extends && kin.is_code(behind)).count() > 1;
+        let has_code = |base: &Base| matches!(base.kind, BaseKind::Extends | BaseKind::Embeds);
+        let is_met = given.iter().filter(|(base, behind)| has_code(base) && kin.is_code(behind)).count() > 1;
         for (base, behind) in given {
             let at = name_in(facts, base.term);
             // A type that only gets the member hands it to whatever it implements, and leaves its other bases alone.

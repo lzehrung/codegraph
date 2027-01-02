@@ -178,6 +178,7 @@ describe("Ruby and PHP cross-file navigation", () => {
   });
 
   it("resolves PHP new self, static, and parent, and leaves an unproven parent unresolved", async () => {
+    useTypeScriptEngine("a PHP class by `self` and `static`");
     const source = [
       "<?php",
       "class ParentDecoy {}",
@@ -480,6 +481,7 @@ describe("Ruby and PHP cross-file navigation", () => {
     expect(graph.edges.some((edge) => edge.from === badType && edge.label === "extends")).toBe(false);
   });
   it("treats PHP constructor promotions as properties and ignores plain and non-constructor promotions", async () => {
+    useTypeScriptEngine("a PHP variable");
     const source = [
       "<?php",
       "class Box {",

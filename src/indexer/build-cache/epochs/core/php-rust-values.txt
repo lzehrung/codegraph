@@ -1,0 +1,1 @@
+Read the values of PHP variables, the names of PHP import clauses and code at the top of a file when PHP is on trial in Rust.

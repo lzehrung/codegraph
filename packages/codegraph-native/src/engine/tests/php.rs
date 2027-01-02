@@ -482,3 +482,68 @@ fn an_array_can_name_the_parameters_of_a_call() {
         assert_eq!(listed(&[("kit.php", &kit)], "kit.php", quote).1, is_complete, "{code}");
     }
 }
+
+#[test]
+fn a_base_with_another_name_in_its_file_gives_its_members() {
+    let base = "<?php\nnamespace App;\nclass Base { public function run() {} }\n";
+    let other = "<?php\nnamespace Other;\nclass Base { public function run() {} }\n";
+    let row = "<?php\nnamespace Client;\nuse App\\Base as Root;\nuse Other\\Base;\nclass Row extends Root {}\n";
+    let code = "<?php\nnamespace Client;\nfunction go(Row $row) { $row->run(); }\n";
+    let now = Fixture::new(&[("base.php", base), ("other.php", other), ("row.php", row), ("go.php", code)]).now();
+    assert_eq!(ask(&now, "go.php", code, "$row->|run"), ask(&now, "base.php", base, "function |run"));
+}
+
+#[test]
+fn another_name_for_a_method_of_the_only_trait_leaves_the_method() {
+    let code = "<?php
+trait Sized { public function size() {} }
+trait Named { public function size() {} }
+class Base { public function size() {} }
+class Row extends Base { use Sized { size as protected length; } function go() { $this->size(); $this->length(); } }
+class Box extends Base { use Sized, Named { Sized::size insteadof Named; size as length; } }
+";
+    let now = Fixture::new(&[("a.php", code)]).now();
+    let size = ask(&now, "a.php", code, "trait Sized { public function |size");
+    for quote in ["{ use Sized { |size as", "$this->|size"] {
+        assert_eq!(ask(&now, "a.php", code, quote), size, "{quote}");
+    }
+    assert_eq!(ask(&now, "a.php", code, "$this->|length"), [format!("one of {}", size[0])]);
+    assert_ne!(ask(&now, "a.php", code, "insteadof Named; |size"), size);
+}
+
+#[test]
+fn a_function_takes_no_name_that_php_has() {
+    let shown = |space: &str, other: &str, next: &str| {
+        let code = format!("<?php\n{space}function size() {{}}\nclass Row {{}}\n");
+        let other = format!("<?php\n{space}function go() {{ {other}; }}\n");
+        let now = Fixture::new(&[("a.php", code.as_str()), ("b.php", other.as_str())]).now();
+        let target = declared_in(&now, "a.php", &code, "function |size");
+        rename_references(&now, target, next, 1).obstacles.is_empty()
+    };
+    assert!(!shown("", "", "strlen"));
+    assert!(!shown("", "", "StrLen"));
+    assert!(shown("", "", "length"));
+    // In a namespace it is another function, which the calls there would run from then on.
+    assert!(shown("namespace App;\n", "", "strlen"));
+    assert!(shown("namespace App;\n", "\\strlen('a')", "strlen"));
+    assert!(!shown("namespace App;\n", "strlen('a')", "strlen"));
+}
+
+#[test]
+fn a_method_of_a_trait_that_hides_one_of_a_base_takes_its_new_name() {
+    let base = "class Base { public function read() {} }\n";
+    let calls = "function go(Base $base, Row $row) { $base->read(); $row->read(); }\n";
+    let own = "use One; public function read() {}";
+    // The two calls and the declarations besides the one that is asked.
+    for (choice, least) in [("use One;", 3), ("use One, Two { One::read insteadof Two; }", 4), (own, 4)] {
+        let row = format!("class Row extends Base {{ {choice} }}\n");
+        let traits = "trait One { public function read() {} }\ntrait Two { public function read() {} }\n";
+        let code = format!("<?php\n{base}{traits}{row}{calls}");
+        let files = [("a.php", code.as_str())];
+        // Without the second edit, `$base->read()` would stop running the method of the trait for a Row.
+        for quote in ["Base { public function |read", "trait One { public function |read"] {
+            let edits = renamed(&files, "a.php", quote, "scan");
+            assert!(edits.is_none_or(|edits| edits >= least), "{choice} {quote}: {edits:?}");
+        }
+    }
+}

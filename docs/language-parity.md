@@ -467,6 +467,7 @@ The members of a class with a base from outside the project, such as `class AppE
 
 ## PHP
 
+- On trial in the Rust engine (`CODEGRAPH_RUST_PHP=1`): a call opens the method that a written type proves, and a likely one (low confidence) after a local assignment, a positive `instanceof` test, or `static::`. What a doc comment alone says (`@var Row $row`, `@return Row[]`), an item of an array, a variable behind `global`, a name from `class_alias` or `define`, and a trait that uses members of the class around it stay open. A class has to stand where `composer.json` looks for it, or be required or declared only once without a manifest. A rename does not know the constants that PHP itself defines.
 - `previewRename` of a variable or property accepts the new name with or without `$` and writes `$` where the old token has it.
 - `previewRename` of a property, instance or static, is always unsafe, because its uses cannot all be proven.
 - `previewRename` blocks renaming a method separately from a same-named inherited, overriding, interface, or trait method. A preview that already edits the linked declarations together can still be safe. `#[\Override]` without a matching indexed base member and an unmarked `count` for the built-in `\Countable` are also blocked. An unmarked method of another outside type may still be reported safe.

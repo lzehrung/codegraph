@@ -427,8 +427,9 @@ impl<'g> FileGraph<'g> {
         // A constant can name an imported type even when the export is itself a file alias.
         let through_alias = each.usage == Usage::Read && facts.has_decl_role(named, DeclRole::CallAlias);
         let is_alias = each.place == Place::Bare && (is_brought || through_alias);
-        // Where files share their names, nobody writes where a type comes from.
+        // Where files share their names, nobody writes where a type comes from. A full name says it for everything.
         let shared = is_type(decl.kind)
+            || facts.rules().known_as.is_some() && !decl.flags.has(Flags::MEMBER)
             || decl.kind == DeclKind::Variable && decl.flags.has(Flags::MEMBER) && decl.flags.has(Flags::EXPORTED);
         let is_shared = facts.rules().sharing == Sharing::Program && shared && !is_unrun(facts, each.scope);
         let is_wanted = is_behind_module || (is_alias || is_shared) && self.extent == Extent::All;

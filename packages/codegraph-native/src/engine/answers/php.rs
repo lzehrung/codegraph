@@ -233,6 +233,9 @@ pub(crate) fn new_name(generation: &Generation, target: Declared, sites: &[Site]
     if decl.flags.has(Flags::MEMBER) {
         return None;
     }
+    if php::space_of(facts, decl.scope).is_empty() && php::names::is_built_in(room, next) {
+        return own(DoubtKind::Reserved);
+    }
     let key = Name::new(&room.full(next));
     sites.chunk_by(|one, other| one.file == other.file).find_map(|part| {
         let (file, there) = (part[0].file, generation.facts(part[0].file)?);

@@ -188,3 +188,14 @@ mod tests {
         assert!(names("/** @var Row $rows */").is_empty());
     }
 }
+
+/// Whether PHP itself has a function or a class with the name, so that nobody can declare another one without a namespace.
+pub(crate) fn is_built_in(room: Room, name: &str) -> bool {
+    let line = match room {
+        Room::Function => 1,
+        Room::Type => 2,
+        _ => return false,
+    };
+    let names = include_str!("built_in.txt").lines().nth(line).unwrap_or_default();
+    names.split(' ').any(|each| each.eq_ignore_ascii_case(name))
+}

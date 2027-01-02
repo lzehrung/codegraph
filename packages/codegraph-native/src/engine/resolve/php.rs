@@ -204,20 +204,13 @@ impl<'g> Resolver<'g> {
             let is_written = import.local.is_some();
             return Lead::only(if is_written { ImportTarget::File(file) } else { ImportTarget::Outside });
         }
-        let manifests: Vec<_> = self.reader.build_manifests(self.file, MANIFEST).map(|(_, manifest)| manifest).collect();
-        let places = manifests.iter().flat_map(|manifest| match manifest {
+        let places = self.reader.build_manifests(self.file, MANIFEST).flat_map(|(_, manifest)| match manifest {
             Manifest::Composer(composer) => composer.places(from).collect(),
             _ => Vec::new(),
         });
-        // Without a manifest, a path that is spelled like the name says at least as much as an autoloader could.
-        let plain = manifests.is_empty().then(|| join(&self.reader.rules().root, &format!("{}.php", from.replace('\\', "/"))));
-        for path in places.chain(plain) {
+        for path in places {
             match self.reader.standing(&path) {
                 None => self.sought.borrow_mut().push((path.into(), "".into(), 0)),
-                // The parser gave up in the file, so it can have the declaration.
-                Some(Standing::File(file, Some(_))) if self.reader.unread(self.unit).any(|(each, _)| each == path) => {
-                    return Lead { is_dependency_only: true, ..Lead::only(ImportTarget::File(file)) };
-                }
                 Some(Standing::File(_, Some(_))) => {}
                 Some(Standing::File(file, None) | Standing::Closed(file)) => {
                     self.reached.borrow_mut().push(file);
