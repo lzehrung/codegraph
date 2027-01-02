@@ -421,7 +421,9 @@ impl<'g> Resolver<'g> {
         if !is_own && from == Said::Unread(Reason::MissingModule) && !self.may_be_lost(&text, decl.span.start) { return found; }
         // A guarded write can create its own slot in one build and use the caller's in another.
         if is_own || decl.flags.has(Flags::OPTIONAL) {
-            if self.reader.is_trusting && matches!(from, Said::Here(_)) { return found; }
+            // What one entry sets for itself is less likely than the line here, unlike what a shared sheet has set before.
+            let is_of_caller = |file| self.inherited_sheets().callers.contains(&file);
+            if self.reader.is_trusting && matches!(from, Said::Here(Resolution::Target(other)) if is_of_caller(other.file)) { return found; }
             if let Said::Here(other @ Resolution::OneOf(_)) = from {
                 return self.one_of_these(&[found, other], Reason::MayBeHidden);
             }

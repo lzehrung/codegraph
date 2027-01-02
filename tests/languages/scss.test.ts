@@ -1661,8 +1661,8 @@ describe("SCSS module navigation: review follow-ups", () => {
         expect((await scssRefs(project, "main.scss", "$primary")).sites).toEqual(["main.scss:1"]);
       },
     );
-    // Two importers that define the name differently: the partial belongs to both, so go-to-definition
-    // stays unresolved and each variable reports the partial as not proved.
+    // Two importers that define the name differently: the partial belongs to both, so each variable reports the
+    // partial as not proved. The Rust engine opens one of them as a likely answer.
     await withScssProject(
       {
         "_buttons.scss": ".btn { color: $primary; }\n",
@@ -1670,7 +1670,9 @@ describe("SCSS module navigation: review follow-ups", () => {
         "m2.scss": '$primary: blue;\n@import "buttons";\n',
       },
       async (project) => {
-        expect(await scssGoto(project, "_buttons.scss", "$primary")).toBe("not_found");
+        expect(await scssGoto(project, "_buttons.scss", "$primary")).toBe(
+          byEngine("a Sass variable that importers declare differently", "not_found", "m1.scss:1"),
+        );
         const refs = await scssRefs(project, "m1.scss", "$primary");
         expect(refs.sites).toEqual(["m1.scss:1"]);
         expect(refs.coverage?.state).toBe("partial");

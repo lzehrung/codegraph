@@ -869,6 +869,10 @@ fn a_written_variable_is_where_its_own_name_leads_beside_a_lost_load() {
         assert!(matches!(definition(&now, file, line, column), Answer::Likely(to, _) if to == own), "{line}");
     }
     assert!(!references(&now, own, Purpose::Read, 1).is_complete());
+    // A sheet that the entry loads before the partial has set it for every entry that loads both.
+    let now = Fixture::new(&[("main.scss", "@import 'set', 'part';"), ("_set.scss", "$value: 17;"), ("_part.scss", part)]).now();
+    let set = declared_in(&now, "_set.scss", "$value: 17;", "|$value");
+    assert!(matches!(definition(&now, file_id(&now, "_part.scss"), 2, 9), Answer::Likely(to, _) if to == set));
 }
 
 #[test]

@@ -222,6 +222,7 @@ type DifferenceAfterEdit =
   | "a forwarding prefix included in the rename span"
   | "the diagnostic file for a Sass defaulted variable"
   | "a private Sass configuration key"
+  | "a Sass variable that importers declare differently"
   | "a Sass block variable rename blocked by a same-scope binding"
   | "a Sass callable rename blocked by a nearer binding";
 
