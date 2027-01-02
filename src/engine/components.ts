@@ -1,5 +1,6 @@
 /** Components for the Rust engine, which reads their scripts: what the markup and the styles around one say about it. */
-import { resolveSpecifierEdges } from "../graph-edge-collector.js";
+import path from "node:path";
+import { deduplicateEdges, resolveSpecifierEdges } from "../graph-edge-collector.js";
 import type { GraphBuildOptions } from "../graphs/types.js";
 import { collectModuleSpecifiersFromSource } from "../graphs/specifiers.js";
 import { specifierExtractionPolicyFor } from "../graphs/specifiers/language-specifiers.js";
@@ -9,8 +10,14 @@ import { supportById } from "../languages.js";
 import { prepareSFCSourceInput } from "../languages/file-prep.js";
 import { sfcFrameworkForLanguage } from "../languages/sfc.js";
 import { findSqlNames } from "../languages/sql/found-names.js";
+import { probeKind } from "../util/fs-probe-cache.js";
+import { normalizePath } from "../util/paths.js";
 import { specifierTargetPolicyFor } from "../util/resolution/language-specifiers.js";
-import { extractDynamicImportSpecifiers, type ModuleSpecifier } from "../util/specifiers.js";
+import {
+  extractDynamicImportSpecifiers,
+  stripSpecifierFragmentAndQuery,
+  type ModuleSpecifier,
+} from "../util/specifiers.js";
 import type { WorkspaceConfig } from "../util/workspace.js";
 import type { Edge } from "../types.js";
 import type { EngineScript, EngineUpdate } from "./contracts.js";
@@ -132,12 +139,38 @@ export function scriptsOf(
   });
 }
 
+/** The edges that an earlier build stored for a file with the same text, and whether nothing else has changed since either. */
+export type StoredEdges = { edges: readonly Edge[]; isCurrent: boolean };
+
+/**
+ * Those of them that still hold for what a stylesheet names, such as `url("./icon.svg")`. No other file comes before the
+ * one at the written path, so a single look tells whether it is still there. The rest has to be looked for again.
+ */
+async function edgesThatHold(
+  file: string,
+  specifiers: ReadonlySet<string>,
+  { edges, isCurrent }: StoredEdges,
+): Promise<Edge[]> {
+  const own = edges.filter(({ raw }) => specifiers.has(raw));
+  if (isCurrent) return own;
+  const open = new Set<string>();
+  await Promise.all(
+    own.map(async ({ raw, to }) => {
+      const written = normalizePath(path.resolve(path.dirname(file), stripSpecifierFragmentAndQuery(raw)));
+      const isThere = to.type === "file" && written === to.path && (await probeKind(written)) === "file";
+      if (!isThere) open.add(raw);
+    }),
+  );
+  return own.filter(({ raw }) => !open.has(raw));
+}
+
 /** Adds the files that `scriptOf` noted for a text. A guess counts only where the engine knows of no import. */
 export async function addBlocks(
   row: EngineModule,
   projectRoot: string,
   workspace: WorkspaceConfig | undefined,
   opts: BuildOptions & GraphBuildOptions,
+  stored?: StoredEdges,
 ): Promise<void> {
   const { module, edges, note } = row;
   if (!note) return;
@@ -156,16 +189,21 @@ export async function addBlocks(
     );
     return added.map((entry) => ({ entry, ...block }));
   });
-  const read = resolveSpecifierEdges(
-    module.file,
-    projectRoot,
-    workspace,
-    opts,
-    supportById(script)!,
-    sources,
-    () => {},
-  );
-  for (const edge of await read) {
+  // Where the blocks of a component lead also follows from other files.
+  const isSheet = specifierExtractionPolicyFor(script).collect?.resolutionKind === "stylesheet";
+  const order = new Map(sources.map(({ entry }, at) => [entry.spec, at]));
+  const held = stored && isSheet ? await edgesThatHold(module.file, new Set(order.keys()), stored) : [];
+  const known = new Set(held.map(({ raw }) => raw));
+  const open = held.length && stored?.isCurrent ? [] : sources.filter(({ entry }) => !known.has(entry.spec));
+  let found = open.length
+    ? await resolveSpecifierEdges(module.file, projectRoot, workspace, opts, supportById(script)!, open, () => {})
+    : [];
+  if (held.length) {
+    found = [...held, ...found];
+    if (open.length) found.sort((one, other) => order.get(one.raw)! - order.get(other.raw)!);
+    found = deduplicateEdges(found);
+  }
+  for (const edge of found) {
     const resolved = edge.to.type === "file" ? edge.to.path : { external: edge.to.name };
     if (!isGuess(edge)) module.imports.push({ kind: "star", from: edge.raw, resolved });
     edges.push(edge);

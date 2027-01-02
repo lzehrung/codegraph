@@ -5,6 +5,7 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { isMainThread } from "node:worker_threads";
 import type { GraphBuildOptions } from "../graphs/types.js";
+import type { Edge } from "../types.js";
 import { engineFactsStore } from "../indexer/build-cache/module-cache.js";
 import { normalizeGraphOptions } from "../indexer/build-cache/options.js";
 import { initCacheReport, recordFileFailure } from "../indexer/build-cache/reports.js";
@@ -37,7 +38,7 @@ import { readCargoManifests } from "../util/resolution/cargo-targets.js";
 import { readPythonManifests } from "../util/resolution/python-roots.js";
 import { parseSyntaxTree } from "../util/syntax-tree.js";
 import { loadWorkspaceConfig, type WorkspaceConfig } from "../util/workspace.js";
-import { addBlocks, scriptsOf } from "./components.js";
+import { addBlocks, scriptsOf, type StoredEdges } from "./components.js";
 import type { EngineBinding, EngineGeneration, EngineManifest } from "./contracts.js";
 import {
   decodeDeclarations,
@@ -67,8 +68,10 @@ export type EngineBuildInput = {
   opts: BuildOptions | undefined;
   history: EngineHistory | undefined;
   workspaceConfig: WorkspaceConfig | undefined;
-  /** Whether the caller has the file graph already, so that nobody has to work out its edges. */
+  /** Whether the caller has the file graph already, so that nobody has to work out its edges. Nothing has changed then. */
   hasGraph?: boolean;
+  /** The edges that the build before this one found for a file, if its text is still the same. */
+  storedEdges?: (file: string) => readonly Edge[] | undefined;
   onRead?: () => void;
 };
 
@@ -296,8 +299,15 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   }
   const { view, angular } = createView(engine, generation, listed, base, guessesImports, !input.hasGraph);
   const collecting = { ...opts, ...graphOptions };
+  const storedFor = ({ module: { file } }: EngineModule): StoredEdges | undefined => {
+    // Whoever keeps the probes of a build compares all of them with those of the next one.
+    const edges = probes ? undefined : input.storedEdges?.(file);
+    return edges && { edges, isCurrent: !!input.hasGraph };
+  };
   await withResolutionProbes(probes, () =>
-    mapLimit([...view.files.values()], READ_CONCURRENCY, (row) => addBlocks(row, projectRoot, workspace, collecting)),
+    mapLimit([...view.files.values()], READ_CONCURRENCY, (row) =>
+      addBlocks(row, projectRoot, workspace, collecting, row.note ? storedFor(row) : undefined),
+    ),
   );
   if (probes) await collectResolutionProbes(root, probes, inputs);
   const readText = async (file: string): Promise<string | null> =>

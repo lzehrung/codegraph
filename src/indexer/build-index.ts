@@ -2748,19 +2748,20 @@ async function buildIndexFromFileListInProbeCache(
       }
     }
   }
-  const cachedGraphEntries =
-    manifest &&
+  const canReuseEdges =
+    !!manifest &&
     !rebuildResolvedModules &&
     !languageExtensionsChanged &&
     !implementationChanged &&
     resolverEnvironmentMatchesManifest &&
-    graphOptionsEqual(manifest.graphOptions, graphOptions)
-      ? new Map<string, ManifestFileEntry>(
-          Object.entries(manifestFiles).filter(
-            ([file, { engine }]) => !engine && !isEngineFile(file) && !staleCachedEdgeFiles.has(file),
-          ),
-        )
-      : undefined;
+    graphOptionsEqual(manifest.graphOptions, graphOptions);
+  const cachedGraphEntries = canReuseEdges
+    ? new Map<string, ManifestFileEntry>(
+        Object.entries(manifestFiles).filter(
+          ([file, { engine }]) => !engine && !isEngineFile(file) && !staleCachedEdgeFiles.has(file),
+        ),
+      )
+    : undefined;
   const manifestEntries = shouldWriteManifest ? new Map<string, ManifestFileEntry>() : undefined;
   const publicationId = shouldWriteManifest ? newModulePublicationId() : undefined;
   const rowKeys = manifestEntries ? new Map<string, string>() : undefined;
@@ -3038,6 +3039,12 @@ async function buildIndexFromFileListInProbeCache(
         signatureOf: (file) => fileSignatures.get(file),
         // path-identity: spelling -- A confined read stored its text under the listed spelling.
         knownText: (file) => trustedSources?.get(file),
+        storedEdges: (file) => {
+          // path-identity: spelling -- Signatures and manifest entries share the spellings of this listing.
+          const [entry, signature] = [manifestFiles[file], fileSignatures.get(file)];
+          if (!canReuseEdges || !entry?.engine || !signature) return undefined;
+          return manifestFileSignatureMatches(entry, signature, opts?.cacheStrict) ? entry.edges : undefined;
+        },
         ...engineReads(projectRoot, confinedRoot),
         opts,
         history:
@@ -5023,6 +5030,8 @@ async function buildProjectIndexIncrementalInProbeCache(
             history: plan?.engineHistory,
             workspaceConfig,
             hasGraph: true,
+            // path-identity: spelling -- The listing takes the spelling of each entry that it keeps.
+            storedEdges: (file) => trackedEntries[file]?.edges,
           })
         : undefined;
       const inputs = await collectIndexInputs(projectRoot, {

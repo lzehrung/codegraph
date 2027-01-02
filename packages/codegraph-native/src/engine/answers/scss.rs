@@ -1,8 +1,8 @@
 //! Additional spellings come from the modules that forward a name, not from suffix matches in unrelated files.
 
 use super::{Declared, Doubt, DoubtKind, Site};
-use crate::engine::facts::{Decl, DeclId, DeclKind, FileFacts, Flags, Forward, ImportId, ImportKind, Meaning, Place, PublicApi, ScopeKind, Usage};
-use crate::engine::tables::UnitId;
+use crate::engine::facts::{Decl, DeclId, DeclKind, Family, FileFacts, Flags, Forward, ImportId, ImportKind, Meaning, Place, PublicApi, ScopeKind, Usage};
+use crate::engine::tables::{FileId, UnitId};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::{HashedSet, Name};
@@ -85,6 +85,19 @@ fn spread(g: &Generation, facts: &FileFacts, name: Name) -> bool {
     })
 }
 
+// The sheets with a load that leads to none, or to one that nobody reads.
+fn losing(g: &Generation, family: Family) -> Vec<FileId> {
+    g.mentions().of([About::Misses(family), About::Reaches(family)])
+}
+
+fn is_lost(g: &Generation, target: ImportTarget) -> bool {
+    match target {
+        ImportTarget::Missing => true,
+        ImportTarget::File(file) => g.facts(file).is_none(),
+        _ => false,
+    }
+}
+
 // A placeholder pattern may introduce another rule or another extension. Check both
 // the old and the proposed spelling: either change could detach a CSS rule.
 fn placeholder_pattern(g: &Generation, source: &FileFacts, name: &str) -> Option<Doubt> {
@@ -136,10 +149,10 @@ pub(crate) fn unlisted(g: &Generation, target: Declared, visible: &mut crate::en
     // A missing legacy load may write an unmentioned name, in its caller or in a possible partial.
     if facts.scopes[decl.scope].kind == ScopeKind::Module {
         use crate::engine::resolve::scss::published;
-        for file in g.mentions().of([About::Misses(facts.language.family())]) {
+        for file in losing(g, facts.language.family()) {
             let Some((other, loads)) = g.facts(file).zip(g.imports(file)) else { continue };
             let missing = other.imports.iter().any(|(id, import)| import.kind == ImportKind::Whole
-                && loads.targets[id.index()] == ImportTarget::Missing
+                && is_lost(g, loads.targets[id.index()])
                 && (file == target.file || published(&import.from) == published(&g.file(target.file).path)));
             if missing { return Some(Doubt { kind: DoubtKind::Linked, file, at: None }); }
         }
@@ -265,7 +278,7 @@ pub(crate) fn new_name(g: &Generation, target: Declared, sites: &[Site], propose
                 let star = import.kind == ImportKind::Star && reach != Reach::Supplier;
                 if !selector && !legacy && !star && forward.is_none() { continue; }
                 let from = leads.targets[id.index()];
-                uncertain |= from == ImportTarget::Missing;
+                uncertain |= is_lost(g, from);
                 let ImportTarget::File(from) = from else { continue };
                 let member = if let Some(c) = forward.filter(|_| !selector) {
                     let Some(original) = crate::engine::resolve::scss::original(c, &name) else { continue };
@@ -299,13 +312,13 @@ pub(crate) fn new_name(g: &Generation, target: Declared, sites: &[Site], propose
     }
     // A caller outside this walk could import one of the visited modules by a
     // search root. Only a missing path with a matching module name can do so.
-    let misses = g.mentions().of([About::Misses(facts.language.family())]);
+    let misses = losing(g, facts.language.family());
     if !uncertain && !misses.is_empty() {
         use crate::engine::resolve::scss::published;
         let visible: HashedSet<_> = seen.iter().map(|(file, ..)| published(&g.file(*file).path)).collect();
         uncertain = misses.into_iter().any(|file| {
             let Some((other, loads)) = g.facts(file).zip(g.imports(file)) else { return false };
-            other.imports.iter().any(|(id, import)| loads.targets[id.index()] == ImportTarget::Missing
+            other.imports.iter().any(|(id, import)| is_lost(g, loads.targets[id.index()])
                 && visible.contains(&published(&import.from)))
         });
     }

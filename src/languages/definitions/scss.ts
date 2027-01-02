@@ -27,7 +27,7 @@ const sassLocalQueries = `
 export const SCSS_DEF: LanguageDefinition = {
   id: "scss",
   extensions: [".scss"],
-  rustEngineManifests: "none",
+  rustEngineManifests: "include-path",
   hasOlderRules: true,
   capturesDocstrings: true,
   identifierValidation: SCSS_IDENTIFIER_VALIDATION,

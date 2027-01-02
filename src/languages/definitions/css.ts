@@ -6,7 +6,7 @@ import { STYLESHEET_IMPACT_DEFINITIONS } from "./stylesheet-imports.js";
 export const CSS_DEF: LanguageDefinition = {
   id: "css",
   extensions: [".css"],
-  rustEngineManifests: "none",
+  rustEngineManifests: "include-path",
   hasOlderRules: true,
   impactDefinitionTypes: STYLESHEET_IMPACT_DEFINITIONS,
   structure: cssLikeStructure(),

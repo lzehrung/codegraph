@@ -20,6 +20,7 @@ pub(super) static RULES: Rules = Rules {
         own: 0,
     }),
     globs: Some(answers::globs),
+    files_behind: |path, _, _| vec![path.to_string()],
     passes: |resolver| resolver.ecma_passes(),
     key: |resolver, _, name, _| resolver.sass_extension(name),
     // An unclaimed legacy URL might bring any variable into scope. It is a name even
@@ -47,8 +48,8 @@ pub(super) static RULES: Rules = Rules {
         (Kind::NO_NAME, scss::VALUES),
         (Kind::OF_PARENT, &["function_name", "variable_name"]),
         // Literal pieces around interpolation or dots are not separate names.
-        (Kind::HOLES, &["class_selector", "id_selector", "placeholder_selector", "dotted_value", "color_value"]),
-        (Kind::STRING, &["class_selector", "id_selector", "placeholder_selector", "string_content"]),
+        (Kind::HOLES, &["class_selector", "id_selector", "placeholder_selector", "parent_selector", "dotted_value", "color_value"]),
+        (Kind::STRING, &["class_selector", "id_selector", "placeholder_selector", "parent_selector", "string_content"]),
     ],
     reach: &[
         (At::Bare, &[Reach::Shown, Reach::Hidden]),
