@@ -80,7 +80,7 @@ public class Binders {
 `;
 
 type Position = readonly [line: number, column: number];
-export type CsharpBinder = {
+type CsharpBinder = {
   declaration: Position;
   uses: readonly Position[];
   name?: string;

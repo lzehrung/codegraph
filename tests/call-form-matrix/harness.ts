@@ -148,7 +148,7 @@ function agreementEdge(edge: MatrixCell["edge"]): ConsumerAgreementEdge | undefi
  * `not_found`), and the same-named decoy is excluded. Delegates to
  * `../helpers/consumer-agreement.ts`, which already carries this logic.
  */
-export async function runCellCore(cell: MatrixCell): Promise<void> {
+async function runCellCore(cell: MatrixCell): Promise<void> {
   columnAt(
     requireFile(cell.files, cell.use.file, `${cell.id} use`),
     cell.use.line,
@@ -545,7 +545,7 @@ async function cellSnapshot(
 
 /** Metamorphic check (a): an unrelated same-named decoy file, added in a directory nothing else in the
  * project reaches, must not change the use site's answer. */
-export async function runUnrelatedDecoyMetamorphic(cell: MatrixCell): Promise<void> {
+async function runUnrelatedDecoyMetamorphic(cell: MatrixCell): Promise<void> {
   const baseline = await buildConsumerAgreementFixture(fixturePrefix(cell, "base"), cell.files);
   try {
     const before = await cellSnapshot(baseline, cell, true);
@@ -570,7 +570,7 @@ export async function runUnrelatedDecoyMetamorphic(cell: MatrixCell): Promise<vo
  * share one on-disk project (`root`): the cold build just re-reads it with `cache: "off"`, so
  * comparing after every step costs one extra from-scratch build per step, not a second project.
  */
-export async function runWarmColdMetamorphic(cell: MatrixCell): Promise<void> {
+async function runWarmColdMetamorphic(cell: MatrixCell): Promise<void> {
   const root = await mkTmpDir(fixturePrefix(cell, "wc"));
   try {
     const current = new Map<string, string>();
@@ -702,7 +702,7 @@ export async function runWarmColdMetamorphic(cell: MatrixCell): Promise<void> {
 }
 
 /** Metamorphic check (c): when a cell gives a `moved` variant, the answer must follow the moved declaration. */
-export async function runMovedVariant(cell: MatrixCell, moved: MovedVariant): Promise<void> {
+async function runMovedVariant(cell: MatrixCell, moved: MovedVariant): Promise<void> {
   columnAt(
     requireFile(moved.files, moved.expected.file, `${cell.id} moved.expected`),
     moved.expected.line,
@@ -779,7 +779,7 @@ export function registerMatrixSuite(cells: readonly MatrixCell[]): void {
 }
 
 /** The calls a scenario asks of an engine, so that another engine can answer the same table. */
-export type ScenarioEngine = {
+type ScenarioEngine = {
   createAgentSession: typeof createAgentSession;
   buildSymbolGraphDetailed: typeof buildSymbolGraphDetailed;
   goToDefinition: typeof goToDefinition;
@@ -787,7 +787,7 @@ export type ScenarioEngine = {
   previewRenameInSnapshot: typeof previewRenameInSnapshot;
 };
 
-export const CURRENT_ENGINE: ScenarioEngine = {
+const CURRENT_ENGINE: ScenarioEngine = {
   createAgentSession,
   buildSymbolGraphDetailed,
   goToDefinition,
@@ -796,7 +796,7 @@ export const CURRENT_ENGINE: ScenarioEngine = {
 };
 
 /** A marked name: where it is after the markers are removed, and its spelling. */
-export type ScenarioPlace = { file: string; line: number; column: number; token: string };
+type ScenarioPlace = { file: string; line: number; column: number; token: string };
 
 const SCENARIO_MARKER = /@\[([A-Za-z0-9_]+)\]/g;
 const SCENARIO_TOKEN = /^(?:@"[^"]*"|`[^`]*`|r#\w+|[$@]?(?:\\u[0-9a-fA-F]{4}|[\p{ID_Continue}$])+)/u;
@@ -1031,7 +1031,7 @@ function applyReplacements(
   return edited;
 }
 
-export function expectedEditSites(
+function expectedEditSites(
   edits: NonNullable<ScenarioRename["edits"]>,
   to: string,
   sources: Readonly<Record<string, string>>,
@@ -1090,10 +1090,7 @@ async function checkRename(world: ScenarioWorld, rename: ScenarioRename): Promis
  * Asks every question of a scenario cell and lists the answers that differ from the language:
  * `wrong:` for a claim the source disproves, `cautious:` for a refusal where an answer exists.
  */
-export async function evaluateScenario(
-  cell: PlacedScenario,
-  engine: ScenarioEngine = CURRENT_ENGINE,
-): Promise<string[]> {
+async function evaluateScenario(cell: PlacedScenario, engine: ScenarioEngine = CURRENT_ENGINE): Promise<string[]> {
   const { sources, places } = readScenarioSources(cell.files);
   const root = await mkTmpDir(`cgsc-${cell.id.replace(/[^a-z0-9]+/g, "-")}-`);
   try {

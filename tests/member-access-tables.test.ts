@@ -80,7 +80,6 @@ function declaredCapabilityFields(row: MemberAccessRow): string[] {
   if (row.extraMemberAccessTypes) fields.push("extraMemberAccessTypes");
   if (row.memberAccessShapes) fields.push("memberAccessShapes");
   if (row.memberNameWrapperType) fields.push("memberNameWrapperType");
-  if (row.unresolvedMemberMiss) fields.push("unresolvedMemberMiss");
   if (row.receiverKeywords) fields.push("receiverKeywords");
   if (row.receiverAncestry) fields.push("receiverAncestry");
   if (row.anonymousOwners) fields.push("anonymousOwners");

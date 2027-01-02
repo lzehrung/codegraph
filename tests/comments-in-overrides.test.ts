@@ -68,6 +68,7 @@ const LANGUAGES: Record<string, Language> = {
     },
   },
   kotlin: {
+    virtualContract: true,
     files: (c, abstract) => ({
       "Base.kt": abstract
         ? `package app\n\nabstract class Base {\n  abstract fun save(a: Int, ${note(c.base)}b: Int): Int\n}\n`

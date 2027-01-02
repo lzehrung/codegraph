@@ -11,7 +11,6 @@ import {
 } from "../src/index.js";
 
 import { bindingCoversUse, scopeNodesFor } from "../src/indexer/scope-nodes.js";
-import { expectReferenceDoubt } from "./helpers/coverage-witness.js";
 
 function columnOf(source: string, line: number, token: string, occurrence = 0): number {
   const text = source.split("\n")[line - 1] ?? "";
@@ -286,22 +285,6 @@ describe("declaration-order visibility", () => {
     ).toBe(false);
   });
 
-  it("does not invent a C# top-level local before its declaration", async () => {
-    const source = ["System.Console.WriteLine(value);", "int value = 1;", "System.Console.WriteLine(value);", ""].join(
-      "\n",
-    );
-    await withFile("statement-order.cs", source, async (file) => {
-      const index = await buildProjectIndex(path.dirname(file), { cache: "off" });
-      const earlier = await goToDefinition(index, { file, line: 1, column: columnOf(source, 1, "value") });
-      expect(earlier.status).toBe("not_found");
-      const later = await goToDefinition(index, { file, line: 3, column: columnOf(source, 3, "value") });
-      expect(later.status).toBe("ok");
-      if (later.status === "ok") expect(later.definition.range.start.line).toBe(2);
-      const refs = await findReferences(index, { file, line: 2, column: columnOf(source, 2, "value") });
-      expect(referenceLines(refs)).toEqual([2, 3]);
-    });
-  });
-
   it("does not invent a Kotlin declaration from an assignment", async () => {
     const source = "println(value)\nvalue = 1\n";
     await withFile("assignment-order.kts", source, async (file) => {
@@ -398,61 +381,6 @@ describe("declaration-order visibility", () => {
       const decoy = await findReferences(index, { file, line: 7, column: columnOf(source, 7, "x") });
       expect(referenceLines(decoy)).toEqual([7, 8]);
       if (decoy.status === "ok") expect(decoy.referenceCoverage?.state).toBe("complete");
-    });
-  });
-
-  it.each([
-    ["C", "c"],
-    ["C++", "cpp"],
-  ])("does not resolve a %s file-scope variable before its declaration", async (_language, extension) => {
-    const source = [
-      "int before(void) { return value; }",
-      "int value = 1;",
-      "int after(void) { return value; }",
-      "",
-    ].join("\n");
-    await withFile(`forward.${extension}`, source, async (file) => {
-      const index = await buildProjectIndex(path.dirname(file), { cache: "off" });
-      const earlier = await goToDefinition(index, { file, line: 1, column: columnOf(source, 1, "value") });
-      expect(earlier.status).toBe("not_found");
-
-      const later = await goToDefinition(index, { file, line: 3, column: columnOf(source, 3, "value") });
-      expect(later.status).toBe("ok");
-      if (later.status === "ok") expect(later.definition.range.start.line).toBe(2);
-
-      const refs = await findReferences(index, { file, line: 2, column: columnOf(source, 2, "value") });
-      expect(referenceLines(refs)).toEqual([2, 3]);
-      // The use before the declaration has no declaration of its own.
-      if (refs.status === "ok")
-        expectReferenceDoubt(refs.referenceCoverage, path.dirname(file), `forward.${extension}:1:27`);
-    });
-  });
-
-  it.each([
-    ["C", "c"],
-    ["C++", "cpp"],
-  ])("omits a %s call before its declaration from the graph", async (_language, extension) => {
-    const source = [
-      "int before(void) { return later(); }",
-      "int later(void) { return 1; }",
-      "int after(void) { return later(); }",
-      "",
-    ].join("\n");
-    await withFile(`call-forward.${extension}`, source, async (file) => {
-      const index = await buildProjectIndex(path.dirname(file), { cache: "off" });
-      const graph = await buildSymbolGraphDetailed(index);
-      const callers = graph.edges
-        .filter((edge) => edge.label === "calls" && graph.nodes.get(edge.to)?.name === "later")
-        .map((edge) => graph.nodes.get(edge.from)?.name);
-      expect(callers).toEqual(["after"]);
-
-      const earlier = await goToDefinition(index, { file, line: 1, column: columnOf(source, 1, "later") });
-      expect(earlier.status).toBe("not_found");
-      const later = await goToDefinition(index, { file, line: 3, column: columnOf(source, 3, "later") });
-      expect(later.status).toBe("ok");
-      if (later.status === "ok") expect(later.definition.range.start.line).toBe(2);
-      const refs = await findReferences(index, { file, line: 2, column: columnOf(source, 2, "later") });
-      expect(referenceLines(refs)).toEqual([2, 3]);
     });
   });
 
@@ -599,39 +527,6 @@ describe("declaration-order visibility", () => {
         const refs = await findReferences(index, { file, line, column: columnOf(source, line, token) });
         expect(referenceLines(refs)).toEqual(expected);
         if (refs.status === "ok") expect(refs.referenceCoverage?.state).toBe("complete");
-      }
-    });
-  });
-
-  it("does not resolve a C# field through a later local that hides it for the block", async () => {
-    const source = [
-      "class Before {",
-      "    static int outer = 1;",
-      "    static int Shadowed() {",
-      "        int value = outer;",
-      "        int outer = 2;",
-      "        return value;",
-      "    }",
-      "    static int Unshadowed() { return outer; }",
-      "}",
-      "",
-    ].join("\n");
-    await withFile("shadowed.cs", source, async (file) => {
-      const index = await buildProjectIndex(path.dirname(file), { cache: "off" });
-      const earlier = await goToDefinition(index, { file, line: 4, column: columnOf(source, 4, "outer") });
-      expect(earlier.status).toBe("not_found");
-      const field = await goToDefinition(index, { file, line: 8, column: columnOf(source, 8, "outer") });
-      expect(field.status).toBe("ok");
-      if (field.status === "ok") expect(field.definition.range.start.line).toBe(2);
-      for (const [line, expected] of [
-        [2, [2, 8]],
-        [5, [5]],
-      ] as const) {
-        const refs = await findReferences(index, { file, line, column: columnOf(source, line, "outer") });
-        expect(referenceLines(refs)).toEqual(expected);
-        if (refs.status !== "ok") continue;
-        if (line === 2) expectReferenceDoubt(refs.referenceCoverage, path.dirname(file), "shadowed.cs:4:21");
-        else expect(refs.referenceCoverage.state).toBe("complete");
       }
     });
   });

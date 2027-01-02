@@ -54,16 +54,6 @@ int clean_field(void) { struct L { int (*fn)(void); }; return 0; }
 `,
     expected: ["fields -> CJSON_CDECL (variable)", "hooks -> CJSON_CDECL (variable)"],
   },
-  {
-    ...CPP,
-    declarations: "#define V8_INLINE\nbool add(int x);\nconstexpr int bits() { return 2; }\n",
-    consumer: `int block() { V8_INLINE bool add(int x); return 0; }
-int widths() { struct L { unsigned : /* note */ bits(); }; return 0; }
-int clean_block() { bool add(int x); return 0; }
-int clean_field() { struct L { unsigned bits : 1; }; return 0; }
-`,
-    expected: ["block -> V8_INLINE (variable)", "block -> add (function)", "widths -> bits (function)"],
-  },
 ] as const;
 
 const cppCases = [

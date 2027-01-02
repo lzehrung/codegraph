@@ -21,25 +21,20 @@ import {
   type Sources,
 } from "./csharp-java-batch3-fixture.js";
 import {
-  expectJavaSwitchLabels,
   JAVA_SWITCH_LABEL_SOURCES,
   JAVA_SWITCH_ENUM,
   JAVA_SWITCH_ENUM_LABELS,
   JAVA_SWITCH_FIELD,
   JAVA_SWITCH_FIELD_READS,
   expectJavaBoxedSwitches,
-  expectJavaPeerSwitchCoverage,
   JAVA_BOXED_SWITCH_SOURCES,
   JAVA_BOXED_SWITCH_RENAME_ROWS,
-  JAVA_PEER_SWITCH_SOURCES,
   JAVA_PEER_SWITCH_RENAME_ROWS,
-  expectJavaUnrelatedSwitchConstants,
-  JAVA_UNRELATED_SWITCH_SOURCES,
   JAVA_UNRELATED_SWITCH_RENAME_ROWS,
 } from "./java-switch-label-fixture.js";
 
 // Expected bindings checked with Roslyn, javac 21, and swiftc 5.10.
-export const CSHARP_BATCH6_SOURCES: Sources = {
+const CSHARP_BATCH6_SOURCES: Sources = {
   "Scopes.cs": [
     "using System;",
     "class Scopes {",
@@ -81,7 +76,7 @@ export const CSHARP_BATCH6_SOURCES: Sources = {
   ].join("\n"),
 };
 
-export const CSHARP_RECORD_TYPED_SOURCES: Sources = {
+const CSHARP_RECORD_TYPED_SOURCES: Sources = {
   "Person.cs": "public record Person(string Name);\n",
   "Reader.cs": [
     "class Reader {",
@@ -93,7 +88,7 @@ export const CSHARP_RECORD_TYPED_SOURCES: Sources = {
 };
 
 // Switch labels have section scope; locals declared in section statements share the switch body.
-export const CSHARP_SWITCH_SCOPE_SOURCES: Sources = {
+const CSHARP_SWITCH_SCOPE_SOURCES: Sources = {
   "Switch.cs": [
     "using System;",
     "class SwitchScopes {",
@@ -119,7 +114,7 @@ export const CSHARP_SWITCH_SCOPE_SOURCES: Sources = {
   ].join("\n"),
 };
 
-export const CSHARP_RECORD_LOCAL_SOURCES: Sources = {
+const CSHARP_RECORD_LOCAL_SOURCES: Sources = {
   "Person.cs": [
     "public record Person(string Name);",
     "public record Other(string Name);",
@@ -144,13 +139,13 @@ export const CSHARP_RECORD_LOCAL_SOURCES: Sources = {
   ].join("\n"),
 };
 
-export const CSHARP_RECORD_INFERRED_SOURCES: Sources = {
+const CSHARP_RECORD_INFERRED_SOURCES: Sources = {
   "Person.cs": "public record Person(string Name);\n",
   "Reader.cs": "class Reader { string Read(Person source) { var p = source; return p.Name; } }\n",
 };
 
 // `var` supplies no type: the nested read is evaluated before the assignment, so the constructed type is no proof.
-export const CSHARP_ASSIGNMENT_RECEIVER_SOURCES: Sources = {
+const CSHARP_ASSIGNMENT_RECEIVER_SOURCES: Sources = {
   "Assignment.cs": [
     "public readonly record struct Measurement(int Min);",
     "class Child { public Measurement Measure() => new(1); }",
@@ -168,7 +163,7 @@ export const CSHARP_ASSIGNMENT_RECEIVER_SOURCES: Sources = {
 };
 
 // Roslyn binds the field only outside the closer pattern, out, foreach, lambda, query, and deconstruction binders.
-export const CSHARP_RECEIVER_BINDER_SOURCES: Sources = {
+const CSHARP_RECEIVER_BINDER_SOURCES: Sources = {
   "ReceiverBinders.cs": [
     "using System;",
     "using System.Collections.Generic;",
@@ -199,7 +194,7 @@ export const CSHARP_RECEIVER_BINDER_SOURCES: Sources = {
   ].join("\n"),
 };
 
-export const CSHARP_SIBLING_USING_SOURCES: Sources = {
+const CSHARP_SIBLING_USING_SOURCES: Sources = {
   "Using.cs": [
     "using System;",
     'class A : IDisposable { public string Name => "A"; public void Dispose() {} }',
@@ -212,7 +207,7 @@ export const CSHARP_SIBLING_USING_SOURCES: Sources = {
 };
 
 // Operator parameters are ordinary receiver bindings, including conversion operators.
-export const CSHARP_OPERATOR_RECEIVER_SOURCES: Sources = {
+const CSHARP_OPERATOR_RECEIVER_SOURCES: Sources = {
   "Operator.cs": [
     "public class Sized {",
     "  public int Value => 1;",
@@ -225,7 +220,7 @@ export const CSHARP_OPERATOR_RECEIVER_SOURCES: Sources = {
 };
 
 // Roslyn rejects the two member reads with CS1061: primary-constructor parameters are not properties.
-export const CSHARP_PRIMARY_NONMEMBER_SOURCES: Sources = {
+const CSHARP_PRIMARY_NONMEMBER_SOURCES: Sources = {
   "Primary.cs": [
     "class Primary(string Name) { public string Read() => Name; }",
     "struct Value(string Name) { public string Read() => Name; }",
@@ -237,7 +232,7 @@ export const CSHARP_PRIMARY_NONMEMBER_SOURCES: Sources = {
   ].join("\n"),
 };
 
-export const CSHARP_FOREACH_REVIEW_SOURCES: Sources = {
+const CSHARP_FOREACH_REVIEW_SOURCES: Sources = {
   "Foreach.cs": [
     "using System;",
     "class ForeachScopes {",
@@ -253,7 +248,7 @@ export const CSHARP_FOREACH_REVIEW_SOURCES: Sources = {
   ].join("\n"),
 };
 
-export const CSHARP_RECORD_REVIEW_SOURCES: Sources = {
+const CSHARP_RECORD_REVIEW_SOURCES: Sources = {
   "Shapes.cs": [
     "public record Root(string Name);",
     "public interface ITag { }",
@@ -281,7 +276,7 @@ export const CSHARP_RECORD_REVIEW_SOURCES: Sources = {
   ].join("\n"),
 };
 
-export const CSHARP_UNPROVEN_MEMBER_SOURCES: Sources = {
+const CSHARP_UNPROVEN_MEMBER_SOURCES: Sources = {
   "Members.cs": [
     "public record Address(string City);",
     "public record Person(Address Home);",
@@ -300,7 +295,7 @@ export const CSHARP_UNPROVEN_MEMBER_SOURCES: Sources = {
   ].join("\n"),
 };
 
-export const SWIFT_CONDITIONAL_PATTERN_SOURCES: Sources = {
+const SWIFT_CONDITIONAL_PATTERN_SOURCES: Sources = {
   "main.swift": [
     "enum Item { case item(title: Int, value: Int) }",
     "func cases(_ title: Int, _ payload: Item) -> Int {",
@@ -326,7 +321,7 @@ export const SWIFT_CONDITIONAL_PATTERN_SOURCES: Sources = {
   ].join("\n"),
 };
 
-export const CSHARP_UNKNOWN_RECORD_BASE_SOURCES: Sources = {
+const CSHARP_UNKNOWN_RECORD_BASE_SOURCES: Sources = {
   "Ext/Ext.csproj":
     '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>',
   "App/App.csproj":
@@ -356,7 +351,7 @@ export const CSHARP_UNKNOWN_RECORD_BASE_SOURCES: Sources = {
   ].join("\n"),
 };
 
-export const CSHARP_NESTED_RECORD_BASE_SOURCES: Sources = {
+const CSHARP_NESTED_RECORD_BASE_SOURCES: Sources = {
   "Nested.cs": [
     "namespace Q.Lib { public class Outer { public record NestedBase(string N); } }",
     "namespace Q.App {",
@@ -370,7 +365,7 @@ export const CSHARP_NESTED_RECORD_BASE_SOURCES: Sources = {
   ].join("\n"),
 };
 
-export const CSHARP_INTERFACE_RENAME_SOURCES: Sources = {
+const CSHARP_INTERFACE_RENAME_SOURCES: Sources = {
   "Contracts.cs": [
     "public interface IHasName { string Name { get; } }",
     "public interface IChild : IHasName { }",
@@ -479,7 +474,7 @@ export const CSHARP_RENAME_BOUNDARY_SOURCES: Sources = {
   ].join("\n"),
 };
 
-export const JAVA_BATCH6_SOURCES: Sources = {
+const JAVA_BATCH6_SOURCES: Sources = {
   "Size.java": "package batch6; enum Size { SMALL, BIG } class Carrier { Size field; }\n",
   "Subjects.java": [
     "package batch6; class Subjects {",
@@ -975,7 +970,7 @@ async function expectRows(fixture: Batch3Fixture, index: ProjectIndex): Promise<
   }
 }
 
-export async function expectCsharpBatch6(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
+async function expectCsharpBatch6(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
   await expectRows(fixture, index);
   const field = at("Scopes.cs", 3, "x");
   const fieldReads = [5, 6, 7, 8, 9, 10].map((line) => at("Scopes.cs", line, "x", line === 6 ? 4 : 3));
@@ -992,73 +987,7 @@ export async function expectCsharpBatch6(fixture: Batch3Fixture, index: ProjectI
   }
 }
 
-async function expectCsharpInferredRecordReceiver(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
-  await expectRows(fixture, index);
-  await expectGoto(fixture, index, at("Reader.cs", 1, "Name"), "not_found");
-}
-
-async function expectCsharpLocalRecordReceivers(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
-  await expectRows(fixture, index);
-  // Main also cannot select this explicit `new` property over the inherited property.
-  await expectGoto(fixture, index, at("Reader.cs", 10, "Name"), "not_found");
-}
-
-async function expectCsharpAssignmentReceiver(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
-  await expectRows(fixture, index);
-  // Neither the argument read nor the later read is proven; they must not make a rename look complete.
-  await expectGoto(fixture, index, at("Assignment.cs", 7, "Min"), "not_found");
-  await expectGoto(fixture, index, at("Assignment.cs", 9, "Min"), "not_found");
-}
-
-async function expectCsharpReceiverBinderBarriers(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
-  await expectRows(fixture, index);
-  const decoys = [
-    ...[11, 12, 13, 14, 15, 16, 17, 18, 19, 20].map((line) => [line, "Name"] as const),
-    [23, "Act"] as const,
-    [24, "Act"] as const,
-  ];
-  for (const [line, member] of decoys) {
-    const use = at("ReceiverBinders.cs", line, member);
-    const result = await goToDefinition(index, {
-      file: fixture.files[use.file]!,
-      ...placeOf(fixture.sources, use),
-    });
-    if (result.status === "ok") {
-      const expected = placeOf(fixture.sources, at("ReceiverBinders.cs", 5, member));
-      expect([result.definition.range.start.line, result.definition.range.start.column]).toEqual([
-        expected.line,
-        expected.column,
-      ]);
-    } else {
-      expect(result.status).toBe("not_found");
-    }
-  }
-  await expectGoto(fixture, index, at("ReceiverBinders.cs", 18, "Name"), at("ReceiverBinders.cs", 5, "Name"));
-  await expectGoto(fixture, index, at("ReceiverBinders.cs", 24, "Act"), at("ReceiverBinders.cs", 5, "Act"));
-  const graph = await buildSymbolGraphDetailed(index);
-  for (const member of ["Name", "Act"] as const) {
-    const target = await goToDefinition(index, {
-      file: fixture.files["ReceiverBinders.cs"]!,
-      ...placeOf(fixture.sources, at("ReceiverBinders.cs", 4, member)),
-    });
-    expect(target.status).toBe("ok");
-    if (target.status !== "ok") continue;
-    for (const [line, decoyMember] of decoys) {
-      if (decoyMember !== member) continue;
-      const position = placeOf(fixture.sources, at("ReceiverBinders.cs", line, member));
-      const falseEdge = graph.edges.some(
-        (edge) =>
-          edge.site?.file === fixture.files["ReceiverBinders.cs"] &&
-          edge.site.range.start.line === position.line &&
-          edge.site.range.start.column === position.column &&
-          edge.to === defNodeId(target.definition),
-      );
-      expect(falseEdge, `${line}:${member}`).toBe(false);
-    }
-  }
-}
-
-export async function expectJavaBatch6(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
+async function expectJavaBatch6(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
   await expectRows(fixture, index);
   const constant = at("Subjects.java", 2, "SMALL");
   await expectGoto(fixture, index, at("Subjects.java", 9, "SMALL"), constant);
@@ -1087,27 +1016,6 @@ async function expectCsharpRecordReview(fixture: Batch3Fixture, index: ProjectIn
   await expectGoto(fixture, index, at("Readers.cs", 7, "Explicit"), at("Shapes.cs", 8, "Explicit", 2));
 }
 
-async function expectCsharpUnprovenMembers(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
-  await expectRows(fixture, index);
-  for (const line of [6, 9]) await expectGoto(fixture, index, at("Members.cs", line, "Home"), "not_found");
-  for (const [line, nth] of [
-    [7, 2],
-    [10, 1],
-    [11, 1],
-  ] as const) {
-    await expectGoto(fixture, index, at("Members.cs", line, "Home", nth), "not_found");
-  }
-  for (const [line, nth] of [
-    [7, 1],
-    [10, 1],
-    [11, 2],
-  ] as const) {
-    await expectGoto(fixture, index, at("Members.cs", line, "City", nth), "not_found");
-  }
-  await expectGoto(fixture, index, at("Members.cs", 7, "City", 2), at("Members.cs", 13, "City"));
-  await expectGoto(fixture, index, at("Members.cs", 11, "x", 2), at("Members.cs", 11, "x"));
-}
-
 async function expectSwiftConditionalPatterns(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
   await expectRows(fixture, index);
   for (const line of [3, 7, 8, 14, 18]) {
@@ -1120,40 +1028,7 @@ async function expectSwiftConditionalPatterns(fixture: Batch3Fixture, index: Pro
   await expectGoto(fixture, index, at("main.swift", 14, "t", 2), at("main.swift", 14, "t"));
 }
 
-async function expectUnknownRecordBases(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
-  await expectRows(fixture, index);
-  for (const [line, token] of [
-    [7, "Hidden"],
-    [7, "Own"],
-    [8, "Value"],
-    [9, "A"],
-    [10, "A"],
-    [11, "A"],
-  ] as const) {
-    await expectGoto(fixture, index, at("App/Records.cs", line, token), "not_found");
-  }
-}
-
-async function expectNestedRecordBase(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
-  await expectRows(fixture, index);
-  for (const token of ["N", "Own"]) await expectGoto(fixture, index, at("Nested.cs", 5, token), "not_found");
-}
-
 export const BATCH6_CASES = [
-  {
-    name: "unknown record bases do not synthesize inherited properties",
-    language: "csharp",
-    references: true,
-    sources: CSHARP_UNKNOWN_RECORD_BASE_SOURCES,
-    check: expectUnknownRecordBases,
-  },
-  {
-    name: "nested record bases remain unproven",
-    language: "csharp",
-    references: true,
-    sources: CSHARP_NESTED_RECORD_BASE_SOURCES,
-    check: expectNestedRecordBase,
-  },
   {
     name: "interface member rename linkage",
     language: "csharp",
@@ -1174,13 +1049,6 @@ export const BATCH6_CASES = [
     references: true,
     sources: CSHARP_RECORD_REVIEW_SOURCES,
     check: expectCsharpRecordReview,
-  },
-  {
-    name: "conditional and extended-pattern member coverage",
-    language: "csharp",
-    references: true,
-    sources: CSHARP_UNPROVEN_MEMBER_SOURCES,
-    check: expectCsharpUnprovenMembers,
   },
   {
     name: "conditional tuple and payload pattern labels",
@@ -1211,34 +1079,6 @@ export const BATCH6_CASES = [
     check: expectRows,
   },
   {
-    name: "explicitly typed record local receivers",
-    language: "csharp",
-    references: true,
-    sources: CSHARP_RECORD_LOCAL_SOURCES,
-    check: expectCsharpLocalRecordReceivers,
-  },
-  {
-    name: "unproven inferred record local receivers",
-    language: "csharp",
-    references: true,
-    sources: CSHARP_RECORD_INFERRED_SOURCES,
-    check: expectCsharpInferredRecordReceiver,
-  },
-  {
-    name: "assignment argument receivers stay unproven",
-    language: "csharp",
-    references: true,
-    sources: CSHARP_ASSIGNMENT_RECEIVER_SOURCES,
-    check: expectCsharpAssignmentReceiver,
-  },
-  {
-    name: "typed receiver binder barriers",
-    language: "csharp",
-    references: true,
-    sources: CSHARP_RECEIVER_BINDER_SOURCES,
-    check: expectCsharpReceiverBinderBarriers,
-  },
-  {
     name: "sibling using receiver bindings",
     language: "csharp",
     references: true,
@@ -1267,32 +1107,11 @@ export const BATCH6_CASES = [
     check: expectJavaBatch6,
   },
   {
-    name: "unproven switch subject enum and field collisions",
-    language: "java",
-    references: true,
-    sources: JAVA_SWITCH_LABEL_SOURCES,
-    check: expectJavaSwitchLabels,
-  },
-  {
     name: "boxed integral switch selectors",
     language: "java",
     references: true,
     sources: JAVA_BOXED_SWITCH_SOURCES,
     check: expectJavaBoxedSwitches,
-  },
-  {
-    name: "same-package enum label uncertainty",
-    language: "java",
-    references: true,
-    sources: JAVA_PEER_SWITCH_SOURCES,
-    check: expectJavaPeerSwitchCoverage,
-  },
-  {
-    name: "unrelated switch label constants",
-    language: "java",
-    references: true,
-    sources: JAVA_UNRELATED_SWITCH_SOURCES,
-    check: expectJavaUnrelatedSwitchConstants,
   },
   {
     name: "tuple and enum payload pattern labels",

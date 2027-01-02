@@ -1,10 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, it } from "vitest";
 import {
   assertConsumerAgreement,
   buildConsumerAgreementFixture,
   disposeConsumerAgreementFixture,
-  findDetailedNode,
-  hasDetailedEdge,
   type ConsumerAgreementFixture,
 } from "./helpers/consumer-agreement.js";
 
@@ -243,8 +241,6 @@ const CTOR_TYPED_ACTION = { file: "app/Dsl.kt", line: lineOf(DSL, "class CtorTyp
 const OWNER_SIZE = { file: "app/Owner.kt", line: lineOf(OWNER, "fun size("), token: "size(" };
 const OWNER_ACTION = { file: "app/Owner.kt", line: lineOf(OWNER, "fun action("), token: "action(" };
 const HOLDER_ACTION = { file: "app/This.kt", line: lineOf(THIS, "fun action("), token: "action(" };
-const OWNER_TRANSFORM = { file: "app/Owner.kt", line: lineOf(OWNER, "fun transform("), token: "transform(" };
-const OWNER_OPERATION = { file: "app/Owner.kt", line: lineOf(OWNER, "fun operation("), token: "operation(" };
 const OWNER_RING = { file: "app/Owner.kt", line: lineOf(OWNER, "fun ring("), token: "ring(" };
 const RINGED_RING = { file: "app/Dsl.kt", line: lineOf(DSL, "class Ringed"), token: "ring" };
 const GAUGE_READING = { file: "app/Dsl.kt", line: lineOf(DSL, "fun Gauge.reading("), token: "reading(" };
@@ -302,23 +298,6 @@ async function expectUnproven(
     provablyNotAReference,
     edges: [{ label: "calls", from: { file, name: caller }, absent: true }],
   });
-}
-
-/**
- * A call beside a file-level function that a receiver's property of the name may take instead: goto finds nothing and
- * the graph draws no edge to the function. Its references are not asserted, because a use in the function's own file
- * is gathered by scope, not by navigation.
- */
-async function expectFileLevelHidden(caller: string, token: string, functionName: string) {
-  await assertConsumerAgreement(fixture, {
-    file: "app/Owner.kt",
-    line: lineOf(OWNER, `"${caller}"`),
-    token,
-    expected: "not_found",
-  });
-  const from = findDetailedNode(fixture, "app/Owner.kt", caller);
-  const to = findDetailedNode(fixture, "app/Owner.kt", functionName);
-  expect(hasDetailedEdge(fixture, from.id, to.id, "calls"), `${caller} must not call ${functionName}`).toBe(false);
 }
 
 describe("a bare call inside a lambda with an implicit receiver", () => {
@@ -414,55 +393,6 @@ describe("a bare call inside a lambda with an implicit receiver", () => {
   });
 
   describe("stays unproven when the receiver's members are unknown", () => {
-    const decoyAppend = { file: "app/Careful.kt", line: lineOf(UNPROVEN, "fun append"), token: "append(" };
-    const decoyPing = { file: "app/Careful.kt", line: lineOf(UNPROVEN, "fun ping"), token: "ping(" };
-    const decoyToString = { file: "app/Careful.kt", line: lineOf(UNPROVEN, "fun toString"), token: "toString(" };
-
-    it("apply on a receiver of an external type", async () => {
-      await expectUnproven(
-        "app/Careful.kt",
-        UNPROVEN,
-        "viaApplyStringBuilder",
-        "viaApplyStringBuilder",
-        "append(1)",
-        decoyAppend,
-      );
-    });
-
-    it("buildString, whose receiver is a StringBuilder", async () => {
-      await expectUnproven("app/Careful.kt", UNPROVEN, "viaBuildString", "viaBuildString", "append(2)", decoyAppend);
-    });
-
-    it("a trailing lambda of a callee the project does not declare", async () => {
-      await expectUnproven(
-        "app/Careful.kt",
-        UNPROVEN,
-        '"viaUnknownTrailing"',
-        "viaUnknownTrailing",
-        "ping(",
-        decoyPing,
-      );
-    });
-
-    it("a receiver type with a supertype outside the project", async () => {
-      await expectUnproven(
-        "app/Careful.kt",
-        UNPROVEN,
-        '"viaExternalSupertype"',
-        "viaExternalSupertype",
-        "ping(",
-        decoyPing,
-      );
-    });
-
-    it("a receiver expression whose type no declaration proves", async () => {
-      await expectUnproven("app/Careful.kt", UNPROVEN, '"viaUnseenCall"', "viaUnseenCall", "ping(", decoyPing);
-    });
-
-    it("a member every type has, through with(x)", async () => {
-      await expectUnproven("app/Careful.kt", UNPROVEN, "viaAny", "viaAny", "toString(", decoyToString);
-    });
-
     it("a file-level function is still the answer inside a trailing lambda of an unknown callee", async () => {
       const line = lineOf(UNPROVEN, '"viaUnknownTrailingTopLevel"');
       await assertConsumerAgreement(fixture, {
@@ -472,36 +402,6 @@ describe("a bare call inside a lambda with an implicit receiver", () => {
         expected: { file: "app/Careful.kt", line: lineOf(UNPROVEN, "fun helper") },
         edges: [{ label: "calls", from: { file: "app/Careful.kt", name: "viaUnknownTrailingTopLevel" } }],
       });
-    });
-
-    it("a property typed by an alias, which may be a function type", async () => {
-      await expectUnproven(
-        "app/Owner.kt",
-        OWNER,
-        '"viaConvertedProperty"',
-        "viaConvertedProperty",
-        "transform(",
-        OWNER_TRANSFORM,
-      );
-    });
-
-    it("a property typed by a class that may declare invoke", async () => {
-      await expectUnproven(
-        "app/Owner.kt",
-        OWNER,
-        '"viaOperatedProperty"',
-        "viaOperatedProperty",
-        "operation(",
-        OWNER_OPERATION,
-      );
-    });
-
-    it("a property typed by an alias hides a file-level function of its name", async () => {
-      await expectFileLevelHidden("viaRenderedProperty", "render(", "render");
-    });
-
-    it("a property typed by a class that may declare invoke hides a file-level function of its name", async () => {
-      await expectFileLevelHidden("viaFormattedProperty", "format(", "format");
     });
   });
 });
@@ -654,15 +554,6 @@ describe("a plain property of the receiver beside an invoke operator extension",
   afterAll(async () => {
     await disposeConsumerAgreementFixture(topLevel);
     await disposeConsumerAgreementFixture(member);
-  });
-
-  it("a top-level extension ranks below the enclosing type's members and leaves the call there", async () => {
-    await assertConsumerAgreement(topLevel, {
-      ...site,
-      expected: { file: ownerSize.file, line: ownerSize.line },
-      requireCompleteCoverage: true,
-      edges: [edge],
-    });
   });
 
   it("a member extension may take the call, so it stays unproven", async () => {

@@ -27,7 +27,7 @@ type ReferencesCase = Site & {
  * compiler (a method is promoted only through the embedded `other.Base`). `UIKit.UIView` needs an Apple platform, so it
  * was only checked to name no project type.
  */
-export type QualifiedBaseFixture = {
+type QualifiedBaseFixture = {
   language: string;
   files: Readonly<Record<string, string>>;
   /** Every heritage edge, `Child@file -label-> Base@file`. */

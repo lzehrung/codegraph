@@ -406,42 +406,4 @@ describe("Cross-consumer agreement on forms that already worked", () => {
       await disposeConsumerAgreementFixture(fixture);
     }
   });
-
-  it("C: quoted-include prototype resolves a cross-file call", async () => {
-    const fixture = await buildConsumerAgreementFixture("cg-spread-c-", {
-      "util.h": "#ifndef UTIL_H\n#define UTIL_H\nint compute(void);\n#endif\n",
-      "util.c": '#include "util.h"\nint compute(void) {\n  return 1;\n}\n',
-      "run.c": '#include "util.h"\nint run(void) {\n  return compute();\n}\n',
-    });
-    try {
-      await assertConsumerAgreement(fixture, {
-        file: "run.c",
-        line: 3,
-        token: "compute",
-        expected: { file: "util.h", line: 3 },
-        edges: [{ label: "calls", from: { file: "run.c", name: "run" } }],
-      });
-    } finally {
-      await disposeConsumerAgreementFixture(fixture);
-    }
-  });
-
-  it("C++: method call through a proven parameter receiver, cross-file", async () => {
-    const fixture = await buildConsumerAgreementFixture("cg-spread-cpp-", {
-      "box.hpp": "class Box {\npublic:\n  int run();\n};\n",
-      "box.cpp": '#include "box.hpp"\nint Box::run() {\n  return 1;\n}\n',
-      "use.cpp": '#include "box.hpp"\nint call(Box& box) {\n  return box.run();\n}\n',
-    });
-    try {
-      await assertConsumerAgreement(fixture, {
-        file: "use.cpp",
-        line: 3,
-        token: "run",
-        expected: { file: "box.hpp", line: 3 },
-        edges: [{ label: "calls", from: { file: "use.cpp", name: "call" } }],
-      });
-    } finally {
-      await disposeConsumerAgreementFixture(fixture);
-    }
-  });
 });

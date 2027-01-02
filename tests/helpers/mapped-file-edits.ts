@@ -7,7 +7,7 @@ import { writeFiles, type ProbedAnswers, type ProbeSites } from "./warm-builds.j
 export const MAPPED_EXTENSIONS = { ".custom": "ts" };
 
 /** An untracked file with a mapped extension that an update has indexed, and an edit to it. */
-export type MappedEdit = {
+type MappedEdit = {
   name: string;
   /** The files that a repository commits: the untracked file comes after them. */
   committed: Readonly<Record<string, string>>;

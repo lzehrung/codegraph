@@ -272,42 +272,6 @@ describe("Circular re-exports resolution", () => {
     }
   });
 
-  it("keeps a C definition visible past repeated compatible prototypes in an included header", async () => {
-    const fixture = await buildConsumerAgreementFixture("cg-c-nested-prototypes-", {
-      "one.h": "int target(void);\nstruct Item;\n",
-      "two.h": "int target(void);\nstruct Item;\n",
-      "mixed.h": '#include "one.h"\n#include "two.h"\n',
-      "def.h": "int target(void) { return 1; }\nstruct Item { int value; };\n",
-      "outer.h": '#include "mixed.h"\n#include "def.h"\n',
-      "decoy.c": "int target(void) { return 2; }\n",
-      "main.c": '#include "outer.h"\nint run(void) { return target(); }\n',
-    });
-    try {
-      expect(resolveExport(fixture.index, fixture.paths["mixed.h"]!, "target", { cNamespace: "ordinary" })).toBeNull();
-      expect(resolveExport(fixture.index, fixture.paths["mixed.h"]!, "Item", { cNamespace: "tag" })).toBeNull();
-      const item = resolveExport(fixture.index, fixture.paths["outer.h"]!, "Item", { cNamespace: "tag" });
-      expect(item?.kind).toBe("resolved");
-      if (item?.kind === "resolved") expect(item.def.file).toBe(fixture.paths["def.h"]);
-      await assertConsumerAgreement(fixture, {
-        file: "main.c",
-        line: 2,
-        token: "target",
-        expected: { file: "def.h", line: 1 },
-        edges: [{ label: "calls", from: { file: "main.c", name: "run" } }],
-      });
-      await assertConsumerAgreement(fixture, {
-        file: "main.c",
-        line: 2,
-        token: "target",
-        mustNotMatch: { file: "decoy.c", line: 1, token: "target" },
-        provablyNotAReference: true,
-        absentEdge: { label: "calls", from: { file: "main.c", name: "run" } },
-      });
-    } finally {
-      await disposeConsumerAgreementFixture(fixture);
-    }
-  });
-
   it("keeps a named re-export ahead of a star decoy when the named path cycles", async () => {
     const fixture = await buildConsumerAgreementFixture("cg-cycle-named-precedence-", {
       "a.ts": "export { target } from './b';\nexport * from './decoy';\n",

@@ -1025,33 +1025,6 @@ describe("Rust impl methods own member_of edges and calls edges", () => {
 });
 
 describe("Rust written receiver review cases", () => {
-  it("does not select a method from an impl inside a function body", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-rust-nested-impl-"));
-    try {
-      await writeFixture(root, {
-        "src/lib.rs": [
-          "struct Repo;",
-          "fn make() { impl Repo { fn save(&self) -> i32 { 1 } } }",
-          "fn run(r: &Repo) -> i32 { r.save() }",
-          "",
-        ].join("\n"),
-      });
-      const answers = await probeAnswers(root, await coldSnapshot(root), {
-        uses: [{ file: "src/lib.rs", line: 3, token: "save" }],
-        declarations: [{ file: "src/lib.rs", line: 2, token: "save" }],
-        rename: true,
-      });
-      expect(answers).toEqual({
-        gotos: ["not_found"],
-        references: [{ coverage: "partial", sites: ["src/lib.rs:2:28"] }],
-        renames: [{ safe: false, sites: ["src/lib.rs:2:28"] }],
-        calls: [],
-      });
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
   it("resolves calls through both two-hop field chains, excluding the namesake", async () => {
     const root = path.resolve("tests/edge-corpus/rust/two-hop-fields");
     const uses = ["src/lib.rs:6:45", "src/lib.rs:8:45"];

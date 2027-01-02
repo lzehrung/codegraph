@@ -22,7 +22,6 @@ const STAGES = [
   "setup",
   "base",
   "files",
-  "kotlinProperties",
   "memberIdentities",
   "inheritedSignatures",
   "receiverEdges",

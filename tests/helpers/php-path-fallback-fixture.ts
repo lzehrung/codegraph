@@ -1,5 +1,5 @@
 export const PHP_PATH_MAPPINGS = ["plain", "psr4", "psr0"] as const;
-export type PhpPathMapping = (typeof PHP_PATH_MAPPINGS)[number];
+type PhpPathMapping = (typeof PHP_PATH_MAPPINGS)[number];
 
 export const PHP_PATH_IMPORT_FORMS = [
   { name: "class", role: "class", declaration: "class Gadget {}", use: "function consume() { return new Gadget(); }" },
@@ -24,7 +24,7 @@ export const PHP_PATH_IMPORT_FORMS = [
   },
   { name: "const", role: "const", declaration: "const Gadget = 1;", use: "function consume() { return Gadget; }" },
 ] as const;
-export type PhpPathImportForm = (typeof PHP_PATH_IMPORT_FORMS)[number];
+type PhpPathImportForm = (typeof PHP_PATH_IMPORT_FORMS)[number];
 
 /** Path-shaped owners with a namespace decoy; an in-file decoy also exercises qualified cache invalidation. */
 export function phpPathFallbackFixture(

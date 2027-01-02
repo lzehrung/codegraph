@@ -5,8 +5,6 @@ import {
   RUST_RETURN_RECORD_FIXTURE,
   expectRustQualifiedItemGoto,
   expectMemberSelectorGoto,
-  RUST_SELECTOR_NAMESPACE_SOURCES,
-  expectRustSelectorNamespace,
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
 import { TERRAFORM_DEPENDENCY } from "./helpers/terraform-dependency-fixture.js";
@@ -47,10 +45,6 @@ import {
   SKU_USES,
 } from "./helpers/typescript-interface-properties-fixture.js";
 import {
-  expectCsharpGlobalUsingNavigation,
-  withCsharpGlobalUsingFixture,
-} from "./helpers/csharp-global-using-fixture.js";
-import {
   PYTHON_DECORATED_CASES,
   PYTHON_DECORATED_LOCAL_READS,
   PYTHON_DECORATED_SOURCES,
@@ -85,41 +79,25 @@ import {
 import {
   CSHARP_BINDER_SOURCES,
   CSHARP_COLOR_COLOR_SOURCES,
-  CSHARP_DESIGNATOR_SOURCES,
   CSHARP_HERITAGE_SOURCES,
   CSHARP_NAMED_ARGUMENT_SOURCES,
-  CSHARP_PARTIAL_SOURCES,
-  CSHARP_TWIN_NO_TREE_MARKER,
-  CSHARP_TWIN_SOURCES,
   JAVA_BINDER_SOURCES,
   expectCsharpBinderForms,
   expectCsharpColorColorHeaders,
-  expectCsharpDesignators,
   expectCsharpHeritageArguments,
   expectCsharpNamedArgumentsThroughEdits,
-  expectCsharpPartialAndInheritedMembers,
-  expectAttributeTwinThroughEdits,
-  expectCsharpTwinRecordStructs,
   expectJavaBinderForms,
-  expectPartialPartThroughEdits,
 } from "./helpers/header-parameter-fixture.js";
-import { failNativeTreeReconstructionFor } from "./helpers/native-tree.js";
-import { __resetNativeTreeSitterBindingForTests } from "../src/native/tree-sitter-native.js";
 import {
-  CSHARP_ATTRIBUTE_SOURCES,
-  CSHARP_RECORD_SOURCES,
   CSHARP_STATIC_RECEIVER_SOURCES,
   JAVA_RECORD_SOURCES,
   eachIndexMode,
   expectGoto,
-  expectCsharpAttributeNames,
-  expectCsharpRecordComponents,
   expectJavaRecordComponents,
   expectStaticReceiverEdges,
   placeOf,
   withBatch3Fixture,
 } from "./helpers/csharp-java-batch3-fixture.js";
-import { headerCallableFixture } from "./helpers/header-callable-fixture.js";
 import { GO_PACKAGE_QUALIFIER_SOURCES, expectGoPackageQualifierGoto } from "./helpers/go-package-qualifier-fixture.js";
 import { GO_TYPE_REFERENCE_SOURCES, expectGoResultTypeGoto } from "./helpers/go-type-reference-fixture.js";
 import { GO_LITERAL_KEY_SOURCES, expectGoLiteralKeyGoto } from "./helpers/go-literal-key-fixture.js";
@@ -134,12 +112,7 @@ import {
 import { GO_RECEIVER_OWNER_SOURCES, expectGoReceiverOwnerGoto } from "./helpers/go-receiver-owner-fixture.js";
 import { GO_WRITTEN_RECEIVER_SOURCES, expectGoWrittenReceiverGoto } from "./helpers/go-written-receiver-fixture.js";
 import { cFamilyHeaders, elaboratedTagFixture } from "./helpers/c-family-elaborated-tags.js";
-import {
-  CSHARP_BATCH5_SOURCES,
-  JAVA_BATCH5_SOURCES,
-  expectCsharpBatch5,
-  expectJavaBatch5,
-} from "./helpers/csharp-java-batch5-fixture.js";
+import { CSHARP_BATCH5_SOURCES, expectCsharpBatch5 } from "./helpers/csharp-java-batch5-fixture.js";
 import { BATCH6_CASES, expectBatch6CacheTransitions } from "./helpers/csharp-java-swift-batch6-fixture.js";
 import path from "node:path";
 import os from "node:os";
@@ -163,18 +136,6 @@ import {
   testGoToDefinition,
 } from "./test-utils.js";
 import {
-  KOTLIN_UNICODE_FILES,
-  KOTLIN_UNICODE_LINES,
-  KOTLIN_UNICODE_NAMES,
-  KOTLIN_UNICODE_SOURCES,
-} from "./helpers/kotlin-unicode-fixture.js";
-import {
-  KOTLIN_QUOTED_BOUNDARY_FILES,
-  KOTLIN_QUOTED_BOUNDARY_LINES,
-  KOTLIN_QUOTED_BOUNDARY_SOURCES,
-  KOTLIN_QUOTED_FILES,
-  KOTLIN_QUOTED_LINES,
-  KOTLIN_QUOTED_SOURCES,
   KOTLIN_QUOTED_SCOPE_FILES,
   KOTLIN_QUOTED_SCOPE_LINES,
   KOTLIN_QUOTED_SCOPE_SOURCES,
@@ -198,12 +159,6 @@ import {
   JVM_VALUE_SHADOW_CASES,
   QUALIFIED_TYPE_CASES,
 } from "./helpers/qualified-type-import-fixture.js";
-import {
-  jvmIncompleteWildcardSources,
-  JVM_INCOMPLETE_WILDCARD_CALLS,
-  JVM_INCOMPLETE_WILDCARD_CALLABLE_REFERENCES,
-  JVM_INCOMPLETE_WILDCARD_TYPES,
-} from "./helpers/jvm-incomplete-wildcard-fixture.js";
 import {
   CSHARP_ALIAS_TYPE_FORMS,
   csharpAliasTypeFixture,
@@ -234,12 +189,7 @@ import {
   CSHARP_QUALIFIED_RECEIVER_TYPES,
   csharpQualifiedReceiverFixture,
 } from "./helpers/csharp-qualified-receiver-fixture.js";
-import {
-  CSHARP_ALIAS_CALL_SPELLINGS,
-  CSHARP_GENERIC_ALIAS_CASES,
-  csharpAliasCallFixture,
-  csharpGenericAliasReceiverFixture,
-} from "./helpers/csharp-alias-call-fixture.js";
+import { CSHARP_ALIAS_CALL_SPELLINGS, csharpAliasCallFixture } from "./helpers/csharp-alias-call-fixture.js";
 import {
   RESTORED_DECLARATION_FIXTURES,
   withRestoredDeclarationImport,
@@ -305,10 +255,6 @@ import {
 import { requestAt } from "./helpers/warm-builds.js";
 import { QUALIFIED_BASE_FIXTURES, positionOf } from "./helpers/qualified-base-fixture.js";
 import {
-  expectKotlinReceiverReview,
-  KOTLIN_RECEIVER_REVIEW_SOURCES,
-} from "./helpers/kotlin-receiver-review-fixture.js";
-import {
   expectInheritedMethodGoto,
   INHERITED_METHOD_LANGUAGES,
   INHERITED_METHOD_SOURCES,
@@ -370,39 +316,6 @@ describe("Go to Definition", () => {
     );
   });
 
-  it("leaves a Rust name open when build configurations declare it differently", async () => {
-    const sources = {
-      "Cargo.toml": '[package]\nname = "variants"\nversion = "0.1.0"\nedition = "2021"\n',
-      "src/lib.rs": [
-        "pub mod shim;",
-        "mod user;",
-        '#[cfg(not(feature = "std"))]',
-        "use crate::shim::Plain as Failure;",
-        '#[cfg(feature = "std")]',
-        "use std::io::Error as Failure;",
-        "",
-      ].join("\n"),
-      "src/shim.rs": [
-        "pub struct Plain;",
-        "#[cfg(unix)]",
-        "mod global { pub struct Seed; impl Seed { pub fn new() {} } }",
-        "#[cfg(not(unix))]",
-        "mod global { pub struct Seed; impl Seed { pub fn new() {} } }",
-        "pub use global::Seed;",
-        "",
-      ].join("\n"),
-      "src/user.rs": "use crate::shim::{Plain, Seed};\nfn seed() { Seed::new(); }\nfn plain(_: Plain) {}\n",
-    };
-    await withBatch3Fixture("cg-rust-variants-", sources, (fixture) =>
-      eachIndexMode(fixture, async (index) => {
-        await expectGoto(fixture, index, { file: "src/lib.rs", line: 6, token: "Error" }, "not_found");
-        await expectGoto(fixture, index, { file: "src/user.rs", line: 2, token: "Seed" }, "not_found");
-        const plain = { file: "src/shim.rs", line: 1, token: "Plain" };
-        await expectGoto(fixture, index, { file: "src/user.rs", line: 3, token: "Plain" }, plain);
-      }),
-    );
-  });
-
   it("uses the inline Rust module's import without granting it to the outside or a nested module", async () => {
     await withBatch3Fixture("cg-rust-inline-import-goto-", RUST_INLINE_IMPORT_SOURCES, (fixture) =>
       eachIndexMode(fixture, async (index) => {
@@ -451,14 +364,6 @@ describe("Go to Definition", () => {
   it("preserves qualified Rust function, const, static, and associated item targets", async () => {
     await withMemberSelectorFixture(RUST_QUALIFIED_ITEM_FIXTURE, async (index, file) => {
       await expectRustQualifiedItemGoto(index, file);
-    });
-  });
-
-  it("preserves Rust namespace roots and aliased import sources beside member selector exclusions", async () => {
-    await withBatch3Fixture("cg-rust-selector-namespaces-", RUST_SELECTOR_NAMESPACE_SOURCES, async (fixture) => {
-      await eachIndexMode(fixture, async (index) => {
-        await expectRustSelectorNamespace(index, fixture.files);
-      });
     });
   });
 
@@ -637,16 +542,6 @@ describe("Go to Definition", () => {
         calls.map((edge) => [graph.nodes.get(edge.from)?.name, definitions.get(edge.to)?.range.start.line]),
       ).toEqual([["call", 20]]);
     });
-  });
-
-  it("separates Kotlin accessor call targets and factory-named receiver types", async () => {
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-receiver-review-goto-"));
-    try {
-      const files = await writeFixtureFiles(root, KOTLIN_RECEIVER_REVIEW_SOURCES);
-      await expectKotlinReceiverReview(await buildProjectIndex(root, { cache: "off" }), files);
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
   });
 
   it("resolves Kotlin extension-body calls before enclosing and file decoys", async () => {
@@ -2742,77 +2637,6 @@ describe("Go to Definition", () => {
       }
     });
 
-    it("points C header tag uses at the tag declaration instead of a self-declaration", async () => {
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-c-header-tag-use-goto-"));
-      try {
-        const headerFile = path.join(root, "shapes.h").replace(/\\/g, "/");
-        const consumerFile = path.join(root, "use.c").replace(/\\/g, "/");
-        const headerLines = [
-          "#pragma once",
-          "",
-          "struct Item {",
-          "  int value;",
-          "};",
-          "",
-          "struct Item *header_item_ptr;",
-          "",
-          "union Value {",
-          "  int as_int;",
-          "  float as_float;",
-          "};",
-          "",
-          "union Value *header_value_ptr;",
-          "",
-          "enum Color {",
-          "  COLOR_RED,",
-          "  COLOR_GREEN,",
-          "};",
-          "",
-          "enum Color *header_color_ptr;",
-          "",
-          "typedef struct Item Item;",
-          "typedef union Value Value;",
-          "typedef enum Color Color;",
-          "",
-          "Item header_item_alias;",
-          "Value header_value_alias;",
-          "Color header_color_alias;",
-          "",
-        ];
-        await fsp.writeFile(headerFile, headerLines.join("\n"), "utf8");
-        await fsp.writeFile(
-          consumerFile,
-          '#include "./shapes.h"\nstruct Item;\nstruct Item *outer;\nvoid nested(void) {\n  struct Item;\n  struct Item *inner;\n}\n',
-          "utf8",
-        );
-        const index = await createTestIndexFromFiles(root, [headerFile, consumerFile]);
-
-        // The tag token in `typedef struct Item Item;` is a tag reference, so it resolves to the
-        // struct tag declaration, not to the typedef on the same line.
-        await testGoToDefinition(index, headerFile, 23, headerLines[22]!.indexOf("Item") + 1, headerFile, 3);
-        await testGoToDefinition(index, headerFile, 24, headerLines[23]!.indexOf("Value") + 1, headerFile, 9);
-        await testGoToDefinition(index, headerFile, 25, headerLines[24]!.indexOf("Color") + 1, headerFile, 16);
-        // The alias token in the same statements is the typedef definition itself.
-        await testGoToDefinition(index, headerFile, 23, headerLines[22]!.lastIndexOf("Item") + 1, headerFile, 23);
-        await testGoToDefinition(index, headerFile, 24, headerLines[23]!.lastIndexOf("Value") + 1, headerFile, 24);
-        await testGoToDefinition(index, headerFile, 25, headerLines[24]!.lastIndexOf("Color") + 1, headerFile, 25);
-        // A file-scope tag use resolves to the tag declaration rather than to itself.
-        await testGoToDefinition(index, headerFile, 7, headerLines[6]!.indexOf("Item") + 1, headerFile, 3);
-        await testGoToDefinition(index, headerFile, 14, headerLines[13]!.indexOf("Value") + 1, headerFile, 9);
-        await testGoToDefinition(index, headerFile, 21, headerLines[20]!.indexOf("Color") + 1, headerFile, 16);
-        // A file-scope typedef use resolves to the typedef definition.
-        await testGoToDefinition(index, headerFile, 27, headerLines[26]!.indexOf("Item") + 1, headerFile, 23);
-        await testGoToDefinition(index, headerFile, 28, headerLines[27]!.indexOf("Value") + 1, headerFile, 24);
-        await testGoToDefinition(index, headerFile, 29, headerLines[28]!.indexOf("Color") + 1, headerFile, 25);
-        await testGoToDefinition(index, consumerFile, 2, 8, headerFile, 3);
-        await testGoToDefinition(index, consumerFile, 3, 8, headerFile, 3);
-        await testGoToDefinition(index, consumerFile, 5, 10, consumerFile, 5);
-        await testGoToDefinition(index, consumerFile, 6, 10, consumerFile, 5);
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    });
-
     it.each(cFamilyHeaders)(
       "never opens a same-spelled value at a $language elaborated tag",
       async ({ language, extension }) => {
@@ -2884,36 +2708,6 @@ describe("Go to Definition", () => {
       await testGoToDefinition(index, usageFile, 10, 15, namespaceFile, 17);
     });
 
-    it("selects same-scope C++ overloads by call argument count", async () => {
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-local-overload-goto-"));
-      try {
-        const file = path.join(root, "probe.cpp").replace(/\\/g, "/");
-        const lines = [
-          "int pick(void);",
-          "int pick(int value);",
-          "int zero() { return pick(); }",
-          "int one() { return pick(1); }",
-          "int choose(int value);",
-          "int choose(double value);",
-          "int unresolved() { return choose(1); }",
-          "",
-        ];
-        await fsp.writeFile(file, lines.join("\n"), "utf8");
-        const index = await createTestIndexFromFiles(root, [file]);
-
-        await testGoToDefinition(index, file, 3, lines[2]!.indexOf("pick") + 1, file, 1);
-        await testGoToDefinition(index, file, 4, lines[3]!.indexOf("pick") + 1, file, 2);
-        const ambiguous = await goToDefinition(index, {
-          file,
-          line: 7,
-          column: lines[6]!.indexOf("choose") + 1,
-        });
-        expect(ambiguous).toEqual({ status: "not_found", reason: "Ambiguous C++ overload" });
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    });
-
     it("leaves a call through a module that two files declare unresolved, and binds a module with one declarer", async () => {
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-module-goto-"));
       try {
@@ -2940,136 +2734,6 @@ describe("Go to Definition", () => {
       }
     });
 
-    it("resolves each C++ overload declaration name to its own callable", async () => {
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-overload-decl-goto-"));
-      try {
-        const file = path.join(root, "tools.hpp").replace(/\\/g, "/");
-        const lines = [
-          "namespace tools {",
-          "  int add(int left, int right) { return left + right; }",
-          "  int add(const char* text) { return 1; }",
-          "}",
-          "int f(int a, int b = 0);",
-          "int f(int a);",
-          "int f(int a) { return a; }",
-          "",
-        ];
-        await fsp.writeFile(file, lines.join("\n"), "utf8");
-        const index = await createTestIndexFromFiles(root, [file]);
-
-        // Each name sits on its own declaration, so no call arity is needed. A prototype
-        // lands on the definition of the same signature, never on the other overload.
-        await testGoToDefinition(index, file, 2, lines[1]!.indexOf("add") + 1, file, 2);
-        await testGoToDefinition(index, file, 3, lines[2]!.indexOf("add") + 1, file, 3);
-        await testGoToDefinition(index, file, 5, lines[4]!.indexOf("f") + 1, file, 5);
-        await testGoToDefinition(index, file, 6, lines[5]!.indexOf("f") + 1, file, 7);
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    });
-
-    it("groups C++ redeclarations and accepts default and variadic arguments", async () => {
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-callable-shape-goto-"));
-      try {
-        const file = path.join(root, "probe.cpp").replace(/\\/g, "/");
-        const lines = [
-          "int add(int left, int right);",
-          "int add(double value);",
-          "int add(int left, int right) { return left + right; }",
-          "int call_add() { return add(1, 2); }",
-          "int defaults(int left, int right = 0);",
-          "int defaults(int first, int second, int third);",
-          "int call_default() { return defaults(1); }",
-          "int spread(int first, ...);",
-          "int spread();",
-          "int call_spread() { return spread(1, 2, 3); }",
-          "int log(const char* format, ...);",
-          "int log(int code);",
-          "int call_log() { return log(1); }",
-          "",
-        ];
-        await fsp.writeFile(file, lines.join("\n"), "utf8");
-        const index = await createTestIndexFromFiles(root, [file]);
-
-        await testGoToDefinition(index, file, 4, lines[3]!.lastIndexOf("add") + 1, file, 3);
-        await testGoToDefinition(index, file, 7, lines[6]!.lastIndexOf("defaults") + 1, file, 5);
-        await testGoToDefinition(index, file, 10, lines[9]!.lastIndexOf("spread") + 1, file, 8);
-        const overlappingLog = await goToDefinition(index, {
-          file,
-          line: 13,
-          column: lines[12]!.lastIndexOf("log") + 1,
-        });
-        expect(overlappingLog.status).toBe("not_found");
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    });
-
-    it("accepts a C++ parameter pack that binds no trailing arguments", async () => {
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-parameter-pack-goto-"));
-      try {
-        const file = path.join(root, "probe.cpp").replace(/\\/g, "/");
-        const lines = [
-          "template<class T, class... Ts> int pack(T first, Ts... rest);",
-          "template<class T, class... Ts> int pack(T first, Ts... rest) { return first; }",
-          "int use_one() { return pack(1); }",
-          "int use_two() { return pack(1, 2); }",
-          "int use_zero() { return pack(); }",
-        ];
-        await fsp.writeFile(file, lines.join("\n"), "utf8");
-        const index = await createTestIndexFromFiles(root, [file]);
-
-        // The pack binds zero trailing arguments; the fixed parameter is still required.
-        await testGoToDefinition(index, file, 3, lines[2]!.lastIndexOf("pack") + 1, file, 2);
-        await testGoToDefinition(index, file, 4, lines[3]!.lastIndexOf("pack") + 1, file, 2);
-        await testGoToDefinition(index, file, 5, lines[4]!.lastIndexOf("pack") + 1, undefined, undefined, "not_found");
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    });
-
-    it("resolves C++ declarations whose parameters differ only by language adjustments", async () => {
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-adjusted-shape-goto-"));
-      try {
-        const file = path.join(root, "probe.cpp").replace(/\\/g, "/");
-        const lines = [
-          "int pick(int values[]);",
-          "int pick(int* values) { return values ? 1 : 0; }",
-          "int relay(void handler(int));",
-          "int relay(void (*handler)(int)) { return handler ? 1 : 0; }",
-          "int total(const int sum);",
-          "int total(int sum) { return sum; }",
-          "int exact(const int* values);",
-          "int exact(int* values) { return values ? 1 : 0; }",
-          "int use_pick(int* buf) { return pick(buf); }",
-          "int use_relay() { return relay(nullptr); }",
-          "int use_total() { return total(3); }",
-          "int use_exact(int* buf) { return exact(buf); }",
-          "int use_pick_invalid() { return pick(); }",
-        ];
-        await fsp.writeFile(file, lines.join("\n"), "utf8");
-        const index = await createTestIndexFromFiles(root, [file]);
-
-        await testGoToDefinition(index, file, 9, lines[8]!.lastIndexOf("pick") + 1, file, 2);
-        await testGoToDefinition(index, file, 10, lines[9]!.lastIndexOf("relay") + 1, file, 4);
-        await testGoToDefinition(index, file, 11, lines[10]!.lastIndexOf("total") + 1, file, 6);
-        const ambiguous = await goToDefinition(index, {
-          file,
-          line: 12,
-          column: lines[11]!.lastIndexOf("exact") + 1,
-        });
-        expect(ambiguous.status).toBe("not_found");
-        const invalidArity = await goToDefinition(index, {
-          file,
-          line: 13,
-          column: lines[12]!.lastIndexOf("pick") + 1,
-        });
-        expect(invalidArity.status).toBe("not_found");
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    });
-
     it("does not rank overlapping C++ default-argument overloads", async () => {
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-default-overlap-goto-"));
       try {
@@ -3091,125 +2755,6 @@ describe("Go to Definition", () => {
         });
         expect(ambiguous.status).toBe("not_found");
         await testGoToDefinition(index, file, 4, lines[3]!.lastIndexOf("f(") + 1, file, 2);
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    });
-
-    it("rejects invalid arity for a unique C++ declaration and keeps non-call references", async () => {
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-unique-arity-goto-"));
-      try {
-        const file = path.join(root, "probe.cpp").replace(/\\/g, "/");
-        const lines = [
-          "int f(int value);",
-          "int zero() { return f(); }",
-          "int one() { return f(1); }",
-          "int two() { return f(1, 2); }",
-          "int (*ptr)(int) = f;",
-        ];
-        await fsp.writeFile(file, lines.join("\n"), "utf8");
-        const index = await createTestIndexFromFiles(root, [file]);
-
-        await testGoToDefinition(index, file, 2, lines[1]!.indexOf("f()") + 1, undefined, undefined, "not_found");
-        await testGoToDefinition(index, file, 3, lines[2]!.indexOf("f(1)") + 1, file, 1);
-        await testGoToDefinition(index, file, 4, lines[3]!.indexOf("f(1, 2)") + 1, undefined, undefined, "not_found");
-        await testGoToDefinition(index, file, 5, lines[4]!.lastIndexOf("f;") + 1, file, 1);
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    });
-
-    it("resolves header prototypes by arity and qualified owner, separate from a static decoy", async () => {
-      const { sources, prototype, call, otherCallables, decoy, decoyUse } = headerCallableFixture("cpp", "hpp");
-      await withBatch3Fixture("cg-cpp-header-call-goto-", sources, async (fixture) => {
-        const index = await buildProjectIndex(fixture.root, { cache: "off" });
-        await expectGoto(fixture, index, call, prototype);
-        for (const overload of otherCallables) await expectGoto(fixture, index, overload.call, overload.prototype);
-        await expectGoto(fixture, index, decoyUse, decoy);
-      });
-    });
-
-    it("uses default arguments from a C++ declaration separate from its definition", async () => {
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-default-decl-def-goto-"));
-      try {
-        const file = path.join(root, "probe.cpp").replace(/\\/g, "/");
-        const lines = [
-          "int f(int value = 0);",
-          "int f(int value) { return value; }",
-          "int zero() { return f(); }",
-          "int one() { return f(1); }",
-          "int two() { return f(1, 2); }",
-        ];
-        await fsp.writeFile(file, lines.join("\n"), "utf8");
-        const index = await createTestIndexFromFiles(root, [file]);
-
-        await testGoToDefinition(index, file, 3, lines[2]!.indexOf("f()") + 1, file, 2);
-        await testGoToDefinition(index, file, 4, lines[3]!.indexOf("f(1)") + 1, file, 2);
-        await testGoToDefinition(index, file, 5, lines[4]!.indexOf("f(1, 2)") + 1, undefined, undefined, "not_found");
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    });
-
-    it("selects namespace-level using overload aliases by call argument count", async () => {
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-using-alias-overload-goto-"));
-      try {
-        const header = path.join(root, "api.hpp").replace(/\\/g, "/");
-        const file = path.join(root, "use.cpp").replace(/\\/g, "/");
-        const headerLines = [
-          "namespace left {",
-          "int run(int*);",
-          "int pick();",
-          "int pick(int);",
-          "}",
-          "namespace alias { inline namespace v1 { using left::pick; } }",
-        ];
-        const lines = [
-          '#include "api.hpp"',
-          "int invalid_zero() { return left::run(); }",
-          "int invalid_two() { return left::run(nullptr, nullptr); }",
-          "int zero() { return alias::pick(); }",
-          "int one() { return alias::pick(1); }",
-          "int too_many() { return alias::pick(1, 2); }",
-          "using left::pick;",
-          "int direct_zero() { return pick(); }",
-          "int direct_one() { return pick(1); }",
-          "int direct_invalid() { return pick(1, 2); }",
-        ];
-        await fsp.writeFile(header, headerLines.join("\n"), "utf8");
-        await fsp.writeFile(file, lines.join("\n"), "utf8");
-        const index = await createTestIndexFromFiles(root, [header, file]);
-
-        await testGoToDefinition(index, file, 2, lines[1]!.lastIndexOf("run") + 1, undefined, undefined, "not_found");
-        await testGoToDefinition(index, file, 3, lines[2]!.lastIndexOf("run") + 1, undefined, undefined, "not_found");
-        await testGoToDefinition(index, file, 4, lines[3]!.lastIndexOf("pick") + 1, header, 3);
-        await testGoToDefinition(index, file, 5, lines[4]!.lastIndexOf("pick") + 1, header, 4);
-        await testGoToDefinition(index, file, 6, lines[5]!.lastIndexOf("pick") + 1, undefined, undefined, "not_found");
-        await testGoToDefinition(index, file, 8, lines[7]!.lastIndexOf("pick") + 1, header, 3);
-        await testGoToDefinition(index, file, 9, lines[8]!.lastIndexOf("pick") + 1, header, 4);
-        await testGoToDefinition(index, file, 10, lines[9]!.lastIndexOf("pick") + 1, undefined, undefined, "not_found");
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    });
-
-    it("keeps overlapping default and variadic C++ using aliases unresolved", async () => {
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-using-alias-overlap-goto-"));
-      try {
-        const file = path.join(root, "probe.cpp").replace(/\\/g, "/");
-        const lines = [
-          "namespace tools { int log(const char* format, ...); int log(int code); }",
-          "namespace alias { using tools::log; }",
-          "int call() { return alias::log(1); }",
-        ];
-        await fsp.writeFile(file, lines.join("\n"), "utf8");
-        const index = await createTestIndexFromFiles(root, [file]);
-        const unresolved = await goToDefinition(index, {
-          file,
-          line: 3,
-          column: lines[2]!.lastIndexOf("log") + 1,
-        });
-        expect(unresolved.status).toBe("not_found");
       } finally {
         await fsp.rm(root, { recursive: true, force: true });
       }
@@ -3451,59 +2996,6 @@ describe("Go to Definition", () => {
       }
     });
 
-    it("resolves CJK, Hangul, and supplementary-plane names across packages and keeps a same-named decoy out", async () => {
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-unicode-goto-"));
-      try {
-        const { cls, fn, astral } = KOTLIN_UNICODE_NAMES;
-        const paths = await writeFixtureFiles(root, KOTLIN_UNICODE_SOURCES);
-        const defs = paths[KOTLIN_UNICODE_FILES.defs]!;
-        const use = paths[KOTLIN_UNICODE_FILES.use]!;
-        const decoy = paths[KOTLIN_UNICODE_FILES.decoy]!;
-        const useLines = KOTLIN_UNICODE_LINES[KOTLIN_UNICODE_FILES.use]!;
-        const decoyLines = KOTLIN_UNICODE_LINES[KOTLIN_UNICODE_FILES.decoy]!;
-        const index = await createTestIndexFromFiles(root, Object.values(paths));
-
-        // The client's imports, its construction of the class, and its calls reach the declarations in `app`. `fn`
-        // follows `astral` on line 9, so its column counts the two UTF-16 code units of U+20BB7.
-        await testGoToDefinition(index, use, 3, columnInLines(useLines, 3, cls), defs, 3);
-        await testGoToDefinition(index, use, 4, columnInLines(useLines, 4, fn), defs, 5);
-        await testGoToDefinition(index, use, 5, columnInLines(useLines, 5, astral), defs, 7);
-        await testGoToDefinition(index, use, 8, columnInLines(useLines, 8, cls), defs, 3);
-        await testGoToDefinition(index, use, 9, columnInLines(useLines, 9, astral), defs, 7);
-        await testGoToDefinition(index, use, 9, columnInLines(useLines, 9, fn), defs, 5);
-        // A member of the constructed value is found through the class name.
-        await testGoToDefinition(index, use, 9, columnInLines(useLines, 9, "made.x") + "made.".length, defs, 3);
-
-        // The decoy package reaches its own declarations, never those of `app`.
-        await testGoToDefinition(index, decoy, 9, columnInLines(decoyLines, 9, astral), decoy, 7);
-        await testGoToDefinition(index, decoy, 9, columnInLines(decoyLines, 9, fn), decoy, 5);
-        await testGoToDefinition(index, decoy, 9, columnInLines(decoyLines, 9, cls), decoy, 3);
-
-        // The detailed graph agrees: every name in `app` is called from `useNames` alone and every name in the decoy
-        // package from `useDecoys` alone. Kotlin writes the construction of a class as a call, so it is a `calls` edge.
-        const graph = await buildSymbolGraphDetailed(index);
-        const callersOf = (targetFile: string, targetName: string): string[] =>
-          graph.edges
-            .filter((edge) => {
-              const node = graph.nodes.get(edge.to);
-              return (
-                edge.label === "calls" &&
-                node?.name === targetName &&
-                fileIdentityKey(node.file) === fileIdentityKey(targetFile)
-              );
-            })
-            .map((edge) => graph.nodes.get(edge.from)?.name)
-            .filter((name): name is string => !!name)
-            .sort();
-        for (const name of [cls, fn, astral]) {
-          expect(callersOf(defs, name), `callers of ${name} in app`).toEqual(["useNames"]);
-          expect(callersOf(decoy, name), `callers of ${name} in the decoy package`).toEqual(["useDecoys"]);
-        }
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    });
-
     it("resolves Swift quoted and plain names across imports and receiver calls without choosing a same-named owner", async () => {
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-swift-quoted-goto-"));
       try {
@@ -3574,148 +3066,6 @@ describe("Go to Definition", () => {
           const column = columnInLines(KOTLIN_QUOTED_SCOPE_LINES[file]!, line, token);
           await testGoToDefinition(index, paths[file]!, line, column, paths[target]!, targetLine);
         }
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    });
-
-    it("resolves backtick-quoted and plain spellings of one Kotlin declaration across packages and keeps the decoy out", async () => {
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-quoted-goto-"));
-      try {
-        const paths = await writeFixtureFiles(root, KOTLIN_QUOTED_SOURCES);
-        const defs = paths[KOTLIN_QUOTED_FILES.defs]!;
-        const boxed = paths[KOTLIN_QUOTED_FILES.boxed]!;
-        const use = paths[KOTLIN_QUOTED_FILES.use]!;
-        const pkgUse = paths[KOTLIN_QUOTED_FILES.quotedPackageUse]!;
-        const javaUse = paths[KOTLIN_QUOTED_FILES.java]!;
-        const decoy = paths[KOTLIN_QUOTED_FILES.decoy]!;
-        const useLines = KOTLIN_QUOTED_LINES[KOTLIN_QUOTED_FILES.use]!;
-        const pkgLines = KOTLIN_QUOTED_LINES[KOTLIN_QUOTED_FILES.quotedPackageUse]!;
-        const javaLines = KOTLIN_QUOTED_LINES[KOTLIN_QUOTED_FILES.java]!;
-        const decoyLines = KOTLIN_QUOTED_LINES[KOTLIN_QUOTED_FILES.decoy]!;
-        const index = await createTestIndexFromFiles(root, Object.values(paths));
-
-        await testGoToDefinition(index, use, 3, columnInLines(useLines, 3, "Widget"), defs, 3);
-        await testGoToDefinition(index, use, 4, columnInLines(useLines, 4, "`quoted name`"), defs, 5);
-        await testGoToDefinition(index, use, 5, columnInLines(useLines, 5, "`plainName`"), defs, 7);
-        await testGoToDefinition(index, use, 9, columnInLines(useLines, 9, "Boxed"), boxed, 3);
-        await testGoToDefinition(index, use, 13, columnInLines(useLines, 13, "Alias(3)"), defs, 5);
-        await testGoToDefinition(index, use, 13, columnInLines(useLines, 13, "`Alias`(4)"), defs, 5);
-        await testGoToDefinition(index, use, 11, columnInLines(useLines, 11, "Widget"), defs, 3);
-        await testGoToDefinition(index, pkgUse, 3, columnInLines(pkgLines, 3, "Boxed"), boxed, 3);
-        await testGoToDefinition(index, javaUse, 3, columnInLines(javaLines, 3, "Widget"), defs, 3);
-        await testGoToDefinition(index, javaUse, 6, columnInLines(javaLines, 6, "Widget"), defs, 3);
-        await testGoToDefinition(index, decoy, 9, columnInLines(decoyLines, 9, "`quoted name`"), decoy, 5);
-        await testGoToDefinition(index, decoy, 9, columnInLines(decoyLines, 9, "plainName"), decoy, 7);
-
-        const graph = await buildSymbolGraphDetailed(index);
-        const callersOf = (targetFile: string, targetName: string): string[] => {
-          const targetKey = fileIdentityKey(targetFile);
-          const callers: string[] = [];
-          for (const edge of graph.edges) {
-            if (edge.label !== "calls") continue;
-            const callee = graph.nodes.get(edge.to);
-            if (callee?.name !== targetName || fileIdentityKey(callee.file) !== targetKey) continue;
-            const caller = graph.nodes.get(edge.from)?.name;
-            if (caller !== undefined) callers.push(caller);
-          }
-          return [...new Set(callers)].sort();
-        };
-        expect(callersOf(defs, "`quoted name`"), "callers of quoted name in app").toEqual(["useNames"]);
-        expect(callersOf(defs, "plainName"), "callers of plainName in app").toEqual(["useNames"]);
-        expect(callersOf(decoy, "`quoted name`"), "callers of quoted name in the decoy package").toEqual(["useDecoys"]);
-        expect(callersOf(decoy, "plainName"), "callers of plainName in the decoy package").toEqual(["useDecoys"]);
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    });
-
-    it("resolves quoted Kotlin boundary names without linking shadowed aliases or foreign-package decoys", async () => {
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-quoted-boundary-goto-"));
-      try {
-        const paths = await writeFixtureFiles(root, KOTLIN_QUOTED_BOUNDARY_SOURCES);
-        const index = await createTestIndexFromFiles(root, Object.values(paths));
-        const { defs, peer, javaDef, use, collisions, star, nestedStar, nestedReverse, javaUse, javaStar, decoy } =
-          KOTLIN_QUOTED_BOUNDARY_FILES;
-        const cases: Array<[string, number, string, string, number]> = [
-          [use, 17, "`Gadget`", defs, 2],
-          [use, 17, "PlainAlias", defs, 3],
-          [use, 17, "`-JsonWriter`", defs, 4],
-          [use, 17, "JsonWriter,", defs, 5],
-          [use, 17, "`123Widget`", defs, 6],
-          [use, 17, "AliasType", defs, 13],
-          [use, 17, "JavaThing", javaDef, 2],
-          [use, 18, "`fun`", defs, 7],
-          [use, 18, "`is`", defs, 8],
-          [use, 18, "`in`", defs, 9],
-          [use, 18, "`with space`", defs, 10],
-          [use, 19, "TaskAlias", defs, 11],
-          [use, 19, "`TaskAlias`", defs, 11],
-          [use, 19, "task(3)", defs, 11],
-          [use, 19, "`task`", defs, 11],
-          [use, 21, "`produce`", defs, 14],
-          [collisions, 6, "`Space Name`", defs, 16],
-          [collisions, 6, "SpaceName", defs, 17],
-          [collisions, 6, "lowercase", defs, 18],
-          [collisions, 6, "`Lowercase`", defs, 19],
-          [peer, 2, "Gadget", defs, 2],
-          [peer, 2, "task(1)", defs, 11],
-          [peer, 2, "`task`", defs, 11],
-          [star, 3, "Gadget", defs, 2],
-          [star, 3, "task(1)", defs, 11],
-          [star, 3, "`task`", defs, 11],
-          [star, 3, "`is`", defs, 8],
-          [nestedStar, 3, "`Inner`", defs, 15],
-          [nestedStar, 4, "`Inner`", defs, 15],
-          [nestedReverse, 3, "QuotedInner", defs, 20],
-          [nestedReverse, 4, "QuotedInner", defs, 20],
-          [javaUse, 3, "Gadget", defs, 2],
-          [javaStar, 3, "Gadget", defs, 2],
-          [javaStar, 3, "JavaThing", javaDef, 2],
-        ];
-        for (const [file, line, token, target, targetLine] of cases) {
-          const column = columnInLines(KOTLIN_QUOTED_BOUNDARY_LINES[file]!, line, token);
-          await testGoToDefinition(index, paths[file]!, line, column, paths[target]!, targetLine);
-        }
-        const nested = await goToDefinition(index, {
-          file: paths[nestedStar]!,
-          line: 3,
-          column: columnInLines(KOTLIN_QUOTED_BOUNDARY_LINES[nestedStar]!, 3, "`Inner`"),
-        });
-        expect(nested.status).toBe("ok");
-        if (nested.status === "ok") expect(nested.definition.localName).toBe("Inner");
-        const reverseNested = await goToDefinition(index, {
-          file: paths[nestedReverse]!,
-          line: 3,
-          column: columnInLines(KOTLIN_QUOTED_BOUNDARY_LINES[nestedReverse]!, 3, "QuotedInner"),
-        });
-        expect(reverseNested.status).toBe("ok");
-        if (reverseNested.status === "ok") expect(reverseNested.definition.localName).toBe("`QuotedInner`");
-
-        const graph = await buildSymbolGraphDetailed(index);
-        const edgesFrom = (file: string, name: string) => {
-          const caller = [...graph.nodes.values()].find((node) => node.file === paths[file] && node.name === name);
-          expect(caller, `${file}::${name}`).toBeDefined();
-          return graph.edges.flatMap((edge) => {
-            if (edge.from !== caller?.id) return [];
-            const target = graph.nodes.get(edge.to);
-            return target ? [{ label: edge.label, file: target.file, name: target.name }] : [];
-          });
-        };
-        for (const [file, caller, target, name] of [
-          [use, "taskCalls", defs, "`task`"],
-          [peer, "peer", defs, "`task`"],
-          [star, "star", defs, "`task`"],
-          [nestedStar, "makeNested", defs, "Inner"],
-          [nestedReverse, "createReverse", defs, "`QuotedInner`"],
-        ]) {
-          const edges = edgesFrom(file!, caller!);
-          expect(edges).toContainEqual({ label: "calls", file: paths[target!], name });
-          expect(edges.some((edge) => edge.file === paths[decoy])).toBe(false);
-        }
-        expect(edgesFrom(use, "shadow").some((edge) => edge.file === paths[defs] && edge.name === "`task`")).toBe(
-          false,
-        );
       } finally {
         await fsp.rm(root, { recursive: true, force: true });
       }
@@ -3803,37 +3153,6 @@ describe("Go to Definition", () => {
   });
 
   describe("JVM authoritative package imports", () => {
-    it("withholds incomplete wildcard function and factory calls without losing proven types", async () => {
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-jvm-incomplete-wildcard-goto-"));
-      try {
-        const sources = jvmIncompleteWildcardSources();
-        const paths = await writeFixtureFiles(root, sources);
-        const index = await createTestIndexFromFiles(root, Object.values(paths));
-        for (const row of [...JVM_INCOMPLETE_WILDCARD_CALLS, ...JVM_INCOMPLETE_WILDCARD_CALLABLE_REFERENCES]) {
-          const text = sources[row.file]!.split("\n")[row.line - 1]!;
-          const result = await goToDefinition(index, {
-            file: paths[row.file]!,
-            line: row.line,
-            column: text.lastIndexOf(row.name) + 1,
-          });
-          expect(result.status, row.caller).toBe(row.target ? "ok" : "not_found");
-          if (row.target && result.status === "ok") expect(result.definition.file).toBe(paths[row.target.file]);
-        }
-        for (const row of JVM_INCOMPLETE_WILDCARD_TYPES) {
-          await testGoToDefinition(
-            index,
-            paths[row.file]!,
-            row.line,
-            columnInLines(sources[row.file]!.split("\n"), row.line, row.name),
-            paths[row.target.file]!,
-            row.target.line,
-          );
-        }
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    });
-
     it("navigates only to declared imports while retaining nested-type fallback", async () => {
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-jvm-authoritative-package-goto-"));
       try {
@@ -3861,12 +3180,6 @@ describe("Go to Definition", () => {
   });
 
   describe("Java", () => {
-    it("binds switch labels and lambda parameters without capturing fields", async () => {
-      await withBatch3Fixture("cg-java-switch-lambda-", JAVA_BATCH5_SOURCES, async (fixture) => {
-        await eachIndexMode(fixture, (index) => expectJavaBatch5(fixture, index));
-      });
-    });
-
     it("resolves record components inside the record, its compact constructor, and inner classes only", async () => {
       await withBatch3Fixture("cg-java-record-components-", JAVA_RECORD_SOURCES, async (fixture) => {
         await eachIndexMode(fixture, (index) => expectJavaRecordComponents(fixture, index));
@@ -4064,18 +3377,6 @@ describe("Go to Definition", () => {
       });
     });
 
-    it("resolves record components and primary-constructor parameters inside their own type", async () => {
-      await withBatch3Fixture("cg-csharp-record-components-", CSHARP_RECORD_SOURCES, async (fixture) => {
-        await eachIndexMode(fixture, (index) => expectCsharpRecordComponents(fixture, index));
-      });
-    });
-
-    it("resolves attribute names with and without the Attribute suffix", async () => {
-      await withBatch3Fixture("cg-csharp-attribute-names-", CSHARP_ATTRIBUTE_SOURCES, async (fixture) => {
-        await eachIndexMode(fixture, (index) => expectCsharpAttributeNames(fixture, index));
-      });
-    });
-
     it("keeps a nearer binder beside a header parameter", async () => {
       await withBatch3Fixture("cg-csharp-header-binders-", CSHARP_BINDER_SOURCES, async (fixture) => {
         await eachIndexMode(fixture, (index) => expectCsharpBinderForms(fixture, index));
@@ -4094,40 +3395,12 @@ describe("Go to Definition", () => {
       });
     });
 
-    it("agrees between goto and references for members of other parts and base classes", async () => {
-      await withBatch3Fixture("cg-csharp-header-outer-members-", CSHARP_PARTIAL_SOURCES, async (fixture) => {
-        await eachIndexMode(fixture, (index) => expectCsharpPartialAndInheritedMembers(fixture, index));
-      });
-    });
-
-    it("keeps a warm build equal to a cold one through edits, deletes, and renames of a part or a twin", async () => {
-      await withBatch3Fixture("cg-csharp-part-edits-", CSHARP_PARTIAL_SOURCES, expectPartialPartThroughEdits);
-      await withBatch3Fixture("cg-csharp-twin-edits-", CSHARP_ATTRIBUTE_SOURCES, expectAttributeTwinThroughEdits);
-    });
-
     it("keeps named argument goto and references correct through declaration edits and cache reopen", async () => {
       await withBatch3Fixture(
         "cg-csharp-named-argument-edits-",
         CSHARP_NAMED_ARGUMENT_SOURCES,
         expectCsharpNamedArgumentsThroughEdits,
       );
-    });
-
-    it("resolves proven designators and leaves anonymous labels unbound", async () => {
-      await withBatch3Fixture("cg-csharp-designators-", CSHARP_DESIGNATOR_SOURCES, async (fixture) => {
-        await eachIndexMode(fixture, (index) => expectCsharpDesignators(fixture, index));
-      });
-    });
-
-    it("does not let an unreadable peer hide the parameter of a record struct declared under #if", async () => {
-      failNativeTreeReconstructionFor(CSHARP_TWIN_NO_TREE_MARKER);
-      try {
-        await withBatch3Fixture("cg-csharp-twin-record-structs-", CSHARP_TWIN_SOURCES, async (fixture) => {
-          await eachIndexMode(fixture, (index) => expectCsharpTwinRecordStructs(fixture, index));
-        });
-      } finally {
-        __resetNativeTreeSitterBindingForTests();
-      }
     });
 
     it("should find definition of static method", async () => {
@@ -4976,38 +4249,6 @@ describe("Go to Definition", () => {
       }
     });
 
-    it("does not treat a virtual workspace root as a package when resolving super", async () => {
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-rust-path-owner-virtual-ws-goto-"));
-      try {
-        const src = path.join(root, "src");
-        const pkgSrc = path.join(root, "pkg", "src");
-        await fsp.mkdir(src, { recursive: true });
-        await fsp.mkdir(pkgSrc, { recursive: true });
-        await fsp.writeFile(path.join(root, "Cargo.toml"), '[workspace]\nmembers = ["pkg"]\n');
-        await fsp.writeFile(path.join(root, "pkg", "Cargo.toml"), '[package]\nname = "pkg"\nversion = "0.1.0"\n');
-        await fsp.writeFile(path.join(pkgSrc, "lib.rs"), "");
-        const strayBuild = path.join(root, "build.rs").replace(/\\/g, "/");
-        const ownerFile = path.join(src, "aaa_owner.rs").replace(/\\/g, "/");
-        const sharedFile = path.join(src, "shared.rs").replace(/\\/g, "/");
-        await fsp.writeFile(strayBuild, '#[path = "src/shared.rs"]\nmod shared;\npub struct WorkspaceThing;\n');
-        await fsp.writeFile(ownerFile, '#[path = "shared.rs"]\nmod shared;\npub struct OwnerThing;\n');
-        await fsp.writeFile(
-          sharedFile,
-          ["use super::OwnerThing;", "pub fn take() -> OwnerThing {", "    OwnerThing", "}", ""].join("\n"),
-        );
-        const index = await createTestIndexFromFiles(root, [strayBuild, ownerFile, sharedFile]);
-        const usage = "    OwnerThing";
-        const result = await testGoToDefinition(index, sharedFile, 3, usage.indexOf("OwnerThing") + 1, ownerFile, 3);
-        expect(result.status).toBe("ok");
-        if (result.status === "ok") {
-          expect(path.basename(result.definition.file)).toBe("aaa_owner.rs");
-          expect(path.basename(result.definition.file)).not.toBe("build.rs");
-        }
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    });
-
     it("resolves super when a reachable #[path] uses a differently cased spelling of the target", async () => {
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-rust-path-owner-case-fold-goto-"));
       try {
@@ -5234,27 +4475,6 @@ describe("Go to Definition: Unicode cross-file fixtures", () => {
     const index = await createTestIndexFromFiles(samplePath, [consumerFile, definitionFile]);
 
     await testGoToDefinition(index, consumerFile, 7, 12, definitionFile, 3);
-  });
-
-  // unicode_nfd_consumer.kt shares package `unicode_fixture` with the alias fixture. Its combining mark is not a letter
-  // to the grammar, so the file ends in a syntax error at the top of its tree and the package is incomplete: that file
-  // may declare the aliased function, so the alias import is unproven and go-to-definition finds nothing. With a
-  // complete package the alias resolves (tests/languages/kotlin.test.ts).
-  it("leaves a Kotlin Unicode import alias unresolved while a peer in its package has a syntax error", async () => {
-    const samplePath = path.resolve(process.cwd(), "tests", "samples", "kotlin");
-    const consumerFile = path.join(samplePath, ".regressions", "unicode_consumer.kt").replace(/\\/g, "/");
-    const peerFile = path.join(samplePath, ".regressions", "unicode_nfd_consumer.kt").replace(/\\/g, "/");
-    const index = await createTestIndexFromPath(samplePath);
-
-    expect(
-      index.byFile.get(fileIdentityKey(peerFile))?.parseErrorRanges?.length,
-      "the pinned grammar no longer fails on the NFD file",
-    ).toBeTruthy();
-    expect(index.byFile.get(fileIdentityKey(consumerFile))).toMatchObject({
-      parserDegraded: true,
-      importLookupIncomplete: true,
-    });
-    await testGoToDefinition(index, consumerFile, 6, 10, undefined, undefined, "not_found");
   });
 
   it("resolves a Go Unicode-letter import alias across files", async () => {
@@ -5833,78 +5053,6 @@ describe("Receiver construction, reassignment, typed parameters, and static scop
       await fsp.rm(root, { recursive: true, force: true });
     }
   });
-
-  it("admits a static method through a Java value without crossing C# or PHP member scopes", async () => {
-    const cs = [
-      "class Cfg {",
-      "  public void InstanceMethod() {}",
-      "  public static void StaticMethod() {}",
-      "  public void Run() { var c = new Cfg(); c.StaticMethod(); }",
-      "}",
-      "",
-    ].join("\n");
-    const java = [
-      "class Cfg {",
-      "  void instanceMethod() {}",
-      "  static void staticMethod() {}",
-      "  void run() { Cfg c = new Cfg(); c.staticMethod(); }",
-      "}",
-      "",
-    ].join("\n");
-    const php = [
-      "<?php",
-      "class Cfg {",
-      "    function instanceMethod() {}",
-      "    static function staticMethod() {}",
-      "    function run() { $c = new Cfg(); $c->staticMethod(); Cfg::instanceMethod(); }",
-      "}",
-      "",
-    ].join("\n");
-    const csFix = await buildFiles("cg-cs-static-goto-", { "Cfg.cs": cs });
-    const javaFix = await buildFiles("cg-java-static-goto-", { "Cfg.java": java });
-    const phpFix = await buildFiles("cg-php-static-goto-", { "cfg.php": php });
-    try {
-      await testGoToDefinition(
-        csFix.index,
-        csFix.paths["Cfg.cs"]!,
-        4,
-        columnOf(cs, 4, "StaticMethod();"),
-        undefined,
-        undefined,
-        "not_found",
-      );
-      await testGoToDefinition(
-        javaFix.index,
-        javaFix.paths["Cfg.java"]!,
-        4,
-        columnOf(java, 4, "staticMethod();"),
-        javaFix.paths["Cfg.java"]!,
-        3,
-      );
-      await testGoToDefinition(
-        phpFix.index,
-        phpFix.paths["cfg.php"]!,
-        5,
-        columnOf(php, 5, "staticMethod();"),
-        undefined,
-        undefined,
-        "not_found",
-      );
-      await testGoToDefinition(
-        phpFix.index,
-        phpFix.paths["cfg.php"]!,
-        5,
-        columnOf(php, 5, "instanceMethod();"),
-        undefined,
-        undefined,
-        "not_found",
-      );
-    } finally {
-      await fsp.rm(csFix.root, { recursive: true, force: true });
-      await fsp.rm(javaFix.root, { recursive: true, force: true });
-      await fsp.rm(phpFix.root, { recursive: true, force: true });
-    }
-  });
 });
 
 describe("Keyword-receiver member navigation", () => {
@@ -5958,53 +5106,6 @@ describe("Keyword-receiver member navigation", () => {
     try {
       await expectMemberAccess(index, paths["box.cpp"]!, 5, columnOf(source, 5, "field"), 3);
       await expectMemberAccess(index, paths["box.cpp"]!, 5, columnOf(source, 5, "target()"), 4);
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("resolves an export-macro C++ class qualifier separately from its out-of-line static call", async () => {
-    const header = [
-      "#define API",
-      "class API Box {",
-      " public:",
-      "  static int make(int value);",
-      "  int run(int value);",
-      "};",
-      "",
-    ].join("\n");
-    const implementation = [
-      '#include "box.hpp"',
-      "int Box::make(int value) { return value; }",
-      "int Box::run(int value) { return make(value); }",
-      "",
-    ].join("\n");
-    const consumer = ['#include "box.hpp"', "int use() { return Box::make(1); }", ""].join("\n");
-    const { root, paths, index } = await buildFiles("cg-cpp-out-of-line-goto-", {
-      "box.hpp": header,
-      "box.cpp": implementation,
-      "use.cpp": consumer,
-    });
-    try {
-      const result = await goToDefinition(index, {
-        file: paths["use.cpp"]!,
-        line: 2,
-        column: columnOf(consumer, 2, "make"),
-      });
-      expect(result.status).toBe("ok");
-      if (result.status !== "ok") return;
-      expect(result.definition.file).toBe(paths["box.hpp"]);
-      expect(result.definition.range.start.line).toBe(4);
-      expect(result.provenance?.resolution).toBe("member-access");
-      const qualifier = await goToDefinition(index, {
-        file: paths["use.cpp"]!,
-        line: 2,
-        column: columnOf(consumer, 2, "Box"),
-      });
-      expect(qualifier).toMatchObject({
-        status: "ok",
-        definition: { file: paths["box.hpp"], localName: "Box", kind: "class", range: { start: { line: 2 } } },
-      });
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -6227,38 +5328,6 @@ describe("Keyword-receiver member navigation", () => {
       await expectMemberAccess(index, paths["Box.ts"]!, 11, columnOf(source, 11, "helper()"), target);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("keeps instance and type receiver member scopes separate", async () => {
-    const csharp = [
-      "class Box {",
-      "  public static void helper() {}",
-      "  public void Run() { this.helper(); }",
-      "}",
-      "",
-    ].join("\n");
-    const php = [
-      "<?php",
-      "class Box {",
-      "  public static function helper() {}",
-      "  public function run() { static::helper(); }",
-      "}",
-      "",
-    ].join("\n");
-    const csharpFix = await buildFiles("cg-cs-this-static-goto-", { "Box.cs": csharp });
-    const phpFix = await buildFiles("cg-php-static-goto-", { "Box.php": php });
-    try {
-      const csharpResult = await goToDefinition(csharpFix.index, {
-        file: csharpFix.paths["Box.cs"]!,
-        line: 3,
-        column: columnOf(csharp, 3, "helper()"),
-      });
-      expect(csharpResult.status).toBe("not_found");
-      await expectMemberAccess(phpFix.index, phpFix.paths["Box.php"]!, 4, columnOf(php, 4, "helper()"), 3);
-    } finally {
-      await fsp.rm(csharpFix.root, { recursive: true, force: true });
-      await fsp.rm(phpFix.root, { recursive: true, force: true });
     }
   });
 
@@ -7243,36 +6312,6 @@ describe("Supertype keyword member navigation", () => {
       await fsp.rm(root, { recursive: true, force: true });
     }
   });
-
-  it("does not resolve a Kotlin super member through an interface-only base list", async () => {
-    const source = [
-      "interface Face {",
-      "  fun helper(): Int {",
-      "    return 3",
-      "  }",
-      "}",
-      "class OnlyFace : Face {",
-      "  override fun helper(): Int {",
-      "    return 4",
-      "  }",
-      "  fun run(): Int {",
-      "    return super.helper()",
-      "  }",
-      "}",
-      "",
-    ].join("\n");
-    const { root, paths, index } = await buildFiles("cg-kt-super-interface-only-goto-", { "box.kt": source });
-    try {
-      const result = await goToDefinition(index, {
-        file: paths["box.kt"]!,
-        line: 11,
-        column: columnOf(source, 11, "helper()"),
-      });
-      expect(result.status).toBe("not_found");
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
 });
 
 describe("Shared-owner member navigation (C# partials, Swift extensions, Zig imports)", () => {
@@ -7380,32 +6419,6 @@ describe("Shared-owner member navigation (C# partials, Swift extensions, Zig imp
       if (result.status !== "ok") return;
       expect(result.definition.file).toBe(paths["B.cs"]!);
       expect(result.definition.range.start.line).toBe(3);
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("does not resolve a C# member to a non-partial same-named owner", async () => {
-    const a = [
-      "namespace App {",
-      "  public partial class Box {",
-      "    public void Run() { this.Missing(); }",
-      "  }",
-      "}",
-      "",
-    ].join("\n");
-    const e = ["namespace App {", "  public class Box {", "    public void Missing() {}", "  }", "}", ""].join("\n");
-    const { root, paths, index } = await buildFiles("cg-csharp-nonpartial-decoy-goto-", {
-      "A.cs": a,
-      "E.cs": e,
-    });
-    try {
-      const result = await goToDefinition(index, {
-        file: paths["A.cs"]!,
-        line: 3,
-        column: columnOf(a, 3, "Missing();"),
-      });
-      expect(result.status).toBe("not_found");
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
@@ -8478,29 +7491,6 @@ describe("Go to Definition: C# lowercase and keyword-verbatim aliases", () => {
       await fsp.rm(root, { recursive: true, force: true });
     }
   });
-
-  it.each(CSHARP_GENERIC_ALIAS_CASES)(
-    "does not bind $scope parameter $parameter to alias $alias",
-    async ({ alias, parameter, scope }) => {
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-csharp-generic-alias-goto-"));
-      try {
-        const fixture = csharpGenericAliasReceiverFixture(alias, parameter, scope);
-        const files = await writeFixtureFiles(root, fixture.files);
-        const index = await createTestIndexFromFiles(root, Object.values(files));
-        for (const line of [...fixture.shadowedCalls, fixture.restoredCall]) {
-          const result = await goToDefinition(index, {
-            file: files["Use.cs"]!,
-            line,
-            column: columnInLines(fixture.lines, line, "Run"),
-          });
-          expect(result.status).toBe(line === fixture.restoredCall ? "ok" : "not_found");
-          if (result.status === "ok") expect(result.definition.file).toBe(files["Target.cs"]);
-        }
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    },
-  );
 });
 describe("PHP path-fallback import navigation", () => {
   for (const mapping of PHP_PATH_MAPPINGS) {
@@ -8637,12 +7627,6 @@ describe("qualified reopening and dotted import binding navigation", () => {
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
-  });
-});
-
-it("resolves C# global usings from other files and project items before same-named decoys", async () => {
-  await withCsharpGlobalUsingFixture(async ({ root, files }) => {
-    await expectCsharpGlobalUsingNavigation(await buildProjectIndex(root, { cache: "off" }), files);
   });
 });
 

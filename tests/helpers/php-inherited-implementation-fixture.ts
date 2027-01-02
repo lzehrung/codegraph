@@ -16,7 +16,7 @@ import {
  * lookup links it: both keep complete references and a safe rename. Each variant calls the inherited method through
  * another receiver.
  */
-export type PhpInheritedImplementationVariant = Readonly<{
+type PhpInheritedImplementationVariant = Readonly<{
   receiver: string;
   child: string;
   use: string;

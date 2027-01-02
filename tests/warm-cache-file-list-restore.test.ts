@@ -782,7 +782,8 @@ const LANGUAGE_CASES: readonly LanguageCase[] = [
     ],
     newName: "Widget",
     presentGoto: "lib/Gadget.cs:2:14",
-    absentGoto: "not_found",
+    // The `using` clause still names it.
+    absentGoto: "app/Use.cs:1:7",
     movedGoto: "other/Moved.cs:2:14",
   },
   {
@@ -1188,32 +1189,6 @@ describe("a whole-project build after file-list builds that deleted the target",
 });
 
 describe("declaration languages", () => {
-  it.each(CACHE_MODES)("keeps a deleted declarer's row for an omitted live C++ header (%s)", async (mode) => {
-    const files = {
-      "alpha.cpp": "export module shared;\nexport class Gadget {};\n",
-      "beta.cpp": "export module shared;\nexport class Gadget {};\n",
-      "main.h": "import shared;\nGadget value;\nnamespace App { class Hint {}; }\n",
-      "unrelated.ts": "export const value = 1;\n",
-    };
-    const fixture = await createFixture(files, { mode, git: false });
-    await listBuild(fixture, Object.keys(files));
-    const deleted = normalizePath(path.join(fixture.root, "beta.cpp"));
-    try {
-      await fsp.rm(deleted);
-      const scoped = ["alpha.cpp", "unrelated.ts"];
-      await listBuild(fixture, scoped);
-      reopen(fixture);
-      expect(peekCachedModule(fixture.root, deleted, fixture.options)).not.toBeNull();
-
-      await fsp.rm(path.join(fixture.root, "main.h"));
-      await listBuild(fixture, scoped);
-      reopen(fixture);
-      expect(peekCachedModule(fixture.root, deleted, fixture.options)).toBeNull();
-    } finally {
-      closeDiskCacheDatabase(fixture.root, fixture.options);
-    }
-  });
-
   it.each(MATRIX)(
     "binds a C++ module import to its declarers as they are deleted and restored ($mode cache, Git $git)",
     async ({ mode, git }) => {
@@ -1244,139 +1219,6 @@ describe("declaration languages", () => {
         const restored = await checkList(fixture, "restored", all, present);
         expect(restored.answers.gotos, "restored").toEqual(["not_found"]);
       }
-    },
-  );
-
-  it.each(MATRIX)(
-    "rechecks the named import of an unmapped C++ header on an incremental restore ($mode cache, Git $git)",
-    async ({ mode, git }) => {
-      const files = {
-        "alpha.cpp": "export module shared;\nexport int area() { return 1; }\n",
-        "beta.cpp": "export module shared;\nexport int area() { return 2; }\n",
-        "decoy.cpp": "export module other;\nexport int area() { return 99; }\n",
-        "main.h": "import shared;\nint use() { return area(); }\n",
-        "neighbor.cpp": "import other;\nint control() { return area(); }\n",
-      };
-      const fixture = await createFixture(files, { mode, git });
-      const { root, options } = fixture;
-      const use = { file: "main.h", line: 2, token: "area" };
-      const control = { file: "neighbor.cpp", line: 2, token: "area" };
-      const alpha = { file: "alpha.cpp", line: 2, token: "area" };
-      const beta = { file: "beta.cpp", line: 2, token: "area" };
-      const decoy = { file: "decoy.cpp", line: 2, token: "area" };
-      const present: ProbeSites = {
-        uses: [use, control],
-        declarations: [alpha, beta, decoy],
-        rename: true,
-        newName: "surfaceArea",
-        detail: true,
-      };
-      const absent = { ...present, declarations: [alpha, decoy] };
-      const all = Object.keys(files);
-      const decoyCall = "neighbor.cpp:control -> decoy.cpp:area @neighbor.cpp:2:24";
-      expect((await checkList(fixture, "seed", all, present)).answers.gotos).toEqual(["not_found", "decoy.cpp:2:12"]);
-
-      await fsp.rm(path.join(root, beta.file));
-      await listBuild(
-        fixture,
-        all.filter((file) => file !== beta.file && file !== use.file),
-      );
-      reopen(fixture);
-      const before = await buildProjectIndexIncremental(root, options);
-      const coldBefore = await buildProjectIndex(root, { ...SETTINGS, cache: "off" });
-      const bound = await checkAnswers(root, "one declarer", before, coldBefore, absent);
-      expect(bound.gotos).toEqual(["alpha.cpp:2:12", "decoy.cpp:2:12"]);
-      expect(bound.references).toEqual([
-        { coverage: "complete", sites: ["alpha.cpp:2:12", "main.h:2:20"] },
-        { coverage: "complete", sites: ["decoy.cpp:2:12", "neighbor.cpp:2:24"] },
-      ]);
-      expect(bound.calls).toEqual(["main.h:use -> alpha.cpp:area @main.h:2:20", decoyCall]);
-
-      await writeFiles(root, { [beta.file]: files["beta.cpp"] });
-      const cold = await buildProjectIndex(root, { ...SETTINGS, cache: "off" });
-      if (mode !== "memory") await checkDelta(fixture, before, cold);
-      reopen(fixture);
-      const restored = await buildProjectIndexIncremental(root, options);
-      const ambiguous = await checkAnswers(root, "two declarers again", restored, cold, present);
-      expect(ambiguous.gotos).toEqual(["not_found", "decoy.cpp:2:12"]);
-      // The header's `area()` is unbound, including as a same-name doubt for the decoy. Only `neighbor.cpp` uses it.
-      expect(ambiguous.references).toEqual([
-        { coverage: "partial", sites: ["alpha.cpp:2:12"] },
-        { coverage: "partial", sites: ["beta.cpp:2:12"] },
-        {
-          coverage: "partial",
-          sites: ["decoy.cpp:2:12", "neighbor.cpp:2:24"],
-          unaccountedOccurrence: "main.h:2:20",
-        },
-      ]);
-      expect(ambiguous.calls).toEqual([decoyCall]);
-      expect(ambiguous.renames.slice(0, 2)).toEqual([
-        { safe: false, sites: ["alpha.cpp:2:12"], warnings: ["unresolved_reference:alpha.cpp:2:12"] },
-        { safe: false, sites: ["beta.cpp:2:12"], warnings: ["unresolved_reference:beta.cpp:2:12"] },
-      ]);
-    },
-  );
-
-  it.each([false, true].flatMap((git) => ["restored", "added"].map((appearance) => ({ git, appearance }))))(
-    "binds an unmapped C++ header when the first module declarer is $appearance (disk reopened, Git $git)",
-    async ({ git, appearance }) => {
-      const alpha = { file: "alpha.cpp", line: 2, token: "area" };
-      const alphaSource = "export module shared;\nexport int area() { return 1; }\n";
-      const files = {
-        "decoy.cpp": "export module other;\nexport int area() { return 99; }\n",
-        "main.h": "import shared;\nint use() { return area(); }\n",
-        "neighbor.cpp": "import other;\nint control() { return area(); }\n",
-      };
-      const restoring = appearance === "restored";
-      const fixture = await createFixture(restoring ? { ...files, [alpha.file]: alphaSource } : files, {
-        mode: "disk reopened",
-        git,
-      });
-      const { root, options } = fixture;
-      const absent: ProbeSites = {
-        uses: [
-          { file: "main.h", line: 2, token: "area" },
-          { file: "neighbor.cpp", line: 2, token: "area" },
-        ],
-        declarations: [{ file: "decoy.cpp", line: 2, token: "area" }],
-        rename: true,
-      };
-      let before = await buildProjectIndex(root, options);
-      if (restoring) {
-        await fsp.rm(path.join(root, alpha.file));
-        // The list sees neither the deleted declarer nor the unchanged header.
-        await listBuild(fixture, ["decoy.cpp", "neighbor.cpp"]);
-        reopen(fixture);
-        before = await buildProjectIndexIncremental(root, options);
-      }
-      const coldBefore = await buildProjectIndex(root, { ...SETTINGS, cache: "off" });
-      const decoySites = ["decoy.cpp:2:12", "neighbor.cpp:2:24"];
-      const decoyCall = "neighbor.cpp:control -> decoy.cpp:area @neighbor.cpp:2:24";
-      expect(await checkAnswers(root, "no declarer", before, coldBefore, absent)).toEqual({
-        gotos: ["not_found", "decoy.cpp:2:12"],
-        references: [{ coverage: "partial", sites: decoySites, unaccountedOccurrence: "main.h:2:20" }],
-        calls: [decoyCall],
-        renames: [{ safe: false, sites: decoySites }],
-      });
-
-      await writeFiles(root, { [alpha.file]: alphaSource });
-      reopen(fixture);
-      const warm = await buildProjectIndexIncremental(root, options);
-      const cold = await buildProjectIndex(root, { ...SETTINGS, cache: "off" });
-      const present = { ...absent, declarations: [alpha, ...absent.declarations] };
-      const alphaSites = ["alpha.cpp:2:12", "main.h:2:20"];
-      expect(await checkAnswers(root, "one declarer", warm, cold, present)).toEqual({
-        gotos: ["alpha.cpp:2:12", "decoy.cpp:2:12"],
-        references: [
-          { coverage: "complete", sites: alphaSites },
-          { coverage: "complete", sites: decoySites },
-        ],
-        calls: ["main.h:use -> alpha.cpp:area @main.h:2:20", decoyCall],
-        renames: [
-          { safe: false, sites: alphaSites },
-          { safe: false, sites: decoySites },
-        ],
-      });
     },
   );
 

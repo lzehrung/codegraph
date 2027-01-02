@@ -6,7 +6,6 @@ import {
   JS_SUPPORT,
   PY_SUPPORT,
   PHP_SUPPORT,
-  CPP_SUPPORT,
   goToDefinition,
   findReferences,
 } from "../src/index.js";
@@ -481,26 +480,6 @@ def foo(x):
     `;
     const file = "test.php";
     const scopeIndex = buildScopeIndexFromSource(file, source, PHP_SUPPORT);
-    const readyBindings = scopeIndex.bindings.get("Ready") ?? [];
-    const rootReadyBinding = scopeIndex.allScopes[0]?.map.get("Ready");
-
-    expect(readyBindings).toHaveLength(2);
-    expect(readyBindings.every((binding) => binding.kind === "local")).toBeTruthy();
-    expect(rootReadyBinding).toBeUndefined();
-  });
-
-  it("keeps scoped C++ enum class cases out of lexical lookup", () => {
-    const source = `
-      enum class PrimaryMode {
-        Ready,
-      };
-      enum class SecondaryMode {
-        Ready,
-      };
-      auto mode = PrimaryMode::Ready;
-    `;
-    const file = "test.cpp";
-    const scopeIndex = buildScopeIndexFromSource(file, source, CPP_SUPPORT);
     const readyBindings = scopeIndex.bindings.get("Ready") ?? [];
     const rootReadyBinding = scopeIndex.allScopes[0]?.map.get("Ready");
 

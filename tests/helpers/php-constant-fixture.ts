@@ -11,7 +11,7 @@ import { expectReferenceDoubt } from "./coverage-witness.js";
  * name; `\NAME`, `namespace\NAME`, and qualified names have no fallback; namespace segments fold case and constant
  * names do not.
  */
-export const PHP_CONSTANT_LINES: Readonly<Record<string, readonly string[]>> = {
+const PHP_CONSTANT_LINES: Readonly<Record<string, readonly string[]>> = {
   "consts.php": ["<?php", "const LIMIT = 10;", "const GLOBAL_LIMIT = 11;", "const NEVER_READ = 12;"],
   "app.php": ["<?php", "namespace App;", "const LIMIT = 1;", "function inApp() { return LIMIT; }"],
   "other.php": ["<?php", "namespace Other;", "const LIMIT = 2;", "const ONLY_OTHER = 3;"],
@@ -76,7 +76,7 @@ export const PHP_CONSTANT_FILES: Readonly<Record<string, string>> = Object.fromE
 );
 
 /** Two declarations of one global constant, a reader that cannot tell them apart, and one that requires `b.php`. */
-export const PHP_COMPETING_CONSTANT_LINES: Readonly<Record<string, readonly string[]>> = {
+const PHP_COMPETING_CONSTANT_LINES: Readonly<Record<string, readonly string[]>> = {
   "a.php": ["<?php", "const LIMIT = 1;"],
   "b.php": ["<?php", "const LIMIT = 2;"],
   "reader.php": ["<?php", "function read() { return LIMIT; }"],

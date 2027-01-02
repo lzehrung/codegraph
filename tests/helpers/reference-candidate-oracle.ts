@@ -1,12 +1,7 @@
 import path from "node:path";
 import { getCompilationUnitPeers } from "../../src/indexer/compilation-units.js";
-import {
-  cppCanonicalStructuralExport,
-  importCanReferenceDefinition,
-  moduleExportProbeNames,
-} from "../../src/indexer/navigation-references.js";
+import { importCanReferenceDefinition, moduleExportProbeNames } from "../../src/indexer/navigation-references.js";
 import { hasNamespaceReexport, resolveExport } from "../../src/indexer/navigation-resolve.js";
-import { referenceRulesFor } from "../../src/indexer/name-lookup-policies/reference-rules.js";
 import { candidateFilesImportingTarget } from "../../src/indexer/reference-candidates.js";
 import { sameDef } from "../../src/indexer/reference-context.js";
 import type { ProjectIndex, SymbolDef } from "../../src/indexer/types.js";
@@ -16,14 +11,8 @@ import { fileIdentityKey } from "../../src/util/paths.js";
  * Every module that exports `def`, found by testing every module of the index. This is the enumeration that
  * `getCachedReferenceCandidateFiles` narrows to the modules that can reach the definition.
  */
-function exportingFilesByFullScan(
-  index: ProjectIndex,
-  def: SymbolDef,
-  exportedNames: readonly string[],
-  languageId: string,
-): string[] {
+function exportingFilesByFullScan(index: ProjectIndex, def: SymbolDef, exportedNames: readonly string[]): string[] {
   const files = new Map<string, string>([[fileIdentityKey(def.file), def.file]]);
-  const rules = referenceRulesFor(languageId);
   const namespaceLinks: Array<{ sourceFile: string; exportedAs: string; targetFile: string }> = [];
   const mayLinkNamespaces = hasNamespaceReexport(index);
   for (const moduleIndex of index.byFile.values()) {
@@ -41,10 +30,6 @@ function exportingFilesByFullScan(
     for (const exportedName of visibleExportNames) {
       const resolved = resolveExport(index, fileId, exportedName);
       if (resolved?.kind === "resolved" && sameDef(resolved.def, def, index.languageExtensions)) {
-        files.set(fileIdentityKey(fileId), fileId);
-        break;
-      }
-      if (cppCanonicalStructuralExport(index, fileId, exportedName, def, rules)) {
         files.set(fileIdentityKey(fileId), fileId);
         break;
       }
@@ -87,7 +72,6 @@ export function referenceCandidatesByFullScan(
   languageId: string,
 ): string[] {
   const definitionKey = fileIdentityKey(def.file);
-  const rules = referenceRulesFor(languageId);
   const candidates = new Map<string, string>();
   if (def.isMember) candidates.set(definitionKey, def.file);
   for (const unitPeer of getCompilationUnitPeers(index, def.file).files) {
@@ -115,7 +99,7 @@ export function referenceCandidatesByFullScan(
       moduleIndex.imports.some(
         (imp) =>
           (imp.kind === "star" || imp.kind === "namespace") &&
-          importCanReferenceDefinition(index, imp, def, exportedNames, rules),
+          importCanReferenceDefinition(index, imp, def, exportedNames),
       )
     ) {
       offered.set(fileIdentityKey(fileId), fileId);
@@ -130,7 +114,7 @@ export function referenceCandidatesByFullScan(
         if (typeof imp.resolved !== "string") return false;
         return (
           exportingFiles.has(fileIdentityKey(imp.resolved)) ||
-          importCanReferenceDefinition(index, imp, def, exportedNames, rules)
+          importCanReferenceDefinition(index, imp, def, exportedNames)
         );
       })
     ) {

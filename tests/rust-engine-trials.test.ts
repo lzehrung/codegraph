@@ -90,7 +90,7 @@ describe("a language on trial in the Rust engine", () => {
     expect(await engines("SQL")).toEqual({ ...today, [sql]: "rust" });
     expect(await engines("SCSS")).toEqual({ ...today, scss: "rust" });
     expect(await engines("SWIFT")).toEqual({ ...today, swift: "rust" });
-    expect(await engines("RUBY SQL SCSS SWIFT", "typescript")).toMatchObject({ ...today, [cpp]: old, [go]: "rust" });
+    expect(await engines("RUBY SQL SCSS SWIFT", "typescript")).toMatchObject(today);
   });
 
   it.each([

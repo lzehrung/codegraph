@@ -126,7 +126,7 @@ const declaration = (file: string, name: string): Site => ({ file, marker: `func
 const recordCall = (marker: string, offset = 7): Site => ({ file: "records.php", marker, offset });
 type TraitCall = { site: Site; target: Site | null };
 
-export const PHP_TRAIT_COMPOSITION_CALLS: readonly TraitCall[] = [
+const PHP_TRAIT_COMPOSITION_CALLS: readonly TraitCall[] = [
   { site: recordCall("$this->shared(); // mixed"), target: declaration("a.php", "shared") },
   { site: recordCall("$this->only(); // mixed"), target: declaration("a.php", "only") },
   { site: recordCall("$this->other(); // mixed"), target: declaration("b.php", "other") },

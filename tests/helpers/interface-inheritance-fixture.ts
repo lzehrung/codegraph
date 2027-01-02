@@ -6,7 +6,7 @@ import { findImplementations, findTypeHierarchy } from "../../src/indexer/type-h
 import { normalizePath } from "../../src/util/paths.js";
 
 /** A declared type, named by its project-relative file so a same-named decoy in another file stays distinct. */
-export type InterfaceInheritanceSite = { name: string; file: string };
+type InterfaceInheritanceSite = { name: string; file: string };
 
 /**
  * One language's interface inheritance project: a parent interface, a child that extends it, and a lonely child
@@ -16,7 +16,7 @@ export type InterfaceInheritanceSite = { name: string; file: string };
  * The C#, Kotlin, Java, and TypeScript sources compile with Roslyn, kotlinc, javac, and tsc. Go has no
  * compiler in the test environment; its sources follow the language specification's interface embedding.
  */
-export type InterfaceInheritanceFixture = {
+type InterfaceInheritanceFixture = {
   language: string;
   files: Readonly<Record<string, string>>;
   parent: InterfaceInheritanceSite;

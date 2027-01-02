@@ -195,11 +195,6 @@ type DifferenceAfterEdit =
   /** A call is one relation, and no use besides. What has a name itself, as a local or a parameter of a macro, uses none of it. */
   | "what a C or C++ function uses";
 
-/** What a test expects of the engine that answers in this run, for a language that both engines read. */
-export function byEngine<T, R = T>(_difference: EngineDifference | DifferenceAfterEdit, typescript: T, rust: R): T | R {
-  return PREFERS_RUST ? rust : typescript;
-}
-
 /** Public stylesheet decisions not represented by the definition/list/rename-safety table. */
 type StylesheetDecision =
   | "the spelling of an explicit Sass extension"

@@ -1,13 +1,11 @@
 import { expect } from "vitest";
-import { buildSymbolGraphDetailed, findReferences, goToDefinition, type ProjectIndex } from "../../src/index.js";
+import { goToDefinition, type ProjectIndex } from "../../src/index.js";
 import { columnOf } from "../languages/callable-consumer-fixtures.js";
-import { defNodeId } from "../../src/graphs/symbol-graph.js";
-import { fileIdentityKey } from "../../src/util/paths.js";
 
 export const CSHARP_INSTANTIATED_RECEIVER_SCOPES = ["peer", "using", "same-file", "qualified", "nested"] as const;
 type ReceiverScope = (typeof CSHARP_INSTANTIATED_RECEIVER_SCOPES)[number];
 
-export type CsharpInstantiatedReceiverFixture = {
+type CsharpInstantiatedReceiverFixture = {
   files: Record<string, string>;
   lines: string[];
   sites: { line: number; caller: string; target: string }[];
@@ -102,95 +100,4 @@ export async function expectInstantiatedReceiverGoto(
 
 function targetIndex(file: string): number {
   return ["Prompt.cs", "Pair.cs", "Plain.cs"].indexOf(file);
-}
-
-export async function expectInstantiatedReceiverReferences(
-  index: ProjectIndex,
-  files: Paths,
-  fixture: CsharpInstantiatedReceiverFixture,
-) {
-  for (const [targetNumber, target] of fixture.targets.entries()) {
-    const typeRefs = await findReferences(index, {
-      file: files[target.file]!,
-      line: target.line,
-      column: target.source.indexOf("Prompt") + 1,
-    });
-    expect(typeRefs.status).toBe("ok");
-    if (typeRefs.status === "ok") {
-      const constructorColumn = target.source.indexOf("Prompt()") + 1;
-      expect(
-        typeRefs.references.some(
-          (ref) =>
-            ref.file === files[target.file] &&
-            ref.range.start.line === target.line &&
-            ref.range.start.column === constructorColumn,
-        ),
-      ).toBe(true);
-    }
-    for (const token of ["Count", "PageSize"] as const) {
-      const refs = await findReferences(index, {
-        file: files[target.file]!,
-        line: target.line,
-        column: target.source.indexOf(token) + 1,
-      });
-      expect(refs.status).toBe("ok");
-      if (refs.status !== "ok") continue;
-      const expected = fixture.sites.flatMap((site) => {
-        if (targetIndex(site.target) !== targetNumber) return [];
-        return [...fixture.lines[site.line - 1]!.matchAll(new RegExp(`\\b${token}\\b`, "gu"))].map(
-          (match) => `${site.line}:${match.index + 1}`,
-        );
-      });
-      const actual = refs.references
-        .filter(
-          (ref) => ref.file === files["Use.cs"] && fixture.sites.some((site) => site.line === ref.range.start.line),
-        )
-        .map((ref) => `${ref.range.start.line}:${ref.range.start.column}`);
-      expect(actual.sort()).toEqual(expected.sort());
-      expect(refs.referenceCoverage.state).toBe("complete");
-    }
-  }
-}
-
-export async function expectInstantiatedReceiverEdges(
-  index: ProjectIndex,
-  files: Paths,
-  fixture: CsharpInstantiatedReceiverFixture,
-) {
-  const graph = await buildSymbolGraphDetailed(index);
-  const actual = graph.edges.flatMap((edge) => {
-    const from = graph.nodes.get(edge.from);
-    const to = graph.nodes.get(edge.to);
-    if (edge.label !== "calls" || from?.file !== files["Use.cs"] || to?.name !== "Count") return [];
-    const site = fixture.sites.find((candidate) => candidate.caller === from.name);
-    expect(site).toBeDefined();
-    const target = fixture.targets[targetIndex(site!.target)]!;
-    expect(to.file).toBe(files[target.file]);
-    const definition = index.byFile
-      .get(fileIdentityKey(files[target.file]!))
-      ?.locals.find(
-        (def) =>
-          def.localName === "Count" &&
-          def.range.start.line === target.line &&
-          def.range.start.column === target.source.indexOf("Count") + 1,
-      );
-    expect(definition).toBeDefined();
-    expect(edge.to).toBe(defNodeId(definition!));
-    return [from.name];
-  });
-  expect(actual.sort()).toEqual(fixture.sites.map((site) => site.caller).sort());
-}
-
-export async function expectInstantiatedReceiverConsumers(
-  index: ProjectIndex,
-  files: Paths,
-  fixture: CsharpInstantiatedReceiverFixture,
-) {
-  for (const module of index.byFile.values()) {
-    expect(module.nativeOutcome).toBe("used");
-    expect(module.parseErrorRanges).toEqual([]);
-  }
-  await expectInstantiatedReceiverGoto(index, files, fixture);
-  await expectInstantiatedReceiverReferences(index, files, fixture);
-  await expectInstantiatedReceiverEdges(index, files, fixture);
 }

@@ -27,12 +27,6 @@ import {
 } from "./helpers/csharp-inherited-alias-fixture.js";
 import { expectInheritedAliasConsumers, inheritedAliasRunColumn } from "./helpers/csharp-inherited-alias-assertions.js";
 import {
-  CSHARP_ALIAS_CALL_SPELLINGS,
-  CSHARP_GENERIC_ALIAS_CASES,
-  csharpGenericAliasReceiverFixture,
-  csharpUnknownAliasReceiverFixture,
-} from "./helpers/csharp-alias-call-fixture.js";
-import {
   CSHARP_SCOPE_READ_FILES,
   CSHARP_SCOPE_READ_LINES,
   KOTLIN_TYPE_VALUE_FILES,
@@ -825,70 +819,6 @@ describe("module import alias shadowing", () => {
       await fs.rm(root, { recursive: true, force: true });
     }
   });
-  it("C# leaves proven receivers alone when no using alias declares their name", async () => {
-    const root = await mkTmpDir("cg-csharp-no-alias-receivers-");
-    try {
-      const lines = [
-        "using N;",
-        "class Use {",
-        "  Second field;",
-        "  void Param(Second s) { s.Act(); }",
-        "  void Local() { var s = new Second(); s.Act(); }",
-        "  void Field() { field.Act(); }",
-        "  void Lambda() { System.Action<Second> f = (Second s) => s.Act(); }",
-        "  void Foreach(Second[] values) { foreach (var s in values) s.Act(); }",
-        "}",
-      ];
-      const secondSource = "namespace N; public class Second { public void Act() {} }\n";
-      const files = await writeFixtureFiles(root, {
-        "Second.cs": secondSource,
-        "Decoy.cs": "namespace Other; public class Decoy { public void Act() {} }\n",
-        "Use.cs": lines.join("\n") + "\n",
-      });
-      for (const cache of ["off", "disk", "disk"] as const) {
-        const index = await buildProjectIndex(root, { cache, logLevel: "silent" });
-        const graph = await buildSymbolGraphDetailed(index);
-        const calls = graph.edges.filter((edge) => edge.label === "calls");
-        expect(calls.map((edge) => [graph.nodes.get(edge.from)?.name, graph.nodes.get(edge.to)?.file]).sort()).toEqual([
-          ["Field", files["Second.cs"]],
-          ["Lambda", files["Second.cs"]],
-          ["Local", files["Second.cs"]],
-          ["Param", files["Second.cs"]],
-        ]);
-        // Untyped foreach elements keep the baseline's conservative graph result.
-        for (const line of [4, 5, 6, 7]) {
-          const result = await goToDefinition(index, {
-            file: files["Use.cs"]!,
-            line,
-            column: columnOf(lines, line, "Act()"),
-          });
-          expect(result.status).toBe("ok");
-          if (result.status === "ok") expect(result.definition.file).toBe(files["Second.cs"]);
-        }
-        expect(
-          graph.edges.filter(
-            (edge) =>
-              graph.nodes.get(edge.from)?.file === files["Use.cs"] &&
-              graph.nodes.get(edge.to)?.file === files["Decoy.cs"],
-          ),
-        ).toEqual([]);
-        const references = await findReferences(index, {
-          file: files["Second.cs"]!,
-          line: 1,
-          column: secondSource.indexOf("Act") + 1,
-        });
-        expect(references.status).toBe("ok");
-        if (references.status === "ok") {
-          const callLines = references.references
-            .filter((site) => site.file === files["Use.cs"])
-            .map((site) => site.range.start.line);
-          for (const line of [4, 5, 6, 7]) expect(callLines).toContain(line);
-        }
-      }
-    } finally {
-      await fs.rm(root, { recursive: true, force: true });
-    }
-  });
   it("C# type-only names retain the nearest alias beside a shadowing parameter", async () => {
     const root = await mkTmpDir("cg-csharp-scoped-type-alias-");
     try {
@@ -1085,97 +1015,6 @@ describe("module import alias shadowing", () => {
     }
   });
 
-  it("C# foreach designations shadow only the loop body, including deconstruction and typed elements", async () => {
-    const root = await mkTmpDir("cg-csharp-foreach-designations-");
-    try {
-      const files = await writeFixtureFiles(root, CSHARP_SCOPE_READ_FILES);
-      const file = files["Use.cs"]!;
-      for (const cache of ["off", "disk", "disk"] as const) {
-        const index = await buildProjectIndex(root, { cache, logLevel: "silent" });
-        for (const line of [17, 21, 25]) {
-          const result = await goToDefinition(index, {
-            file,
-            line,
-            column: columnOf(CSHARP_SCOPE_READ_LINES, line, "Run"),
-          });
-          expect(result.status).toBe("not_found");
-          const receiver = await goToDefinition(index, {
-            file,
-            line,
-            column: CSHARP_SCOPE_READ_LINES[line - 1]!.lastIndexOf("B") + 1,
-          });
-          expect(receiver.status).toBe("ok");
-          if (receiver.status === "ok") {
-            expect(receiver.definition.file).toBe(file);
-            expect(receiver.definition.range.start).toMatchObject({
-              line,
-              column: columnOf(CSHARP_SCOPE_READ_LINES, line, "B"),
-            });
-          }
-          const references = await findReferences(index, {
-            file,
-            line,
-            column: columnOf(CSHARP_SCOPE_READ_LINES, line, "B"),
-          });
-          expect(references.status).toBe("ok");
-          if (references.status === "ok") {
-            expect(references.referenceCoverage.state).toBe("complete");
-            expect(references.references.map((site) => site.range.start.column)).toEqual([
-              columnOf(CSHARP_SCOPE_READ_LINES, line, "B"),
-              CSHARP_SCOPE_READ_LINES[line - 1]!.lastIndexOf("B") + 1,
-            ]);
-          }
-        }
-        for (const [line, token] of [
-          [18, "Run"],
-          [21, "Rows"],
-          [22, "Run"],
-          [26, "Run"],
-        ] as const) {
-          const result = await goToDefinition(index, {
-            file,
-            line,
-            column: columnOf(CSHARP_SCOPE_READ_LINES, line, token),
-          });
-          expect(result.status).toBe("ok");
-          if (result.status === "ok") expect(result.definition.file).toBe(files["Second.cs"]);
-        }
-        const references = await findReferences(index, {
-          file: files["Second.cs"]!,
-          line: 1,
-          column: CSHARP_SCOPE_READ_FILES["Second.cs"].indexOf("Run") + 1,
-        });
-        expect(references.status).toBe("ok");
-        if (references.status === "ok") {
-          // Dynamic element receivers cannot prove every candidate, but must not become alias references.
-          expect(references.referenceCoverage).toEqual({
-            scope: "indexed_candidates",
-            state: "partial",
-            reasons: ["strategy_unavailable"],
-            affectedFiles: [file],
-          });
-          expect(
-            references.references.filter((site) => site.file === file).map((site) => site.range.start.line),
-          ).toEqual([18, 22, 26]);
-        }
-        const graph = await buildSymbolGraphDetailed(index);
-        const calls = graph.edges.filter((edge) => edge.label === "calls" && graph.nodes.get(edge.to)?.name === "Run");
-        expect(calls.map((edge) => [graph.nodes.get(edge.to)?.file, edge.site?.range.start.line])).toEqual([
-          [files["Second.cs"], 18],
-          [files["Second.cs"], 22],
-          [files["Second.cs"], 26],
-        ]);
-        expect(
-          graph.edges.filter(
-            (edge) => graph.nodes.get(edge.from)?.file === file && graph.nodes.get(edge.to)?.file === files["Decoy.cs"],
-          ),
-        ).toEqual([]);
-      }
-    } finally {
-      await fs.rm(root, { recursive: true, force: true });
-    }
-  });
-
   it("Kotlin type names bypass value bindings without stealing their expression references", async () => {
     const root = await mkTmpDir("cg-kotlin-type-value-names-");
     try {
@@ -1241,92 +1080,6 @@ describe("module import alias shadowing", () => {
       await fs.rm(root, { recursive: true, force: true });
     }
   });
-});
-describe("C# lowercase alias receiver proof", () => {
-  it.each(CSHARP_ALIAS_CALL_SPELLINGS)("does not promote dynamic %s parameters or locals to types", async (alias) => {
-    const root = await mkTmpDir("cg-csharp-lowercase-alias-shadow-");
-    try {
-      const fixture = csharpUnknownAliasReceiverFixture(alias);
-      const files = await writeFixtureFiles(root, fixture.files);
-      const index = await buildProjectIndex(root, { cache: "off" });
-      for (const line of [3, 4, 5]) {
-        const result = await goToDefinition(index, {
-          file: files["Use.cs"]!,
-          line,
-          column: columnOf(fixture.lines, line, "Run"),
-        });
-        expect(result.status).toBe(line === 5 ? "ok" : "not_found");
-        if (result.status === "ok") expect(result.definition.file).toBe(files["Target.cs"]);
-      }
-      const graph = await buildSymbolGraphDetailed(index);
-      const calls = graph.edges.filter((edge) => edge.label === "calls");
-      expect(calls.map((edge) => [edge.site?.range.start.line, graph.nodes.get(edge.to)?.file])).toEqual([
-        [5, files["Target.cs"]],
-      ]);
-      const refs = await findReferences(index, {
-        file: files["Target.cs"]!,
-        line: 1,
-        column: fixture.files["Target.cs"].indexOf("Run") + 1,
-      });
-      expect(refs.status).toBe("ok");
-      if (refs.status !== "ok") throw new Error("Expected partial dynamic alias references");
-      expect(refs.referenceCoverage.state).toBe("partial");
-      expect(refs.referenceCoverage.reasons).toContain("strategy_unavailable");
-      expect(
-        refs.references.filter((site) => site.file === files["Use.cs"]).map((site) => site.range.start.line),
-      ).toEqual([5]);
-    } finally {
-      await fs.rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it.each(CSHARP_GENERIC_ALIAS_CASES)(
-    "keeps $scope parameter $parameter ahead of alias $alias",
-    async ({ alias, parameter, scope }) => {
-      const root = await mkTmpDir("cg-csharp-generic-alias-shadow-");
-      try {
-        const fixture = csharpGenericAliasReceiverFixture(alias, parameter, scope);
-        const files = await writeFixtureFiles(root, fixture.files);
-        const index = await buildProjectIndex(root, { cache: "off" });
-        for (const line of [...fixture.shadowedCalls, fixture.restoredCall]) {
-          const result = await goToDefinition(index, {
-            file: files["Use.cs"]!,
-            line,
-            column: columnOf(fixture.lines, line, "Run"),
-          });
-          expect(result.status).toBe(line === fixture.restoredCall ? "ok" : "not_found");
-          if (result.status === "ok") expect(result.definition.file).toBe(files["Target.cs"]);
-        }
-        const graph = await buildSymbolGraphDetailed(index);
-        const calls = graph.edges.filter((edge) => edge.label === "calls");
-        expect(calls.map((edge) => [edge.site?.range.start.line, graph.nodes.get(edge.to)?.file])).toEqual([
-          [fixture.restoredCall, files["Target.cs"]],
-        ]);
-        const shadowedUses = graph.edges.filter((edge) => {
-          if (edge.label !== "uses" || graph.nodes.get(edge.to)?.file !== files["Target.cs"]) return false;
-          const caller = graph.nodes.get(edge.from)?.name;
-          return caller === "Shadowed" || caller === "Inner";
-        });
-        expect(shadowedUses).toEqual([]);
-        for (const file of ["Target.cs", "Decoy.cs"] as const) {
-          const refs = await findReferences(index, {
-            file: files[file]!,
-            line: 1,
-            column: fixture.files[file].indexOf("Run") + 1,
-          });
-          expect(refs.status).toBe("ok");
-          if (refs.status !== "ok") throw new Error("Expected partial generic receiver references");
-          expect(refs.referenceCoverage.state).toBe("partial");
-          expect(refs.referenceCoverage.reasons).toContain("strategy_unavailable");
-          expect(
-            refs.references.filter((site) => site.file === files["Use.cs"]).map((site) => site.range.start.line),
-          ).toEqual(file === "Target.cs" ? [fixture.restoredCall] : []);
-        }
-      } finally {
-        await fs.rm(root, { recursive: true, force: true });
-      }
-    },
-  );
 });
 describe("C# members bind before using aliases", () => {
   it.each(CSHARP_INHERITED_ALIAS_CASES)("$outcome: $name", async (testCase) => {

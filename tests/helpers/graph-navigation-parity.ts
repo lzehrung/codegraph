@@ -25,7 +25,6 @@ import {
 import type { DetailedSymbolGraph } from "../../src/graphs/symbol-graph-detailed.js";
 import type { ParsedFileContext } from "../../src/indexer/parse-context.js";
 import type { SyntaxNodeLike } from "../../src/languages/types.js";
-import { cppStarImportClosure } from "../../src/indexer/navigation-cpp.js";
 import { fileIdentityKey, normalizePath } from "../../src/util/paths.js";
 
 /**
@@ -425,13 +424,9 @@ export async function collectGraphNavigationMismatches(
     }
     const lines = parsed.source.split("\n");
     const fileEdges = edgesByFile.get(file) ?? [];
-    // A C++ out-of-line definition folds into a class declared in any header its includes reach.
     const visibleFiles = new Set([
       file,
       ...module.imports.flatMap((imp) => (typeof imp.resolved === "string" ? [normalizePath(imp.resolved)] : [])),
-      ...(parsed.sup.id === "cpp"
-        ? cppStarImportClosure(index, module).map((reachable) => normalizePath(reachable.file))
-        : []),
     ]);
     for (const { call, name: nameNode } of callSites(parsed.tree.rootNode, parsed.source)) {
       const owners = enclosingCallers(call, file, visibleFiles, callers);

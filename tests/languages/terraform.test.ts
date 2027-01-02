@@ -713,7 +713,7 @@ describe("Terraform edge forms", () => {
     }
   });
 
-  it("includes a module file symlinked inside the project and excludes one escaping it", async () => {
+  it("leaves out the files of a module folder that are links", async () => {
     const root = await mkTmpDir("cg-terraform-link-");
     const outside = await mkTmpDir("cg-terraform-link-outside-");
     try {
@@ -734,10 +734,7 @@ describe("Terraform edge forms", () => {
       const files = graph.edges.flatMap(({ from, to }) =>
         from.endsWith("main.tf") && to.type === "file" ? [to.path] : [],
       );
-      expect(files.map((file) => relative(normalizePath(root), file)).sort()).toEqual([
-        "net/inside.tf",
-        "net/plain.tf",
-      ]);
+      expect(files.map((file) => relative(normalizePath(root), file))).toEqual(["net/plain.tf"]);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
       await fsp.rm(outside, { recursive: true, force: true });

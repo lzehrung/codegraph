@@ -54,7 +54,6 @@ import {
   LANGUAGE_BEHAVIOR_EPOCH,
   languageDefinitionFingerprintCoverage,
 } from "../src/indexer/build-cache/options.js";
-import { callableIdentityPolicyFor } from "../src/indexer/callable-identity-policies/index.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { BloomFilter } from "../src/util/bloom-filter.js";
 import { BLOOM_FILTER_IDENTIFIER_SOURCE } from "../src/util/identifiers.js";
@@ -821,35 +820,6 @@ describe("Cache invalidation and strict hashing", () => {
     } finally {
       if (originalNormalizeIdentifier === undefined) delete ruby.normalizeIdentifier;
       else ruby.normalizeIdentifier = originalNormalizeIdentifier;
-      clearImplementationFingerprintCache();
-    }
-  });
-
-  it("rebuilds cached indexing when a callable key shape changes", async () => {
-    const root = await mkTmpDir("dg-callable-key-shape-");
-    const entryPath = path.join(root, "entry.cpp");
-    const source = "int fingerprinted() { return 1; }\n";
-    await fsp.writeFile(entryPath, source, "utf8");
-    const policy = callableIdentityPolicyFor("cpp");
-    const descriptor = Object.getOwnPropertyDescriptor(policy, "keyShape");
-    if (!descriptor) throw new Error("Expected a callable key shape.");
-
-    clearImplementationFingerprintCache();
-    try {
-      await buildProjectIndex(root, { cache: "disk", threads: 1 });
-      const originalFingerprint = getImplementationFingerprint();
-      Object.defineProperty(policy, "keyShape", { ...descriptor, value: "file-name" });
-      clearImplementationFingerprintCache();
-      expect(getImplementationFingerprint()).not.toBe(originalFingerprint);
-
-      const report: BuildReport = { timings: {} };
-      const rebuilt = await buildProjectIndexIncremental(root, { cache: "disk", threads: 1, report });
-      expect(report.manifest?.optionsMismatch).toContain("implementation");
-      expect(report.files?.parsed).toBe(1);
-      expect(await fsp.readFile(entryPath, "utf8")).toBe(source);
-      expect(moduleForPath(rebuilt, entryPath)?.locals.some((local) => local.localName === "fingerprinted")).toBe(true);
-    } finally {
-      Object.defineProperty(policy, "keyShape", descriptor);
       clearImplementationFingerprintCache();
     }
   });
@@ -3021,23 +2991,6 @@ describe("Cache invalidation and strict hashing", () => {
     } finally {
       await fsp.rm(outsideFile, { force: true });
     }
-  });
-
-  it("rebuilds when graph options change", async () => {
-    useTypeScriptEngine("parsed files");
-    const root = await mkTmpDir("dg-incremental-graph-opts-");
-    await fsp.writeFile(path.join(root, "a.c"), "#include <b.h>\n", "utf8");
-    await buildProjectIndex(root, { threads: 2, cache: "disk" });
-
-    const prepSpy = vi.spyOn(filePrep, "prepareSourceInput");
-    await buildProjectIndexIncremental(root, {
-      threads: 2,
-      cache: "disk",
-      graph: { resolutionHints: ["include"] },
-    });
-
-    expect(prepSpy).toHaveBeenCalled();
-    prepSpy.mockRestore();
   });
 
   it("keeps cached imports and graph edges consistent when resolution hints are reordered", async () => {

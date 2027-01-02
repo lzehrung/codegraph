@@ -312,9 +312,12 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
   },
 };
 
-/** Uses the same known limits in both modes, since neither routes a native-only language to TypeScript. */
+/** The languages whose limits stand in {@link RUST_ENGINE_GAPS}. All others have theirs in `gaps.ts`. */
+const LISTED_HERE = /^(?:c|cpp|go|java|js|kotlin|python|rust|ts|tsx|zig)\//u;
+
+/** What is known to be wrong or cautious in the answers of each language. */
 export function scenarioGaps(): Readonly<Record<string, ScenarioGap>> {
-  const nativeOnly = /^(?:c|cpp|csharp|go|java|js|kotlin|python|rust|ts|tsx|zig)\//u;
-  const older = Object.entries(SCENARIO_GAPS).filter(([id]) => !nativeOnly.test(id));
-  return { ...Object.fromEntries(older), ...RUST_ENGINE_GAPS };
+  const own = Object.entries(RUST_ENGINE_GAPS).filter(([id]) => LISTED_HERE.test(id));
+  const others = Object.entries(SCENARIO_GAPS).filter(([id]) => !LISTED_HERE.test(id));
+  return Object.fromEntries([...others, ...own]);
 }

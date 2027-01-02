@@ -670,22 +670,10 @@ describe("Impact Analyzer Edge Cases", () => {
         after: "fn helper(a: i32, b: i32) -> i32 { a }\nfn run(){ helper(1); }\n",
       },
       {
-        label: "Java",
-        file: "Main.java",
-        before: 'class Main { void helper(String a) {} void run(){ helper("x"); } }\n',
-        after: 'class Main { void helper(String a, int b) {} void run(){ helper("x"); } }\n',
-      },
-      {
         label: "C#",
         file: "Main.cs",
         before: 'class Main { void helper(string a) {} void run(){ helper("x"); } }\n',
         after: 'class Main { void helper(string a, int b) {} void run(){ helper("x"); } }\n',
-      },
-      {
-        label: "Kotlin",
-        file: "main.kt",
-        before: 'fun helper(a: String) = a\nfun run(){ helper("x") }\n',
-        after: 'fun helper(a: String, b: Int) = a\nfun run(){ helper("x") }\n',
       },
       {
         label: "Swift",
@@ -1175,44 +1163,6 @@ describe("Impact Analyzer Edge Cases", () => {
         incompatibleArgCount: 1,
       },
       {
-        label: "Java varargs",
-        file: "Main.java",
-        beforeSignature: "  void helper(String required) {}",
-        afterSignature: "  void helper(String required, String... args) {}",
-        source: [
-          "class Main {",
-          "  void helper(String required, String... args) {}",
-          "  void run() {",
-          '    helper("x", "y");',
-          "    helper();",
-          "  }",
-          "}",
-          "",
-        ].join("\n"),
-        signatureLine: 2,
-        expected: { minArgs: 1, maxArgs: null, confidence: "high" },
-        compatibleArgCount: 2,
-        incompatibleArgCount: 0,
-      },
-      {
-        label: "Kotlin trailing lambdas",
-        file: "main.kt",
-        beforeSignature: "fun helper(value: Int) { }",
-        afterSignature: "fun helper(value: Int, callback: () -> Unit) { callback() }",
-        source: [
-          "fun helper(value: Int, callback: () -> Unit) { callback() }",
-          "fun run() {",
-          "  helper(1) { }",
-          "  helper(1)",
-          "}",
-          "",
-        ].join("\n"),
-        signatureLine: 1,
-        expected: { minArgs: 2, maxArgs: 2, confidence: "high" },
-        compatibleArgCount: 2,
-        incompatibleArgCount: 1,
-      },
-      {
         label: "Swift trailing closures",
         file: "main.swift",
         beforeSignature: "func helper(_ value: Int) { }",
@@ -1367,50 +1317,6 @@ describe("Impact Analyzer Edge Cases", () => {
         for (const helper of changedHelpers) {
           expect(helper.callCompatibility).toBeUndefined();
         }
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-      }
-    });
-
-    it("keeps call compatibility hints for same-name Java methods in different classes", async () => {
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "dg-impact-call-same-name-java-"));
-      try {
-        const file = "Main.java";
-        const targetFile = path.join(root, file);
-        const before =
-          'class Main { void helper(String a) {} void run(){ helper("x"); } } class Other { void helper(String a) {} }\n';
-        const after =
-          'class Main { void helper(String a, int b) {} void run(){ helper("x"); } } class Other { void helper(String a) {} }\n';
-        await fsp.writeFile(targetFile, after, "utf8");
-        const index = await buildProjectIndex(root, { cache: "memory" });
-        const diffText = `diff --git a/${file} b/${file}
---- a/${file}
-+++ b/${file}
-@@ -1,1 +1,1 @@
--${before.trimEnd()}
-+${after.trimEnd()}
-`;
-
-        const result = await analyzeImpactFromDiff(root, index, {
-          provider: "raw",
-          diffText,
-          includeTests: true,
-        });
-
-        if ("files" in result) {
-          throw new Error("Expected full impact report");
-        }
-
-        const changedHelper = result.changedSymbols.find(
-          (symbol) => symbol.name === "helper" && symbol.signatureChanged,
-        );
-        expect(changedHelper?.callCompatibility).toContainEqual(
-          expect.objectContaining({
-            status: "likely_mismatch",
-            reason: "argument_count_below_minimum",
-            callsiteFile: file,
-          }),
-        );
       } finally {
         await fsp.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       }

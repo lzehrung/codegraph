@@ -361,10 +361,10 @@ export function writtenReceivers(language: Language): { cells: MatrixCell[]; omi
     const other = append(owner("Other"));
     const site = append(use);
     const from = { fromFile: file, fromName: "run" };
-    // Slices and the JVM collection callbacks here give a type to the shadowing variable.
+    // Arrays, slices and the JVM collection callbacks here give a type to the shadowing variable.
     let expected: MatrixCell["expected"] = repo;
     if (shadow) {
-      const typed = language === "go" || language === "java" || language === "kotlin";
+      const typed = ["csharp", "go", "java", "kotlin", "rust"].includes(language);
       expected = typed ? other : "not_found";
     }
     const reason = shadow

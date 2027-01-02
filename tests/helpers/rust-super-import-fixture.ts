@@ -8,7 +8,7 @@ const RUST_ENGINE = isInRust("rust");
 
 export const RUST_PARENT_PATHS = ["src/model/mod.rs", "src/model.rs"] as const;
 export const RUST_PARENT_SOURCE = "pub mod checks;\npub fn ping() -> i32 { 1 }\n";
-export const RUST_SUPER_IMPORTER = "src/model/checks.rs";
+const RUST_SUPER_IMPORTER = "src/model/checks.rs";
 export const RUST_SUPER_CALL = { file: RUST_SUPER_IMPORTER, line: 2, token: "ping" };
 const RUST_SUPER_NAME = { ...RUST_SUPER_CALL, line: 1 };
 const DECOYS: Site[] = [

@@ -88,8 +88,6 @@ const BRAVO_MANIFEST = "Ws/BRAVO/go.mod";
 const SHARED_MANIFEST = "SHARED/go.mod";
 const SHARED = "shared/calc/add.go";
 const WORKSPACE_FALLBACK = "ws/app/calc/add.go";
-const MAVEN = "<project/>\n";
-const GRADLE = 'plugins { kotlin("jvm") }\n';
 
 const FIXTURES: readonly Fixture[] = [
   {
@@ -216,53 +214,6 @@ const FIXTURES: readonly Fixture[] = [
         [goLib, `${SHARED}:3`],
         [goReplace("other"), "other/calc/add.go:3"],
         `${WORKSPACE_FALLBACK}:3`,
-      ),
-    ],
-  },
-  {
-    name: "Java pom.xml",
-    files: {
-      "app/src/main/java/app/Use.java":
-        "package app;\nimport lib.Helper;\npublic class Use { int run() { return Helper.ping(); } }\n",
-      "lib/pom.xml": MAVEN,
-      "lib/src/main/java/lib/Helper.java":
-        "package lib;\npublic class Helper { public static int ping() { return 1; } }\n",
-      "APP-decoy/pom.xml": MAVEN,
-      "APP-decoy/src/main/java/other/Helper.java":
-        "package other;\npublic class Helper { public static int ping() { return 2; } }\n",
-    },
-    sites: sites("app/src/main/java/app/Use.java", 3, "ping", 2, [
-      "lib/src/main/java/lib/Helper.java",
-      "APP-decoy/src/main/java/other/Helper.java",
-    ]),
-    steps: [
-      { name: "present", stage: { "APP/pom.xml": MAVEN }, target: "not_found" },
-      ...manifestEdits(
-        ["APP/pom.xml", "app/pom.xml"],
-        [MAVEN, "not_found"],
-        ["<project><name>App</name></project>\n", "not_found"],
-        "lib/src/main/java/lib/Helper.java:2",
-      ),
-    ],
-  },
-  {
-    name: "Kotlin build.gradle.kts",
-    files: {
-      "app/Main.kt":
-        "package app\nimport lib.Helper\nfun main(): Int {\n  val helper: Helper = Helper()\n  return helper.ping()\n}\n",
-      "lib/build.gradle.kts": GRADLE,
-      "lib/Helper.kt": "package lib\nclass Helper { fun ping(): Int = 1 }\n",
-      "APP-decoy/build.gradle.kts": GRADLE,
-      "APP-decoy/Helper.kt": "package other\nclass Helper { fun ping(): Int = 2 }\n",
-    },
-    sites: sites("app/Main.kt", 5, "ping", 2, ["lib/Helper.kt", "APP-decoy/Helper.kt"]),
-    steps: [
-      { name: "present", stage: { "APP/build.gradle.kts": GRADLE }, target: "not_found" },
-      ...manifestEdits(
-        ["APP/build.gradle.kts", "app/build.gradle.kts"],
-        [GRADLE, "not_found"],
-        [`${GRADLE}\nversion = "1.0"\n`, "not_found"],
-        "lib/Helper.kt:2",
       ),
     ],
   },

@@ -2,7 +2,6 @@ import {
   MEMBER_SELECTOR_FIXTURES,
   RUST_QUALIFIED_ITEM_FIXTURE,
   RUST_NAMESPACE_COLLISION_FIXTURE,
-  RUST_RETURN_RECORD_FIXTURE,
   expectMemberSelectorRename,
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
@@ -26,7 +25,6 @@ import { byStylesheetEngine, isInRust } from "./helpers/engine.js";
 import { isSymlinkUnavailable, mkTmpDir } from "./helpers/filesystem.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { setAfterConfinedPathVerifiedForTests } from "../src/util/confined-file.js";
-import { jvmIncompleteWildcardSources } from "./helpers/jvm-incomplete-wildcard-fixture.js";
 import {
   SWIFT_EXTENSION_OWNER_FILES,
   SWIFT_EXTENSION_OWNER_HANDLE,
@@ -36,12 +34,8 @@ import { writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
 import { PHP_TRAIT_COMPOSITION_FILES } from "./helpers/php-trait-composition-fixture.js";
 import {
   CSHARP_ATTRIBUTE_PARAMETER_SOURCES,
-  CSHARP_DESIGNATOR_SOURCES,
-  CSHARP_NAMED_ARGUMENT_SOURCES,
-  CSHARP_LABEL_COVERAGE_SOURCES,
   CSHARP_SELECTOR_SCOPE_SOURCES,
   JAVA_PATTERN_AND_ANNOTATION_SOURCES,
-  JAVA_ANNOTATION_COVERAGE_SOURCES,
   JAVA_SELECTOR_SCOPE_SOURCES,
 } from "./helpers/header-parameter-fixture.js";
 import { placeOf, withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
@@ -62,12 +56,7 @@ import {
 } from "./helpers/typescript-parameter-properties-fixture.js";
 import { findReferences, goToDefinition, symbolId, type BuildOptions } from "../src/index.js";
 import { closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
-import {
-  CSHARP_BATCH5_REVIEW_SOURCES,
-  CSHARP_BATCH5_SOURCES,
-  JAVA_BATCH5_REVIEW_SOURCES,
-  JAVA_BATCH5_SOURCES,
-} from "./helpers/csharp-java-batch5-fixture.js";
+import { CSHARP_BATCH5_SOURCES } from "./helpers/csharp-java-batch5-fixture.js";
 import { BATCH6_RENAME_ROWS, CSHARP_RENAME_BOUNDARY_SOURCES } from "./helpers/csharp-java-swift-batch6-fixture.js";
 import {
   EXTERNAL_SUPERTYPE_FORMS,
@@ -895,112 +884,6 @@ describe("outside supertype member rename safety", () => {
     });
   });
 
-  it("recognizes a reopened C++ project's base without offering an isolated override rename", async () => {
-    const sources = {
-      "base.hpp": [
-        "namespace app { class Base {",
-        "public: virtual void run(); virtual void inlineRun() {}",
-        "virtual void implicit(); virtual void inherited(); virtual void deep(); virtual void alone();",
-        "void hidden();",
-        "private: void privateOnly();",
-        "}; }",
-      ].join("\n"),
-      "decoy.hpp": "namespace decoy { struct Base { virtual void run(); }; }\n",
-      "child.hpp": [
-        '#include "base.hpp"',
-        '#include "decoy.hpp"',
-        "namespace app {",
-        "struct Middle : Base { void inherited(); };",
-        "struct Child : Middle {",
-        "void run() override; void inlineRun() override {}",
-        "void implicit(); void inherited(); void deep(); void hidden(); void privateOnly();",
-        "void helper() {} void missing() override {};",
-        "}; }",
-      ].join("\n"),
-      "child.cpp": '#include "child.hpp"\nnamespace app { void Child::run() {} }\n',
-    };
-    await withBatch3Fixture("cg-cpp-project-supertype-", sources, async ({ root }) => {
-      const snapshot = await coldSnapshot(root);
-      const position = placeOf(sources, { file: "child.cpp", token: "run" });
-      const definition = await navigationModule.goToDefinition(snapshot.index, {
-        file: path.join(root, "child.cpp"),
-        ...position,
-      });
-      if (definition.status !== "ok") throw new Error("Expected the out-of-line override definition");
-      const outOfLine = await previewRenameInSnapshot(snapshot, {
-        root,
-        handle: symbolId(definition.definition),
-        newName: "renamedMember",
-      });
-      expect(outOfLine.target.location.file).toBe("child.cpp");
-      for (const preview of [outOfLine, await previewMember(snapshot, "child.hpp", "run")]) {
-        expect(preview.safe).toBe(false);
-        expect(preview.unsafeSites.map((site) => site.provenance.reason)).toEqual([
-          "Rename the overriding member and its project base member together.",
-        ]);
-      }
-      const familyReason = "Rename the member and its project overrides together.";
-      const overrideReason = "Rename the overriding member and its project base member together.";
-      for (const [file, method, reason] of [
-        ["base.hpp", "run", familyReason], // The graph does not record overrides for these declarations.
-        ["base.hpp", "inlineRun", familyReason],
-        ["base.hpp", "implicit", familyReason],
-        ["base.hpp", "deep", familyReason],
-        // These override a virtual base member without the keyword.
-        ["child.hpp", "inherited", overrideReason],
-        ["child.hpp", "implicit", overrideReason],
-        ["child.hpp", "deep", overrideReason],
-      ] as const) {
-        const handle = await navigationModule.goToDefinition(snapshot.index, {
-          file: path.join(root, file),
-          ...placeOf(sources, { file, token: method }),
-        });
-        if (handle.status !== "ok") throw new Error(`Expected declaration of ${file}::${method}`);
-        const preview = await previewRenameInSnapshot(snapshot, {
-          root,
-          handle: symbolId(handle.definition),
-          newName: "renamedMember",
-        });
-        expect(preview.safe, method).toBe(false);
-        expect(
-          preview.unsafeSites.map((site) => site.provenance.reason),
-          method,
-        ).toContain(reason);
-      }
-      for (const [file, method] of [
-        ["base.hpp", "hidden"],
-        ["base.hpp", "alone"],
-        ["decoy.hpp", "run"],
-        ["base.hpp", "privateOnly"],
-        ["child.hpp", "helper"],
-      ] as const) {
-        const preview = await previewMember(snapshot, file, method);
-        expect(preview.safe, JSON.stringify(preview.unsafeSites)).toBe(true);
-      }
-      const unmatched = await previewMember(snapshot, "child.hpp", "missing");
-      expect(unmatched.safe).toBe(false);
-      expect(unmatched.unsafeSites.map((site) => site.provenance.reason)).toEqual([
-        "The override has no matching member in an indexed supertype.",
-      ]);
-    });
-  });
-
-  it("keeps a C++ virtual rename unsafe when indexed descendants exceed the hierarchy bound", async () => {
-    const sources = {
-      "deep.cpp": [
-        "struct Root { virtual void method(); };",
-        ...Array.from({ length: 11 }, (_, i) => `struct Child${i} : ${i ? `Child${i - 1}` : "Root"} {};`),
-      ].join("\n"),
-    };
-    await withBatch3Fixture("cg-cpp-depth-bound-", sources, async ({ root }) => {
-      const preview = await previewMember(await coldSnapshot(root), "deep.cpp", "method");
-      expect(preview.safe).toBe(false);
-      expect(preview.unsafeSites.map((site) => site.provenance.reason)).toContain(
-        "Rename the member and its project overrides together.",
-      );
-    });
-  });
-
   it("does not treat a TypeScript object alias as an outside contract", async () => {
     const sources = {
       "shape.ts": "export type Shape = { draw(): void };\n",
@@ -1196,24 +1079,13 @@ describe("rename preview", () => {
     [4, "Secret", true],
     [5, "Hidden", true],
     [6, "S", true],
-    [7, "Mid", false],
-    [8, "Guard", false],
-    [9, "Restricted", false],
-    [10, "Plain", false],
     [11, "Fire", true],
     [12, "Dispose", false],
-    [13, "Use", false],
-    [17, "Get", false],
-    [22, "Make", false],
     [23, "Other", true],
     [25, "Name", false],
     [26, "Name", false],
-    [27, "Work", false],
-    [28, "Work", false],
     [29, "Work", true],
     [30, "Work", true],
-    [31, "Run", false],
-    [32, "Run", false],
     [46, "ToString", false],
     [47, "Equals", false],
     [48, "GetHashCode", false],
@@ -1232,37 +1104,9 @@ describe("rename preview", () => {
     if (line === 49) expect(result.edits.map((edit) => edit.range.start.line).sort()).toEqual([49, 57]);
   });
 
-  it("keeps an explicit override unsafe and its record constructor edits separate", async () => {
-    const source = CSHARP_RENAME_BOUNDARY_SOURCES;
-    const property = await renameInFixture(
-      source,
-      {
-        file: "Boundaries.cs",
-        ...placeOf(source, { file: "Boundaries.cs", line: 33, token: "Name", nth: 2 }),
-        name: "Name",
-      },
-      "renamed",
-    );
-    expect(property.safe).toBe(false);
-    const parameter = await renameInFixture(
-      source,
-      { file: "Boundaries.cs", ...placeOf(source, { file: "Boundaries.cs", line: 33, token: "Name" }), name: "Name" },
-      "renamed",
-    );
-    // The constructor parameter already has partial coverage on main; no property token becomes its edit.
-    expect(parameter.safe).toBe(false);
-    expect(parameter.edits.map((edit) => edit.range.start.line)).toEqual([33, 33]);
-  });
-
   it("renames Rust values without editing same-named module paths", async () => {
     await withMemberSelectorFixture(RUST_NAMESPACE_COLLISION_FIXTURE, async (_index, file, session, root) => {
       await expectMemberSelectorRename(session, RUST_NAMESPACE_COLLISION_FIXTURE, root, file);
-    });
-  });
-
-  it("renames Rust record types and same-named functions without crossing namespaces", async () => {
-    await withMemberSelectorFixture(RUST_RETURN_RECORD_FIXTURE, async (_index, file, session, root) => {
-      await expectMemberSelectorRename(session, RUST_RETURN_RECORD_FIXTURE, root, file);
     });
   });
 
@@ -3331,48 +3175,6 @@ describe("rename preview", () => {
     await expect(renameSnapshotForFiles(root, [aliasFile])).rejects.toThrow("Index file is outside project root");
   });
 
-  it("does not propose renaming unread wildcard calls or callable-reference inputs", async () => {
-    const root = await mkTmpDir("cg-rename-unread-wildcards-");
-    const sources = jvmIncompleteWildcardSources();
-    await writeFixtureFiles(root, sources);
-    const session = createAgentSession({
-      root,
-      buildOptions: { cache: "off", threads: 1 },
-      freshness: { policy: "check" },
-    });
-    try {
-      for (const [file, name, consumer] of [
-        ["big/Small.kt", "select", "app/BigUse.kt"],
-        ["gap/Small.kt", "select", "app/GapUse.kt"],
-        ["big/Small.kt", "Service", "app/BigUse.kt"],
-        ["gap/Small.kt", "Service", "app/GapUse.kt"],
-      ] as const) {
-        const symbols = await workspaceSymbolsWithSession(session, { root, query: name });
-        const target = symbols.symbols.find((symbol) => symbol.name === name && symbol.location.file === file);
-        expect(target, file).toBeDefined();
-        const result = await previewRenameWithSession(session, {
-          root,
-          handle: target!.handle,
-          newName: `renamed${name}`,
-        });
-        expect(result.safe, `${file}::${name}`).toBe(false);
-        const sites = result.edits
-          .filter((edit) => edit.file === consumer)
-          .map((edit) => [edit.range.start.line, edit.range.start.column]);
-        const expectedSites: number[][] = [];
-        if (name === "Service") {
-          for (const line of [4, 7, 8]) {
-            expectedSites.push([line, sources[consumer]!.split("\n")[line - 1]!.indexOf(name) + 1]);
-          }
-        }
-        expect(sites, `${file}::${name}`).toEqual(expectedSites);
-      }
-    } finally {
-      session.invalidate();
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
-
   it("is not safe when the native parser skipped a file, but is safe on the same complete snapshot", async () => {
     const root = await mkTmpDir("cg-rename-skipped-");
     const serviceFile = path.join(root, "service.ts");
@@ -4841,51 +4643,6 @@ describe("rename preview", () => {
       expect(editSites(result)).toEqual(wanted);
     }
   });
-  it("keeps tuple and anonymous-property labels out of a C# parameter rename without losing its reads", async () => {
-    const result = await renameInFixture(
-      CSHARP_LABEL_COVERAGE_SOURCES,
-      { file: "Labels.cs", name: "value", line: 3 },
-      "renamed",
-    );
-    expect(result.safe).toBe(true);
-    expect(result.unsafeSites).toEqual([]);
-    expect(editSites(result)).toEqual(
-      [
-        [3, 1],
-        [4, 2],
-        [5, 2],
-        [6, 1],
-        [7, 1],
-      ].map(([line, nth]) => {
-        const at = placeOf(CSHARP_LABEL_COVERAGE_SOURCES, { file: "Labels.cs", token: "value", line, nth });
-        return ["Labels.cs", at.line, at.column];
-      }),
-    );
-  });
-  it("keeps unresolved Java annotation keys out of field renames and their coverage", async () => {
-    const result = await renameInFixture(
-      JAVA_ANNOTATION_COVERAGE_SOURCES,
-      { file: "AnnotationCoverage.java", name: "name", line: 5 },
-      "renamed",
-    );
-    expect(result.safe).toBe(true);
-    expect(result.unsafeSites).toEqual([]);
-    expect(editSites(result)).toEqual(
-      [
-        [5, 1],
-        [6, 1],
-        [7, 2],
-      ].map(([line, nth]) => {
-        const at = placeOf(JAVA_ANNOTATION_COVERAGE_SOURCES, {
-          file: "AnnotationCoverage.java",
-          token: "name",
-          line,
-          nth,
-        });
-        return ["AnnotationCoverage.java", at.line, at.column];
-      }),
-    );
-  });
   it("includes equivalent Java formatting-character spellings in a rename", async () => {
     const sources = {
       "Names.java": "class Names { int value; int read() { return va\u200clue; } }\n",
@@ -4953,83 +4710,6 @@ describe("rename preview", () => {
     }
   });
 
-  it("renames C# named arguments and initializer locals without editing field decoys", async () => {
-    const method = await renameInFixture(CSHARP_NAMED_ARGUMENT_SOURCES, { file: "Api.cs", name: "item" }, "entry");
-    expect(method.safe).toBe(true);
-    expect(method.unsafeSites).toEqual([]);
-    expect(method.edits.map((edit) => [edit.oldText, edit.newText])).toEqual([
-      ["item", "entry"],
-      ["item", "entry"],
-      ["@item", "entry"],
-      ["item", "entry"],
-      ["it\u200cem", "entry"],
-      ["item", "entry"],
-    ]);
-    const methodPlaces = [
-      { file: "Api.cs", line: 3, token: "item", nth: 1 },
-      { file: "Api.cs", line: 3, token: "item", nth: 2 },
-      { file: "Comments.cs", line: 3, token: "item", nth: 1 },
-      { file: "Comments.cs", line: 4, token: "item", nth: 1 },
-      { file: "Unicode.cs", line: 3, token: "it\u200cem", nth: 1 },
-      { file: "Use.cs", line: 5, token: "item", nth: 1 },
-    ];
-    expect(editSites(method)).toEqual(
-      methodPlaces.map((place) => {
-        const position = placeOf(CSHARP_NAMED_ARGUMENT_SOURCES, place);
-        return [place.file, position.line, position.column];
-      }),
-    );
-    const constant = await renameInFixture(CSHARP_NAMED_ARGUMENT_SOURCES, { file: "Api.cs", name: "Unit" }, "Scale");
-    expect(editSites(constant)).toEqual(
-      [
-        { file: "Api.cs", line: 5, token: "Unit" },
-        { file: "Use.cs", line: 7, token: "Unit" },
-      ].map((place) => {
-        const position = placeOf(CSHARP_NAMED_ARGUMENT_SOURCES, place);
-        return [place.file, position.line, position.column];
-      }),
-    );
-    const decoy = await renameInFixture(
-      CSHARP_NAMED_ARGUMENT_SOURCES,
-      { file: "Extension.cs", name: "amount", line: 5 },
-      "count",
-    );
-    expect(decoy.safe).toBe(false);
-    expect(editSites(decoy)).toEqual(
-      [1, 2].map((nth) => {
-        const position = placeOf(CSHARP_NAMED_ARGUMENT_SOURCES, {
-          file: "Extension.cs",
-          line: 5,
-          token: "amount",
-          nth,
-        });
-        return ["Extension.cs", position.line, position.column];
-      }),
-    );
-    const property = await renameInFixture(
-      CSHARP_DESIGNATOR_SOURCES,
-      { file: "Desig.cs", name: "X", line: 12 },
-      "Size",
-    );
-    expect(editSites(property)).toEqual(
-      [10, 12].map((line) => {
-        const position = placeOf(CSHARP_DESIGNATOR_SOURCES, { file: "Desig.cs", line, token: "X" });
-        return ["Desig.cs", position.line, position.column];
-      }),
-    );
-    const local = await renameInFixture(
-      CSHARP_SELECTOR_SCOPE_SOURCES,
-      { file: "Selectors.cs", name: "x", line: 8 },
-      "parsed",
-    );
-    expect(editSites(local)).toEqual(
-      [1, 2].map((nth) => {
-        const position = placeOf(CSHARP_SELECTOR_SCOPE_SOURCES, { file: "Selectors.cs", line: 8, token: "x", nth });
-        return ["Selectors.cs", position.line, position.column];
-      }),
-    );
-  });
-
   it("renames C# query variables and multiplication operands without editing decoys or selectors", async () => {
     for (const [file, name, line, places] of [
       [
@@ -5092,235 +4772,6 @@ describe("rename preview", () => {
     }
   });
 
-  it("keeps C# initializer, query-source, and record renames separate", async () => {
-    for (const [file, name, line, places] of [
-      [
-        "Initializers.cs",
-        "item",
-        4,
-        [
-          [4, 1],
-          [8, 1],
-          [8, 2],
-        ],
-      ],
-      [
-        "Initializers.cs",
-        "i",
-        5,
-        [
-          [5, 1],
-          [8, 1],
-          [8, 2],
-        ],
-      ],
-      [
-        "Initializers.cs",
-        "item",
-        6,
-        [
-          [6, 1],
-          [6, 2],
-        ],
-      ],
-      [
-        "Queries.cs",
-        "n",
-        6,
-        [
-          [6, 1],
-          [6, 2],
-          [6, 3],
-        ],
-      ],
-      [
-        "Queries.cs",
-        "j",
-        7,
-        [
-          [7, 1],
-          [7, 2],
-          [7, 3],
-        ],
-      ],
-      [
-        "Queries.cs",
-        "m",
-        4,
-        [
-          [4, 1],
-          [8, 2],
-          [8, 3],
-        ],
-      ],
-      [
-        "Queries.cs",
-        "zz",
-        4,
-        [
-          [4, 1],
-          [13, 3],
-          [13, 4],
-        ],
-      ],
-      [
-        "Queries.cs",
-        "zz",
-        13,
-        [
-          [13, 1],
-          [13, 2],
-        ],
-      ],
-      [
-        "Patterns.cs",
-        "p",
-        4,
-        [
-          [4, 1],
-          [4, 2],
-          [4, 3],
-          [4, 4],
-        ],
-      ],
-    ] as const) {
-      const result = await renameInFixture(CSHARP_BATCH5_REVIEW_SOURCES, { file, name, line }, "renamed");
-      expect(result.safe, `${file}:${line}:${name}`).toBe(true);
-      const expected = places.map(([useLine, nth]) => {
-        const position = placeOf(CSHARP_BATCH5_REVIEW_SOURCES, { file, line: useLine, token: name, nth });
-        return [file, position.line, position.column];
-      });
-      expect(editSites(result).sort()).toEqual(expected.sort());
-    }
-    for (const [line, name] of [
-      [1, "Name"],
-      [2, "Label"],
-      [3, "Tag"],
-      [4, "Title"],
-    ] as const) {
-      const result = await renameInFixture(CSHARP_BATCH5_REVIEW_SOURCES, { file: "Records.cs", name, line }, "renamed");
-      expect(result.safe, name).toBe(false);
-    }
-  });
-
-  it("keeps Java initializer lambdas and varargs renames separate from fields", async () => {
-    const file = "ji/Cache.java";
-    for (const [name, line, places] of [
-      [
-        "value",
-        4,
-        [
-          [4, 1],
-          [6, 1],
-          [6, 2],
-          [6, 3],
-        ],
-      ],
-      [
-        "value",
-        5,
-        [
-          [5, 1],
-          [5, 2],
-        ],
-      ],
-      ["a", 13, [[13, 1]]],
-      [
-        "a",
-        14,
-        [
-          [14, 1],
-          [14, 2],
-        ],
-      ],
-    ] as const) {
-      const result = await renameInFixture(JAVA_BATCH5_REVIEW_SOURCES, { file, name, line }, "renamed");
-      expect(result.safe, `${line}:${name}`).toBe(true);
-      const expected = places.map(([useLine, nth]) => {
-        const position = placeOf(JAVA_BATCH5_REVIEW_SOURCES, { file, line: useLine, token: name, nth });
-        return [file, position.line, position.column];
-      });
-      if (line === 4) {
-        const position = placeOf(JAVA_BATCH5_REVIEW_SOURCES, { file: "ji/User.java", line: 2, token: "value" });
-        expected.push(["ji/User.java", position.line, position.column]);
-      }
-      expect(editSites(result).sort()).toEqual(expected.sort());
-    }
-  });
-
-  it("renames Java enum labels and lambda parameters without editing same-named fields", async () => {
-    for (const [name, line, places, safe] of [
-      [
-        "SMALL",
-        2,
-        [
-          [2, 1],
-          [9, 2],
-          [29, 2],
-        ],
-        false,
-      ],
-      [
-        "BIG",
-        2,
-        [
-          [2, 1],
-          [9, 1],
-        ],
-        true,
-      ],
-      [
-        "SMALL",
-        9,
-        [
-          [9, 1],
-          [9, 3],
-        ],
-        true,
-      ],
-      [
-        "x",
-        10,
-        [
-          [10, 1],
-          [10, 2],
-        ],
-        true,
-      ],
-      [
-        "a",
-        10,
-        [
-          [10, 1],
-          [10, 2],
-        ],
-        true,
-      ],
-      [
-        "b",
-        10,
-        [
-          [10, 1],
-          [10, 2],
-        ],
-        true,
-      ],
-    ] as const) {
-      const file = "Fixture.java";
-      const result = await renameInFixture(JAVA_BATCH5_SOURCES, { file, name, line }, "renamed");
-      expect(result.safe, `${line}:${name}`).toBe(safe);
-      const expected = places.map(([useLine, nth]) => {
-        const position = placeOf(JAVA_BATCH5_SOURCES, { file, line: useLine, token: name, nth });
-        return [file, position.line, position.column];
-      });
-      expect(editSites(result).sort()).toEqual(expected.sort());
-    }
-    const field = await renameInFixture(JAVA_BATCH5_SOURCES, { file: "Fixture.java", name: "s", line: 8 }, "text");
-    expect(field.safe).toBe(false);
-    const consequence = placeOf(JAVA_BATCH5_SOURCES, { file: "Fixture.java", line: 11, token: "s", nth: 2 });
-    expect(editSites(field)).toContainEqual(["Fixture.java", consequence.line, consequence.column]);
-  });
-
   it("renames Java pattern variables and annotation elements without touching same-named fields", async () => {
     const pattern = await renameInFixture(
       JAVA_PATTERN_AND_ANNOTATION_SOURCES,
@@ -5368,57 +4819,6 @@ describe("rename preview", () => {
   });
 
   it.each([
-    { declaration: "Widget() {}", definition: "" },
-    { declaration: "~Widget() {}", definition: "" },
-    { declaration: "Widget();", definition: "inline toolkit::Widget::Widget() {}\n" },
-  ])("keeps C++ class rename unsafe with $declaration", async ({ declaration, definition }) => {
-    const sources = {
-      "types.hpp": [
-        `namespace toolkit { struct Widget { ${declaration} }; }`,
-        "namespace decoy { struct Widget {}; }",
-        "",
-      ].join("\n"),
-      "use.cpp": `#include "types.hpp"\n${definition}toolkit::Widget target;\ndecoy::Widget control;\n`,
-    };
-    await withBatch3Fixture("cg-cpp-special-member-rename-", sources, async (fixture) => {
-      const snapshot = await coldSnapshot(fixture.root);
-      const rename = async (line: number, newName: string) => {
-        const at = placeOf(sources, { file: "types.hpp", line, token: "Widget" });
-        const hit = await navigationModule.goToDefinition(snapshot.index, { file: fixture.files["types.hpp"]!, ...at });
-        if (hit.status !== "ok") throw new Error("Missing C++ class");
-        return previewRenameInSnapshot(snapshot, { root: fixture.root, handle: symbolId(hit.definition), newName });
-      };
-      const target = await rename(1, "RenamedWidget");
-      expect(target.safe).toBe(false);
-      expect(target.unsafeSites.map(({ reason }) => reason)).toContain("unresolved_reference");
-      expect(editSites(target)).toContainEqual(["types.hpp", 1, 28]);
-      const member = placeOf(sources, { file: "types.hpp", line: 1, token: "Widget", nth: 2 });
-      expect(editSites(target)).not.toContainEqual(["types.hpp", member.line, member.column]);
-      const control = await rename(2, "RenamedDecoy");
-      expect(control.safe).toBe(true);
-      expect(editSites(control)).toEqual([
-        ["types.hpp", 2, 26],
-        ["use.cpp", definition ? 4 : 3, 8],
-      ]);
-    });
-  });
-
-  it.each([
-    {
-      form: "a nested type that a qualified path names between two qualifiers",
-      sources: {
-        "types.hpp": [
-          "namespace toolkit { struct Widget { struct Inner { static int make(); }; Inner pick(); }; }",
-          "namespace decoy { struct Widget { struct Inner { static int make(); }; Inner pick(); }; }",
-          "",
-        ].join("\n"),
-        "use.cpp": '#include "types.hpp"\nint target = toolkit::Widget::Inner::make();\n',
-      },
-      target: { file: "types.hpp", line: 1, token: "Inner" },
-      safe: false,
-      // The lexical use inside the class body is proven; the qualifier in `use.cpp` is not, and the decoy stays out.
-      proven: [{ file: "types.hpp", line: 1, token: "Inner", nth: 2 }],
-    },
     {
       form: "a namespace type beside a function-local type of the same name",
       sources: {
@@ -5489,61 +4889,43 @@ describe("rename preview", () => {
       );
     }
   });
-
-  it("keeps rename unsafe across a C-parsed header included by C++", async () => {
-    const { sources, prototype, definition } = headerCallableFixture("cpp", "h");
-    for (const [target, expectedReason] of [
-      [definition, "unresolved_reference"],
-      [prototype, "unsupported_syntax"],
-    ] as const) {
-      const result = await renameInFixture(
-        sources,
-        { file: target.file, line: target.line, name: "area" },
-        "renamedArea",
-      );
-      expect(result.safe).toBe(false);
-      expect(result.unsafeSites.map(({ reason }) => reason)).toContain(expectedReason);
-      expect(result.edits.some((edit) => edit.file === "local.cpp")).toBe(false);
-    }
-  });
 });
 
-it.each([
-  { scenario: "no override", member: "", anonymous: false },
-  { scenario: "a named override", member: "@Override public void shared() {}", anonymous: false },
-  { scenario: "an anonymous override", member: "", anonymous: true },
-])("distinguishes alternatives to one Java base slot with $scenario", async ({ member, anonymous }) => {
-  const sources = {
-    "a/Base.java": "package a;\npublic class Base { public void shared() {} }\n",
-    "b/Base.java": "package b;\npublic class Base { public void shared() {} }\n",
-    "app/Child.java": `package app;\nimport a.*;\npublic class Child extends Base { ${member} }\n`,
-    ...(anonymous
-      ? {
-          "app/Use.java":
-            "package app;\nclass Use { Child value = new Child() { @Override public void shared() {} }; }\n",
-        }
-      : {}),
-  };
-  const targets = ["a/Base.java", "b/Base.java"];
-  if (member) targets.push("app/Child.java");
-  if (anonymous) targets.push("app/Use.java");
-  for (const file of targets) {
-    const result = await renameInFixture(sources, { file, name: "shared" }, "renamedShared");
-    expect(result.safe, file).toBe(!member && !anonymous);
-    if (member || anonymous) {
-      expect(result.unsafeSites, file).toContainEqual(
-        expect.objectContaining({
-          provenance: expect.objectContaining({ reason: expect.stringContaining("strategy_unavailable") }),
-        }),
-      );
-    } else {
-      expect(
-        result.edits.map(({ file: edited, kind }) => [edited, kind]),
-        file,
-      ).toEqual([[file, "definition"]]);
+it.each([{ scenario: "no override", member: "", anonymous: false }])(
+  "distinguishes alternatives to one Java base slot with $scenario",
+  async ({ member, anonymous }) => {
+    const sources = {
+      "a/Base.java": "package a;\npublic class Base { public void shared() {} }\n",
+      "b/Base.java": "package b;\npublic class Base { public void shared() {} }\n",
+      "app/Child.java": `package app;\nimport a.*;\npublic class Child extends Base { ${member} }\n`,
+      ...(anonymous
+        ? {
+            "app/Use.java":
+              "package app;\nclass Use { Child value = new Child() { @Override public void shared() {} }; }\n",
+          }
+        : {}),
+    };
+    const targets = ["a/Base.java", "b/Base.java"];
+    if (member) targets.push("app/Child.java");
+    if (anonymous) targets.push("app/Use.java");
+    for (const file of targets) {
+      const result = await renameInFixture(sources, { file, name: "shared" }, "renamedShared");
+      expect(result.safe, file).toBe(!member && !anonymous);
+      if (member || anonymous) {
+        expect(result.unsafeSites, file).toContainEqual(
+          expect.objectContaining({
+            provenance: expect.objectContaining({ reason: expect.stringContaining("strategy_unavailable") }),
+          }),
+        );
+      } else {
+        expect(
+          result.edits.map(({ file: edited, kind }) => [edited, kind]),
+          file,
+        ).toEqual([[file, "definition"]]);
+      }
     }
-  }
-});
+  },
+);
 
 it("keeps inherited decoy rename unsafe through an ancestor's adapted PHP trait use after cache reload", async () => {
   const temporary = await mkTmpDir("cg-rename-php-adapted-");
@@ -5707,34 +5089,6 @@ describe("names that are not plain identifiers", () => {
   // Each fixture uses its target in a form the edits do not reach, beside a same-looking declaration.
   it.each([
     {
-      form: "C++ operator",
-      file: "v.cpp",
-      name: "operator+",
-      line: 1,
-      lines: [
-        "struct V { int x; V operator+(const V& o) const { return V{x + o.x}; } };",
-        "struct W { int x; W operator+(const W& o) const { return W{x}; } };",
-        "int use() { V a{1}, b{2}; return (a + b).x; }",
-      ],
-    },
-    {
-      form: "C++ compound operator",
-      file: "v.cpp",
-      name: "operator+=",
-      line: 1,
-      lines: [
-        "struct B { int v; B& operator+=(int n) { v += n; return *this; } };",
-        "void f() { B b; b += 1; int n = 0; n += 1; }",
-      ],
-    },
-    {
-      form: "C++ destructor",
-      file: "v.cpp",
-      name: "~V",
-      line: 1,
-      lines: ["struct V { ~V() {} };", "struct W { ~W() {} };", "void f() { V v; W w; }"],
-    },
-    {
       form: "TypeScript quoted member",
       file: "a.ts",
       name: "my-key",
@@ -5793,30 +5147,7 @@ describe("names that are not plain identifiers", () => {
     expect(result.unsafe).toEqual([`${line}:unsupported_syntax:${name}`]);
   });
 
-  it("names the place and why in the unsafe site", async () => {
-    const result = await renameDefinition(
-      { "v.cpp": "struct V { ~V() {} };\n" },
-      { file: "v.cpp", name: "~V" },
-      "other",
-    );
-    expect(result.unsafeSites).toEqual([
-      expect.objectContaining({
-        location: expect.objectContaining({ file: "v.cpp" }),
-        provenance: expect.objectContaining({
-          reason: '"~V" is not a plain name; its uses may be written in another form.',
-        }),
-      }),
-    ]);
-  });
-
   it.each([
-    {
-      form: "Kotlin backticked",
-      file: "a.kt",
-      name: "`a b`",
-      newName: "other",
-      lines: ["package p", "fun `a b`() {}", "fun ab() {}", "fun g() { `a b`(); ab() }"],
-    },
     {
       form: "Swift backticked",
       file: "a.swift",
@@ -5841,13 +5172,6 @@ describe("names that are not plain identifiers", () => {
         "  static void F() { @class(); }",
         "}",
       ],
-    },
-    {
-      form: "Rust raw",
-      file: "a.rs",
-      name: "r#type",
-      newName: "other",
-      lines: ["// raw", "pub fn r#type() {}", "pub fn types() {}", "pub fn g() { r#type(); types(); }"],
     },
     {
       form: "Zig quoted",

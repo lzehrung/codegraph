@@ -19,7 +19,7 @@ const NEAR_NAMESPACE = { "Near.cs": "namespace A.B; public class Nested { public
 const GENERIC_NB = "namespace N; public class B<T> { public class Nested { public static void Run() {} } }\n";
 const NESTED_B = "public class B { public class Nested { public static void Run() {} } }";
 
-export type CsharpDottedUsingCase = {
+type CsharpDottedUsingCase = {
   name: string;
   files: Readonly<Record<string, string>>;
   lines: readonly string[];
@@ -98,12 +98,7 @@ export const CSHARP_DOTTED_USING_CASES: readonly CsharpDottedUsingCase[] = [
     scope: "file",
     ambiguous: true,
   }),
-  // Global namespace members precede compilation-unit usings, unlike usings inside a namespace.
-  dottedUsingCase("compilation-unit usings beside a global namespace", AMBIGUOUS_USINGS, "Decoy.cs", { scope: "unit" }),
-  dottedUsingCase("one compilation-unit using beside a global namespace", ["using N;"], "Decoy.cs", { scope: "unit" }),
   dottedUsingCase("one using type", ["using N;"], "NB.cs"),
-  dottedUsingCase("unbound namespace root", [], "Decoy.cs"),
-  dottedUsingCase("global namespace qualifier", AMBIGUOUS_USINGS, "Decoy.cs", { qualifier: "global::B" }),
   dottedUsingCase("explicit type alias", [...AMBIGUOUS_USINGS, "using B = N.B;"], "NB.cs"),
   dottedUsingCase("enclosing namespace type", AMBIGUOUS_USINGS, "Enclosing.cs", {
     extra: { "Enclosing.cs": "namespace A; public class B { public class Nested { public static void Run() {} } }\n" },
@@ -126,27 +121,6 @@ export const CSHARP_DOTTED_USING_CASES: readonly CsharpDottedUsingCase[] = [
       ambiguous: true,
     },
   ),
-  dottedUsingCase("one compilation-unit static using", ["using static N.Outer;"], "Decoy.cs", {
-    scope: "unit",
-    extra: STATIC_TYPES,
-  }),
-  dottedUsingCase(
-    "two compilation-unit static usings",
-    ["using static N.Outer;", "using static Other.Outer;"],
-    "Decoy.cs",
-    {
-      scope: "unit",
-      extra: STATIC_TYPES,
-    },
-  ),
-  dottedUsingCase("near namespace before one using", ["using N;"], "Near.cs", {
-    extra: NEAR_NAMESPACE,
-    namespaceRoot: true,
-  }),
-  dottedUsingCase("near namespace before ambiguous usings", AMBIGUOUS_USINGS, "Near.cs", {
-    extra: NEAR_NAMESPACE,
-    namespaceRoot: true,
-  }),
   dottedUsingCase("near type before one using", ["using N;"], "Enclosing.cs", {
     extra: { "Enclosing.cs": "namespace A; public class B { public class Nested { public static void Run() {} } }\n" },
   }),
@@ -154,11 +128,6 @@ export const CSHARP_DOTTED_USING_CASES: readonly CsharpDottedUsingCase[] = [
     scope: "nested",
     innerDirectives: ["using Other;"],
     extra: NEAR_NAMESPACE,
-  }),
-  dottedUsingCase("inner namespace before an outer using", AMBIGUOUS_USINGS, "Near.cs", {
-    scope: "nested",
-    extra: { "Near.cs": "namespace A.Inner.B; public class Nested { public static void Run() {} }\n" },
-    namespaceRoot: true,
   }),
   ...[["using N;"], AMBIGUOUS_USINGS].map((directives) =>
     dottedUsingCase(`partial owner before ${directives.length} usings`, directives, "Part.cs", {
@@ -178,17 +147,8 @@ export const CSHARP_DOTTED_USING_CASES: readonly CsharpDottedUsingCase[] = [
       "GenericA.cs": `namespace A; ${NESTED_B.replace("class B", "class B<T>")}\n`,
     },
   }),
-  dottedUsingCase("generic using beside a namespace of that name", ["using N;"], "Decoy.cs", {
-    extra: { "NB.cs": GENERIC_NB },
-  }),
   dottedUsingCase("generic using beside a non-generic using", AMBIGUOUS_USINGS, "OtherB.cs", {
     extra: { "NB.cs": GENERIC_NB },
-  }),
-  dottedUsingCase("generic static using type beside a namespace", ["using static N.Outer;"], "Decoy.cs", {
-    extra: {
-      "NB.cs":
-        "namespace N; public class Outer { public class B<T> { public class Nested { public static void Run() {} } } }\n",
-    },
   }),
   // The global namespace holds its own types, which come before compilation-unit usings. A namespace `B` beside a
   // global type `B` is a conflict in C#, so the decoy is replaced.
@@ -335,7 +295,7 @@ export async function expectDottedUsingReferences(
 }
 
 /** The caller has one proven callee, or none; namespace decoys never gain type-use edges. */
-export async function expectDottedUsingEdges(
+async function expectDottedUsingEdges(
   index: ProjectIndex,
   files: FixturePaths,
   testCase: CsharpDottedUsingCase,

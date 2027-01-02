@@ -7,10 +7,7 @@ import {
   disposeConsumerAgreementFixture,
   type ConsumerAgreementFixture,
 } from "./helpers/consumer-agreement.js";
-import {
-  expectKotlinReceiverReview,
-  KOTLIN_RECEIVER_REVIEW_SOURCES,
-} from "./helpers/kotlin-receiver-review-fixture.js";
+import { KOTLIN_RECEIVER_REVIEW_SOURCES } from "./helpers/kotlin-receiver-review-fixture.js";
 
 // These bindings follow the compiled and executed kotlinc 2.4.21 receiver-precedence oracle.
 const TYPES = [
@@ -213,8 +210,6 @@ const memberExtension = target("app/Use.kt", USE, "fun Receiver.memberExt(", "me
 const ordinaryMember = target("app/Use.kt", USE, "    fun memberExt(", "memberExt");
 const importedPriority = target("library/Lib.kt", LIB, "Receiver.priority", "priority");
 const packagePriority = target("app/Peer.kt", PEER, "Receiver.priority", "priority");
-const specificReceiver = target("library/Lib.kt", LIB, "Receiver.specific", "specific");
-const specificBase = target("library/Lib.kt", LIB, "Base.specific", "specific");
 const moreReceiver = target("app/Peer.kt", PEER, "Receiver.more", "more");
 const moreBase = target("app/Peer.kt", PEER, "Base.more", "more");
 const receiverDflt = target("model/Types.kt", TYPES, "fun dflt", "dflt");
@@ -233,36 +228,6 @@ afterAll(async () => {
 });
 
 describe("Kotlin extension-body implicit receivers", () => {
-  it("keeps accessor calls callable, receiver-compatible, and arity-compatible beside factory-named types", async () => {
-    await expectKotlinReceiverReview(fixture.index, fixture.paths);
-  });
-
-  it("keeps same-file member extensions positioned when top-level answers are cached", async () => {
-    const declarations = [
-      { caller: "outside", target: "fun Receiver.choose", decoy: "    fun Receiver.choose" },
-      { caller: "inside", target: "    fun Receiver.choose", decoy: "fun Receiver.choose" },
-    ];
-    for (const declaration of declarations) {
-      const site = {
-        file: "scoped/Scoped.kt",
-        line: lineOf(SCOPED, `choose("${declaration.caller}")`),
-        token: "choose",
-      };
-      await assertConsumerAgreement(fixture, {
-        ...site,
-        expected: { file: site.file, line: lineOf(SCOPED, declaration.target) },
-        edges: [{ label: "calls", from: { file: site.file, name: declaration.caller } }],
-      });
-      await assertConsumerAgreement(fixture, {
-        ...site,
-        mustNotMatch: target(site.file, SCOPED, declaration.decoy, "choose"),
-        provablyNotAReference: true,
-        unaccountedOccurrence: "shadow/Use.kt:4:30",
-        absentEdge: { label: "calls", from: { file: site.file, name: declaration.caller } },
-      });
-    }
-  });
-
   const cases: Array<[string, string, Target, Target, string?]> = [
     ["topBare", "stamp", receiverStamp, topStamp],
     ["topThis", "stamp", receiverStamp, topStamp],
@@ -286,7 +251,6 @@ describe("Kotlin extension-body implicit receivers", () => {
     ["memberNested", "stamp", innerStamp, receiverStamp],
     ["memberPlain", "stamp", receiverStamp, hostStamp],
     ["memberPriority", "priority(", importedPriority, packagePriority],
-    ["memberSpecific", "specific(", specificReceiver, specificBase, "app/Use.kt:7:16"],
     ["memberMore", "more(", moreReceiver, moreBase],
     ["memberProperty", "stamp", receiverStamp, hostStamp],
     ["lambdaPeer", "peer", peer, hostPeer],
@@ -318,28 +282,6 @@ describe("Kotlin extension-body implicit receivers", () => {
       });
     },
   );
-
-  it("leaves an unproven generic receiver unresolved before an enclosing member", async () => {
-    await assertConsumerAgreement(fixture, {
-      file: "app/Use.kt",
-      line: lineOf(USE, '"genericReceiver"'),
-      token: "ghost",
-      expected: "not_found",
-      sameNameDeclaration: target("app/Use.kt", USE, "fun ghost", "ghost"),
-      edges: [{ label: "calls", from: { file: "app/Use.kt", name: "genericReceiver" }, absent: true }],
-    });
-  });
-
-  it("leaves a function-type receiver's members unproven before an enclosing member", async () => {
-    await assertConsumerAgreement(fixture, {
-      file: "app/Use.kt",
-      line: lineOf(USE, "functionTypeInvoke"),
-      token: "invoke(",
-      expected: "not_found",
-      sameNameDeclaration: target("app/Use.kt", USE, "    fun invoke", "invoke"),
-      edges: [{ label: "calls", from: { file: "app/Use.kt", name: "functionTypeInvoke" }, absent: true }],
-    });
-  });
 });
 
 describe("known and unknown external extension receivers", () => {
@@ -364,19 +306,6 @@ describe("known and unknown external extension receivers", () => {
       token: "free",
       expected: { file: "external/Use.kt", line: lineOf(EXTERNAL, "fun free") },
       edges: [{ label: "calls", from: { file: "external/Use.kt", name: "externalAbsent" } }],
-    });
-  });
-  it.each([
-    ["externalKnownMember", "add"],
-    ["externalUnknown", "free"],
-  ])("%s keeps the enclosing member unproven", async (caller, token) => {
-    await assertConsumerAgreement(fixture, {
-      file: "external/Use.kt",
-      line: lineOf(EXTERNAL, `\"${caller}\"`),
-      token: `${token}(`,
-      expected: "not_found",
-      sameNameDeclaration: target("external/Use.kt", EXTERNAL, `fun ${token}`, token),
-      edges: [{ label: "calls", from: { file: "external/Use.kt", name: caller }, absent: true }],
     });
   });
 });

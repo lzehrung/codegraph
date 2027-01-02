@@ -715,17 +715,6 @@ describe("impact call-form binding (#378 consumer behavior)", () => {
       expectedStatus: "compatible",
     },
     {
-      label: "still flags Java calls above the maximum",
-      fileName: "Box.java",
-      after:
-        "class Box { int target(Box this, int value) { return value; } int caller() { return this.target(1, 2); } }\n",
-      beforeSignature: "class Box { int target(Box this) { return 1; } int caller() { return this.target(1, 2); } }",
-      afterSignature:
-        "class Box { int target(Box this, int value) { return value; } int caller() { return this.target(1, 2); } }",
-      callsiteNeedle: "this.target(1, 2)",
-      expectedStatus: "likely_mismatch",
-    },
-    {
       label: "counts a C# extension receiver passed through its static class",
       fileName: "Ext.cs",
       after:

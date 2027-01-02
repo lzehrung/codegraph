@@ -14,7 +14,7 @@ import { referenceDoubtSite } from "./coverage-witness.js";
  * Consumer answers for a PHP project under Composer manifests, written as project-relative `file:line` strings so a test
  * compares whole answers: go-to-definition, references with their coverage, detailed-graph edges, and a rename preview.
  */
-export type PhpScopeProject = {
+type PhpScopeProject = {
   root: string;
   /** Project-relative path -> source text. */
   sources: Readonly<Record<string, string>>;

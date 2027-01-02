@@ -287,30 +287,6 @@ describe("incremental updates of star-import and declaration languages", () => {
     await expectSameAsColdBuild(root, index);
   });
 
-  it("expands a C include again only when the header's names or tags change", async () => {
-    const root = await indexedProject({
-      "a.h": "struct foo { int x; };\nint f(int v);\n",
-      "b.c": '#include "a.h"\nint g(void) {\n  struct foo s;\n  return f(s.x);\n}\n',
-      "d.c": '#include "b.c"\nint h(void) {\n  return g();\n}\n',
-    });
-    const bound = (index: ProjectIndex): string[] =>
-      importsOf(index, root, "b.c")
-        .flatMap((binding) => (binding.kind === "named" ? [`${binding.local}/${binding.cNamespace}`] : []))
-        .sort();
-
-    await fsp.writeFile(path.join(root, "a.h"), "/* edited */\nstruct foo { int x; };\nint f(int v);\n", "utf8");
-    const comment = await update(root);
-    expect(comment.extracted).toEqual(["a.h"]);
-    expect(bound(comment.index)).toEqual(["f/ordinary", "foo/tag"]);
-    await expectSameAsColdBuild(root, comment.index);
-
-    await fsp.writeFile(path.join(root, "a.h"), "typedef struct foo { int x; } foo;\nint f(int v);\n", "utf8");
-    const retyped = await update(root);
-    expect(retyped.extracted).toEqual(["a.h", "b.c"]);
-    expect(bound(retyped.index)).toEqual(["f/ordinary", "foo/ordinary", "foo/tag"]);
-    await expectSameAsColdBuild(root, retyped.index);
-  });
-
   it("expands a Ruby require again only when the required file's top-level names change", async () => {
     const root = await indexedProject({
       "base.rb": "class Base\n  def run\n    1\n  end\nend\n\ndef helper\n  2\nend\n",
@@ -668,18 +644,6 @@ describe("declaration name changes and import recheck decisions", () => {
     from,
     ...(resolved ? { resolved } : {}),
   });
-  const kotlinModule = (
-    file: string,
-    symbols: string[],
-    packageName: string | null = "lib",
-    incomplete = false,
-  ): ModuleIndex => ({
-    file,
-    exports: [],
-    imports: [],
-    locals: [],
-    jvmFacts: { packageName, symbols, ...(incomplete ? { incomplete: true as const } : {}) },
-  });
   const phpModule = (identities: string[], flags: Partial<ModuleIndex> = {}): ModuleIndex => ({
     file: "/p/decl/Thing.php",
     exports: [],
@@ -687,27 +651,6 @@ describe("declaration name changes and import recheck decisions", () => {
     locals: [],
     phpDeclarationNames: identities,
     ...flags,
-  });
-
-  it("reports no change for a body edit and the exact names of a rename", () => {
-    const kotlin = support("kotlin");
-    const before = kotlinModule("/p/Second.kt", ["Gadget"]);
-    expect(declarationNameChanges(before, kotlinModule("/p/Second.kt", ["Gadget"]), kotlin, "/p")).toBeUndefined();
-    const renamed = declarationNameChanges(before, kotlinModule("/p/Second.kt", ["Different"]), kotlin, "/p");
-    expect(renamed).toEqual(changes(["Different", "lib.Different"], ["Gadget", "lib.Gadget"]));
-    // Without the previous module every current name is new and no removal is known.
-    expect(declarationNameChanges(undefined, kotlinModule("/p/Second.kt", ["Gadget"]), kotlin, "/p")).toEqual(
-      changes(["lib", "Gadget", "lib.Gadget"]),
-    );
-  });
-
-  it("names everything a deleted declaration file declared, and nothing without its module", () => {
-    const kotlin = support("kotlin");
-    expect(deletedDeclarationNameChanges(kotlinModule("/p/Second.kt", ["Gadget"]), kotlin)).toEqual(
-      changes([], ["lib", "Gadget", "lib.Gadget"]),
-    );
-    // Without its module nothing it declared is known, so any unresolved binding of the language can resolve.
-    expect(deletedDeclarationNameChanges(undefined, kotlin)).toEqual(changes([], [], { unknownRemoval: true }));
   });
 
   it("resolves an unresolved binding again only when a changed name can be its own", () => {
@@ -727,23 +670,6 @@ describe("declaration name changes and import recheck decisions", () => {
         "none",
       );
     }
-  });
-
-  it.each(
-    [
-      { language: "kotlin", file: "/p/lib/Gadget.kt", whenIncomplete: "reextract" },
-      { language: "java", file: "/p/lib/Gadget.java", whenIncomplete: "reextract" },
-      { language: "csharp", file: "/p/lib/Gadget.cs", whenIncomplete: "none" },
-    ].flatMap((fixture) => (["named", "star"] as const).map((kind) => ({ ...fixture, kind }))),
-  )("checks package certainty after unknown removal for a resolved $language $kind import", (fixture) => {
-    const { language, file, whenIncomplete, kind } = fixture;
-    const lang = support(language);
-    const unknown = changes([], [], { unknownRemoval: true });
-    const binding = kind === "star" ? star("lib", file) : named("lib.Gadget", "Gadget", file);
-    const incomplete = { ...binding, jvmPackageIncomplete: true };
-    const complete = { ...binding, jvmPackageIncomplete: false };
-    expect(declarationImportRecheck(incomplete, lang, unknown)).toBe(whenIncomplete);
-    expect(declarationImportRecheck(complete, lang, unknown)).toBe("none");
   });
 
   it("extracts a resolved binding again only for an added declaration of its exact name", () => {

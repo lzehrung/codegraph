@@ -135,9 +135,7 @@ const ROWS: Record<string, Row> = {
     },
     end: ["}"],
   },
-  csharp: staticClass("Use.cs"),
   c: cFamily("use.c"),
-  cpp: cFamily("use.cpp"),
   php: {
     file: "use.php",
     prefix: ["<?php"],

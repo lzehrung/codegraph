@@ -48,7 +48,3 @@ export function doubtedBy(...affected: string[]) {
 export function unaccountedAt(unaccountedOccurrence: string) {
   return { state: "partial", reasons: ["unaccounted_occurrence"], affected: [], unaccountedOccurrence };
 }
-
-export function renameDoubtAt(unaccountedOccurrence: string) {
-  return { safe: false, reasons: ["unaccounted_occurrence"], unaccountedOccurrence };
-}

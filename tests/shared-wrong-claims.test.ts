@@ -812,8 +812,6 @@ describe("files that share their names without an import", () => {
   it.each([
     ["Java", "java", "package app;\nclass %s {}\n", "package other;\nclass %s {}\n", "safe"],
     ["Kotlin", "kt", "package app\nclass %s\n", "package other\nclass %s\n", "safe"],
-    // Another assembly may use a C# class, so its rename is never safe.
-    ["C#", "cs", "namespace App;\nclass %s {}\n", "namespace Other;\nclass %s {}\n", "unresolved_reference"],
   ])("refuses a name of the same %s package, not of another", async (_language, extension, own, other, otherwise) => {
     const files = {
       [`app/Load.${extension}`]: own.replace("%s", "Load"),

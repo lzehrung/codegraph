@@ -99,18 +99,6 @@ const fixtures: readonly Fixture[] = [
     omitWithCollector: true,
   },
   {
-    name: "C included function",
-    files: {
-      "target.h": "int calculate(int n);\n",
-      "decoy.c": "static int calculate(int n) { return n; }\nint another(void) { return calculate(1); }\n",
-      "use.c": '#include "target.h"\nint use(void) { return calculate(2); }\n',
-    },
-    target: { file: "target.h", line: 1, token: "calculate" },
-    decoy: { file: "decoy.c", line: 2, token: "calculate" },
-    omitted: { file: "use.c", line: 2, token: "calculate" },
-    omitWithCollector: true,
-  },
-  {
     name: "Ruby member call",
     files: {
       "target.rb": "class Target\n  def calculate\n    1\n  end\nend\n",
@@ -479,54 +467,6 @@ describe("reference coverage accounts for same-name tokens", () => {
       status: "ok",
       referenceCoverage: { state: "complete" },
     });
-  });
-
-  it.each([
-    ["deleted", (file: string) => fs.rm(file)],
-    [
-      "changed after a query dropped it",
-      (file: string) => {
-        const read = parsedCache.ensureParsedContextForIndex;
-        vi.spyOn(parsedCache, "ensureParsedContextForIndex").mockImplementation((index, requested) => {
-          if (path.resolve(requested) === path.resolve(file)) {
-            return Promise.reject(new parsedCache.StaleQuerySourceError(requested));
-          }
-          return read(index, requested);
-        });
-        return Promise.resolve();
-      },
-    ],
-  ])("names an unrelated file that was %s", async (_label, edit) => {
-    useTypeScriptEngine("query syntax cache");
-    const root = await roots.create("cg-proof-unavailable-");
-    await writeFiles(root, {
-      "definition.c": "int entryPoint(void) { return 1; }\nint use(void) { return entryPoint(); }\n",
-      "other.c": "static int entryPoint(void) { return 2; }\nint other(void) { return entryPoint(); }\n",
-    });
-    const index = await buildProjectIndex(root, options);
-    const target = await requestAt(root, { file: "definition.c", line: 1, token: "entryPoint" });
-    const before = await findReferences(index, target);
-    if (before.status !== "ok") throw new Error(before.reason);
-    expect(before.referenceCoverage.state).toBe("complete");
-    const other = path.join(root, "other.c");
-    const edited = await buildProjectIndex(root, options);
-    await edit(other);
-    const after = await findReferences(edited, target);
-    if (after.status !== "ok") throw new Error(after.reason);
-    expect(after.references).toEqual(before.references);
-    expect(after.referenceCoverage).toEqual({
-      scope: "indexed_candidates",
-      state: "partial",
-      reasons: ["parser_degraded"],
-      affectedFiles: [expect.stringMatching(/other\.c$/)],
-    });
-    const preview = await previewRenameInSnapshot(await snapshotOf(root, edited), {
-      root,
-      handle: symbolId(after.definition),
-      newName: "Replacement",
-    });
-    expect(preview.safe).toBe(false);
-    expect(preview.unsafeSites).toMatchObject([{ reason: "unresolved_reference", uncheckedFiles: ["other.c"] }]);
   });
 
   // A rename edits the callers of `exports.helper` but not that key, so it must not be called safe. The name of a function

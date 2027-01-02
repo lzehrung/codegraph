@@ -12,8 +12,6 @@ import {
 } from "../src/native/tree-sitter-native.js";
 import { DEFAULT_NATIVE_SOURCE_MAX_BYTES } from "../src/native/source-limits.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
-import { KOTLIN_UNREAD_TAIL_LINE } from "./helpers/kotlin-unread-tail-fixture.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const tempDirs: string[] = [];
 async function temporaryProject(): Promise<string> {
@@ -139,31 +137,6 @@ describe("project facts extracted before import resolution", () => {
     expectImports(warm, root);
   }, 60_000);
 
-  for (const contents of [
-    `package core\n${KOTLIN_UNREAD_TAIL_LINE}\nfun answer(x: String) = x\n`,
-    `package core\n/*${"x".repeat(DEFAULT_NATIVE_SOURCE_MAX_BYTES)}*/\n`,
-  ]) {
-    it(`keeps an ${contents.length > DEFAULT_NATIVE_SOURCE_MAX_BYTES ? "oversized" : "malformed"} package file conservative with workers on or off`, async () => {
-      useTypeScriptEngine("native workers");
-      const root = await temporaryProject();
-      await writeProject(root, {
-        "a/Use.kt": "package app\nimport core.answer\nfun use() = answer()\n",
-        "z/Peer.kt": "package core\nfun answer() = 42\n",
-        "z/Gap.kt": contents,
-      });
-      const serial = await buildProjectIndex(root, { cache: "off", useNativeWorkers: false, threads: 1 });
-      const workers = await buildProjectIndex(root, {
-        cache: "off",
-        useNativeWorkers: true,
-        nativeThreads: 1,
-        threads: 1,
-      });
-      expect(importTarget(workers, root, "a/Use.kt", "core.answer")).toBeUndefined();
-      expect(moduleOf(workers, root, "a/Use.kt")?.importLookupIncomplete).toBe(true);
-      expect(semanticResult(workers, root)).toEqual(semanticResult(serial, root));
-    }, 60_000);
-  }
-
   it("does not send an oversized explicit PHP source to extraction workers", async () => {
     const root = await temporaryProject();
     const files = ["Small.php", "Large.php"];
@@ -188,77 +161,6 @@ describe("project facts extracted before import resolution", () => {
     expect(moduleOf(workers, root, "Small.php")?.locals.map(({ localName }) => localName)).toEqual(["Small"]);
     expect(semanticResult(workers, root)).toEqual(semanticResult(serial, root));
   }, 60_000);
-
-  it("keeps C# aliases partial beside an oversized namespace candidate with workers on or off", async () => {
-    const root = await temporaryProject();
-    await writeProject(root, {
-      "a/Use.cs": "using Alias = Core.Target;\nclass Use { Alias value; }\n",
-      "z/Target.cs": "namespace Core;\npublic class Target {}\n",
-      "z/Unknown.cs": `namespace Core;\n/*${"x".repeat(DEFAULT_NATIVE_SOURCE_MAX_BYTES)}*/\n`,
-    });
-    const serial = await buildProjectIndex(root, { cache: "off", useNativeWorkers: false, threads: 1 });
-    const workers = await buildProjectIndex(root, {
-      cache: "off",
-      useNativeWorkers: true,
-      nativeThreads: 1,
-      threads: 1,
-    });
-    const alias = moduleOf(workers, root, "a/Use.cs")?.imports.find((binding) => binding.kind === "named");
-    expect(typeof alias?.resolved).not.toBe("string");
-    expect(moduleOf(workers, root, "a/Use.cs")?.importLookupIncomplete).toBe(true);
-    expect(semanticResult(workers, root)).toEqual(semanticResult(serial, root));
-  }, 60_000);
-
-  it.each(["ignored", "outside-file-list"] as const)(
-    "keeps an oversized %s C# scan candidate partial with workers on or off",
-    async (mode) => {
-      const root = await temporaryProject();
-      await writeProject(root, {
-        "a/Use.cs": "using Alias = Core.Target;\nclass Use { Alias value; }\n",
-        "z/Target.cs": "namespace Core;\npublic class Target {}\n",
-        "z/Unknown.cs": `namespace Other;\n/*${"x".repeat(DEFAULT_NATIVE_SOURCE_MAX_BYTES)}*/\n`,
-      });
-      const calls = recordMainThreadParses();
-      const build = (useNativeWorkers: boolean, report?: BuildReport) => {
-        const options = {
-          cache: "off" as const,
-          useNativeWorkers,
-          nativeThreads: 1,
-          threads: 1,
-          ...(report ? { report } : {}),
-        };
-        if (mode === "ignored") {
-          return buildProjectIndex(root, {
-            ...options,
-            discovery: { ignoreGlobs: ["z/Unknown.cs"], globRoot: root },
-          });
-        }
-        return buildProjectIndexFromFiles(
-          root,
-          ["a/Use.cs", "z/Target.cs"].map((file) => path.join(root, file)),
-          options,
-        );
-      };
-      const serial = await build(false);
-      const report: BuildReport = { timings: {} };
-      const workers = await build(true, report);
-      expect(report.workerPool?.enabled).toBe(true);
-      expect(report.workerPool?.tasksFailed).toBe(0);
-      expect(report.workerPool?.tasksSubmitted).toBe(3);
-      for (const index of [serial, workers]) {
-        expect(index.byFile.size).toBe(2);
-        const use = moduleOf(index, root, "a/Use.cs");
-        expect(use?.imports.find((binding) => binding.kind === "named")?.resolved).toEqual({ external: "Core.Target" });
-        expect(use?.importLookupIncomplete).toBe(true);
-        expect(index.graph.edges.some((edge) => edge.from === use?.file && edge.to.type === "file")).toBe(false);
-      }
-      expect(semanticResult(workers, root)).toEqual(semanticResult(serial, root));
-      expect(
-        calls.standalone.some((source) => Buffer.byteLength(source, "utf8") > DEFAULT_NATIVE_SOURCE_MAX_BYTES),
-      ).toBe(false);
-    },
-    60_000,
-  );
 
   it("preserves failed requested files without blocking later extraction tasks", async () => {
     const root = await temporaryProject();

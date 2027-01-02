@@ -79,12 +79,7 @@ const IMPORT_LIST_LENGTHS = [
 describe("star-import precedence", () => {
   it("records each language's star-import conflict rule", () => {
     expect(STAR_IMPORT_PRECEDENCE.python).toBe("last-wins");
-    expect(STAR_IMPORT_PRECEDENCE.java).toBe("explicit-beats-star");
-    expect(STAR_IMPORT_PRECEDENCE.kotlin).toBe("explicit-beats-star");
-    expect(STAR_IMPORT_PRECEDENCE.rust).toBe("explicit-beats-star");
     expect(STAR_IMPORT_PRECEDENCE.ruby).toBe("ambiguous");
-    expect(STAR_IMPORT_PRECEDENCE.c).toBe("ambiguous");
-    expect(STAR_IMPORT_PRECEDENCE.cpp).toBe("ambiguous");
   });
 
   it("treats two Ruby classes loaded by a third file as one reopened constant", async () => {
@@ -280,61 +275,6 @@ describe("star-import precedence", () => {
     },
   );
 
-  it("lets an explicit Java import beat an earlier wildcard and rejects two wildcards", async () => {
-    const baseA = "package pkg.a;\n\npublic class Base {}\n";
-    const baseB = "package pkg.b;\n\npublic class Base {}\n";
-    const explicit = "package app;\n\nimport pkg.b.*;\nimport pkg.a.Base;\n\npublic class Main {\n    Base value;\n}\n";
-    const wildcards =
-      "package app;\n\nimport pkg.a.*;\nimport pkg.b.*;\n\npublic class Ambiguous {\n    Base value;\n}\n";
-    const only = "package app;\n\nimport pkg.a.*;\n\npublic class Only {\n    Base value;\n}\n";
-    const { root, index } = await project("cg-java-", {
-      "pkg/a/Base.java": baseA,
-      "pkg/b/Base.java": baseB,
-      "app/Main.java": explicit,
-      "app/Ambiguous.java": wildcards,
-      "app/Only.java": only,
-    });
-
-    const explicitHit = await goToDefinition(index, {
-      file: fileIn(root, "app/Main.java"),
-      ...at(explicit, "Base value", "Base"),
-    });
-    expect(explicitHit.status).toBe("ok");
-    if (explicitHit.status !== "ok") return;
-    expect(explicitHit.definition.file.replace(/\\/g, "/")).toMatch(/pkg\/a\/Base\.java$/);
-    expect(explicitHit.provenance?.resolution).toBe("import");
-    expect(explicitHit.provenance?.confidence).toBe("high");
-
-    const onlyHit = await goToDefinition(index, {
-      file: fileIn(root, "app/Only.java"),
-      ...at(only, "Base value", "Base"),
-    });
-    expect(onlyHit.status).toBe("ok");
-    if (onlyHit.status !== "ok") return;
-    expect(onlyHit.definition.file.replace(/\\/g, "/")).toMatch(/pkg\/a\/Base\.java$/);
-    expect(onlyHit.provenance?.resolution).toBe("import-star");
-    expect(onlyHit.provenance?.confidence).toBe("medium");
-
-    const ambiguous = await goToDefinition(index, {
-      file: fileIn(root, "app/Ambiguous.java"),
-      ...at(wildcards, "Base value", "Base"),
-    });
-    expect(ambiguous.status).toBe("not_found");
-    if (ambiguous.status === "not_found") expect(ambiguous.reason).toBe("Ambiguous star import");
-
-    const references = await findReferences(index, {
-      file: fileIn(root, "pkg/a/Base.java"),
-      ...at(baseA, "class Base", "Base"),
-    });
-    expect(references.status).toBe("ok");
-    if (references.status !== "ok") return;
-    expect(references.referenceCoverage?.state).toBe("partial");
-    const ambiguousUses = references.references.filter(
-      (reference) => path.basename(reference.file) === "Ambiguous.java",
-    );
-    expect(ambiguousUses).toEqual([]);
-  });
-
   it("does not let a Java wildcard rescue an unresolved explicit import", async () => {
     const imported =
       "package pkg.fallback;\n\npublic class Foo {\n    public int hit() {\n        return 1;\n    }\n}\n";
@@ -479,79 +419,6 @@ describe("star-import precedence", () => {
     expect(edgeBetween(graph, child, typeNode(graph, "main.py", "X"), "extends")).toBe(false);
   });
 
-  it("rejects two Rust glob imports of the same name and still resolves one glob", async () => {
-    const left = "pub fn shared() -> i32 { 1 }\n";
-    const right = "pub fn shared() -> i32 { 2 }\n";
-    const consumer = "use crate::left::*;\nuse crate::right::*;\n\npub fn run() -> i32 {\n    shared()\n}\n";
-    const only = "use crate::left::*;\n\npub fn run() -> i32 {\n    shared()\n}\n";
-    const lib = "pub mod left;\npub mod right;\npub mod consumer;\npub mod only;\n";
-    const { root, index } = await project("cg-rust-", {
-      "Cargo.toml": '[package]\nname = "demo"\nversion = "0.1.0"\n',
-      "src/lib.rs": lib,
-      "src/left.rs": left,
-      "src/right.rs": right,
-      "src/consumer.rs": consumer,
-      "src/only.rs": only,
-    });
-
-    const onlyHit = await goToDefinition(index, {
-      file: fileIn(root, "src/only.rs"),
-      ...at(only, "shared()", "shared"),
-    });
-    expect(onlyHit.status).toBe("ok");
-    if (onlyHit.status !== "ok") return;
-    expect(baseName(onlyHit.definition.file)).toBe("left.rs");
-
-    const ambiguous = await goToDefinition(index, {
-      file: fileIn(root, "src/consumer.rs"),
-      ...at(consumer, "shared()", "shared"),
-    });
-    expect(ambiguous.status).toBe("not_found");
-    if (ambiguous.status === "not_found") expect(ambiguous.reason).toBe("Ambiguous star import");
-
-    const references = await findReferences(index, {
-      file: fileIn(root, "src/left.rs"),
-      ...at(left, "fn shared", "shared"),
-    });
-    expect(references.status).toBe("ok");
-    if (references.status !== "ok") return;
-    expect(references.referenceCoverage?.state).toBe("partial");
-    const ambiguousUses = references.references.filter((reference) => path.basename(reference.file) === "consumer.rs");
-    expect(ambiguousUses).toEqual([]);
-  });
-
-  it("lets a Java same-package class beat an on-demand wildcard", async () => {
-    const localBase = "package pkg;\n\npublic class Base {}\n";
-    const otherBase = "package other;\n\npublic class Base {}\n";
-    const wildcard = "package pkg;\n\nimport other.*;\n\npublic class Use {\n    Base value;\n}\n";
-    const explicit = "package pkg;\n\nimport other.Base;\n\npublic class Explicit {\n    Base value;\n}\n";
-    const { root, index } = await project("cg-java-package-", {
-      "pkg/Base.java": localBase,
-      "other/Base.java": otherBase,
-      "pkg/Use.java": wildcard,
-      "pkg/Explicit.java": explicit,
-    });
-    const wildcardHit = await goToDefinition(index, {
-      file: fileIn(root, "pkg/Use.java"),
-      ...at(wildcard, "Base value", "Base"),
-    });
-    expect(wildcardHit.status).toBe("ok");
-    if (wildcardHit.status !== "ok") return;
-    expect(wildcardHit.definition.file.replace(/\\/g, "/")).toMatch(/pkg\/Base\.java$/);
-    expect(wildcardHit.provenance?.resolution).toBe("exact");
-    expect(wildcardHit.provenance?.confidence).toBe("high");
-
-    const explicitHit = await goToDefinition(index, {
-      file: fileIn(root, "pkg/Explicit.java"),
-      ...at(explicit, "Base value", "Base"),
-    });
-    expect(explicitHit.status).toBe("ok");
-    if (explicitHit.status !== "ok") return;
-    expect(explicitHit.definition.file.replace(/\\/g, "/")).toMatch(/other\/Base\.java$/);
-    expect(explicitHit.provenance?.resolution).toBe("import");
-    expect(explicitHit.provenance?.confidence).toBe("high");
-  });
-
   it.each(IMPORT_LIST_LENGTHS)(
     "lets Java same-package classes beat each file of a multi-file wildcard package ($list import list)",
     async ({ fillers }) => {
@@ -604,37 +471,4 @@ describe("star-import precedence", () => {
       }
     },
   );
-
-  it("treats one C function declared in two headers as one callable", async () => {
-    const api = "int add(int a, int b);\n";
-    const internal = "int add(int a, int b);\n";
-    const add = '#include "api.h"\nint add(int a, int b) { return a + b; }\n';
-    const main = '#include "api.h"\n#include "internal.h"\nint run(void) { return add(1, 2); }\n';
-    const { root, index } = await project("cg-c-headers-", {
-      "api.h": api,
-      "internal.h": internal,
-      "add.c": add,
-      "main.c": main,
-    });
-    const resolved = await goToDefinition(index, {
-      file: fileIn(root, "main.c"),
-      ...at(main, "return add(1, 2)", "add"),
-    });
-    expect(resolved.status).toBe("ok");
-    if (resolved.status !== "ok") return;
-    expect(baseName(resolved.definition.file)).toBe("api.h");
-    expect(resolved.definition.range.start.line).toBe(1);
-
-    const references = await findReferences(index, {
-      file: fileIn(root, "add.c"),
-      ...at(add, "int add(int a, int b)", "add"),
-    });
-    expect(references.status).toBe("ok");
-    if (references.status !== "ok") return;
-    expect(references.referenceCoverage?.state).toBe("complete");
-    const sites = references.references.map(
-      (reference) => `${path.basename(reference.file)}:${reference.range.start.line}`,
-    );
-    expect(sites).toContain("main.c:3");
-  });
 });

@@ -46,7 +46,7 @@ export type ScenarioReportInput = {
   gaps: Readonly<Record<string, ScenarioGap>>;
 };
 
-export type ScenarioState = "right" | "miss" | "WRONG" | "n/a";
+type ScenarioState = "right" | "miss" | "WRONG" | "n/a";
 
 /** A wrong claim outranks a miss; a row with no program is n/a. */
 export function scenarioState(input: ScenarioReportInput, language: Language, row: ScenarioRow): ScenarioState {

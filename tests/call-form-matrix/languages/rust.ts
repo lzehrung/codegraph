@@ -544,7 +544,6 @@ export const rustCells: MatrixCell[] = [
     decoy: { file: "src/main.rs", line: 2, token: "save" },
     decoyKind: "callable",
     decoyAmbiguous: true,
-    partialCoverageReason: "strategy_unavailable",
     edge: { label: "calls", fromFile: "src/main.rs", fromName: "read", atUse: true },
   },
   {

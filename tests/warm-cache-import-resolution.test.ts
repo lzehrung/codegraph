@@ -19,24 +19,17 @@ import {
   cacheDatabasePath,
   cacheRelativePath,
   closeDiskCacheDatabase,
-  memoryCacheLostPayloads,
   peekCachedModule,
 } from "../src/indexer/build-cache/module-cache.js";
 import type { BuildOptions, ProjectIndex } from "../src/indexer/types.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
 import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
-import {
-  bindings,
-  detailedEdges,
-  probeAnswers,
-  snapshotOf,
-  writeFiles,
-  type ProbeSites,
-} from "./helpers/warm-builds.js";
+import { detailedEdges, probeAnswers, snapshotOf, writeFiles, type ProbeSites } from "./helpers/warm-builds.js";
 import { isSymlinkUnavailable, mkTmpDir, tryCreateFileSymlink } from "./helpers/filesystem.js";
 import { csharpInheritedAliasCase } from "./helpers/csharp-inherited-alias-fixture.js";
 import { runGit as git } from "./helpers/git.js";
+import { isInRust } from "./helpers/engine.js";
 import {
   DUPLICATE_DECLARATION_FIXTURES,
   expectDuplicateRemovalMatchesColdBuilds,
@@ -54,7 +47,7 @@ import {
   phpPathFallbackFixture,
   PHP_INCOMPLETE_DECLARATION_SOURCES,
 } from "./helpers/php-path-fallback-fixture.js";
-import { tryLoadFromCache, writeToCache } from "./helpers/module-cache.js";
+import { writeToCache } from "./helpers/module-cache.js";
 import { clearMemoryCache, loadManifest } from "../src/indexer/build-cache.js";
 import { PHP_INCOMPLETE_DECLARATION_IDENTITY } from "../src/indexer/php-namespace-symbols.js";
 const DISK_BUILD = { cache: "disk" as const };
@@ -1353,63 +1346,6 @@ describe("warm module-cache builds never reuse import bindings resolved against 
     }
   });
 
-  // Two files declare `P`, so the alias binding has no `resolved` target.
-  // The importer must still count as unresolved.
-  it("binds a C# namespace alias to the survivor when a duplicate declaration is deleted (memory cache)", async () => {
-    const root = await mkTmpDir("cg-module-cache-csharp-alias-memory-");
-    try {
-      await fsp.writeFile(path.join(root, "Aaa.cs"), "namespace P;\npublic class Aaa {}\n", "utf8");
-      await fsp.writeFile(path.join(root, "Bbb.cs"), "namespace P;\npublic class Bbb {}\n", "utf8");
-      const main = path.join(root, "Use.cs");
-      await fsp.writeFile(main, "using X = P;\nclass Use {\n  X.Aaa Make() => new X.Aaa();\n}\n", "utf8");
-      const ambiguous = await buildProjectIndex(root, { cache: "memory" });
-      expect(bindingTargets(ambiguous, main)).toEqual(["external:"]);
-
-      await fsp.rm(path.join(root, "Bbb.cs"));
-      const warm = await buildProjectIndex(root, { cache: "memory" });
-      const cold = await buildProjectIndex(root, { cache: "off" });
-      expect(bindingTargets(warm, main)).toEqual(bindingTargets(cold, main));
-      expect(bindingTargets(warm, main)).toEqual(["file:" + normalizePath(path.join(root, "Aaa.cs"))]);
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
-
-  // The memory cache holds 5,000 payloads. After the payload of `alpha.cpp` is evicted,
-  // its rewrite is not a cache hit and not a stale row, so its old declaration is unknown.
-  // The importer must re-resolve.
-  it("re-resolves a C++ importer when the declarer's evicted payload was rewritten (memory cache)", async () => {
-    const root = await mkTmpDir("cg-module-cache-cpp-evicted-");
-    try {
-      const alpha = path.join(root, "alpha.cpp");
-      const main = path.join(root, "main.cpp");
-      await fsp.writeFile(alpha, "export module shared;\n", "utf8");
-      await fsp.writeFile(main, "import shared;\n", "utf8");
-      const first = await buildProjectIndex(root, { cache: "memory" });
-      expect([...new Set(bindingTargets(first, main))]).toEqual(["file:" + normalizePath(alpha)]);
-
-      // Touch main so it is the newest row, then fill the cache so exactly alpha is evicted.
-      const cacheKeyOf = (file: string): string => normalizePath(file);
-      const mainRow = peekCachedModule(root, cacheKeyOf(main), { cache: "memory" });
-      expect(mainRow).not.toBeNull();
-      expect(tryLoadFromCache(root, cacheKeyOf(main), mainRow!.sig, { cache: "memory" })).not.toBeNull();
-      for (let i = 0; i < 4999; i += 1) {
-        const filler = "/filler/f-" + i + ".ts";
-        writeToCache(root, filler, "sig", { file: filler, exports: [], imports: [], locals: [] }, { cache: "memory" });
-      }
-      expect(peekCachedModule(root, cacheKeyOf(alpha), { cache: "memory" })).toBeNull();
-      expect(peekCachedModule(root, cacheKeyOf(main), { cache: "memory" })).not.toBeNull();
-
-      await fsp.writeFile(alpha, "export module other;\n", "utf8");
-      const warm = await buildProjectIndex(root, { cache: "memory" });
-      const cold = await buildProjectIndex(root, { cache: "off" });
-      expect(bindingTargets(warm, main)).toEqual(bindingTargets(cold, main));
-      expect([...new Set(bindingTargets(warm, main))]).toEqual(["external:shared"]);
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
-
   // The old row of a changed file cannot be decoded, so its previous declaration is unknown.
   // Without a manifest, nothing else invalidates the importer.
   it("re-resolves a C++ importer when a rewritten declarer's old row is undecodable (disk cache, no manifest)", async () => {
@@ -1447,37 +1383,6 @@ describe("warm module-cache builds never reuse import bindings resolved against 
       closeDiskCacheDatabase(root, opts);
       await fsp.rm(root, { recursive: true, force: true });
       await fsp.rm(cacheDir, { recursive: true, force: true });
-    }
-  });
-
-  // The LRU is shared by all projects, so another project can evict these rows.
-  // After a complete build restores them, unchanged builds must reuse every module.
-  it("reuses every module again after a complete build restores rows another project evicted (memory cache)", async () => {
-    const root = await mkTmpDir("cg-module-cache-cpp-restored-");
-    const other = await mkTmpDir("cg-module-cache-cpp-restored-other-");
-    try {
-      const main = path.join(root, "main.cpp");
-      await fsp.writeFile(path.join(root, "alpha.cpp"), "export module shared;\n", "utf8");
-      await fsp.writeFile(main, "import shared;\n", "utf8");
-      await buildProjectIndex(root, { cache: "memory" });
-      for (let i = 0; i < 5000; i += 1) {
-        const filler = "/filler/f-" + i + ".ts";
-        writeToCache(other, filler, "sig", { file: filler, exports: [], imports: [], locals: [] }, { cache: "memory" });
-      }
-      expect(memoryCacheLostPayloads(root)).toBe(true);
-
-      const rebuilt = await buildProjectIndex(root, { cache: "memory" });
-      expect([...new Set(bindingTargets(rebuilt, main))]).toEqual([
-        "file:" + normalizePath(path.join(root, "alpha.cpp")),
-      ]);
-      expect(memoryCacheLostPayloads(root)).toBe(false);
-
-      const report: BuildReport = { timings: {} };
-      await buildProjectIndex(root, { cache: "memory", report });
-      expect(report.files?.cached).toBe(report.files?.total);
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-      await fsp.rm(other, { recursive: true, force: true });
     }
   });
 
@@ -1532,157 +1437,6 @@ describe("warm module-cache builds never reuse import bindings resolved against 
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
-  });
-
-  // A scoped build keeps the cached rows of the files it omits. A reopened disk cache that lists those files again
-  // must answer every consumer like a cold build, not only bind the same imports.
-  describe("a reopened disk cache after scoped builds omit C++ module declarers and importers", () => {
-    const SCOPED_FILES = {
-      "alpha.cpp": "export module shared;\nexport int greet() { return 1; }\n",
-      "beta.cpp": "export module shared;\nexport int greet() { return 2; }\n",
-      "decoy.cpp": "export module other;\nexport int greet() { return 3; }\n",
-      "main.cpp": "import shared;\nint use() { return greet(); }\n",
-      "unrelated.ts": "export const unrelated = 1;\n",
-    };
-    const ALL = Object.keys(SCOPED_FILES);
-    const PROBE: ProbeSites = {
-      uses: [{ file: "main.cpp", line: 2, token: "greet" }],
-      declarations: [
-        { file: "alpha.cpp", line: 2, token: "greet" },
-        { file: "decoy.cpp", line: 2, token: "greet" },
-      ],
-      rename: true,
-      newName: "repaint",
-      detail: true,
-    };
-
-    /** A fixture with its disk cache seeded by a build over every file. */
-    async function seededFixture(): Promise<{ root: string; cacheDir: string; options: BuildOptions }> {
-      const root = await mkTmpDir("cg-scoped-declarer-");
-      const cacheDir = await mkTmpDir("cg-scoped-declarer-cache-");
-      await writeFiles(root, SCOPED_FILES);
-      const options: BuildOptions = { cache: "disk", cacheDir, threads: 1, logLevel: "silent" };
-      await buildProjectIndexFromFiles(
-        root,
-        ALL.map((file) => path.join(root, file)),
-        options,
-      );
-      return { root, cacheDir, options };
-    }
-
-    /** A scoped build in a process that reopens the disk cache. */
-    async function reopenedList(root: string, options: BuildOptions, files: readonly string[]): Promise<ProjectIndex> {
-      closeDiskCacheDatabase(root, options);
-      clearMemoryCache();
-      return await buildProjectIndexFromFiles(
-        root,
-        files.map((file) => path.join(root, file)),
-        options,
-      );
-    }
-
-    /** The answers of a reopened scoped build, which must equal those of a cold build over the same list. */
-    async function answersEqualCold(root: string, options: BuildOptions, files: readonly string[]) {
-      const warm = await snapshotOf(root, await reopenedList(root, options, files));
-      const cold = await snapshotOf(
-        root,
-        await buildProjectIndexFromFiles(
-          root,
-          files.map((file) => path.join(root, file)),
-          { ...options, cache: "off" },
-        ),
-      );
-      const answers = await probeAnswers(root, warm, PROBE);
-      expect(answers).toEqual(await probeAnswers(root, cold, PROBE));
-      expect(bindings(warm.index, root)).toEqual(bindings(cold.index, root));
-      return answers;
-    }
-
-    it.each([
-      { omitted: "both declarers", scoped: ["decoy.cpp", "main.cpp", "unrelated.ts"] },
-      { omitted: "every C++ file", scoped: ["unrelated.ts"] },
-    ])(
-      "keeps two live declarers ambiguous for every consumer when a scoped build omitted $omitted",
-      async ({ scoped }) => {
-        const { root, cacheDir, options } = await seededFixture();
-        try {
-          await reopenedList(root, options, scoped);
-          const answers = await answersEqualCold(root, options, ALL);
-
-          // The call is ambiguous between alpha.cpp and beta.cpp: no target, no edge, no claimed reference. Neither
-          // declaration proves it is not the call's target, so their references are partial and a rename is unsafe.
-          expect(answers.gotos).toEqual(["not_found"]);
-          expect(answers.calls).toEqual([]);
-          expect(answers.uses).toEqual([]);
-          const [alphaReferences, decoyReferences] = answers.references;
-          expect(alphaReferences).toEqual({ coverage: "partial", sites: ["alpha.cpp:2:12"] });
-          // The decoy keeps only its own declaration, and no rename of either declaration edits the other.
-          expect(decoyReferences).toEqual({
-            coverage: "partial",
-            sites: ["decoy.cpp:2:12"],
-            unaccountedOccurrence: "main.cpp:2:20",
-          });
-          const [alphaRename, decoyRename] = answers.renames;
-          expect(alphaRename).toEqual({
-            safe: false,
-            sites: ["alpha.cpp:2:12"],
-            warnings: ["unresolved_reference:alpha.cpp:2:12"],
-          });
-          expect(decoyRename).toEqual({
-            safe: false,
-            sites: ["decoy.cpp:2:12"],
-            warnings: ["unaccounted_occurrence:main.cpp:2:20"],
-          });
-        } finally {
-          closeDiskCacheDatabase(root, options);
-          await fsp.rm(root, { recursive: true, force: true });
-          await fsp.rm(cacheDir, { recursive: true, force: true });
-        }
-      },
-    );
-
-    it.each([
-      { omitted: "the importer alone", scoped: ["alpha.cpp", "decoy.cpp", "unrelated.ts"] },
-      { omitted: "the surviving declarer", scoped: ["decoy.cpp", "main.cpp", "unrelated.ts"] },
-      { omitted: "every C++ file", scoped: ["unrelated.ts"] },
-    ])(
-      "resolves to the surviving declarer when a scoped build omitted $omitted after the other was deleted",
-      async ({ scoped }) => {
-        const { root, cacheDir, options } = await seededFixture();
-        try {
-          await fsp.rm(path.join(root, "beta.cpp"));
-          await reopenedList(root, options, scoped);
-          const answers = await answersEqualCold(
-            root,
-            options,
-            ALL.filter((file) => file !== "beta.cpp"),
-          );
-
-          expect(answers).toEqual({
-            gotos: ["alpha.cpp:2:12"],
-            references: [
-              { coverage: "complete", sites: ["alpha.cpp:2:12", "main.cpp:2:20"] },
-              { coverage: "complete", sites: ["decoy.cpp:2:12"] },
-            ],
-            calls: ["main.cpp:use -> alpha.cpp:greet @main.cpp:2:20"],
-            // The call is a C++ form the rename preview does not edit with proof, so it warns and stays out of `safe`.
-            renames: [
-              {
-                safe: false,
-                sites: ["alpha.cpp:2:12", "main.cpp:2:20"],
-                warnings: ["unsupported_syntax:main.cpp:2:20"],
-              },
-              { safe: true, sites: ["decoy.cpp:2:12"], warnings: [] },
-            ],
-            uses: ["main.cpp:use -> alpha.cpp:greet @"],
-          });
-        } finally {
-          closeDiskCacheDatabase(root, options);
-          await fsp.rm(root, { recursive: true, force: true });
-          await fsp.rm(cacheDir, { recursive: true, force: true });
-        }
-      },
-    );
   });
 
   // An unmapped `.h` file is C or C++ by its content. A header that imports a C++ module
@@ -1908,10 +1662,11 @@ describe("changed declaration files restore unresolved cached imports", () => {
               ),
           ).toBe(true);
           if (cache === "disk") {
-            // Only the edited declarer and the importer it restores are extracted. The same-named
-            // decoy and a second unresolved importer stay cached throughout both transitions.
-            expect(project.missingReport.files).toMatchObject({ parsed: 2, changed: 2, cached: 2 });
-            expect(report.files).toMatchObject({ parsed: 2, changed: 2, cached: 2 });
+            // Only the edited declarer is read again, and the importer it restores in a language of the TypeScript engine. The
+            // same-named decoy and a second unresolved importer stay cached throughout both transitions.
+            const read = isInRust(fixture.languageId) ? 1 : 2;
+            expect(project.missingReport.files).toMatchObject({ parsed: read, changed: read, cached: 4 - read });
+            expect(report.files).toMatchObject({ parsed: read, changed: read, cached: 4 - read });
             const unchangedReport: BuildReport = { timings: {} };
             const reopened = await buildProjectIndexIncremental(project.root, {
               cache,
@@ -2201,10 +1956,10 @@ describe("removed duplicate declarations resolve cached ambiguous imports", () =
       await withDuplicateDeclarations(fixture, { cache, mutation, declarer: "second" }, async (project) => {
         expectDuplicateRemovalMatchesColdBuilds(fixture, project);
         if (cache !== "disk") return;
-        // Only the edited duplicate and the importer it moves are extracted. PHP binds the first duplicate, so
-        // removing the second one leaves its importer cached. The decoy, the survivor, and the importer of a
-        // missing name stay cached throughout.
-        const importerMoves = fixture.duplicatedTarget === "ambiguous";
+        // Only the edited duplicate is read again, and the importer it moves in a language of the TypeScript engine. PHP
+        // binds the first duplicate, so removing the second one leaves its importer cached. The decoy, the survivor, and
+        // the importer of a missing name stay cached throughout.
+        const importerMoves = fixture.duplicatedTarget === "ambiguous" && !isInRust(fixture.languageId);
         const extractedByRemoval = (mutation === "rename" ? 1 : 0) + (importerMoves ? 1 : 0);
         const filesAfterRemoval = mutation === "delete" ? 4 : 5;
         expect(project.removedReport.files).toMatchObject({

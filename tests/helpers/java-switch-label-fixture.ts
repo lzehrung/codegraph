@@ -1,9 +1,7 @@
-import { expect } from "vitest";
-import { buildSymbolGraphDetailed, findReferences, goToDefinition, type ProjectIndex } from "../../src/index.js";
+import { type ProjectIndex } from "../../src/index.js";
 import {
   expectGoto,
   expectReferences,
-  placeOf,
   type Batch3Fixture,
   type Place,
   type Sources,
@@ -92,66 +90,6 @@ export const JAVA_SWITCH_FIELD_READS = [
   ...[9, 10, 11, 12, 13, 14, 15, 17].map((line) => at("labels/Cases.java", line, "STARTED", 2)),
   ...[11, 14].map((line) => at("labels/Cases.java", line, "STARTED")),
 ];
-export const JAVA_SWITCH_UNKNOWN_LABELS = [
-  at("labels/Cases.java", 9, "STARTED"),
-  at("labels/Cases.java", 15, "STARTED"),
-  at("app/Imported.java", 6, "STARTED"),
-  at("app/StaticOnly.java", 6, "STARTED"),
-  at("wild/Wildcard.java", 6, "STARTED"),
-];
-
-/** Declared enum/primitive subjects stay exact; only an unproven enum/field collision is conservative. */
-export async function expectJavaSwitchLabels(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
-  for (const use of JAVA_SWITCH_ENUM_LABELS) await expectGoto(fixture, index, use, JAVA_SWITCH_ENUM);
-  for (const use of JAVA_SWITCH_FIELD_READS) await expectGoto(fixture, index, use, JAVA_SWITCH_FIELD);
-  // Bare inherited values are not proven by ordinary lookup; the explicit receiver above is.
-  await expectGoto(fixture, index, at("labels/Child.java", 3, "STARTED"), "not_found");
-  for (const use of JAVA_SWITCH_UNKNOWN_LABELS) {
-    const answer = await goToDefinition(index, { file: fixture.files[use.file]!, ...placeOf(fixture.sources, use) });
-    expect(answer).toMatchObject({ status: "not_found" });
-  }
-  await expectReferences(
-    fixture,
-    index,
-    JAVA_SWITCH_ENUM,
-    [
-      JAVA_SWITCH_ENUM,
-      ...JAVA_SWITCH_ENUM_LABELS,
-      at("app/Imported.java", 5, "STARTED"),
-      at("app/StaticOnly.java", 2, "STARTED"),
-    ],
-    "partial",
-  );
-  await expectReferences(fixture, index, JAVA_SWITCH_FIELD, [JAVA_SWITCH_FIELD, ...JAVA_SWITCH_FIELD_READS], "partial");
-  const token = at("labels/Cases.java", 4, "TOKEN");
-  const tokenReads = [
-    at("labels/Cases.java", 8, "TOKEN"),
-    at("labels/Cases.java", 16, "TOKEN"),
-    at("labels/Cases.java", 16, "TOKEN", 2),
-  ];
-  for (const use of tokenReads) await expectGoto(fixture, index, use, token);
-  await expectReferences(fixture, index, token, [token, ...tokenReads], "complete");
-  const isolated = at("isolated/Integers.java", 3, "STARTED");
-  const isolatedReads = [
-    at("isolated/Integers.java", 4, "STARTED"),
-    at("isolated/Integers.java", 5, "STARTED"),
-    at("isolated/Integers.java", 5, "STARTED", 2),
-  ];
-  for (const use of isolatedReads) await expectGoto(fixture, index, use, isolated);
-  await expectReferences(fixture, index, isolated, [isolated, ...isolatedReads], at("app/Imported.java", 6, "STARTED"));
-  const graph = await buildSymbolGraphDetailed(index);
-  for (const use of JAVA_SWITCH_UNKNOWN_LABELS) {
-    const site = placeOf(fixture.sources, use);
-    expect(
-      graph.edges.filter(
-        (edge) =>
-          edge.site?.file === fixture.files[use.file] &&
-          edge.site.range.start.line === site.line &&
-          edge.site.range.start.column === site.column,
-      ),
-    ).toEqual([]);
-  }
-}
 
 const BOXED_SELECTOR_TYPES = ["Byte", "Short", "Integer", "Character"] as const;
 const BOXED_SELECTOR_CASES = BOXED_SELECTOR_TYPES.flatMap((type) =>
@@ -238,7 +176,7 @@ export async function expectJavaBoxedSwitches(fixture: Batch3Fixture, index: Pro
   }
 }
 
-export const JAVA_PEER_SWITCH_SOURCES: Sources = {
+const JAVA_PEER_SWITCH_SOURCES: Sources = {
   "peerlabels/Color.java": "package peerlabels; enum Color { RED, GREEN }\n",
   "peerlabels/Use.java": [
     "package peerlabels;",
@@ -268,28 +206,8 @@ export const JAVA_PEER_SWITCH_RENAME_ROWS = [
   },
 ];
 
-export async function expectJavaPeerSwitchCoverage(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
-  const label = at("peerlabels/Use.java", 5, "RED");
-  const answer = await goToDefinition(index, { file: fixture.files[label.file]!, ...placeOf(fixture.sources, label) });
-  expect(answer).toMatchObject({ status: "not_found" });
-  for (const row of JAVA_PEER_SWITCH_RENAME_ROWS) {
-    for (const use of row.references.slice(1)) await expectGoto(fixture, index, use, row.declaration);
-    await expectReferences(fixture, index, row.declaration, row.references, row.coverage);
-  }
-  const declaration = JAVA_PEER_SWITCH_RENAME_ROWS[0]!.declaration;
-  const refs = await findReferences(index, {
-    file: fixture.files[declaration.file]!,
-    ...placeOf(fixture.sources, declaration),
-  });
-  expect(refs.status).toBe("ok");
-  if (refs.status === "ok") expect(refs.referenceCoverage.reasons).toContain("strategy_unavailable");
-  const green = at("peerlabels/Color.java", 1, "GREEN");
-  await expectGoto(fixture, index, at("peerlabels/Use.java", 4, "GREEN"), green);
-  await expectReferences(fixture, index, green, [green, at("peerlabels/Use.java", 4, "GREEN")], "complete");
-}
-
 /** Package membership alone never makes an unrelated class's constant field a bare switch label. */
-export const JAVA_UNRELATED_SWITCH_SOURCES: Sources = {
+const JAVA_UNRELATED_SWITCH_SOURCES: Sources = {
   "noise/Caller.java": [
     "package noise;",
     "enum Color { RED }",
@@ -340,14 +258,3 @@ export const JAVA_UNRELATED_SWITCH_RENAME_ROWS = [
     doubt: at("noise/Caller.java", 6, "RED"),
   })),
 ];
-
-export async function expectJavaUnrelatedSwitchConstants(fixture: Batch3Fixture, index: ProjectIndex): Promise<void> {
-  const label = at("noise/Caller.java", 6, "RED");
-  const answer = await goToDefinition(index, { file: fixture.files[label.file]!, ...placeOf(fixture.sources, label) });
-  expect(answer).toMatchObject({ status: "not_found" });
-  for (const row of JAVA_UNRELATED_SWITCH_RENAME_ROWS) {
-    for (const use of row.references.slice(1)) await expectGoto(fixture, index, use, row.declaration);
-    const coverage = "coverage" in row ? row.coverage : row.doubt;
-    await expectReferences(fixture, index, row.declaration, row.references, coverage);
-  }
-}

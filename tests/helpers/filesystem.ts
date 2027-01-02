@@ -80,7 +80,7 @@ export async function openFifoForReading(fifoPath: string): Promise<FileHandle> 
   return await fsp.open(fifoPath, fsConstants.O_RDONLY | fsConstants.O_NONBLOCK);
 }
 
-export type TempRootRegistry = {
+type TempRootRegistry = {
   create(prefix: string): Promise<string>;
   cleanup(): Promise<void>;
 };
@@ -113,12 +113,12 @@ const defaultFixtureCopyExcludes: Record<string, true> = {
   ".codegraph-cache": true,
 };
 
-export type CopyFixtureSubsetOptions = {
+type CopyFixtureSubsetOptions = {
   subset?: readonly string[];
   additionalExcludedNames?: readonly string[];
 };
 
-export type WithCopiedFixtureOptions = CopyFixtureSubsetOptions & {
+type WithCopiedFixtureOptions = CopyFixtureSubsetOptions & {
   prefix?: string;
 };
 
@@ -188,7 +188,7 @@ export function isSymlinkUnavailable(error: unknown): boolean {
   );
 }
 
-export type TempProjectFile = {
+type TempProjectFile = {
   path: string;
   contents: string;
 };
@@ -231,7 +231,7 @@ export async function createTwoCommitCycleProject(
   return root;
 }
 
-export type TempArtifactOutput = {
+type TempArtifactOutput = {
   root: string;
   outDir: string;
 };
@@ -271,7 +271,7 @@ export async function tryCreateFileSymlink(target: string, linkPath: string): Pr
   }
 }
 
-export type TempLinkedRoot = {
+type TempLinkedRoot = {
   realRoot: string;
   parent: string;
   linkedRoot: string;

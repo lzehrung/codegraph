@@ -98,8 +98,6 @@ const SCOPE_NODE_LIST_FIELDS = [
   "childSkipNameTypes",
   "classNameTypes",
   "conditionalBindingParents",
-  "destructuringTypeFieldTypes",
-  "enumMemberLocalTypes",
   "explicitMethodCallTypes",
   "enumMemberTypes",
   "functionNameTypes",
@@ -108,14 +106,10 @@ const SCOPE_NODE_LIST_FIELDS = [
   "localVariableNameTypes",
   "memberContainerTypes",
   "memberFunctionTypes",
-  "memberScopeTypes",
   "memberSelectorParentTypes",
   "moduleRootTypes",
   "parameterParents",
   "typeNameTypes",
-  "typeParameterTypes",
-  "templateValueParameterTypes",
-  "typeScopeTypes",
   "unnamedFunctionScopeTypes",
   "variableDeclarationTypes",
   "variableDeclaratorTypes",
@@ -140,7 +134,6 @@ const SCOPE_NODE_SHAPE_FIELDS = new Set<string>([
   "nonLexicalUse",
   "patternBindingVisibleAt",
   "typeOnlyName",
-  "scopedEnum",
   "wholeScopeKinds",
 ]);
 
@@ -151,21 +144,8 @@ function declaredNodeTypeLists(row: ScopeNodeRow): Array<{ field: string; types:
     if (types) lists.push({ field, types });
   }
   const rules = row.bindingRules;
-  if (rules?.functionOutsideTypeScopeParents) {
-    lists.push({ field: "bindingRules.functionOutsideTypeScopeParents", types: rules.functionOutsideTypeScopeParents });
-  }
   if (rules?.promotedBindings) {
     lists.push({ field: "bindingRules.promotedBindings.containerTypes", types: rules.promotedBindings.containerTypes });
-  }
-  if (rules?.nestedTypeScopeParents) {
-    lists.push({
-      field: "bindingRules.nestedTypeScopeParents.types",
-      types: new Set(Object.keys(rules.nestedTypeScopeParents)),
-    });
-    lists.push({
-      field: "bindingRules.nestedTypeScopeParents.parents",
-      types: new Set(Object.values(rules.nestedTypeScopeParents)),
-    });
   }
   if (rules?.receiverProperty) {
     lists.push({
@@ -176,9 +156,6 @@ function declaredNodeTypeLists(row: ScopeNodeRow): Array<{ field: string; types:
       field: "bindingRules.receiverProperty.fallbackNameType",
       types: new Set([rules.receiverProperty.fallbackNameType]),
     });
-  }
-  if (row.scopedEnum) {
-    lists.push({ field: "scopedEnum.enumDeclarationTypes", types: row.scopedEnum.enumDeclarationTypes });
   }
   return lists;
 }
