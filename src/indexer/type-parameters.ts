@@ -20,12 +20,6 @@ function isNameNode(node: SyntaxNodeLike): boolean {
 
 /** Generic parameter names; C++ also has template value parameters. */
 export function declaredNameNodes(parameter: SyntaxNodeLike): SyntaxNodeLike[] {
-  if (parameter.type === "template_template_parameter_declaration") {
-    return parameter.namedChildren
-      .filter((child) => child.type === "type_parameter_declaration")
-      .flatMap((child) => declaredNameNodes(child));
-  }
-  if (parameter.type === "type_parameter_declaration") return parameter.namedChildren.filter(isNameNode);
   const declarator = parameter.childForFieldName("declarator");
   if (declarator) {
     let current: SyntaxNodeLike | null = declarator;
@@ -33,13 +27,6 @@ export function declaredNameNodes(parameter: SyntaxNodeLike): SyntaxNodeLike[] {
       if (isNameNode(current)) return [current];
       current = current.childForFieldName("declarator") ?? current.namedChildren[0] ?? null;
     }
-    return [];
-  }
-  if (
-    parameter.type === "parameter_declaration" ||
-    parameter.type === "optional_parameter_declaration" ||
-    parameter.type === "variadic_parameter_declaration"
-  ) {
     return [];
   }
   const name = parameter.namedChildren.find(isNameNode) ?? parameter.childForFieldName("name");
@@ -84,31 +71,4 @@ export function bindsTypeParameter(
     }
   }
   return false;
-}
-
-/** A Kotlin type parameter's one declared upper bound, never an intersection or an inferred constraint. */
-export function kotlinSingleUpperBound(
-  node: SyntaxNodeLike,
-  source: string,
-  support: LanguageSupport,
-): SyntaxNodeLike | null {
-  const name = support.normalizeIdentifier(sliceText(node, source));
-  for (let owner: SyntaxNodeLike | null = node; owner?.parent; owner = owner.parent) {
-    for (const declared of declarationNameNodes(owner, node)) {
-      if (support.normalizeIdentifier(sliceText(declared, source)) !== name) continue;
-      const parameter = declared.parent;
-      if (parameter?.type !== "type_parameter") return null;
-      let bound = parameter.namedChildren.find((child) => child.type === "user_type") ?? null;
-      const constraints = owner.namedChildren.find((child) => child.type === "type_constraints");
-      for (const constraint of constraints?.namedChildren ?? []) {
-        const constrained = constraint.namedChildren.find((child) => child.type === "identifier");
-        if (!constrained || support.normalizeIdentifier(sliceText(constrained, source)) !== name) continue;
-        if (bound) return null;
-        bound = constraint.namedChildren.find((child) => child.type === "user_type") ?? null;
-        if (!bound) return null;
-      }
-      return bound;
-    }
-  }
-  return null;
 }

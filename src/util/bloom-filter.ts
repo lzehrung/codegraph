@@ -5,12 +5,7 @@
  * allowing us to skip files that definitely don't contain the symbol.
  */
 
-import {
-  BLOOM_FILTER_IDENTIFIER_SOURCE,
-  BLOOM_FILTER_SEPARATOR_SOURCE,
-  UNPROBEABLE_IDENTIFIER_BLOOM_TOKEN,
-  hasUnprobeableIdentifierSpelling,
-} from "./identifiers.js";
+import { BLOOM_FILTER_IDENTIFIER_SOURCE, BLOOM_FILTER_SEPARATOR_SOURCE } from "./identifiers.js";
 import type { LanguageDefinition } from "../languages/types.js";
 import { fileIdentityKey } from "./paths.js";
 import crypto from "node:crypto";
@@ -194,24 +189,21 @@ export function isBloomIdentifierToken(text: string): boolean {
 }
 
 /**
- * What a language contributes to probing a filter for a name: how it spells identifiers in its files' filters, and which
- * markers its files' filters can hold. A language that does not populate a marker never sets it, so probing it could only
- * hit by chance.
+ * What a language contributes to probing a filter for a name: how it spells identifiers in its files' filters, and
+ * whether those can hold the marker of an escaped name. Without it, probing for the marker could only hit by chance.
  */
 export type BloomProbeSupport = {
   normalizeIdentifier(name: string): string;
   bloomProbeName?(name: string): string;
   /** Present for a language whose filter marks a source with a Unicode escape (Java). */
   bloomSourceTokens?: unknown;
-  /** Whether the language's filter marks a source with an unprobeable identifier spelling (C#). */
-  bloomUnprobeableIdentifiers?: boolean;
 };
 
 /**
  * Whether a file's filter admits that the file spells any of `names`. A missing filter and a name that is not a Bloom
- * token cannot rule the file out, and neither can an escaped or otherwise unprobeable identifier spelling in the file
- * (the indexer marks those in the filter of a language that records them); only a definite miss does. A file whose
- * language is unknown may hold either marker.
+ * token cannot rule the file out, and neither can an escaped identifier in the file (the indexer marks those in the
+ * filter of a language that records them); only a definite miss does. A file whose language is unknown may hold the
+ * marker.
  */
 export function bloomFilterMayContainName(
   filter: BloomFilter | undefined,
@@ -220,9 +212,6 @@ export function bloomFilterMayContainName(
 ): boolean {
   if (!filter) return true;
   if ((!support || support.bloomSourceTokens) && filter.mightContain(JAVA_UNICODE_ESCAPE_BLOOM_TOKEN)) return true;
-  if ((!support || support.bloomUnprobeableIdentifiers) && filter.mightContain(UNPROBEABLE_IDENTIFIER_BLOOM_TOKEN)) {
-    return true;
-  }
   for (const name of names) {
     const normalized = support?.normalizeIdentifier(name) ?? name;
     const probe = support?.bloomProbeName?.(normalized) ?? normalized;
@@ -256,7 +245,6 @@ export function buildBloomFilterFromSource(
     normalizeIdentifier: NonNullable<LanguageDefinition["normalizeIdentifier"]>;
     bloomAlternateKey?: LanguageDefinition["bloomAlternateKey"];
     bloomSourceTokens?: LanguageDefinition["bloomSourceTokens"];
-    bloomUnprobeableIdentifiers?: boolean;
   },
   falsePositiveRate = 0.01,
 ): BloomFilter {
@@ -283,9 +271,6 @@ export function buildBloomFilterFromSource(
     support.bloomSourceTokens(source, (token) => {
       unique.add(token);
     });
-  }
-  if (support.bloomUnprobeableIdentifiers && hasUnprobeableIdentifierSpelling(source)) {
-    unique.add(UNPROBEABLE_IDENTIFIER_BLOOM_TOKEN);
   }
 
   const filter = BloomFilter.createOptimal(unique.size || 100, falsePositiveRate);

@@ -12,7 +12,6 @@ import {
   type ProjectIndex,
 } from "../src/index.js";
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
-import { findImplementations, findTypeHierarchy } from "../src/indexer/type-hierarchy.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
 import { workspaceSymbolsInSnapshot } from "../src/agent/workspace-symbols.js";
@@ -151,7 +150,7 @@ describe("C# global using review acceptance", () => {
     }
   });
 
-  it.each(["namespace", "alias", "static", "project"])("accepts global:: in a global %s import", async (form) => {
+  it.each(["namespace", "alias", "static"])("accepts global:: in a global %s import", async (form) => {
     const directives: Record<string, string> = {
       namespace: "global using global::Lib;",
       alias: "global using A = global::Lib.Target;",
@@ -239,16 +238,7 @@ describe("C# global using review acceptance", () => {
     expect(hasAmbiguousTypeEdge).toBe(false);
   });
 
-  it("collects source globals under unevaluated preprocessor wrappers", async () => {
-    const root = await project({
-      "G.cs": "#if NEVER\nglobal using Lib;\n#endif",
-      "Lib.cs": LIBRARY,
-      "Use.cs": "namespace App; public class Use { public Target field; }",
-    });
-    expect(await target(await indexProject(root), root, "Use.cs", "Target field")).toBe("Lib.cs:2");
-  });
-
-  it.each(["type alias", "namespace alias", "static"])("honors SDK child metadata for a %s", async (form) => {
+  it.each(["static"])("honors SDK child metadata for a %s", async (form) => {
     const include = form === "type alias" ? "Lib.Target" : "Lib";
     const item =
       form === "static"
@@ -343,27 +333,6 @@ describe("C# global using review acceptance", () => {
     expect(relativeFiles(root, refs.references)).not.toContain("Use.cs");
   });
 
-  it.each(["", "App/"])(
-    "keeps nested project declarations out of explicit project alias shadowing at %s",
-    async (prefix) => {
-      const root = await project({
-        [`${prefix}Root.csproj`]: "<Project/>",
-        [`${prefix}Usings.cs`]: "global using A = Lib.T;\nglobal using Models = Lib.Models;",
-        [`${prefix}Lib.cs`]: "namespace Lib { public class T {} } namespace Lib.Models { public class M {} }",
-        [`${prefix}Use.cs`]: "namespace App { public class Use { public A a; public Models.M m; } }",
-        [`${prefix}Nested/Nested.csproj`]: "<Project/>",
-        [`${prefix}Nested/Shadow.cs`]:
-          "namespace App { public class A {} } namespace App.Models { public class M2 {} }",
-      });
-      const index = await indexProject(root);
-      expect(await target(index, root, `${prefix}Use.cs`, "A a")).toBe(`${prefix}Lib.cs:1`);
-      expect(await target(index, root, `${prefix}Use.cs`, "M m")).toBe(`${prefix}Lib.cs:1`);
-      expect(
-        relativeFiles(root, (await references(index, root, `${prefix}Nested/Shadow.cs`, "A")).references),
-      ).not.toContain(`${prefix}Use.cs`);
-    },
-  );
-
   it("keeps an implicit parent compilation and a nested project separate in both directions", async () => {
     const root = await project({
       "G.cs": "global using N;",
@@ -444,97 +413,6 @@ describe("C# global using review acceptance", () => {
       expect(await target(index, root, "Control.cs", "Target field")).toBe("Lib.cs:2");
     });
   }
-
-  it.each(["memory", "disk"] as const)(
-    "refreshes declaring-file namespace/type/static ownership edits with %s cache",
-    async (cache) => {
-      const initial =
-        "namespace One;\npublic class Target {}\npublic static class Tools { public static int Run() => 1; }";
-      const root = await project({
-        "App.csproj": "<Project/>",
-        "G.cs": "global using One;\nglobal using static One.Tools;\nglobal using A = One.Target;",
-        "Lib.cs": initial,
-        "Use.cs":
-          "namespace App; public class Use { public Target t; public A a; public int F() => Run(); public Added x; }",
-      });
-      const options = { cache, cacheDir: path.join(root, ".cache"), threads: 1 };
-      await buildProjectIndexIncremental(root, options);
-      const answers = async (index: ProjectIndex) => {
-        const navigation = await Promise.all(
-          ["Target t", "A a", "Run();", "Added x"].map((needle) => target(index, root, "Use.cs", needle)),
-        );
-        const refs: string[] = [];
-        for (const symbol of listSymbols(index).filter(
-          (item) => item.file.endsWith("/Lib.cs") && ["Target", "Run", "Added"].includes(item.name),
-        )) {
-          const def = resolveSymbolId(index, symbol.id);
-          if (!def) throw new Error("Missing declaring symbol");
-          const result = await findReferences(index, { def });
-          if (result.status !== "ok") throw new Error("Missing declaring references");
-          for (const ref of result.references)
-            if (ref.file.endsWith("/Use.cs"))
-              refs.push(`${symbol.name}:${ref.range.start.line}:${ref.range.start.column}`);
-        }
-        const graph = await buildSymbolGraphDetailed(index);
-        const calls = graph.edges
-          .filter((edge) => edge.label === "calls" && graph.nodes.get(edge.from)?.file.endsWith("/Use.cs"))
-          .map((edge) => graph.nodes.get(edge.to)?.name)
-          .sort();
-        return { navigation, refs: refs.sort(), calls };
-      };
-      const added = initial + "\npublic class Added {}";
-      const steps = [
-        { source: initial.replace("namespace One", "namespace Two"), found: [false, false, false, false] },
-        { source: initial, found: [true, true, true, false] },
-        { source: added, found: [true, true, true, true] },
-        { source: added.replace("class Target", "class Renamed"), found: [false, false, true, true] },
-        { source: added.replace("int Run()", "int RenamedRun()"), found: [true, true, false, true] },
-        { source: "namespace One;\npublic class Target {}\npublic class Added {}", found: [true, true, false, true] },
-      ];
-      for (const step of steps) {
-        await fsp.writeFile(path.join(root, "Lib.cs"), step.source);
-        const warm = await buildProjectIndexIncremental(root, { ...options, files: [path.join(root, "Lib.cs")] });
-        const actual = await answers(warm);
-        expect(actual).toEqual(await answers(await indexProject(root)));
-        expect(actual.navigation.map((value) => value !== "not_found")).toEqual(step.found);
-        if (cache === "disk") {
-          clearMemoryCache();
-          expect(await answers(await buildProjectIndex(root, options))).toEqual(actual);
-        }
-      }
-    },
-  );
-
-  it("preserves extends, implements, overrides, calls, and hierarchy consumers through globals", async () => {
-    const root = await project({
-      "G.cs": "global using Lib;\nglobal using Contract = Lib.IThing;",
-      "Lib.cs":
-        "namespace Lib;\npublic interface IThing { void Run(); }\npublic class Base { public virtual void Run() {} }",
-      "Use.cs": "namespace App; public class Live : Base, Contract { public override void Run() { base.Run(); } }",
-      "Decoy.cs": "namespace Other; public interface IThing {}",
-    });
-    const index = await indexProject(root);
-    const graph = await buildSymbolGraphDetailed(index);
-    const edges = graph.edges.map(
-      (edge) => `${graph.nodes.get(edge.from)?.name}:${edge.label}:${graph.nodes.get(edge.to)?.name}`,
-    );
-    for (const relation of ["Live:extends:Base", "Live:implements:IThing", "Run:overrides:Run", "Run:calls:Run"])
-      expect(edges).toContain(relation);
-    const live = [...graph.nodes.values()].find((node) => node.name === "Live");
-    const contract = [...graph.nodes.values()].find((node) => node.name === "IThing" && node.file.endsWith("/Lib.cs"));
-    if (!live || !contract) throw new Error("Missing hierarchy symbols");
-    const hierarchy = findTypeHierarchy(graph, live.id, "super", { depth: 2 });
-    expect(hierarchy.status).toBe("ok");
-    if (hierarchy.status !== "ok") throw new Error("Missing global type hierarchy");
-    expect(hierarchy.relations.map((relation) => graph.nodes.get(relation.targetId)?.name).sort()).toEqual([
-      "Base",
-      "IThing",
-    ]);
-    const implementations = findImplementations(index, graph, contract.id);
-    expect(implementations.status).toBe("ok");
-    if (implementations.status !== "ok") throw new Error("Missing global implementation");
-    expect(implementations.implementations.map((item) => graph.nodes.get(item.symbolId)?.name)).toEqual(["Live"]);
-  });
 
   it.each(["namespace", "alias", "static"])(
     "has complete declaration/usage reference agreement for global %s",

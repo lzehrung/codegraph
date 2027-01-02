@@ -7,7 +7,6 @@ import { findCallHierarchy } from "../src/indexer/call-hierarchy.js";
 import { buildProjectIndex } from "../src/indexer/build-index.js";
 import * as nativeRuntime from "../src/native/tree-sitter-native.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const nativeDescribe = nativeRuntime.isNativeTreeSitterAvailable() ? describe : describe.skip;
 const roots: string[] = [];
@@ -370,29 +369,6 @@ const contextCases: ContextCase[] = [
     named: [14],
   },
   {
-    language: "Java",
-    file: "Caller.java",
-    target: "lib/Target.java::hit",
-    otherFiles: {
-      "lib/Target.java": "package lib; public class Target { public static int hit(int x) { return x; } }\n",
-      "lib/Decoy.java": "package lib; public class Decoy { public static int hit(int x) { return -x; } }\n",
-    },
-    source: [
-      "import java.util.function.IntSupplier; import lib.Target; import lib.Decoy;",
-      "class Caller {",
-      "  static int value = Target.hit(0);",
-      "  static IntSupplier good = () -> Target.hit(1);",
-      "  static IntSupplier wrongOwner = () -> Decoy.hit(1);",
-      "  static IntSupplier wrongArity = () -> Target.hit(1, 2);",
-      "  static int named() { return Target.hit(2); }",
-      "}",
-    ],
-    moduleSites: [3],
-    anonymous: [{ syntax: "lambda", scopeLine: 4, sites: [4] }],
-    named: [7],
-    enclosing: "symbol:Caller.java:Caller:2:7",
-  },
-  {
     language: "Ruby",
     file: "calls.rb",
     target: "calls.rb::hit",
@@ -523,7 +499,6 @@ nativeDescribe("direct caller contexts", () => {
   });
 
   it.each(contextCases)("separates source origins from named callers in $language", async (fixture) => {
-    useTypeScriptEngine("the package of a Java or Kotlin file", /\bJava\b/);
     const root = await mkTmpDir("cg-caller-context-parity-");
     roots.push(root);
     const files = { ...fixture.otherFiles, [fixture.file]: fixture.source.join("\n") + "\n" };

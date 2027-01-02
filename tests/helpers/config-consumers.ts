@@ -69,7 +69,7 @@ function aliasProbe(client: string | null): ProbeSites {
  * edges, and the sites each rename edits. The decoy keeps its own importer in every case, and the declaration that the
  * alias does not reach keeps only itself. A project without a client (`null`) has no client site and no client call.
  */
-export function aliasAnswers(target: AliasTarget, client: string | null = ALIAS_CLIENT_FILE): ProbedAnswers {
+function aliasAnswers(target: AliasTarget, client: string | null = ALIAS_CLIENT_FILE): ProbedAnswers {
   const clientSites = client ? [`${client}:1:10`, `${client}:4:10`] : [];
   const declarationSites = (directory: "one" | "two"): string[] => {
     const own = `${directory}/worker.ts:1:17`;

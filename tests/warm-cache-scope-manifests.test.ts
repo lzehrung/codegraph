@@ -4,7 +4,6 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAgentSession, type AgentProjectSnapshot } from "../src/agent/session.js";
-import { engineChoice } from "../src/engine/choice.js";
 import {
   buildGraphDelta,
   buildProjectIndexFromFiles,
@@ -33,7 +32,6 @@ import {
 } from "../src/util/paths.js";
 import { spyOnDetailedGraphBuilds } from "./helpers/detailed-graph-builds.js";
 import { detailedSidecarPath } from "./helpers/detailed-sidecar.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import {
@@ -64,7 +62,7 @@ afterEach(async () => {
 });
 
 const SETTINGS = { threads: 1, logLevel: "silent" } as const;
-const scopedJvm = (language: string): boolean => engineChoice().isRust && /^(?:java|kotlin)$/i.test(language);
+const scopedJvm = (language: string): boolean => /^(?:java|kotlin)$/i.test(language);
 
 /** What an agent session does on a start: it plans the file list from the manifest, then updates from it. */
 const SESSION_UPDATE: WarmBuild = {
@@ -2421,10 +2419,10 @@ describe("createScopeInputs", () => {
     files.map((file) => normalizePath(path.relative(root, file))).sort();
 
   it("knows only the manifest names a language reads", () => {
-    const names = ["composer.json", "pom.xml", "build.gradle.kts", "settings.gradle.kts"];
-    expect(names.filter((name) => isScopeManifest(`/project/${name}`))).toEqual(names);
-    const files = ["/project/package.json", "/project/go.mod", "/project/a.php", "/project/lib/pom.xml"];
-    expect(listIndexManifestFiles(files).scope).toEqual(["/project/lib/pom.xml"]);
+    const names = ["composer.json", "pom.xml", "build.gradle.kts", "package.json"];
+    expect(names.filter((name) => isScopeManifest(`/project/${name}`))).toEqual(["composer.json"]);
+    const files = ["/project/package.json", "/project/go.mod", "/project/a.php", "/project/lib/composer.json"];
+    expect(listIndexManifestFiles(files).scope).toEqual(["/project/lib/composer.json"]);
   });
 
   describe("over the listed manifests", () => {
@@ -2440,8 +2438,7 @@ describe("createScopeInputs", () => {
 
     it("records the governing manifest's contents only for languages that read them", () => {
       const before = lookups();
-      const editedFile = (file: string): boolean => file.endsWith("pom.xml") || file === at("lib/composer.json");
-      const edited = lookups({ signature: (file) => (editedFile(file) ? "v2" : "v1") });
+      const edited = lookups({ signature: (file) => (file === at("lib/composer.json") ? "v2" : "v1") });
       expect(before.identity(at("lib/view.ts"))).toBeUndefined();
       expect(edited.identity(at("lib/main.php"))).not.toBe(before.identity(at("lib/main.php")));
       // A PHP file also reads every composer.json above its own, so the edit reaches the file below `lib/sub`.
@@ -2451,9 +2448,6 @@ describe("createScopeInputs", () => {
       for (const file of ["lib/main.php", "lib/sub/inner.php", "public/index.php"]) {
         expect(rootEdited.identity(at(file)), file).not.toBe(before.identity(at(file)));
       }
-      // A Maven or Gradle file is not read: only which directory holds one counts.
-      expect(edited.identity(at("mod-a/src/A.java"))).toBe(before.identity(at("mod-a/src/A.java")));
-      expect(before.identity(at("mod-a/src/A.java"))).not.toBe(before.identity(at("src/Root.java")));
     });
 
     it("re-extracts the files a changed manifest governs and no others", () => {
@@ -2462,12 +2456,6 @@ describe("createScopeInputs", () => {
       expect(governed(scope, "lib/sub/composer.json")).toEqual(["lib/sub/inner.php"]);
       expect(governed(scope, "lib/composer.json")).toEqual(["lib/main.php", "lib/sub/inner.php"]);
       expect(governed(scope, "composer.json")).toEqual(["lib/main.php", "lib/sub/inner.php", "public/index.php"]);
-      // An edit to a file no resolver reads, and a project-root build file, move no file to another build.
-      expect(governed(scope, "mod-a/pom.xml")).toEqual([]);
-      expect(governed(scope, "pom.xml", true)).toEqual([]);
-      expect(governed(scope, "mod-a/pom.xml", true)).toEqual(["mod-a/src/A.java"]);
-      // mod-b still holds another build file, so its files keep their build.
-      expect(governed(scope, "mod-b/build.gradle", true)).toEqual([]);
     });
 
     it("re-extracts every PHP file below a deleted composer.json, its own or the one above its own", () => {
@@ -2674,7 +2662,6 @@ describe("same-stat root manifest remaps invalidate stale saved detailed graphs"
   ])(
     "keeps the saved detailed graph after a named $label that changes no governed bindings",
     async ({ manifest, before, after, files }) => {
-      useTypeScriptEngine("detailed graph units", /same-stat Gradle comment edit/);
       const allFiles = { ...files, [manifest]: before };
       const root = await createProject(allFiles, "no git");
       for (const file of Object.keys(allFiles)) await fsp.utimes(path.join(root, file), STAMP, STAMP);
@@ -2690,13 +2677,18 @@ describe("same-stat root manifest remaps invalidate stale saved detailed graphs"
       expect(afterStat.mtimeMs).toBe(beforeStat.mtimeMs);
 
       const updated = await buildProjectIndexIncremental(root, { ...buildOptions, files: [manifestPath] });
-      expect(updated.projectSnapshotIdentity).toBe(seeded.index.projectSnapshotIdentity);
+      if (manifest.endsWith(".kts")) {
+        // Gradle scripts are also Kotlin source inputs. Their offsets must not be served from the previous snapshot.
+        expect(updated.projectSnapshotIdentity).not.toBe(seeded.index.projectSnapshotIdentity);
+      } else {
+        expect(updated.projectSnapshotIdentity).toBe(seeded.index.projectSnapshotIdentity);
+      }
 
       clearMemoryCache();
       closeDiskCacheDatabase(root);
       const rebuilds = spyOnDetailedGraphBuilds();
       const reopened = await createAgentSession({ root, buildOptions }).loadProject();
-      expect(rebuilds).not.toHaveBeenCalled();
+      expect(rebuilds).toHaveBeenCalledTimes(manifest.endsWith(".kts") ? 1 : 0);
       const cold = await coldSnapshot(root);
       expect(detailedEdges(root, reopened.symbolGraph, "calls")).toEqual(
         detailedEdges(root, cold.symbolGraph, "calls"),

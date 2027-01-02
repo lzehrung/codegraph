@@ -3,82 +3,18 @@
  * list exactly, so a fix has to take its entry out.
  */
 import type { useTypeScriptEngine } from "../../helpers/engine.js";
-import type { MatrixCell, ScenarioGap } from "../types.js";
+import type { ScenarioGap } from "../types.js";
 import { SCENARIO_GAPS } from "./gaps.js";
 
-/** The cells of the call-form matrix that state an answer of the TypeScript engine on which the engines differ on purpose. */
+/** Cells that state an answer of the TypeScript engine on which the Rust rules on trial differ on purpose. */
 export const RUST_ENGINE_CELLS: Readonly<Record<string, Parameters<typeof useTypeScriptEngine>[0]>> = {
-  "c/header-declaration-name": "a C or C++ function that several files declare",
-  "cpp/bare-call": "a C or C++ function that several files declare",
-  "cpp/class-type-alias-qualified-call": "a C or C++ function that several files declare",
-  "cpp/implicit-this-field-receiver": "a C or C++ function that several files declare",
-  "cpp/overload-arity": "a C or C++ function that several files declare",
-  "cpp/qualified-inherited-member": "a C or C++ function that several files declare",
-  "cpp/conditional-same-signature": "a C or C++ name that each build has for itself",
-  "cpp/inherited-member-static-hides": "a likely definition",
   "swift/untyped-shadow": "a Swift receiver with a known result",
   "swift/named-argument-label": "a Swift call with a shared argument label",
   "swift/construction": "a Swift construction",
   "swift/nested-construction": "a Swift construction",
   "swift/miscounted-lone-member": "a rejected Swift call",
   "swift/pattern-bound-local-beside-property-and-method": "the place of a doubt",
-  "java/constructor-property": "a member of a known Java or Kotlin value",
-  "java/untyped-shadow": "a member of a known Java or Kotlin value",
-  "java/enclosing-field-inner": "a member of a known Java or Kotlin value",
-  "java/enclosing-field-indirect": "a member of a known Java or Kotlin value",
-  "java/enclosing-field-anonymous": "a member of a known Java or Kotlin value",
-  "java/enclosing-field-local": "a member of a known Java or Kotlin value",
-  "java/enclosing-field-generic": "a member of a known Java or Kotlin value",
-  "java/enclosing-field-project-interface": "a member of a known Java or Kotlin value",
-  "java/enclosing-field-external-interface": "a member of a known Java or Kotlin value",
-  "java/enclosing-field-external-class": "a member of a known Java or Kotlin value",
-  "java/overload-arity-inherited": "a Java or Kotlin call among overloads",
-  "kotlin/untyped-shadow": "a member of a known Java or Kotlin value",
-  "kotlin/enclosing-field-inner": "a member of a known Java or Kotlin value",
-  "kotlin/enclosing-field-indirect": "a member of a known Java or Kotlin value",
-  "kotlin/enclosing-field-anonymous": "a member of a known Java or Kotlin value",
-  "kotlin/enclosing-field-local": "a member of a known Java or Kotlin value",
-  "kotlin/enclosing-field-generic": "a member of a known Java or Kotlin value",
-  "kotlin/enclosing-field-project-interface": "a member of a known Java or Kotlin value",
-  "kotlin/enclosing-field-external-interface": "a member of a known Java or Kotlin value",
-  "kotlin/enclosing-field-external-class": "a member of a known Java or Kotlin value",
-  "kotlin/named-argument-label": "a member of a known Java or Kotlin value",
-  "kotlin/recursive-named-argument-label": "a member of a known Java or Kotlin value",
-  "kotlin/annotation-named-argument-label": "a member of a known Java or Kotlin value",
-  "kotlin/delegated-constructor-named-argument-label": "a member of a known Java or Kotlin value",
-  "kotlin/data-class-copy-named-argument-label": "a member of a known Java or Kotlin value",
-  "kotlin/extension-accessor-function-before-property": "a receiver in Kotlin",
-  "kotlin/factory-named-extension-receiver": "a receiver in Kotlin",
-  "kotlin/ambiguous-extension-no-global-fallback": "a receiver in Kotlin",
-  "kotlin/default-package-construction": "a constructor in Kotlin",
-  "kotlin/qualified-package-construction": "a constructor in Kotlin",
-  "kotlin/incomplete-wildcard-factory": "the package of a Java or Kotlin file",
-  "kotlin/construction": "a constructor in Kotlin",
-  "kotlin/overload-arity": "a Java or Kotlin call among overloads",
-  "kotlin/lambda-receiver-unproven": "a receiver in Kotlin",
-  "kotlin/unproven-receiver-is-not-a-container": "a member of a known Java or Kotlin value",
-  "ruby/bare-field": "a Ruby call on a known value",
-  "ruby/this-field": "a Ruby call on a known value",
-  "ruby/bare-call": "a Ruby call on a known value",
-  "ruby/generated-reader-sibling-class": "a Ruby name that a word makes",
-  "ruby/generated-accessor-static-receiver": "a Ruby name that a word makes",
-  "ruby/static-receiver-redefined-method": "the class level of Ruby",
-  "ruby/qualified-call-other-constant": "the class level of Ruby",
-  "ruby/singleton-class-body-call": "a Ruby call that stays open",
-  "ruby/static-receiver-sibling-class-method": "the class level of Ruby",
-  "ruby/bare-call-reopened-redefinition": "a Ruby class that several files open",
 };
-
-/** The cells whose known gap only the TypeScript engine has. */
-const CLOSED_BY_RUST: ReadonlySet<string> = new Set(["ruby/inherited-field"]);
-
-/** The cells as the engine in question answers them, each with the gaps that this engine has. */
-export function cellsOf(cells: readonly MatrixCell[], isRust: boolean): readonly MatrixCell[] {
-  return cells.map(({ knownGap, ...cell }) => {
-    const isOpen = knownGap && !(isRust && CLOSED_BY_RUST.has(cell.id));
-    return isOpen ? { ...cell, knownGap } : cell;
-  });
-}
 
 const LIKELY_BUILD: ScenarioGap = {
   frequency: "rare",
@@ -107,6 +43,22 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
     frequency: "rare",
     reason: "The hidden type still has a possible use in the adjoining module.",
     failures: ["cautious: references hidden: says partial"],
+  },
+  "csharp/build-variants": {
+    frequency: "usual",
+    reason: "The index does not list a method that only another build declares.",
+    failures: ["cautious: references debug: not found"],
+  },
+  "csharp/two-meanings": {
+    frequency: "usual",
+    reason: "A local that also names a member of an anonymous object gets no new name.",
+    failures: ["cautious: rename var to who: says unsafe"],
+  },
+  "csharp/unknown-receiver": {
+    frequency: "usual",
+    reason:
+      "A call on a value whose type comes from a package leaves the methods of the project that have its name certain.",
+    failures: ["wrong: references run: says complete", "wrong: rename run to Execute: says safe"],
   },
   "swift/two-meanings": SCENARIO_GAPS["swift/two-meanings"]!,
   "swift/two-spellings": {
@@ -414,10 +366,11 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
   },
 };
 
-/** The gaps of the engines that answer: those of the TypeScript engine, except where the Rust engine owns the language. */
-export function scenarioGaps(isRust: boolean): Readonly<Record<string, ScenarioGap>> {
-  const owned = isRust ? /^(?:c|cpp|go|java|js|kotlin|python|ruby|rust|ts|tsx|zig)\//u : /^(?:go|js|python|ts|tsx)\//u;
-  const own = Object.entries(RUST_ENGINE_GAPS).filter(([id]) => owned.test(id));
-  const others = Object.entries(SCENARIO_GAPS).filter(([id]) => !owned.test(id));
+/** The gaps of each language. Those of the languages that only the Rust engine reads stand here, all others in `gaps.ts`. */
+export function scenarioGaps(): Readonly<Record<string, ScenarioGap>> {
+  const isOwned = (id: string): boolean =>
+    /^(?:c|cpp|csharp|go|java|js|kotlin|python|ruby|rust|ts|tsx|zig)\//u.test(id);
+  const own = Object.entries(RUST_ENGINE_GAPS).filter(([id]) => isOwned(id));
+  const others = Object.entries(SCENARIO_GAPS).filter(([id]) => !isOwned(id));
   return Object.fromEntries([...others, ...own]);
 }

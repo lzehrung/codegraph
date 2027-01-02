@@ -19,21 +19,13 @@ import {
   cacheDatabasePath,
   cacheRelativePath,
   closeDiskCacheDatabase,
-  memoryCacheLostPayloads,
   peekCachedModule,
 } from "../src/indexer/build-cache/module-cache.js";
 import type { BuildOptions, ProjectIndex } from "../src/indexer/types.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
-import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
-import {
-  bindings,
-  detailedEdges,
-  probeAnswers,
-  snapshotOf,
-  writeFiles,
-  type ProbeSites,
-} from "./helpers/warm-builds.js";
+import { cacheFolder, isInRust, useTypeScriptEngine } from "./helpers/engine.js";
+import { detailedEdges, probeAnswers, snapshotOf, writeFiles, type ProbeSites } from "./helpers/warm-builds.js";
 import { isSymlinkUnavailable, mkTmpDir, tryCreateFileSymlink } from "./helpers/filesystem.js";
 import { csharpInheritedAliasCase } from "./helpers/csharp-inherited-alias-fixture.js";
 import { runGit as git } from "./helpers/git.js";
@@ -54,7 +46,7 @@ import {
   phpPathFallbackFixture,
   PHP_INCOMPLETE_DECLARATION_SOURCES,
 } from "./helpers/php-path-fallback-fixture.js";
-import { tryLoadFromCache, writeToCache } from "./helpers/module-cache.js";
+import { writeToCache } from "./helpers/module-cache.js";
 import { clearMemoryCache, loadManifest } from "../src/indexer/build-cache.js";
 import { PHP_INCOMPLETE_DECLARATION_IDENTITY } from "../src/indexer/php-namespace-symbols.js";
 const DISK_BUILD = { cache: "disk" as const };
@@ -1353,64 +1345,6 @@ describe("warm module-cache builds never reuse import bindings resolved against 
     }
   });
 
-  // Two files declare `P`, so the alias binding has no `resolved` target.
-  // The importer must still count as unresolved.
-  it("binds a C# namespace alias to the survivor when a duplicate declaration is deleted (memory cache)", async () => {
-    const root = await mkTmpDir("cg-module-cache-csharp-alias-memory-");
-    try {
-      await fsp.writeFile(path.join(root, "Aaa.cs"), "namespace P;\npublic class Aaa {}\n", "utf8");
-      await fsp.writeFile(path.join(root, "Bbb.cs"), "namespace P;\npublic class Bbb {}\n", "utf8");
-      const main = path.join(root, "Use.cs");
-      await fsp.writeFile(main, "using X = P;\nclass Use {\n  X.Aaa Make() => new X.Aaa();\n}\n", "utf8");
-      const ambiguous = await buildProjectIndex(root, { cache: "memory" });
-      expect(bindingTargets(ambiguous, main)).toEqual(["external:"]);
-
-      await fsp.rm(path.join(root, "Bbb.cs"));
-      const warm = await buildProjectIndex(root, { cache: "memory" });
-      const cold = await buildProjectIndex(root, { cache: "off" });
-      expect(bindingTargets(warm, main)).toEqual(bindingTargets(cold, main));
-      expect(bindingTargets(warm, main)).toEqual(["file:" + normalizePath(path.join(root, "Aaa.cs"))]);
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
-
-  // The memory cache holds 5,000 payloads. After the payload of `alpha.cpp` is evicted,
-  // its rewrite is not a cache hit and not a stale row, so its old declaration is unknown.
-  // The importer must re-resolve.
-  it("re-resolves a C++ importer when the declarer's evicted payload was rewritten (memory cache)", async () => {
-    useTypeScriptEngine("a C++ module that two files declare");
-    const root = await mkTmpDir("cg-module-cache-cpp-evicted-");
-    try {
-      const alpha = path.join(root, "alpha.cpp");
-      const main = path.join(root, "main.cpp");
-      await fsp.writeFile(alpha, "export module shared;\n", "utf8");
-      await fsp.writeFile(main, "import shared;\n", "utf8");
-      const first = await buildProjectIndex(root, { cache: "memory" });
-      expect([...new Set(bindingTargets(first, main))]).toEqual(["file:" + normalizePath(alpha)]);
-
-      // Touch main so it is the newest row, then fill the cache so exactly alpha is evicted.
-      const cacheKeyOf = (file: string): string => normalizePath(file);
-      const mainRow = peekCachedModule(root, cacheKeyOf(main), { cache: "memory" });
-      expect(mainRow).not.toBeNull();
-      expect(tryLoadFromCache(root, cacheKeyOf(main), mainRow!.sig, { cache: "memory" })).not.toBeNull();
-      for (let i = 0; i < 4999; i += 1) {
-        const filler = "/filler/f-" + i + ".ts";
-        writeToCache(root, filler, "sig", { file: filler, exports: [], imports: [], locals: [] }, { cache: "memory" });
-      }
-      expect(peekCachedModule(root, cacheKeyOf(alpha), { cache: "memory" })).toBeNull();
-      expect(peekCachedModule(root, cacheKeyOf(main), { cache: "memory" })).not.toBeNull();
-
-      await fsp.writeFile(alpha, "export module other;\n", "utf8");
-      const warm = await buildProjectIndex(root, { cache: "memory" });
-      const cold = await buildProjectIndex(root, { cache: "off" });
-      expect(bindingTargets(warm, main)).toEqual(bindingTargets(cold, main));
-      expect([...new Set(bindingTargets(warm, main))]).toEqual(["external:shared"]);
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
-
   // The old row of a changed file cannot be decoded, so its previous declaration is unknown.
   // Without a manifest, nothing else invalidates the importer.
   it("re-resolves a C++ importer when a rewritten declarer's old row is undecodable (disk cache, no manifest)", async () => {
@@ -1448,38 +1382,6 @@ describe("warm module-cache builds never reuse import bindings resolved against 
       closeDiskCacheDatabase(root, opts);
       await fsp.rm(root, { recursive: true, force: true });
       await fsp.rm(cacheDir, { recursive: true, force: true });
-    }
-  });
-
-  // The LRU is shared by all projects, so another project can evict these rows.
-  // After a complete build restores them, unchanged builds must reuse every module.
-  it("reuses every module again after a complete build restores rows another project evicted (memory cache)", async () => {
-    useTypeScriptEngine("a C++ module that two files declare");
-    const root = await mkTmpDir("cg-module-cache-cpp-restored-");
-    const other = await mkTmpDir("cg-module-cache-cpp-restored-other-");
-    try {
-      const main = path.join(root, "main.cpp");
-      await fsp.writeFile(path.join(root, "alpha.cpp"), "export module shared;\n", "utf8");
-      await fsp.writeFile(main, "import shared;\n", "utf8");
-      await buildProjectIndex(root, { cache: "memory" });
-      for (let i = 0; i < 5000; i += 1) {
-        const filler = "/filler/f-" + i + ".ts";
-        writeToCache(other, filler, "sig", { file: filler, exports: [], imports: [], locals: [] }, { cache: "memory" });
-      }
-      expect(memoryCacheLostPayloads(root)).toBe(true);
-
-      const rebuilt = await buildProjectIndex(root, { cache: "memory" });
-      expect([...new Set(bindingTargets(rebuilt, main))]).toEqual([
-        "file:" + normalizePath(path.join(root, "alpha.cpp")),
-      ]);
-      expect(memoryCacheLostPayloads(root)).toBe(false);
-
-      const report: BuildReport = { timings: {} };
-      await buildProjectIndex(root, { cache: "memory", report });
-      expect(report.files?.cached).toBe(report.files?.total);
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-      await fsp.rm(other, { recursive: true, force: true });
     }
   });
 
@@ -1534,159 +1436,6 @@ describe("warm module-cache builds never reuse import bindings resolved against 
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }
-  });
-
-  // A scoped build keeps the cached rows of the files it omits. A reopened disk cache that lists those files again
-  // must answer every consumer like a cold build, not only bind the same imports.
-  describe("a reopened disk cache after scoped builds omit C++ module declarers and importers", () => {
-    const SCOPED_FILES = {
-      "alpha.cpp": "export module shared;\nexport int greet() { return 1; }\n",
-      "beta.cpp": "export module shared;\nexport int greet() { return 2; }\n",
-      "decoy.cpp": "export module other;\nexport int greet() { return 3; }\n",
-      "main.cpp": "import shared;\nint use() { return greet(); }\n",
-      "unrelated.ts": "export const unrelated = 1;\n",
-    };
-    const ALL = Object.keys(SCOPED_FILES);
-    const PROBE: ProbeSites = {
-      uses: [{ file: "main.cpp", line: 2, token: "greet" }],
-      declarations: [
-        { file: "alpha.cpp", line: 2, token: "greet" },
-        { file: "decoy.cpp", line: 2, token: "greet" },
-      ],
-      rename: true,
-      newName: "repaint",
-      detail: true,
-    };
-
-    /** A fixture with its disk cache seeded by a build over every file. */
-    async function seededFixture(): Promise<{ root: string; cacheDir: string; options: BuildOptions }> {
-      const root = await mkTmpDir("cg-scoped-declarer-");
-      const cacheDir = await mkTmpDir("cg-scoped-declarer-cache-");
-      await writeFiles(root, SCOPED_FILES);
-      const options: BuildOptions = { cache: "disk", cacheDir, threads: 1, logLevel: "silent" };
-      await buildProjectIndexFromFiles(
-        root,
-        ALL.map((file) => path.join(root, file)),
-        options,
-      );
-      return { root, cacheDir, options };
-    }
-
-    /** A scoped build in a process that reopens the disk cache. */
-    async function reopenedList(root: string, options: BuildOptions, files: readonly string[]): Promise<ProjectIndex> {
-      closeDiskCacheDatabase(root, options);
-      clearMemoryCache();
-      return await buildProjectIndexFromFiles(
-        root,
-        files.map((file) => path.join(root, file)),
-        options,
-      );
-    }
-
-    /** The answers of a reopened scoped build, which must equal those of a cold build over the same list. */
-    async function answersEqualCold(root: string, options: BuildOptions, files: readonly string[]) {
-      const warm = await snapshotOf(root, await reopenedList(root, options, files));
-      const cold = await snapshotOf(
-        root,
-        await buildProjectIndexFromFiles(
-          root,
-          files.map((file) => path.join(root, file)),
-          { ...options, cache: "off" },
-        ),
-      );
-      const answers = await probeAnswers(root, warm, PROBE);
-      expect(answers).toEqual(await probeAnswers(root, cold, PROBE));
-      expect(bindings(warm.index, root)).toEqual(bindings(cold.index, root));
-      return answers;
-    }
-
-    it.each([
-      { omitted: "both declarers", scoped: ["decoy.cpp", "main.cpp", "unrelated.ts"] },
-      { omitted: "every C++ file", scoped: ["unrelated.ts"] },
-    ])(
-      "keeps two live declarers ambiguous for every consumer when a scoped build omitted $omitted",
-      async ({ scoped }) => {
-        useTypeScriptEngine("a C++ module that two files declare");
-        const { root, cacheDir, options } = await seededFixture();
-        try {
-          await reopenedList(root, options, scoped);
-          const answers = await answersEqualCold(root, options, ALL);
-
-          // The call is ambiguous between alpha.cpp and beta.cpp: no target, no edge, no claimed reference. Neither
-          // declaration proves it is not the call's target, so their references are partial and a rename is unsafe.
-          expect(answers.gotos).toEqual(["not_found"]);
-          expect(answers.calls).toEqual([]);
-          expect(answers.uses).toEqual([]);
-          const [alphaReferences, decoyReferences] = answers.references;
-          expect(alphaReferences).toEqual({ coverage: "partial", sites: ["alpha.cpp:2:12"] });
-          // The decoy keeps only its own declaration, and no rename of either declaration edits the other.
-          expect(decoyReferences).toEqual({
-            coverage: "partial",
-            sites: ["decoy.cpp:2:12"],
-            unaccountedOccurrence: "main.cpp:2:20",
-          });
-          const [alphaRename, decoyRename] = answers.renames;
-          expect(alphaRename).toEqual({
-            safe: false,
-            sites: ["alpha.cpp:2:12"],
-            warnings: ["unresolved_reference:alpha.cpp:2:12"],
-          });
-          expect(decoyRename).toEqual({
-            safe: false,
-            sites: ["decoy.cpp:2:12"],
-            warnings: ["unaccounted_occurrence:main.cpp:2:20"],
-          });
-        } finally {
-          closeDiskCacheDatabase(root, options);
-          await fsp.rm(root, { recursive: true, force: true });
-          await fsp.rm(cacheDir, { recursive: true, force: true });
-        }
-      },
-    );
-
-    it.each([
-      { omitted: "the importer alone", scoped: ["alpha.cpp", "decoy.cpp", "unrelated.ts"] },
-      { omitted: "the surviving declarer", scoped: ["decoy.cpp", "main.cpp", "unrelated.ts"] },
-      { omitted: "every C++ file", scoped: ["unrelated.ts"] },
-    ])(
-      "resolves to the surviving declarer when a scoped build omitted $omitted after the other was deleted",
-      async ({ scoped }) => {
-        useTypeScriptEngine("a C++ module that two files declare");
-        const { root, cacheDir, options } = await seededFixture();
-        try {
-          await fsp.rm(path.join(root, "beta.cpp"));
-          await reopenedList(root, options, scoped);
-          const answers = await answersEqualCold(
-            root,
-            options,
-            ALL.filter((file) => file !== "beta.cpp"),
-          );
-
-          expect(answers).toEqual({
-            gotos: ["alpha.cpp:2:12"],
-            references: [
-              { coverage: "complete", sites: ["alpha.cpp:2:12", "main.cpp:2:20"] },
-              { coverage: "complete", sites: ["decoy.cpp:2:12"] },
-            ],
-            calls: ["main.cpp:use -> alpha.cpp:greet @main.cpp:2:20"],
-            // The call is a C++ form the rename preview does not edit with proof, so it warns and stays out of `safe`.
-            renames: [
-              {
-                safe: false,
-                sites: ["alpha.cpp:2:12", "main.cpp:2:20"],
-                warnings: ["unsupported_syntax:main.cpp:2:20"],
-              },
-              { safe: true, sites: ["decoy.cpp:2:12"], warnings: [] },
-            ],
-            uses: ["main.cpp:use -> alpha.cpp:greet @"],
-          });
-        } finally {
-          closeDiskCacheDatabase(root, options);
-          await fsp.rm(root, { recursive: true, force: true });
-          await fsp.rm(cacheDir, { recursive: true, force: true });
-        }
-      },
-    );
   });
 
   // An unmapped `.h` file is C or C++ by its content. A header that imports a C++ module
@@ -1893,11 +1642,6 @@ describe("changed declaration files restore unresolved cached imports", () => {
     it.each(RESTORED_DECLARATION_FIXTURES)(
       `restores $languageId imports after a declaration returns (${cache})`,
       async (fixture) => {
-        useTypeScriptEngine("importers of an edit", /restores 'cpp' imports /u);
-        useTypeScriptEngine(
-          "the package of a Java or Kotlin file",
-          /java' imports after a declaration returns \(disk|kotlin' imports after a declaration returns \(disk/,
-        );
         await withRestoredDeclarationImport(fixture, cache, async (project) => {
           const { owner, consumer, unrelated, decoy, initial, missing, missingCold, restored, cold, report } = project;
           const expected = [`file:${fileIdentityKey(owner)}`];
@@ -1917,10 +1661,11 @@ describe("changed declaration files restore unresolved cached imports", () => {
               ),
           ).toBe(true);
           if (cache === "disk") {
-            // Only the edited declarer and the importer it restores are extracted. The same-named
-            // decoy and a second unresolved importer stay cached throughout both transitions.
-            expect(project.missingReport.files).toMatchObject({ parsed: 2, changed: 2, cached: 2 });
-            expect(report.files).toMatchObject({ parsed: 2, changed: 2, cached: 2 });
+            // Only the edited declarer is read again, and the importer it restores in a language of the TypeScript engine. The
+            // same-named decoy and a second unresolved importer stay cached throughout both transitions.
+            const read = isInRust(fixture.languageId) ? 1 : 2;
+            expect(project.missingReport.files).toMatchObject({ parsed: read, changed: read, cached: 4 - read });
+            expect(report.files).toMatchObject({ parsed: read, changed: read, cached: 4 - read });
             const unchangedReport: BuildReport = { timings: {} };
             const reopened = await buildProjectIndexIncremental(project.root, {
               cache,
@@ -2207,18 +1952,13 @@ describe("removed duplicate declarations resolve cached ambiguous imports", () =
   it.each(cases)(
     "binds the survivor of a $languageId duplicate removed by $mutation, and ambiguity returns on restore ($cache)",
     async ({ fixture, mutation, cache }) => {
-      useTypeScriptEngine("importers of an edit", /survivor of a 'cpp' duplicat/u);
-      useTypeScriptEngine(
-        "the package of a Java or Kotlin file",
-        /java' duplicate removed by 'delete', and ambiguity returns on restore \('disk|java' duplicate removed by 'rename', and ambiguity returns on restore \('disk|kotlin' duplicate removed by 'delete', and ambiguity returns on restore \('disk|kotlin' duplicate removed by 'rename', and ambiguity returns on restore \('disk/,
-      );
       await withDuplicateDeclarations(fixture, { cache, mutation, declarer: "second" }, async (project) => {
         expectDuplicateRemovalMatchesColdBuilds(fixture, project);
         if (cache !== "disk") return;
-        // Only the edited duplicate and the importer it moves are extracted. PHP binds the first duplicate, so
-        // removing the second one leaves its importer cached. The decoy, the survivor, and the importer of a
-        // missing name stay cached throughout.
-        const importerMoves = fixture.duplicatedTarget === "ambiguous";
+        // Only the edited duplicate is read again, and the importer it moves in a language of the TypeScript engine. PHP
+        // binds the first duplicate, so removing the second one leaves its importer cached. The decoy, the survivor, and
+        // the importer of a missing name stay cached throughout.
+        const importerMoves = fixture.duplicatedTarget === "ambiguous" && !isInRust(fixture.languageId);
         const extractedByRemoval = (mutation === "rename" ? 1 : 0) + (importerMoves ? 1 : 0);
         const filesAfterRemoval = mutation === "delete" ? 4 : 5;
         expect(project.removedReport.files).toMatchObject({
@@ -3773,191 +3513,97 @@ describe("tracked file restoration matches cold builds", () => {
     cacheModes.map((mode) => ({ language, ...mode })),
   );
 
-  it.each(jvmCacheModes)("retains $language facts ($cache, $api)", async ({ language, cache, api }) => {
-    useTypeScriptEngine("module rows");
-    const root = await mkTmpDir("cg-jvm-facts-lifecycle-");
-    const options = { cache, threads: 1, useNativeWorkers: false, logLevel: "silent" as const };
-    const isJava = language === "java";
-    const ext = isJava ? "java" : "kt";
-    const lib = path.join(root, `lib/Lib.${ext}`);
-    const big = path.join(root, `big/Big.${ext}`);
-    const wild = path.join(root, `app/Wild.${ext}`);
-    const consumer = path.join(root, `app/Consumer.${ext}`);
-    const decoy = path.join(root, `other/Lib.${ext}`);
-    const libSource = isJava
-      ? "package lib;\npublic class Lib { public static int target() { return 1; } }\n"
-      : "package lib\nobject Lib { fun target(): Int = 1 }\n";
-    const consumerSource = isJava
-      ? "package app;\nimport lib.Lib;\npublic class Consumer { public int run() { return Lib.target(); } }\n"
-      : "package app\nimport lib.Lib\nclass Consumer { fun run(): Int = Lib.target() }\n";
-    const wildSource = isJava
-      ? "package app;\nimport big.*;\npublic class Wild { Thing value; }\n"
-      : "package app\nimport big.*\nclass Wild { val value: Thing? = null }\n";
-    const nested = `${"(".repeat(700)}1${")".repeat(700)}`;
-    const padding = "// package head padding\n".repeat(3000);
-    const small = isJava
-      ? "package big;\nimport lib.Lib;\npublic class Big { int run() { return Lib.target(); } }\n"
-      : "package big\nimport lib.Lib\nclass Big { fun run(): Int = Lib.target() }\n";
-    const huge = isJava
-      ? `package big;\n${padding}import lib.Lib;\npublic class Big { int run() { return Lib.target(); } int pad = ${nested}; }\n`
-      : `package big\n${padding}import lib.Lib\nclass Big { fun run(): Int = Lib.target()\nval pad = ${nested}\n}\n`;
-    const graphEdges = (index: ProjectIndex): string[] => index.graph.edges.map((edge) => JSON.stringify(edge)).sort();
-    const detailedEdges = async (index: ProjectIndex): Promise<string[]> =>
-      (await buildSymbolGraphDetailed(index)).edges.map((edge) => JSON.stringify(edge)).sort();
-    const check = async (exists: boolean, degraded: boolean): Promise<void> => {
-      const warm =
-        api === "full" ? await buildProjectIndex(root, options) : await buildProjectIndexIncremental(root, options);
-      const cold = await buildProjectIndex(root, { ...options, cache: "off" });
-      expect(graphEdges(warm)).toEqual(graphEdges(cold));
-      expect(await detailedEdges(warm)).toEqual(await detailedEdges(cold));
-      const warmBig = warm.byFile.get(fileIdentityKey(big));
-      const coldBig = cold.byFile.get(fileIdentityKey(big));
-      expect(!!warmBig).toBe(exists);
-      expect(warmBig?.jvmFacts).toEqual(coldBig?.jvmFacts);
-      if (degraded) expect(warmBig?.jvmFacts).toMatchObject({ packageName: "big", incomplete: true });
-      expect(edgeTargets(warm, wild)).toEqual(edgeTargets(cold, wild));
-      if (exists) expect(edgeTargets(warm, wild)).toContain(`file:${normalizePath(big)}`);
-      else expect(edgeTargets(warm, wild)).not.toContain(`file:${normalizePath(big)}`);
-      const request = { file: consumer, line: 3, column: columnOf(consumerSource.split("\n"), 3, "target") };
-      const goto = await goToDefinition(warm, request);
-      expect(goto).toEqual(await goToDefinition(cold, request));
-      expect(goto.status).toBe("ok");
-      if (goto.status !== "ok") throw new Error("Expected JVM target to resolve");
-      expect(fileIdentityKey(goto.definition.file)).toBe(fileIdentityKey(lib));
-      const definition = { file: lib, line: 2, column: columnOf(libSource.split("\n"), 2, "target") };
-      const references = await findReferences(warm, definition);
-      expect(references).toEqual(await findReferences(cold, definition));
-      expect(references.status).toBe("ok");
-      if (references.status !== "ok") throw new Error("Expected JVM target references");
-      expect(references.references.some((ref) => fileIdentityKey(ref.file) === fileIdentityKey(consumer))).toBe(true);
-      expect(references.references.some((ref) => fileIdentityKey(ref.file) === fileIdentityKey(decoy))).toBe(false);
-      if (cache === "disk") {
-        closeDiskCacheDatabase(root, options);
-        clearMemoryCache();
-      }
-    };
-    try {
-      await writeFixtureFile(root, path.relative(root, lib), libSource);
-      await writeFixtureFile(root, path.relative(root, consumer), consumerSource);
-      await writeFixtureFile(root, path.relative(root, wild), wildSource);
-      await writeFixtureFile(
-        root,
-        `big/Thing.${ext}`,
-        isJava ? "package big;\npublic class Thing {}\n" : "package big\nclass Thing\n",
-      );
-      await writeFixtureFile(
-        root,
-        path.relative(root, decoy),
-        isJava
-          ? "package other;\npublic class Lib { public static int target() { return -1; } }\n"
-          : "package other\nobject Lib { fun target(): Int = -1 }\n",
-      );
-      await writeFixtureFile(root, path.relative(root, big), huge);
-      await check(true, true);
-      await fsp.utimes(big, 0, 0);
-      await check(true, true);
-      await fsp.appendFile(consumer, "// edited\n");
-      await check(true, true);
-      await fsp.writeFile(big, small);
-      await check(true, false);
-      await fsp.writeFile(big, huge);
-      await check(true, true);
-      await fsp.unlink(big);
-      await check(false, false);
-      await fsp.writeFile(big, huge);
-      await check(true, true);
-    } finally {
-      closeDiskCacheDatabase(root, options);
-      clearMemoryCache();
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
-
-  const bloomModes = (["csharp", "java", "kotlin"] as const).flatMap((language) =>
-    cacheModes.map((mode) => ({ language, ...mode })),
-  );
-  it.each(bloomModes)(
-    "retains $language Bloom coverage when reusing modules ($cache, $api)",
+  it.each(jvmCacheModes)(
+    "keeps $language imports and references current ($cache, $api)",
     async ({ language, cache, api }) => {
-      useTypeScriptEngine(
-        "module rows",
-        /java' Bloom coverage when reusing modules \('memory', 'ful|java' Bloom coverage when reusing modules \('memory', 'incrementa|java' Bloom coverage when reusing modules \('disk', 'ful|java' Bloom coverage when reusing modules \('disk', 'incrementa|kotlin' Bloom coverage when reusing modules \('memory', 'ful|kotlin' Bloom coverage when reusing modules \('memory', 'incrementa|kotlin' Bloom coverage when reusing modules \('disk', 'ful|kotlin' Bloom coverage when reusing modules \('disk', 'incrementa/,
-      );
-      const root = await mkTmpDir("cg-reused-bloom-");
+      const root = await mkTmpDir("cg-jvm-facts-lifecycle-");
       const options = { cache, threads: 1, useNativeWorkers: false, logLevel: "silent" as const };
-      const isCsharp = language === "csharp";
       const isJava = language === "java";
-      let extension = "kt";
-      if (isCsharp) extension = "cs";
-      else if (isJava) extension = "java";
-      const lib = path.join(root, `UniqueTarget.${extension}`);
-      const consumer = path.join(root, `Consumer.${extension}`);
-      const big = path.join(root, `Big.${extension}`);
+      const ext = isJava ? "java" : "kt";
+      const lib = path.join(root, `lib/Lib.${ext}`);
+      const big = path.join(root, `big/Big.${ext}`);
+      const wild = path.join(root, `app/Wild.${ext}`);
+      const consumer = path.join(root, `app/Consumer.${ext}`);
+      const decoy = path.join(root, `other/Lib.${ext}`);
+      const libSource = isJava
+        ? "package lib;\npublic class Lib { public static int target() { return 1; } }\n"
+        : "package lib\nobject Lib { fun target(): Int = 1 }\n";
+      const consumerSource = isJava
+        ? "package app;\nimport lib.Lib;\npublic class Consumer { public int run() { return Lib.target(); } }\n"
+        : "package app\nimport lib.Lib\nclass Consumer { fun run(): Int = Lib.target() }\n";
+      const wildSource = isJava
+        ? "package app;\nimport big.*;\npublic class Wild { Thing value; }\n"
+        : "package app\nimport big.*\nclass Wild { val value: Thing? = null }\n";
       const nested = `${"(".repeat(700)}1${")".repeat(700)}`;
-      let libSource = "package p\nclass UniqueTarget\n";
-      let consumerSource = "package p\nclass Consumer { val field: UniqueTarget? = null }\n";
-      let bigSource = `package q\nclass Big { val pad = ${nested} }\n`;
-      if (isCsharp) {
-        libSource = "namespace P { public class UniqueTarget {} }\n";
-        consumerSource = "namespace P { class Consumer { UniqueTarget field; } }\n";
-        bigSource = `namespace Q { class Big { int pad = ${nested}; } }\n`;
-      } else if (isJava) {
-        libSource = "package p; public class UniqueTarget {}\n";
-        consumerSource = "package p; public class Consumer { UniqueTarget field; }\n";
-        bigSource = `package q; class Big { int pad = ${nested}; }\n`;
-      }
-      const definitionLine = isCsharp || isJava ? 1 : 2;
-      const definition = {
-        file: lib,
-        line: definitionLine,
-        column: columnOf(libSource.split("\n"), definitionLine, "UniqueTarget"),
-      };
-      const request = {
-        file: consumer,
-        line: isCsharp || isJava ? 1 : 2,
-        column: columnOf(consumerSource.split("\n"), isCsharp || isJava ? 1 : 2, "UniqueTarget"),
-      };
-      const check = async (label: string): Promise<void> => {
+      const padding = "// package head padding\n".repeat(3000);
+      const small = isJava
+        ? "package big;\nimport lib.Lib;\npublic class Big { int run() { return Lib.target(); } }\n"
+        : "package big\nimport lib.Lib\nclass Big { fun run(): Int = Lib.target() }\n";
+      const huge = isJava
+        ? `package big;\n${padding}import lib.Lib;\npublic class Big { int run() { return Lib.target(); } int pad = ${nested}; }\n`
+        : `package big\n${padding}import lib.Lib\nclass Big { fun run(): Int = Lib.target()\nval pad = ${nested}\n}\n`;
+      const graphEdges = (index: ProjectIndex): string[] =>
+        index.graph.edges.map((edge) => JSON.stringify(edge)).sort();
+      const detailedEdges = async (index: ProjectIndex): Promise<string[]> =>
+        (await buildSymbolGraphDetailed(index)).edges.map((edge) => JSON.stringify(edge)).sort();
+      const check = async (exists: boolean): Promise<void> => {
         const warm =
           api === "full" ? await buildProjectIndex(root, options) : await buildProjectIndexIncremental(root, options);
         const cold = await buildProjectIndex(root, { ...options, cache: "off" });
-        expect(warm.byFile.get(fileIdentityKey(big))?.syntaxTreeUnavailableReason, label).toContain(
-          "syntax tree projection exceeded max",
-        );
-        const bloom = warm.bloomFilters?.get(fileIdentityKey(big));
-        const coldBloom = cold.bloomFilters?.get(fileIdentityKey(big));
-        expect(bloom, label).toBeDefined();
-        expect(bloom?.toBuffer(), label).toEqual(coldBloom?.toBuffer());
-        expect(bloom?.getMetadata(), label).toEqual(coldBloom?.getMetadata());
-        expect(bloom?.getItemCount(), label).toEqual(coldBloom?.getItemCount());
-        if (label === "edited") expect(bloom?.mightContain("FreshBloomToken"), label).toBe(true);
-        expect(bloom?.mightContain("UniqueTarget"), label).toBe(false);
-        expect(await goToDefinition(warm, request), label).toEqual(await goToDefinition(cold, request));
+        expect(graphEdges(warm)).toEqual(graphEdges(cold));
+        expect(await detailedEdges(warm)).toEqual(await detailedEdges(cold));
+        expect(warm.byFile.has(fileIdentityKey(big))).toBe(exists);
+        expect(edgeTargets(warm, wild)).toEqual(edgeTargets(cold, wild));
+        if (exists) expect(edgeTargets(warm, wild)).toContain(`file:${normalizePath(big)}`);
+        else expect(edgeTargets(warm, wild)).not.toContain(`file:${normalizePath(big)}`);
+        const request = { file: consumer, line: 3, column: columnOf(consumerSource.split("\n"), 3, "target") };
+        const goto = await goToDefinition(warm, request);
+        expect(goto).toEqual(await goToDefinition(cold, request));
+        expect(goto.status).toBe("ok");
+        if (goto.status !== "ok") throw new Error("Expected JVM target to resolve");
+        expect(fileIdentityKey(goto.definition.file)).toBe(fileIdentityKey(lib));
+        const definition = { file: lib, line: 2, column: columnOf(libSource.split("\n"), 2, "target") };
         const references = await findReferences(warm, definition);
-        expect(references, label).toEqual(await findReferences(cold, definition));
-        expect(references.status, label).toBe("ok");
-        if (references.status !== "ok") throw new Error("Expected references of UniqueTarget");
-        expect(references.referenceCoverage.reasons ?? [], label).not.toContain("parser_degraded");
-        expect(
-          references.references.some((ref) => fileIdentityKey(ref.file) === fileIdentityKey(consumer)),
-          label,
-        ).toBe(true);
-        if (label === "initial" && cache === "memory") bloom?.add("InjectedBloomToken");
+        expect(references).toEqual(await findReferences(cold, definition));
+        expect(references.status).toBe("ok");
+        if (references.status !== "ok") throw new Error("Expected JVM target references");
+        expect(references.references.some((ref) => fileIdentityKey(ref.file) === fileIdentityKey(consumer))).toBe(true);
+        expect(references.references.some((ref) => fileIdentityKey(ref.file) === fileIdentityKey(decoy))).toBe(false);
         if (cache === "disk") {
           closeDiskCacheDatabase(root, options);
           clearMemoryCache();
         }
       };
       try {
-        await fsp.writeFile(lib, libSource);
-        await fsp.writeFile(consumer, consumerSource);
-        await fsp.writeFile(big, bigSource);
-        await check("initial");
-        await check("unchanged");
+        await writeFixtureFile(root, path.relative(root, lib), libSource);
+        await writeFixtureFile(root, path.relative(root, consumer), consumerSource);
+        await writeFixtureFile(root, path.relative(root, wild), wildSource);
+        await writeFixtureFile(
+          root,
+          `big/Thing.${ext}`,
+          isJava ? "package big;\npublic class Thing {}\n" : "package big\nclass Thing\n",
+        );
+        await writeFixtureFile(
+          root,
+          path.relative(root, decoy),
+          isJava
+            ? "package other;\npublic class Lib { public static int target() { return -1; } }\n"
+            : "package other\nobject Lib { fun target(): Int = -1 }\n",
+        );
+        await writeFixtureFile(root, path.relative(root, big), huge);
+        await check(true);
         await fsp.utimes(big, 0, 0);
-        await check("touched");
-        await fsp.appendFile(big, "\n// FreshBloomToken\n");
-        await check("edited");
+        await check(true);
+        await fsp.appendFile(consumer, "// edited\n");
+        await check(true);
+        await fsp.writeFile(big, small);
+        await check(true);
+        await fsp.writeFile(big, huge);
+        await check(true);
+        await fsp.unlink(big);
+        await check(false);
+        await fsp.writeFile(big, huge);
+        await check(true);
       } finally {
         closeDiskCacheDatabase(root, options);
         clearMemoryCache();
@@ -4201,9 +3847,8 @@ describe("tracked file restoration matches cold builds", () => {
   );
 
   it.each(["java", "sql"] as const)(
-    "keeps %s projection-limited edges and navigation equal to cold across a lifecycle",
+    "keeps %s deeply nested edges and navigation equal to cold across a lifecycle",
     async (kind) => {
-      useTypeScriptEngine("module rows", /\bjava\b/);
       useTypeScriptEngine("syntax tree limits", /\bsql\b/);
       const root = await mkTmpDir("cg-projection-other-lifecycle-");
       const options = { cache: "disk" as const, threads: 1, useNativeWorkers: false, logLevel: "silent" as const };
@@ -4271,9 +3916,11 @@ describe("tracked file restoration matches cold builds", () => {
           expect(graphEdges(warm), context).toEqual(graphEdges(cold));
           expect(await detailedEdges(warm), context).toEqual(await detailedEdges(cold));
           const mod = warm.byFile.get(fileIdentityKey(file));
-          if (step.degraded)
+          if (!isJava && step.degraded) {
             expect(mod?.syntaxTreeUnavailableReason, context).toContain("syntax tree projection exceeded max");
-          else expect(mod?.syntaxTreeUnavailableReason, context).toBeUndefined();
+          } else {
+            expect(mod?.syntaxTreeUnavailableReason, context).toBeUndefined();
+          }
           expect(!!mod, context).toBe(step.content !== null);
           if (step.name === "renamed") expect(warm.byFile.has(fileIdentityKey(originalFile)), context).toBe(false);
           if (step.name === "renamed back") expect(warm.byFile.has(fileIdentityKey(renamedFile)), context).toBe(false);

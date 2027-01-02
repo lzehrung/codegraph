@@ -1,13 +1,7 @@
 import type { LanguageSupport } from "../languages.js";
 import type { SyntaxNodeLike } from "../languages/types.js";
-import { isCommentNode, sliceText, unquote } from "./ast.js";
-import {
-  isKeywordReceiver,
-  MEMBER_ACCESS_ROWS,
-  type MemberAccessChild,
-  type MemberAccessRow,
-  type QualifiedAccessShapes,
-} from "./member-access-tables.js";
+import { sliceText, unquote } from "./ast.js";
+import { isKeywordReceiver, MEMBER_ACCESS_ROWS, type MemberAccessChild } from "./member-access-tables.js";
 
 export type MemberAccessParts = {
   object: SyntaxNodeLike | null;
@@ -89,57 +83,8 @@ export function isReceiverNameNode(sup: LanguageSupport, nodeType: string): bool
   return sup.nodeTypes.identifier.includes(nodeType) || isMemberObjectIdentifier(nodeType);
 }
 
-/** The qualified type containing a name, retaining its qualifier for receiver and import lookup. */
-export function qualifiedTypeContaining(
-  shapes: QualifiedAccessShapes | undefined,
-  node: SyntaxNodeLike,
-): SyntaxNodeLike | null {
-  if (!shapes?.containingTypes) return null;
-  let parent = node.parent;
-  if (parent && shapes.unwrapNameTypes?.has(parent.type)) parent = parent.parent;
-  if (!parent || !shapes.containingTypes.has(parent.type)) return null;
-  if (!shapes.minimumSegments) return parent;
-  let identifiers = 0;
-  for (let index = 0; ; index += 1) {
-    const child = parent.child(index);
-    if (!child) break;
-    if (shapes.segmentTypes?.has(child.type)) identifiers += 1;
-    if (identifiers >= shapes.minimumSegments) return parent;
-  }
-  return null;
-}
-
-/** A later segment cannot use the bare-name binding of its own spelling. */
-export function isQualifiedTypeSuffix(shapes: QualifiedAccessShapes | undefined, node: SyntaxNodeLike): boolean {
-  const qualified = qualifiedTypeContaining(shapes, node);
-  return !!qualified && node.startIndex > qualified.startIndex;
-}
-
-/** Kotlin's member token in a dotted expression, or the expression itself. */
-export function kotlinQualifiedExpression(
-  sup: LanguageSupport,
-  row: MemberAccessRow | undefined,
-  node: SyntaxNodeLike,
-): SyntaxNodeLike | null {
-  const expressionType = row?.qualifiedAccess?.expressionType;
-  if (!expressionType) return null;
-  if (node.type === expressionType) return node;
-  const parent = node.parent;
-  if (parent?.type !== expressionType) return null;
-  const property = getMemberAccessParts(sup, parent, row).property;
-  return property?.startIndex === node.startIndex && property.endIndex === node.endIndex ? parent : null;
-}
-
 export function isMemberReferencePropertyIdentifier(sup: LanguageSupport, nodeType: string): boolean {
   return memberReferencePropertyIdentifierTypes(sup).includes(nodeType);
-}
-
-/**
- * The method a member-access property invokes at its use site: its source spelling, unless the language says the
- * site invokes another method (Ruby `object.name = value` calls the writer `name=`).
- */
-export function invokedMemberName(sup: LanguageSupport, property: SyntaxNodeLike, source: string): string {
-  return sup.invokedMemberName?.(property) ?? sliceText(property, source);
 }
 
 const RECEIVER_KEYWORD_CALL_NODE_TYPES: Record<string, true> = { call: true, call_expression: true };
@@ -168,7 +113,7 @@ export function receiverKeywordText(
   return isKeywordReceiver(sup.id, calleeText) && !hasLexicalBinding(callee) ? calleeText : text;
 }
 
-export function getNavigationExpressionProperty(sup: LanguageSupport, expr: SyntaxNodeLike): SyntaxNodeLike | null {
+export function getNavigationExpressionProperty(expr: SyntaxNodeLike): SyntaxNodeLike | null {
   const suffix = expr.namedChildren.find((child) => child.type === "navigation_suffix") ?? expr.child(1);
   if (!suffix) return null;
   const fromSuffix =
@@ -177,9 +122,6 @@ export function getNavigationExpressionProperty(sup: LanguageSupport, expr: Synt
     suffix.namedChildren[0] ??
     suffix.child(0);
   if (fromSuffix) return fromSuffix;
-  if (MEMBER_ACCESS_ROWS[sup.id]?.navigationFallbackLastChild) {
-    return expr.namedChildren[expr.namedChildren.length - 1] ?? expr.child(2);
-  }
   return null;
 }
 
@@ -212,7 +154,7 @@ export function getMemberAccessParts(
     }
     const property =
       "navigation" in shape.property
-        ? getNavigationExpressionProperty(sup, memberNode)
+        ? getNavigationExpressionProperty(memberNode)
         : shapeChild(memberNode, shape.property);
     return { object: shapeChild(memberNode, shape.object), property };
   }
@@ -233,7 +175,6 @@ export function collectMemberAccessChain(args: {
   let base: SyntaxNodeLike | null = null;
   const traversalTypes = memberAccessTraversalTypes(args.sup);
   const propertyTypes = memberPropertyIdentifierTypes(args.sup);
-  const qualified = MEMBER_ACCESS_ROWS[args.sup.id]?.qualifiedAccess;
 
   const pushPropertyName = (propNode: SyntaxNodeLike | null): void => {
     if (!propNode) return;
@@ -245,15 +186,8 @@ export function collectMemberAccessChain(args: {
       names.push(unquote(sliceText(propNode, args.source)));
       return;
     }
-    let nameNode = propNode;
-    if (qualified?.unwrapNameTypes?.has(nameNode.type)) {
-      nameNode = nameNode.childForFieldName("name") ?? nameNode.namedChildren[0] ?? nameNode;
-    }
-    if (nameNode.type !== "identifier" && !qualified?.constantSegmentTypes?.has(nameNode.type)) return;
-    // C#/Java qualified names, Rust's `mod::item` path, and Ruby's `receiver.method` call node
-    // all spell every segment as a plain `identifier`, with no dedicated property-identifier
-    // node type to tell a name from a value.
-    if (qualified?.literalSegmentTypes?.has(nameNode.type)) names.push(sliceText(nameNode, args.source));
+    const nameNode = propNode;
+    if (nameNode.type !== "identifier") return;
   };
 
   while (current && traversalTypes.has(current.type)) {
@@ -261,10 +195,6 @@ export function collectMemberAccessChain(args: {
       base = current.child(0) ?? base;
       pushPropertyName(current.child(2));
       current = base;
-      continue;
-    }
-    if (current.type === "optional_chain") {
-      current = current.child(0);
       continue;
     }
     const parts = getMemberAccessParts(args.sup, current);
@@ -275,71 +205,4 @@ export function collectMemberAccessChain(args: {
 
   if (!current || !names.length) return null;
   return { base: current, names };
-}
-
-/**
- * Whether a name inside a Rust macro token tree follows a `.` or `::` separator, ignoring comments:
- * `counter.bump()` with a comment after the dot is still a member call, and `m::run()` with a comment
- * after `::` is still a path call. A caller may restrict the check to one separator.
- */
-export function rustTokenTreeNameFollowsSeparator(name: SyntaxNodeLike, separator?: "." | "::"): boolean {
-  const tree = name.parent;
-  if (tree?.type !== "token_tree") return false;
-  let previous = name.previousSibling;
-  while (previous && isCommentNode(previous)) previous = previous.previousSibling;
-  if (previous === undefined) {
-    const start = name.startIndex;
-    for (let index = 0; ; index += 1) {
-      const child = tree.child(index);
-      if (!child || child.startIndex >= start) break;
-      if (!isCommentNode(child)) previous = child;
-    }
-  }
-  const type = previous?.type;
-  return separator ? type === separator : type === "." || type === "::";
-}
-
-/**
- * Standard Rust macros whose arguments are ordinary expressions (after an optional format string
- * or target). Any other macro, and every `macro_rules!` definition, takes raw tokens whose meaning
- * depends on its expansion, so `name(...)` inside them is not a proven call.
- */
-const RUST_EXPRESSION_ARGUMENT_MACROS = new Set([
-  "assert",
-  "assert_eq",
-  "assert_ne",
-  "debug_assert",
-  "debug_assert_eq",
-  "debug_assert_ne",
-  "dbg",
-  "eprint",
-  "eprintln",
-  "format",
-  "format_args",
-  "panic",
-  "print",
-  "println",
-  "todo",
-  "unimplemented",
-  "unreachable",
-  "vec",
-  "write",
-  "writeln",
-]);
-
-const RUST_STANDARD_CRATES = new Set(["std", "core", "alloc"]);
-
-/** Whether a Rust token tree is (nested in) the arguments of a standard expression macro. */
-export function rustTokenTreeHoldsExpressions(tokenTree: SyntaxNodeLike): boolean {
-  let current: SyntaxNodeLike | null = tokenTree;
-  while (current?.type === "token_tree") current = current.parent;
-  if (current?.type !== "macro_invocation") return false;
-  const macro = current.childForFieldName("macro");
-  if (!macro) return false;
-  // `my_dsl::println!` is a custom macro that only shares a name; a path proves a standard macro
-  // only when it is rooted at a standard crate (`std::println!`, `::core::assert!`).
-  const segments = macro.text.replace(/\s+/g, "").replace(/^::/, "").split("::");
-  const name = segments.pop()!;
-  const standardPath = !segments.length || (segments.length === 1 && RUST_STANDARD_CRATES.has(segments[0]!));
-  return standardPath && RUST_EXPRESSION_ARGUMENT_MACROS.has(name);
 }

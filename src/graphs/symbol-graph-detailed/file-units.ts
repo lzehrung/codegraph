@@ -72,8 +72,6 @@ export type FileUnit = {
   phpAdaptedTraitMembers?: Map<string, ReadonlySet<string>>;
   phpAbstractTraitMembers?: Set<string>;
   phpUnprovenTraitOwners?: Set<string>;
-  generatedMemberIds?: Set<string>;
-  replacedByGeneratedMemberIds?: Set<string>;
   /** No syntax tree was available for the file. */
   skippedSyntaxTree?: true;
   /** What a failing pass threw; the writes made before it stay in the unit. */
@@ -168,8 +166,6 @@ export class DetailedGraphAssembly {
   readonly phpAbstractTraitMembers: Set<string> | undefined;
   /** PHP owners that compose a trait no indexed declaration names: their members are unknown. */
   readonly phpUnprovenTraitOwners: Set<string> | undefined;
-  generatedMemberIds: Set<string> | undefined;
-  replacedByGeneratedMemberIds: Set<string> | undefined;
   skippedSyntaxTreeFiles?: Set<string>;
 
   constructor(
@@ -336,14 +332,6 @@ export class DetailedGraphAssembly {
     if (this.phpAdaptedTraitMembers) mergeMap(this.phpAdaptedTraitMembers, unit.phpAdaptedTraitMembers);
     if (this.phpAbstractTraitMembers) mergeSet(this.phpAbstractTraitMembers, unit.phpAbstractTraitMembers);
     if (this.phpUnprovenTraitOwners) mergeSet(this.phpUnprovenTraitOwners, unit.phpUnprovenTraitOwners);
-    if (unit.generatedMemberIds) {
-      this.generatedMemberIds ??= new Set();
-      mergeSet(this.generatedMemberIds, unit.generatedMemberIds);
-    }
-    if (unit.replacedByGeneratedMemberIds) {
-      this.replacedByGeneratedMemberIds ??= new Set();
-      mergeSet(this.replacedByGeneratedMemberIds, unit.replacedByGeneratedMemberIds);
-    }
     if (unit.skippedSyntaxTree) (this.skippedSyntaxTreeFiles ??= new Set()).add(unit.fileKey);
     if (unit.failure) {
       logWithLevel(
@@ -487,14 +475,6 @@ export class FileUnitWriter {
 
   addPhpUnprovenTraitOwner(id: string): void {
     if (this.assembly.phpUnprovenTraitOwners) (this.unit().phpUnprovenTraitOwners ??= new Set()).add(id);
-  }
-
-  addGeneratedMember(id: string): void {
-    (this.unit().generatedMemberIds ??= new Set()).add(id);
-  }
-
-  addReplacedByGeneratedMember(id: string): void {
-    (this.unit().replacedByGeneratedMemberIds ??= new Set()).add(id);
   }
 
   /** Whether an indexed function has exactly this name. */

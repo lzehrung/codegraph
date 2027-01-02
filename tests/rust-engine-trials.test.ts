@@ -90,7 +90,7 @@ describe("a language on trial in the Rust engine", () => {
     expect(await engines("")).toEqual(today);
     expect(await engines("SWIFT")).toEqual({ ...today, swift: "rust" });
     expect(await engines("PHP")).toEqual({ ...today, php: "rust" });
-    const older = { ...today, [ruby]: old, [cpp]: old, scss: old };
+    const older = { ...today, scss: old };
     expect(await engines("SWIFT PHP", "typescript")).toMatchObject(older);
   });
 

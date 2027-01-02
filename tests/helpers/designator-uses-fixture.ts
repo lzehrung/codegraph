@@ -5,7 +5,7 @@ import { expectGoto, placeOf, type Batch3Fixture, type Place, type Sources } fro
 
 type DesignatorUse = { label: Place; target: Place };
 type DesignatorFixture = {
-  language: "java" | "csharp";
+  language: "csharp";
   sources: Sources;
   decoy: Place;
   designators: readonly DesignatorUse[];
@@ -13,41 +13,6 @@ type DesignatorFixture = {
 };
 
 export const DESIGNATOR_USES_FIXTURES: Record<DesignatorFixture["language"], DesignatorFixture> = {
-  java: {
-    language: "java",
-    sources: {
-      "defs/Defs.java": "package defs;\npublic class Defs { public static final int shared = 7; }\n",
-      "app/Ann.java": "package app;\npublic @interface Ann { int shared() default 0; int other() default 0; }\n",
-      "app/Main.java": `package app;
-import static defs.Defs.shared;
-public class Main {
-  @Ann(shared = 1) void labelOnly() { @Ann(shared = 2) int x = 0; }
-  @Ann(other = shared) void valueOnly() {}
-  int read() { return shared; }
-  void labelInBody() { @Ann(shared = 3) int y = 0; }
-}
-`,
-    },
-    decoy: { file: "defs/Defs.java", line: 2, token: "shared" },
-    designators: [
-      {
-        label: { file: "app/Main.java", line: 4, token: "shared" },
-        target: { file: "app/Ann.java", line: 2, token: "shared" },
-      },
-      {
-        label: { file: "app/Main.java", line: 4, token: "shared", nth: 2 },
-        target: { file: "app/Ann.java", line: 2, token: "shared" },
-      },
-      {
-        label: { file: "app/Main.java", line: 7, token: "shared" },
-        target: { file: "app/Ann.java", line: 2, token: "shared" },
-      },
-    ],
-    values: {
-      valueOnly: { file: "app/Main.java", line: 5, token: "shared" },
-      read: { file: "app/Main.java", line: 6, token: "shared" },
-    },
-  },
   csharp: {
     language: "csharp",
     sources: {

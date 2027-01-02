@@ -1,5 +1,5 @@
 import { rename, rm, writeFile } from "node:fs/promises";
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
 import { previewRenameInSnapshot } from "../../src/agent/rename-preview.js";
 import {
   buildProjectIndex,
@@ -9,7 +9,6 @@ import {
   type ProjectIndex,
 } from "../../src/index.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../../src/indexer/build-cache.js";
-import { loadBinding } from "../../src/native/runtime.js";
 import {
   expectGoto,
   expectReferences,
@@ -163,40 +162,6 @@ export async function expectGoCrossPackagePromotionBoundaries(): Promise<void> {
       expect(preview.unsafeSites.map(({ reason }) => reason)).toEqual(unresolved ? ["unresolved_reference"] : []);
     });
   }
-}
-
-export async function expectGoFieldSkipsOwnerOnlyImporters(): Promise<void> {
-  const direct = "direct/use.go";
-  const sources = {
-    "go.mod": GO_CROSS_PACKAGE_PROMOTION_SOURCES["go.mod"],
-    [BASE]: GO_CROSS_PACKAGE_PROMOTION_SOURCES[BASE],
-    [direct]: [
-      "package direct",
-      'import "example.com/promotion/base"',
-      "func Read(v base.Inner) int { return v.X }",
-      "type Defined base.Inner",
-      "var literal = Defined{X: 1}",
-      "",
-    ].join("\n"),
-    ...Object.fromEntries(
-      Array.from({ length: 12 }, (_, n) => [
-        `importer${n}/use.go`,
-        `package importer${n}\nimport "example.com/promotion/base"\ntype Holder struct{ Named base.Inner }\n`,
-      ]),
-    ),
-  };
-  await withBatch3Fixture("cg-go-field-importer-work-", sources, async (fixture) => {
-    const index = await buildProjectIndex(fixture.root, { cache: "off", threads: 1, logLevel: "silent" });
-    const runtime = loadBinding();
-    if (!runtime.loaded || !runtime.binding.parseSyntaxTree) throw new Error("Expected native Go parser");
-    const parse = vi.spyOn(runtime.binding, "parseSyntaxTree");
-    try {
-      await expectReferences(fixture, index, baseField, [baseField, { file: direct, line: 3, token: "X" }], "partial");
-      expect(parse.mock.calls.map(([source]) => source).sort()).toEqual([sources[BASE], sources[direct]].sort());
-    } finally {
-      parse.mockRestore();
-    }
-  });
 }
 
 async function promotionAnswers(root: string, index: ProjectIndex) {

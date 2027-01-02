@@ -6,8 +6,21 @@ import type { ProjectIndex, SymbolDef } from "../types.js";
 
 const TYPES = new Set(["abstract_class_declaration", "class", "class_declaration", "interface_declaration"]);
 const ALIAS = "type_alias_declaration";
-const HERITAGE = new Set(["class_heritage", "extends_clause", "extends_type_clause", "implements_clause"]);
-const NAMES = new Set(["identifier", "member_expression", "nested_type_identifier", "type_identifier"]);
+const HERITAGE = new Set([
+  "class_heritage",
+  "extends_clause",
+  "extends_type_clause",
+  "implements_clause",
+  "superclass",
+]);
+const NAMES = new Set([
+  "identifier",
+  "member_expression",
+  "nested_type_identifier",
+  "type_identifier",
+  "constant",
+  "scope_resolution",
+]);
 
 const AROUND = new Set([...HERITAGE, "generic_type", "intersection_type"]);
 

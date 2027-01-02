@@ -1,8 +1,5 @@
-import { isCsharpProjectUsing } from "../../util/csharp-project-usings.js";
 import { brotliCompressSync, brotliDecompressSync, constants as zlibConstants } from "node:zlib";
 import crypto from "node:crypto";
-import { isRubyLoadForm } from "../../util/specifiers.js";
-import { isOptionalRubyConstant } from "../../util/ruby-tree.js";
 import { isAngularJsFileFacts } from "../../languages/frameworks/angularjs.js";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
@@ -32,9 +29,6 @@ import {
 } from "../../util/sqlite-schema.js";
 import type { BuildOptions, BuildReport, ExportEntry, ModuleIndex, ParseErrorRange, SymbolDef } from "../types.js";
 import { callableIdentityWithFile, isCallableIdentity } from "../callable-identity.js";
-import { isCsharpNamespaceFacts } from "../../util/csharp-tree.js";
-import { isJvmFileFacts } from "../../util/jvm-tree.js";
-import { isOptionalInheritedMethodFacts } from "../inherited-method-facts.js";
 import { syntaxProjectionLimitDetail } from "../parse-context.js";
 import type { Pos, Range } from "../../types.js";
 import {
@@ -548,14 +542,10 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
     file?: unknown;
     angularJsFacts?: unknown;
     cppNamespaceUsingDirectiveAbsent?: unknown;
-    csharpNamespaceFacts?: unknown;
-    jvmFacts?: unknown;
     goBuildTag?: unknown;
-    moduleResolutionSignature?: unknown;
     inheritedMethodOwners?: unknown;
     phpDeclarationNames?: unknown;
     pythonStarNames?: unknown;
-    importLookupIncomplete?: unknown;
     docstringsChecked?: unknown;
     exports?: unknown;
     imports?: unknown;
@@ -573,18 +563,12 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
     isOptionalNativeOutcome(mod.nativeOutcome) &&
     (mod.parserDegraded === undefined || typeof mod.parserDegraded === "boolean") &&
     isOptionalSyntaxProjectionLimit(mod.syntaxTreeUnavailableReason, mod.syntaxTreeUnavailableFingerprint) &&
-    (mod.importLookupIncomplete === undefined || typeof mod.importLookupIncomplete === "boolean") &&
     Array.isArray(mod.exports) &&
     Array.isArray(mod.imports) &&
     mod.imports.every(hasValidImportBindingRanges) &&
     Array.isArray(mod.locals) &&
     mod.locals.every(hasValidCallableSymbol) &&
-    (mod.cppNamespaceUsingDirectiveAbsent === undefined || typeof mod.cppNamespaceUsingDirectiveAbsent === "boolean") &&
-    (mod.csharpNamespaceFacts === undefined || isCsharpNamespaceFacts(mod.csharpNamespaceFacts)) &&
-    (mod.jvmFacts === undefined || isJvmFileFacts(mod.jvmFacts)) &&
     (mod.goBuildTag === undefined || typeof mod.goBuildTag === "string") &&
-    (mod.moduleResolutionSignature === undefined || typeof mod.moduleResolutionSignature === "string") &&
-    isOptionalInheritedMethodFacts(mod.inheritedMethodOwners) &&
     isOptionalPythonStarNames(mod.pythonStarNames) &&
     (mod.phpDeclarationNames === undefined ||
       (Array.isArray(mod.phpDeclarationNames) &&
@@ -593,10 +577,8 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
       (Array.isArray(mod.parseErrorRanges) && mod.parseErrorRanges.every(isParseErrorRange))) &&
     mod.exports.every((entry: unknown) => {
       if (!entry || typeof entry !== "object") return false;
-      const local = entry as { type?: unknown; target?: unknown; rubyConstant?: unknown };
-      return (
-        local.type !== "local" || (hasValidCallableSymbol(local.target) && isOptionalRubyConstant(local.rubyConstant))
-      );
+      const local = entry as { type?: unknown; target?: unknown };
+      return local.type !== "local" || hasValidCallableSymbol(local.target);
     })
   );
 }
@@ -641,7 +623,6 @@ function hasValidCallableSymbol(value: unknown): boolean {
     swiftExtensionOwner?: unknown;
     typeParameter?: unknown;
     functionScoped?: unknown;
-    csharpGenericArity?: unknown;
   };
   const callableValid =
     symbol.kind === "function"
@@ -654,10 +635,6 @@ function hasValidCallableSymbol(value: unknown): boolean {
     (symbol.jvmTypeOwnerStartIndex === undefined || typeof symbol.jvmTypeOwnerStartIndex === "number") &&
     (symbol.jvmStaticMember === undefined || typeof symbol.jvmStaticMember === "boolean") &&
     (symbol.swiftExtensionOwner === undefined || typeof symbol.swiftExtensionOwner === "boolean") &&
-    (symbol.csharpGenericArity === undefined ||
-      (typeof symbol.csharpGenericArity === "number" &&
-        Number.isSafeInteger(symbol.csharpGenericArity) &&
-        symbol.csharpGenericArity > 0)) &&
     (symbol.typeParameter === undefined || typeof symbol.typeParameter === "boolean") &&
     (symbol.functionScoped === undefined || typeof symbol.functionScoped === "boolean")
   );
@@ -671,36 +648,21 @@ function hasValidImportBindingRanges(value: unknown): boolean {
   if (!value || typeof value !== "object") return false;
   const binding = value as {
     explicitAlias?: unknown;
-    importedRange?: unknown;
     localRange?: unknown;
     jvmTypeOwnerStartIndex?: unknown;
-    jvmTypeWildcardName?: unknown;
     jvmStaticWildcardName?: unknown;
-    csharpDirectiveStartIndex?: unknown;
-    csharpGlobal?: unknown;
     jvmPackageFiles?: unknown;
-    jvmPackageLanguageId?: unknown;
-    jvmPackageIncomplete?: unknown;
     jvmSamePackage?: unknown;
-    rubyLoadForm?: unknown;
   };
   return (
     (binding.explicitAlias === undefined || typeof binding.explicitAlias === "boolean") &&
-    isOptionalRange(binding.importedRange) &&
+    isOptionalRange(undefined) &&
     isOptionalRange(binding.localRange) &&
     (binding.jvmTypeOwnerStartIndex === undefined || typeof binding.jvmTypeOwnerStartIndex === "number") &&
-    (binding.csharpDirectiveStartIndex === undefined || typeof binding.csharpDirectiveStartIndex === "number") &&
-    (binding.csharpGlobal === undefined || isCsharpProjectUsing(binding.csharpGlobal)) &&
-    (binding.jvmTypeWildcardName === undefined || typeof binding.jvmTypeWildcardName === "string") &&
     (binding.jvmStaticWildcardName === undefined || typeof binding.jvmStaticWildcardName === "string") &&
     (binding.jvmPackageFiles === undefined ||
       (Array.isArray(binding.jvmPackageFiles) && binding.jvmPackageFiles.every((file) => typeof file === "string"))) &&
-    (binding.jvmPackageLanguageId === undefined ||
-      binding.jvmPackageLanguageId === "java" ||
-      binding.jvmPackageLanguageId === "kotlin") &&
-    (binding.jvmPackageIncomplete === undefined || typeof binding.jvmPackageIncomplete === "boolean") &&
-    (binding.jvmSamePackage === undefined || typeof binding.jvmSamePackage === "boolean") &&
-    (binding.rubyLoadForm === undefined || isRubyLoadForm(binding.rubyLoadForm))
+    (binding.jvmSamePackage === undefined || typeof binding.jvmSamePackage === "boolean")
   );
 }
 

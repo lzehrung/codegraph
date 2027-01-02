@@ -4,7 +4,6 @@ import { registerMatrixSuite, registerScenarioSuite } from "./call-form-matrix/h
 import { zigCells } from "./call-form-matrix/languages/zig.js";
 import { zigScenarios } from "./call-form-matrix/scenarios/zig.js";
 import type { MatrixCell } from "./call-form-matrix/types.js";
-import { isInRust } from "./helpers/engine.js";
 
 const suite = isNativeTreeSitterAvailable() ? describe : describe.skip;
 
@@ -28,6 +27,6 @@ function rustCell(cell: MatrixCell): MatrixCell {
 }
 
 suite("call-form matrix: Zig", () => {
-  registerMatrixSuite(isInRust("zig") ? zigCells.map(rustCell) : zigCells);
+  registerMatrixSuite(zigCells.map(rustCell));
   registerScenarioSuite("zig", zigScenarios);
 });

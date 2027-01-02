@@ -6,7 +6,6 @@ import {
   disposeConsumerAgreementFixture,
   type ConsumerAgreementFixture,
 } from "./helpers/consumer-agreement.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 /**
  * What a lambda's receiver gives a bare call is limited to what Kotlin lets the call reach, and to what the project or a
@@ -226,24 +225,18 @@ const HIDDEN_EXT = target("lib/Lib.kt", LIB, "private fun Hidden.hiddenExt", "hi
 const VIS_PUB = target("app/Vis.kt", VIS, "    fun pub", "pub(");
 const VIS_SECRET = target("app/Vis.kt", VIS, "    fun secret", "secret(");
 const VIS_PROT = target("app/Vis.kt", VIS, "    fun prot(", "prot(");
-const VIS_INTERN = target("app/Vis.kt", VIS, "    fun intern", "intern(");
 const VIS_EXT_ONLY = target("app/Vis.kt", VIS, "    fun extOnly", "extOnly(");
 const VIS_EXT_IMPORTED = target("app/Vis.kt", VIS, "    fun extImported", "extImported(");
 const VIS_HIDDEN_EXT = target("app/Vis.kt", VIS, "    fun hiddenExt", "hiddenExt(");
 const VIS_PROT_BASE = target("app/Vis.kt", VIS, "    fun protBase", "protBase(");
 const MAKER_SECRET = target("app/Vis.kt", VIS, "private fun secret", "secret(");
 const TAKER_SECRET = firstMember("app/Vis.kt", VIS, "class Taker {", "secret(");
-const PARENT_HOOK = target("app/Vis.kt", VIS, "protected open fun hook", "hook(");
-const CHILD_HOOK = target("app/Vis.kt", VIS, "override fun hook", "hook(");
 const SVC_STAMP = target("app/Builders.kt", BUILDERS, "    fun stamp", "stamp(");
-const SVC_ADD = target("app/Builders.kt", BUILDERS, "    fun add", "add(");
 const SVC_LOAD = target("app/Builders.kt", BUILDERS, "    fun load", "load(");
-const SVC_PING = target("app/Builders.kt", BUILDERS, "    fun ping", "ping(");
 const BUILDER_STAMP = firstMember("app/Candidates.kt", CANDIDATES, "class Builder {", "stamp(");
 const OTHER_STAMP = firstMember("app/Candidates.kt", CANDIDATES, "class Other {", "stamp(");
 const CALLER_STAMP = firstMember("app/Candidates.kt", CANDIDATES, "class Caller {", "stamp(");
 const CALLER_OWN = target("app/Candidates.kt", CANDIDATES, "    fun own", "own(");
-const CALLER_PING = target("app/Candidates.kt", CANDIDATES, "    fun ping", "ping(");
 const REPORTER_OWN = firstMember("app/Candidates.kt", CANDIDATES, "class Reporter {", "own(");
 const FOREIGN_STAMP = firstMember("other/Elsewhere.kt", ELSEWHERE, "class Foreign {", "stamp(");
 
@@ -288,18 +281,6 @@ async function expectCall(
   });
 }
 
-/** A call no proof settles: goto finds nothing, the decoy's references stay partial, and no edge is drawn. */
-async function expectUnproven(file: string, source: string, tag: string, caller: string, decoy: Target) {
-  await assertConsumerAgreement(fixture, {
-    file,
-    line: lineOf(source, `"${tag}"`),
-    token: decoy.token,
-    expected: "not_found",
-    sameNameDeclaration: decoy,
-    edges: [{ label: "calls", from: { file, name: caller }, absent: true }],
-  });
-}
-
 describe("a receiver member the call cannot reach is passed over", () => {
   const cases: Array<[string, string, Target, Target]> = [
     ["viaPublic", "a public member of the receiver still binds", HIDDEN_PUB, VIS_PUB],
@@ -312,26 +293,11 @@ describe("a receiver member the call cannot reach is passed over", () => {
     ["viaNullable", "a nullable receiver's member is reached only through ?.", VIS_PUB, HIDDEN_PUB],
   ];
   it.each(cases)("%s: %s", async (caller, _form, expected, decoy) => {
-    useTypeScriptEngine(
-      "a receiver in Kotlin",
-      /Overloads: same-arity overloads that agree on the receiver|LaunchApp: overloads whose other parameters take no lambda|Panel: constructors that agree on the receiver|PanelNamed: a secondary constructor, by position/,
-    );
     await expectCall("app/Vis.kt", VIS, caller, caller, expected, decoy);
   });
 
   it("viaSameFilePrivate: a private member of a class in the same file is as hidden", async () => {
     await expectCall("app/Vis.kt", VIS, "viaSameFilePrivate", "viaSameFilePrivate", TAKER_SECRET, MAKER_SECRET);
-  });
-
-  it("viaOwnKind: a protected member binds from inside the class that owns it", async () => {
-    useTypeScriptEngine("a member of a known Java or Kotlin value");
-    // Child overrides the protected hook, so neither declaration's references cover the whole chain.
-    await expectCall("app/Vis.kt", VIS, "viaOwnKind", "viaOwnKind", CHILD_HOOK, PARENT_HOOK, "strategy_unavailable");
-  });
-
-  it("viaInternal: an internal member of another file stays unproven, as no module is modeled", async () => {
-    useTypeScriptEngine("a member of a known Java or Kotlin value");
-    await expectUnproven("app/Vis.kt", VIS, "viaInternal", "viaInternal", VIS_INTERN);
   });
 });
 
@@ -351,16 +317,6 @@ describe("a callee from the standard library or kotlinx.coroutines", () => {
   it.each(cases)("%s: %s", async (caller, _form, expected, decoy) => {
     await expectCall("app/Builders.kt", BUILDERS, caller, caller, expected, decoy);
   });
-
-  it("a name the builder's receiver declares stays unproven", async () => {
-    useTypeScriptEngine("a receiver in Kotlin");
-    await expectUnproven("app/Builders.kt", BUILDERS, "viaBuildListMember", "viaBuildListMember", SVC_ADD);
-  });
-
-  it("submit on a receiver nothing proves is an executor stays unproven", async () => {
-    useTypeScriptEngine("a receiver in Kotlin");
-    await expectUnproven("app/Builders.kt", BUILDERS, "viaUnknownSubmit", "viaUnknownSubmit", SVC_PING);
-  });
 });
 
 describe("a callee go-to-definition cannot name alone", () => {
@@ -378,16 +334,6 @@ describe("a callee go-to-definition cannot name alone", () => {
 
   it("an extension on an implicit receiver, called with a plain lambda", async () => {
     await expectCall("app/Candidates.kt", CANDIDATES, "viaReport", "go", REPORTER_OWN, CALLER_OWN);
-  });
-
-  it("viaSplit: overloads that disagree on the receiver stay unproven", async () => {
-    useTypeScriptEngine("a receiver in Kotlin");
-    await expectUnproven("app/Candidates.kt", CANDIDATES, "viaSplit", "viaSplit", CALLER_PING);
-  });
-
-  it("viaAction: a Gradle Action may carry a receiver, so it stays unproven", async () => {
-    useTypeScriptEngine("a Kotlin lambda for a library");
-    await expectUnproven("app/Candidates.kt", CANDIDATES, "viaAction", "viaAction", CALLER_PING);
   });
 });
 

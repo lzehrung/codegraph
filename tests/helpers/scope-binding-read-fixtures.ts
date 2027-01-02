@@ -69,7 +69,7 @@ export const KOTLIN_TYPE_VALUE_FILES = {
 
 export const KOTLIN_TYPE_VALUE_TYPE_LINES = [3, 4, 5, 8, 10, 13, 14] as const;
 
-export const KOTLIN_TYPE_PARAMETER_USE_LINES = [
+const KOTLIN_TYPE_PARAMETER_USE_LINES = [
   "package client",
   "import lib.Widget as T",
   "fun <T> identity(value: T): T = value",
@@ -91,7 +91,7 @@ export const KOTLIN_TYPE_PARAMETER_FILES = {
     "package client3\nfun <T> identity(value: T): T = value\nclass Box<T>(val value: T) {\n  fun get(): T = value\n}\n",
 } as const;
 
-export type KotlinTypeParameterSite = {
+type KotlinTypeParameterSite = {
   file: "Use.kt" | "Plain.kt";
   line: number;
   /** 1-based column of the type-parameter use. */

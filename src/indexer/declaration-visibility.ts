@@ -1,6 +1,6 @@
 import type { SyntaxNodeLike } from "../languages/types.js";
 import { fileIdentityKey } from "../util/paths.js";
-import { SymbolKind, type SymbolDef } from "./types.js";
+import { type SymbolDef } from "./types.js";
 import { enclosingSwiftExtension } from "./declaration-visibility-policies/swift-index.js";
 
 /**
@@ -17,124 +17,10 @@ export type DeclarationVisibilityRow = {
   declarationTypes: ReadonlySet<string>;
   /** Named nodes that spell visibility (`pub`, `private`, `internal`, ...). */
   modifierNodeTypes: ReadonlySet<string>;
-  /**
-   * When set, a declaration is exported only when one of these modifier texts is present.
-   * Unmarked items are module-local (Rust).
-   */
-  publicModifierTexts?: ReadonlySet<string>;
-  /**
-   * Compacted modifier text with this prefix is public unless also hidden.
-   * Covers Rust `pub(in path)` forms that cannot be listed exhaustively.
-   */
-  publicModifierPrefixes?: readonly string[];
   /** Modifier tokens that hide a declaration from module exports at any scope. */
   hiddenModifierTexts: ReadonlySet<string>;
-  /** Extra hidden tokens that apply only outside a type body (C# `internal` at namespace scope). */
-  namespaceHiddenModifierTexts?: ReadonlySet<string>;
-  /** Ancestor types that mean the declaration is nested in a type, not at namespace/file scope. */
-  typeContainerTypes?: ReadonlySet<string>;
-  /**
-   * Nested declarations inside these containers inherit the container's visibility instead of
-   * requiring their own public modifier (Rust trait items).
-   */
-  inheritPublicFromParentTypes?: ReadonlySet<string>;
-  /** Access defaults for an unmodified member nested in a type. */
-  defaultPrivateMembers?: {
-    accessModifiers: ReadonlySet<string>;
-    containers: ReadonlySet<string>;
-    privateContainers: ReadonlySet<string>;
-  };
-  /** Kinds importable from another language's package at top level, when restricted. */
-  foreignTopLevelKinds?: Readonly<Partial<Record<string, Readonly<Partial<Record<SymbolKind, true>>>>>>;
   /** An enclosing owner whose visibility also restricts a member to its file. */
   fileHiddenOwner?: (node: SyntaxNodeLike) => SyntaxNodeLike | null;
-};
-
-const RUST_ROW: DeclarationVisibilityRow = {
-  declarationTypes: new Set([
-    "function_item",
-    "struct_item",
-    "trait_item",
-    "type_item",
-    "enum_item",
-    "const_item",
-    "static_item",
-    "macro_definition",
-    "use_declaration",
-    "mod_item",
-  ]),
-  modifierNodeTypes: new Set(["visibility_modifier"]),
-  publicModifierTexts: new Set(["pub", "pub(crate)", "pub(super)"]),
-  publicModifierPrefixes: ["pub("],
-  hiddenModifierTexts: new Set(["pub(self)"]),
-  inheritPublicFromParentTypes: new Set(["trait_item"]),
-};
-
-const JAVA_ROW: DeclarationVisibilityRow = {
-  declarationTypes: new Set([
-    "class_declaration",
-    "record_declaration",
-    "interface_declaration",
-    "enum_declaration",
-    "annotation_type_declaration",
-    "method_declaration",
-    "field_declaration",
-  ]),
-  modifierNodeTypes: new Set(["modifiers"]),
-  hiddenModifierTexts: new Set(["private"]),
-  foreignTopLevelKinds: { kotlin: { [SymbolKind.Class]: true, [SymbolKind.Interface]: true } },
-};
-
-const CSHARP_ACCESS_MODIFIERS = new Set(["public", "protected", "internal", "private"]);
-const CSHARP_MEMBER_CONTAINERS = new Set([
-  "class_declaration",
-  "struct_declaration",
-  "record_declaration",
-  "interface_declaration",
-]);
-const CSHARP_PRIVATE_BY_DEFAULT_CONTAINERS = new Set(["class_declaration", "struct_declaration", "record_declaration"]);
-
-const CSHARP_ROW: DeclarationVisibilityRow = {
-  declarationTypes: new Set([
-    "class_declaration",
-    "struct_declaration",
-    "record_declaration",
-    "interface_declaration",
-    "enum_declaration",
-    "method_declaration",
-    "delegate_declaration",
-    "property_declaration",
-    "field_declaration",
-    "event_field_declaration",
-  ]),
-  modifierNodeTypes: new Set(["modifier"]),
-  // `file` (C# 11) restricts a top-level type to its declaring file, so it is never a peer export.
-  hiddenModifierTexts: new Set(["private", "file"]),
-  namespaceHiddenModifierTexts: new Set(["internal"]),
-  typeContainerTypes: new Set([
-    "class_declaration",
-    "struct_declaration",
-    "record_declaration",
-    "interface_declaration",
-    "enum_declaration",
-  ]),
-  defaultPrivateMembers: {
-    accessModifiers: CSHARP_ACCESS_MODIFIERS,
-    containers: CSHARP_MEMBER_CONTAINERS,
-    privateContainers: CSHARP_PRIVATE_BY_DEFAULT_CONTAINERS,
-  },
-};
-
-const KOTLIN_ROW: DeclarationVisibilityRow = {
-  declarationTypes: new Set([
-    "class_declaration",
-    "object_declaration",
-    "function_declaration",
-    "property_declaration",
-    "type_alias",
-  ]),
-  modifierNodeTypes: new Set(["visibility_modifier"]),
-  hiddenModifierTexts: new Set(["private", "internal"]),
 };
 
 const SWIFT_ROW: DeclarationVisibilityRow = {
@@ -153,52 +39,25 @@ const SWIFT_ROW: DeclarationVisibilityRow = {
   fileHiddenOwner: enclosingSwiftExtension,
 };
 
-/**
- * C and C++ `storage_class_specifier` is a named child of `function_definition`,
- * `declaration`, and `field_declaration` with no field name (pinned tree-sitter-c
- * 0.24.1 and tree-sitter-cpp 8b5b49eb). File-scope `static` is internal linkage;
- * `static` on a class/struct/union member is storage duration and stays exported.
- */
-const C_FAMILY_ROW: DeclarationVisibilityRow = {
-  declarationTypes: new Set(["function_definition", "declaration", "field_declaration"]),
-  modifierNodeTypes: new Set(["storage_class_specifier"]),
-  hiddenModifierTexts: new Set(),
-  namespaceHiddenModifierTexts: new Set(["static"]),
-  typeContainerTypes: new Set(["class_specifier", "struct_specifier", "union_specifier"]),
-};
-
-/**
- * Zig `pub` is an anonymous keyword child of the declaration (tree-sitter-zig 1.1.2),
- * not a named modifier node. Unmarked top-level items stay module-local, matching
- * `@import` visibility. `export` without `pub` is C ABI only and is not a Zig export.
- */
-const ZIG_ROW: DeclarationVisibilityRow = {
-  declarationTypes: new Set([
-    "function_declaration",
-    "variable_declaration",
-    "using_namespace_declaration",
-    "test_declaration",
-    "comptime_declaration",
-  ]),
-  modifierNodeTypes: new Set(["pub"]),
-  publicModifierTexts: new Set(["pub"]),
-  hiddenModifierTexts: new Set(),
+/** Languages that can hide a declaration. The Rust engine lists the exports of most: what is missing there is hidden. */
+const HIDES_DECLARATIONS: Readonly<Record<string, true>> = {
+  c: true,
+  cpp: true,
+  csharp: true,
+  java: true,
+  kotlin: true,
+  rust: true,
+  swift: true,
+  zig: true,
 };
 
 const VISIBILITY_BY_LANGUAGE: Record<string, DeclarationVisibilityRow> = {
-  rust: RUST_ROW,
-  java: JAVA_ROW,
-  csharp: CSHARP_ROW,
-  kotlin: KOTLIN_ROW,
   swift: SWIFT_ROW,
-  zig: ZIG_ROW,
-  c: C_FAMILY_ROW,
-  cpp: C_FAMILY_ROW,
 };
 
-/** True when `languageId` has a visibility row that filters module exports. */
+/** Whether a declaration that a file of the language does not export is hidden on purpose. */
 export function languageHasDeclarationVisibility(languageId: string): boolean {
-  return VISIBILITY_BY_LANGUAGE[languageId] !== undefined;
+  return !!HIDES_DECLARATIONS[languageId];
 }
 
 function collectModifierTexts(declaration: SyntaxNodeLike, row: DeclarationVisibilityRow): string[] {
@@ -226,15 +85,6 @@ function modifierTokens(texts: readonly string[]): string[] {
   return tokens;
 }
 
-function enclosingAncestor(node: SyntaxNodeLike, types: ReadonlySet<string>): SyntaxNodeLike | null {
-  let current: SyntaxNodeLike | null = node.parent;
-  while (current) {
-    if (types.has(current.type)) return current;
-    current = current.parent;
-  }
-  return null;
-}
-
 function findVisibilityDeclaration(node: SyntaxNodeLike, row: DeclarationVisibilityRow): SyntaxNodeLike | null {
   let current: SyntaxNodeLike | null = node;
   while (current) {
@@ -248,41 +98,11 @@ function hasAnyToken(tokens: readonly string[], wanted: ReadonlySet<string>): bo
   return tokens.some((token) => wanted.has(token));
 }
 
-function compactedModifierTexts(texts: readonly string[]): string[] {
-  return texts.map((text) => text.replace(/\s+/g, ""));
-}
-
-function matchesPublicModifier(compacted: readonly string[], row: DeclarationVisibilityRow): boolean {
-  const publicTexts = row.publicModifierTexts;
-  if (!publicTexts) return false;
-  if (hasAnyToken(compacted, row.hiddenModifierTexts)) return false;
-  if (hasAnyToken(compacted, publicTexts)) return true;
-  const prefixes = row.publicModifierPrefixes;
-  if (!prefixes) return false;
-  return compacted.some((text) => prefixes.some((prefix) => text.startsWith(prefix)));
-}
-
 function isExportedByRow(declaration: SyntaxNodeLike, row: DeclarationVisibilityRow): boolean {
-  const inherited =
-    row.publicModifierTexts && row.inheritPublicFromParentTypes
-      ? enclosingAncestor(declaration, row.inheritPublicFromParentTypes)
-      : null;
-  const target = inherited ?? declaration;
+  const target = declaration;
   const texts = collectModifierTexts(target, row);
-  const compacted = compactedModifierTexts(texts);
   const tokens = modifierTokens(texts);
-  if (row.publicModifierTexts) {
-    return matchesPublicModifier(compacted, row);
-  }
   if (hasAnyToken(tokens, row.hiddenModifierTexts)) return false;
-  if (
-    row.namespaceHiddenModifierTexts &&
-    hasAnyToken(tokens, row.namespaceHiddenModifierTexts) &&
-    row.typeContainerTypes &&
-    !enclosingAncestor(declaration, row.typeContainerTypes)
-  ) {
-    return false;
-  }
   return true;
 }
 
@@ -298,28 +118,11 @@ export function isExportedDeclaration(languageId: string, node: SyntaxNodeLike):
   return isExportedByRow(declaration, row);
 }
 
-/** Java top-level types without public access stay within their declared package. */
-export function isJavaPublicDeclaration(node: SyntaxNodeLike): boolean {
-  const declaration = findVisibilityDeclaration(node, JAVA_ROW);
-  return !!declaration && modifierTokens(collectModifierTexts(declaration, JAVA_ROW)).includes("public");
-}
-/** Protected Java members remain visible to subclasses outside their package. */
-export function isJavaProtectedDeclaration(node: SyntaxNodeLike): boolean {
-  const declaration = findVisibilityDeclaration(node, JAVA_ROW);
-  return !!declaration && modifierTokens(collectModifierTexts(declaration, JAVA_ROW)).includes("protected");
-}
-
 /** Package-qualified JVM types follow the same visibility rule as package wildcard imports. */
-export function isJvmPackageSymbolVisible(
-  target: SymbolDef,
-  targetLanguage: "java" | "kotlin",
-  consumerLanguage: "java" | "kotlin",
-  samePackage: boolean,
-): boolean {
+export function isJvmPackageSymbolVisible(target: SymbolDef, samePackage: boolean): boolean {
   if (target.javaPackagePrivate && !samePackage) return false;
   if (target.isMember) return true;
-  const kinds = VISIBILITY_BY_LANGUAGE[consumerLanguage]?.foreignTopLevelKinds?.[targetLanguage];
-  return !kinds || !!kinds[target.kind];
+  return true;
 }
 
 /**
@@ -333,31 +136,7 @@ export function isPrivateDeclaration(languageId: string, node: SyntaxNodeLike): 
   const tokens = modifierTokens(collectModifierTexts(declaration, row));
   // C# `private protected` stays accessible to derived classes in the same assembly.
   if (tokens.includes("private")) return !tokens.includes("protected");
-  // Unmodified members can inherit a language's private-by-default container rule.
-  const defaults = row.defaultPrivateMembers;
-  if (!defaults) return false;
-  return (
-    !tokens.some((token) => defaults.accessModifiers.has(token)) &&
-    defaults.privateContainers.has(enclosingAncestor(declaration, defaults.containers)?.type ?? "")
-  );
-}
-
-/**
- * Whether a C# member is accessible from an unrelated type in the same assembly: `public`,
- * `internal`, or `protected internal`. `private`, `protected`, `private protected`, and a class,
- * struct, or record member without an access modifier are not.
- */
-export function isCsharpAccessibleOutsideType(node: SyntaxNodeLike): boolean {
-  const row = VISIBILITY_BY_LANGUAGE.csharp;
-  const declaration = row ? findVisibilityDeclaration(node, row) : null;
-  if (!row || !declaration) return true;
-  const tokens = modifierTokens(collectModifierTexts(declaration, row));
-  if (tokens.includes("private")) return false;
-  if (tokens.includes("protected")) return tokens.includes("internal");
-  if (tokens.some((token) => CSHARP_ACCESS_MODIFIERS.has(token))) return true;
-  return !CSHARP_PRIVATE_BY_DEFAULT_CONTAINERS.has(
-    enclosingAncestor(declaration, CSHARP_MEMBER_CONTAINERS)?.type ?? "",
-  );
+  return false;
 }
 
 /**

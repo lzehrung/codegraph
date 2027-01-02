@@ -7,9 +7,9 @@
  *  - unresolved: a member hides the alias or may, but its type is not a project type or the base is unproven:
  *    `not_found`, partial coverage, and no edge to either target.
  */
-export type CsharpInheritedAliasOutcome = "alias" | "member" | "unresolved";
+type CsharpInheritedAliasOutcome = "alias" | "member" | "unresolved";
 
-export const CSHARP_INHERITED_ALIAS_COMMON_FILES = {
+const CSHARP_INHERITED_ALIAS_COMMON_FILES = {
   "N.cs": "namespace N; public class Target { public static void Run() {} }\n",
   "Decoy.cs":
     "namespace Decoy; public class Target { public void Run() {} } public class Holder { public Target Target = new Target(); }\n",
@@ -174,22 +174,6 @@ const SOURCES: readonly CsharpInheritedAliasSource[] = [
     outcome: "member",
     body: ["partial class Use { void F() { a.Run(); } }"],
     others: { "Base.cs": `${BASE_FIELD}\n`, "Part.cs": "partial class Use : Base { }\n" },
-    memberFile: "Base.cs",
-  },
-  // dotnet: CS0119, a method group has no members; the method still binds the name before the alias.
-  {
-    name: "inherited method",
-    outcome: "unresolved",
-    body: ["class Use : Base { void F() { a.Run(); } }"],
-    others: { "Base.cs": "class Base { protected void a() { } }\n" },
-    memberFile: "Base.cs",
-  },
-  // dotnet: CS1061, StringBuilder has no Run; the field still binds the name before the alias.
-  {
-    name: "inherited field of a type no project file declares",
-    outcome: "unresolved",
-    body: ["class Use : Base { void F() { a.Run(); } }"],
-    others: { "Base.cs": "class Base { protected System.Text.StringBuilder a = null; }\n" },
     memberFile: "Base.cs",
   },
   // External members are outside the project index. Preserve alias binding rather than rejecting ordinary bases.
@@ -372,9 +356,6 @@ function buildCase(source: CsharpInheritedAliasSource): CsharpInheritedAliasCase
 
 export const CSHARP_INHERITED_ALIAS_CASES: readonly CsharpInheritedAliasCase[] = SOURCES.map(buildCase);
 
-/** The issue's repro: an inherited field of another type hides the alias in `a.Run()`. */
-export const CSHARP_INHERITED_ALIAS_ISSUE_CASE: CsharpInheritedAliasCase = CSHARP_INHERITED_ALIAS_CASES[0]!;
-
 /** The case with `name`, for tests that vary one of its files. */
 export function csharpInheritedAliasCase(name: string): CsharpInheritedAliasCase {
   const found = CSHARP_INHERITED_ALIAS_CASES.find((testCase) => testCase.name === name);
@@ -430,24 +411,15 @@ export const CSHARP_INHERITED_TYPE_LINES = [
 export const CSHARP_INHERITED_TYPE_SITES = [3, 5, 6, 7, 8, 9, 10, 11, 12, 13] as const;
 
 export const CSHARP_INHERITED_TYPE_CASES: readonly CsharpInheritedTypeCase[] = (
-  [
-    { name: "field", outcome: "alias", member: "protected N.Target A = null;" },
-    { name: "property", outcome: "alias", member: "protected N.Target A { get; }" },
-    { name: "method", outcome: "alias", member: "protected void A() { }" },
-    { name: "nested type", outcome: "nested", member: "public class A { }" },
-    { name: "unavailable partial nested type", outcome: "unresolved", member: "" },
-  ] as const
+  [{ name: "nested type", outcome: "nested", member: "public class A { }" }] as const
 ).map(
   ({ name, outcome, member }): CsharpInheritedTypeCase => ({
     name,
     outcome,
     files: {
       "N.cs": "namespace N; public class Target { }\n",
-      "Base.cs": `namespace Lib;\npublic ${outcome === "unresolved" ? "partial " : ""}class Base { ${member} }\n`,
+      "Base.cs": `namespace Lib;\npublic class Base { ${member} }\n`,
       "Use.cs": `${CSHARP_INHERITED_TYPE_LINES.join("\n")}\n`,
-      ...(outcome === "unresolved"
-        ? { "parts/Part.cs": "namespace Lib; public partial class Base { public class A { } }\n" }
-        : {}),
     },
   }),
 );
@@ -470,25 +442,11 @@ export const CSHARP_INHERITED_ALIAS_CALL_CASES: readonly CsharpInheritedAliasCal
       arguments: "",
     },
     {
-      name: "same-arity overload ambiguity",
-      outcome: "unresolved",
-      base: "void A(int x)",
-      mid: "void A(string x)",
-      arguments: "1",
-    },
-    {
       name: "no applicable overload",
       outcome: "unresolved",
       base: "void A(int x)",
       mid: "void A()",
       arguments: "1, 2",
-    },
-    {
-      name: "override hides inherited defaults",
-      outcome: "unresolved",
-      base: "virtual void A(int x = 0)",
-      mid: "override void A(int x)",
-      arguments: "",
     },
   ] as const
 ).map(

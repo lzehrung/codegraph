@@ -115,7 +115,7 @@ export async function expectInheritedAliasReferences(
 }
 
 /** The `calls` and `uses` edges from `Use.cs` to either target, as `label file::name`. */
-export async function inheritedAliasEdges(
+async function inheritedAliasEdges(
   index: ProjectIndex,
   files: FixturePaths,
   fromFile: string = files["Use.cs"]!,
@@ -134,7 +134,7 @@ export async function inheritedAliasEdges(
 }
 
 /** Detailed-graph edges: the alias target's call and type use, the member type's call, or neither. */
-export async function expectInheritedAliasEdges(
+async function expectInheritedAliasEdges(
   index: ProjectIndex,
   files: FixturePaths,
   testCase: CsharpInheritedAliasCase,

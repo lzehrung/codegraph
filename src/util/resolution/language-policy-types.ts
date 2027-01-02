@@ -13,7 +13,6 @@ import type {
   ModuleSpecifier,
   ModuleSpecifierExportCondition,
   ModuleSpecifierResolutionKind,
-  RubyLoadForm,
 } from "../specifiers.js";
 import type { collectSqlEdgesForFile } from "../../languages/sql/source-graph.js";
 import type { SpecifierTargetMetadata, SpecifierTargets } from "./specifier-target-types.js";
@@ -41,17 +40,8 @@ export type SpecifierCollectionHooks = Readonly<{
     output: ModuleSpecifier[],
   ) => void;
   /** A true result consumes the statement, including an intentionally empty result. */
-  statement?: (
-    statement: string,
-    source: string,
-    file: string | undefined,
-    startIndex: number | undefined,
-    output: ModuleSpecifier[],
-  ) => boolean;
-  statementNeedsStartIndex?: true;
+  statement?: (statement: string, source: string, file: string | undefined, output: ModuleSpecifier[]) => boolean;
   resolutionKind?: ModuleSpecifierResolutionKind;
-  includeForm?: (statement: string, rawSpecifier: string | undefined) => CFamilyIncludeForm | undefined;
-  loadForm?: (method: string | undefined) => RubyLoadForm | undefined;
   fileEdges?: typeof collectSqlEdgesForFile;
   rawEdgeIdentity?: true;
   importStatementRanges?: (
@@ -83,8 +73,6 @@ export type ImportSpecifierOptions = {
   resolutionExtensions?: readonly string[];
   allowScssPartialResolution?: boolean;
   exportCondition?: ModuleSpecifierExportCondition;
-  pathAttribute?: string;
-  statementStartIndex?: number;
   includeForm?: CFamilyIncludeForm;
   parsedFiles?: ReadonlyMap<string, ParsedFileContext>;
 };
@@ -147,25 +135,8 @@ export type SpecifierTargetDeps = Readonly<{
 
 /** Language-specific import targets; undefined continues the existing generic resolver. */
 export type SpecifierTargetPolicy = Readonly<{
-  /** Imports naming several files retain the first representative in a binding. */
-  representativeBindingTarget?: true;
-  /** A declaration lookup whose known or incomplete package misses are authoritative. */
-  declarationImport?: Readonly<{
-    languageId: "java" | "kotlin";
-    lookup: (
-      projectRoot: string,
-      specifier: string,
-      options: { languageId: "java" | "kotlin"; fromFile: string },
-    ) => Promise<{ file: string | null; incomplete: boolean; packageKnown: boolean }>;
-  }>;
-  /** Existing package-wildcard lookup used before the selected import stage. */
-  packageImportFiles?: (projectRoot: string, specifier: string, fromFile: string) => Promise<string[]>;
   /** Partial filenames participate in non-document resolution. */
   allowPartialResolution?: true;
-  /** A language-owned boundary check for a resolved first-party file. */
-  acceptsFile?: (file: string, metadata: SpecifierTargetMetadata) => boolean;
-  /** The edge spelling of a named import when it includes a member that the binding's module path omits. */
-  rawForImportMember?: (binding: Extract<ImportBinding, { kind: "named" }>) => string | undefined;
   resolve?:
     | "import"
     | ((

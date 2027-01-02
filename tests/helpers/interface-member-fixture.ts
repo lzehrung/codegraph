@@ -12,7 +12,7 @@ type Site = { file: string; line: number; token: string };
  * A member declared in a parent interface and called through a receiver typed as a child interface, beside a same-named
  * member of an unrelated type. The C#, Java, Kotlin, and TypeScript sources compile with Roslyn, javac, kotlinc, and tsc.
  */
-export type InterfaceMemberFixture = {
+type InterfaceMemberFixture = {
   language: string;
   files: Readonly<Record<string, string>>;
   use: Site;

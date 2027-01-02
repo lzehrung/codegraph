@@ -70,14 +70,53 @@ const QUESTIONS = [
     used: "2:13",
   },
   { language: "ruby", file: "a.rb", text: "def walk\n  1\nend\nwalk\n", declared: "1:5", used: "4:1" },
+  {
+    language: "c",
+    file: "pump.c",
+    text: "int pump(void) { return 1; }\nint main(void) { return pump(); }\n",
+    declared: "1:5",
+    used: "2:25",
+  },
+  {
+    language: "cpp",
+    file: "Jar.cpp",
+    text: "struct Jar {\n  int seal() { return 1; }\n  int shut() { return seal(); }\n};\n",
+    declared: "2:7",
+    used: "3:23",
+  },
+  {
+    language: "zig",
+    file: "a.zig",
+    text: "fn spin() u8 {\n    return 1;\n}\npub fn turn() u8 {\n    return spin();\n}\n",
+    declared: "1:4",
+    used: "5:12",
+  },
+  {
+    language: "terraform",
+    file: "a.tf",
+    text: 'variable "size" {}\n\noutput "area" {\n  value = var.size\n}\n',
+    declared: "1:11",
+    used: "4:15",
+  },
+  {
+    language: "sql",
+    file: "a.sql",
+    text: "CREATE TABLE crate (id int);\nSELECT id FROM crate;\n",
+    declared: "1:14",
+    used: "2:16",
+  },
+  { language: "scss", file: "a.scss", text: "$ink: red;\n.a { color: $ink; }\n", declared: "1:1", used: "2:13" },
 ];
 
 /** The other languages with Rust rules, which `doctor` and the library only have to read. */
 const OTHER_FILES = {
+  css: ["f.css", ".a { color: red; }\n"],
+  less: ["g.less", "@ink: red;\n"],
   js: ["b.js", "export const one = 1;\n"],
   tsx: ["c.tsx", "export const Two = () => <b />;\n"],
   vue: ["d.vue", '<script setup lang="ts">\nconst three = 3;\n</script>\n'],
   svelte: ["e.svelte", "<script>\n  const four = 4;\n</script>\n"],
+  "terraform-values": ["a.tfvars", "depth = 2\n"],
 };
 const MANIFESTS = { "go.mod": "module m\n", "Cargo.toml": '[package]\nname = "m"\nversion = "0.1.0"\n' };
 
@@ -115,18 +154,20 @@ function run(description, command, args, options) {
   return result.rawStdout;
 }
 
-/** The languages that the built checkout gives Rust rules, and the family of each as reports name it. */
-async function languagesWithRustRules() {
-  const built = (file) => import(pathToFileURL(path.join(checkout, "dist", "languages", file)).href);
-  const [{ getAllLanguages }, { dependencyFamilyOfLanguage }] = await Promise.all([
-    built("registry.js"),
-    built("families.js"),
+/** The families of the languages that the built checkout gives Rust rules, as reports name them. */
+async function familiesWithRustRules() {
+  const built = (file) => import(pathToFileURL(path.join(checkout, "dist", file)).href);
+  const [{ LANGUAGE_SUPPORTS }, { dependencyFamilyOfLanguage }] = await Promise.all([
+    built("languages.js"),
+    built("languages/families.js"),
   ]);
-  const ported = getAllLanguages().filter((language) => language.rustEngineManifests);
-  const sampled = new Set([...QUESTIONS.map((question) => question.language), ...Object.keys(OTHER_FILES)]);
-  const missing = ported.filter((language) => !sampled.has(language.id)).map((language) => language.id);
+  const ported = LANGUAGE_SUPPORTS.filter((language) => language.rustEngineManifests).map(({ id }) => id);
+  const sampled = [...QUESTIONS.map((question) => question.language), ...Object.keys(OTHER_FILES)];
+  const missing = ported.filter((id) => !sampled.includes(id));
   if (missing.length) throw new Error(`This check has no file for these languages with Rust rules: ${missing}.`);
-  return new Set(ported.map((language) => dependencyFamilyOfLanguage(language.id)));
+  const unported = sampled.filter((id) => !ported.includes(id));
+  if (unported.length) throw new Error(`The build has no Rust rules for these languages of this check: ${unported}.`);
+  return new Set(ported.map(dependencyFamilyOfLanguage));
 }
 
 function packCheckout(directory) {
@@ -190,7 +231,7 @@ function assertAnswers(who, { file, declared, used }, goto, refs) {
 }
 
 async function check(installDirectory, packDirectory) {
-  const families = await languagesWithRustRules();
+  const families = await familiesWithRustRules();
   await installPackages({
     entries: packCheckout(packDirectory),
     manifestDirectory: packDirectory,

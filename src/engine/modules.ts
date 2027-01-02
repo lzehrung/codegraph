@@ -126,6 +126,8 @@ const BLOCK_KINDS: readonly SymbolKind[] = [
 
 /** The number of an interface, which only C# has a kind of its own for. */
 const INTERFACE = 2;
+/** The number of a `DeclKind` for a namespace of C#. */
+const NAMESPACE = 5;
 
 /** The mark of an export beside the one for types: it is the one value that the module hands out. */
 const WHOLE_VALUE = 2;
@@ -478,6 +480,12 @@ export class EngineDeclarations {
   callable(number: number): CallableIdentity | undefined {
     const place = this.placeOf(number);
     return place === undefined ? undefined : this.look(place).callable;
+  }
+
+  /** Whether the declaration with this number is a namespace, which the index only calls a type. */
+  isNamespace(number: number): boolean {
+    const place = this.placeOf(number);
+    return place !== undefined && (this.word(place, 2) & DECL_KIND_MASK) === NAMESPACE;
   }
 
   private word(place: number, at: number): number {

@@ -1,23 +1,13 @@
 import type { BuildReport, ImportBinding } from "../types.js";
 import type { LanguageExtensionMap } from "../../languages.js";
 import type { ParsedFileContext } from "../parse-context.js";
-import type { CFamilyIncludeForm, ModuleSpecifierResolutionKind, RubyLoadForm } from "../../util/specifiers.js";
+import type { ModuleSpecifierResolutionKind } from "../../util/specifiers.js";
 
 export type ResolvedImportTarget = Exclude<ImportBinding["resolved"], undefined>;
 
-/**
- * Per-occurrence resolution facts the capture path can prove but the extracted specifier text
- * cannot. A C/C++ `#include` keeps its literal/angle/macro form here so resolution never infers
- * it from the file's other spellings.
- */
+/** What the place of a specifier says about its resolution, beside its text. */
 export type ImportResolverOptions = {
-  includeForm?: CFamilyIncludeForm;
-  rubyLoadForm?: RubyLoadForm;
   resolutionKind?: ModuleSpecifierResolutionKind;
-  jvmPackageWildcard?: true;
-  /** Rust `#[path = "..."]` on this module item. Resolved only inside the project root. */
-  pathAttribute?: string;
-  statementStartIndex?: number;
 };
 
 export type ImportResolver = (
@@ -51,8 +41,3 @@ export type LanguageSpecificImportContext = ImportBindingSink & {
   onDegraded?: ImportDegradedHook;
   getBindings: () => ImportBinding[];
 };
-
-/** The file an import binding resolved to, or `undefined` when it resolved to an external name or was not resolved. */
-export function resolvedImportFile(binding: ImportBinding): string | undefined {
-  return typeof binding.resolved === "string" ? binding.resolved : undefined;
-}

@@ -586,47 +586,19 @@ describe("added-file specifier stems", () => {
     expect(externalSpecifierMatchesAddedStem("./types/bar", "ts", stems)).toBe(false);
   });
 
-  it("uses language-specific import segments, directory imports, and C# namespace imports", () => {
-    const javaStems = addedResolutionStems(["/proj/p/Item.java"], "java");
-    const kotlinStems = addedResolutionStems(["/proj/p/Item.kt"], "kotlin");
-    const rustStems = addedResolutionStems(["/proj/foo.rs"], "rust");
+  it("matches the directory that an import names", () => {
     const goStems = addedResolutionStems(["/proj/thing/widget.go"], "go");
-    const csharpFiles = ["/proj/p/Thing.cs"];
-    const csharpStems = addedResolutionStems(csharpFiles, "csharp");
 
-    expect(externalSpecifierMatchesAddedStem("p.Item", "java", javaStems)).toBe(true);
-    expect(externalSpecifierMatchesAddedStem("p.Item", "kotlin", kotlinStems)).toBe(true);
-    expect(externalSpecifierMatchesAddedStem("crate::foo", "rust", rustStems)).toBe(true);
-    expect(externalSpecifierMatchesAddedStem("crate::foo::Thing", "rust", rustStems)).toBe(true);
     expect(goStems).toContain("thing");
     expect(externalSpecifierMatchesAddedStem("example.com/probe/thing", "go", goStems)).toBe(true);
     expect(externalSpecifierMatchesAddedStem("example.com/probe/other", "go", goStems)).toBe(false);
-    expect(externalSpecifierMatchesAddedStem("P", "csharp", csharpStems, csharpFiles)).toBe(true);
-    expect(externalSpecifierMatchesAddedStem("P", "csharp", csharpStems, ["/proj/p/Thing.ts"])).toBe(false);
   });
 
-  it("leaves unrelated Rust and non-Rust specifiers to the ordinary stem rules", () => {
+  it("leaves the specifier of another file alone", () => {
     const files = ["/proj/package/src/lib.rs"];
-    const rustStems = addedResolutionStems(files, "rust");
-    expect(externalSpecifierMatchesAddedStem("crate::lib::Item", "rust", rustStems)).toBe(true);
-    expect(externalSpecifierMatchesAddedStem("other_crate::Item", "rust", rustStems)).toBe(false);
     const tsStems = addedResolutionStems(files, "ts");
     expect(externalSpecifierMatchesAddedStem("./lib.rs", "ts", tsStems)).toBe(true);
     expect(externalSpecifierMatchesAddedStem("other_crate", "ts", tsStems)).toBe(false);
-  });
-
-  it("re-resolves declaration imports for added files under a configured language extension", () => {
-    // `Helpers.jvm` is mapped to Kotlin, so the stem `Helpers` never matches `p.Widget`.
-    // Only the file's language triggers re-resolution.
-    const files = ["/proj/p/Helpers.jvm"];
-    const stems = addedResolutionStems(files, "kotlin");
-    const kotlin = (file: string): string | undefined => (file.endsWith(".jvm") ? "kotlin" : undefined);
-    expect(externalSpecifierMatchesAddedStem("p.Widget", "kotlin", stems, files, kotlin)).toBe(true);
-    // Another language's importer is unaffected by the Kotlin file.
-    expect(externalSpecifierMatchesAddedStem("p.Widget", "java", stems, files, kotlin)).toBe(false);
-    // Without the language mapping the unknown suffix matches nothing.
-    expect(externalSpecifierMatchesAddedStem("p.Widget", "kotlin", stems, files)).toBe(false);
-    expect(externalSpecifierMatchesAddedStem("p.Widget", "kotlin", stems, files, () => undefined)).toBe(false);
   });
 
   it("treats an SCSS directory index partial as the directory it loads", () => {

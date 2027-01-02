@@ -1,13 +1,4 @@
-import {
-  csharpGlobalNamespaceMayExport,
-  csharpGlobalTypeFiles,
-  csharpImportNamespace,
-} from "./csharp-global-usings.js";
-import {
-  csharpGlobalUsingSource,
-  csharpProjectUsingNamespaceFiles,
-  withCsharpGlobalUsings,
-} from "./csharp-global-usings.js";
+import { withoutFurtherParts } from "./name-lookup-policies/csharp-imports.js";
 import path from "node:path";
 import { localsNamed as localsNamedIn } from "../engine/modules.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
@@ -16,20 +7,12 @@ import { isJvmPackageSymbolVisible, languageHasDeclarationVisibility } from "./d
 import { isJvmStaticWildcardMember, isJvmTypeWildcardMember, jvmWildcardTypeOwner } from "./expand-star-imports.js";
 import type { FileId } from "../types.js";
 import { appendToArrayMap } from "../util/collections.js";
-import { foldPhpIdentifierCase, normalizeCsharpIdentifier, normalizeCsharpQualifiedName } from "../util/identifiers.js";
+import { foldPhpIdentifierCase, normalizeCsharpQualifiedName } from "../util/identifiers.js";
 import { fileIdentityKey, normalizePath } from "../util/paths.js";
-import {
-  csharpNamespaceAt,
-  csharpNamespaceChainDeclares,
-  csharpUsingTargetShadowed,
-  getCompilationUnitPeers,
-  IMPLICIT_UNIT_LANGUAGES,
-  isUnitBareNameVisible,
-} from "./compilation-units.js";
+import { getCompilationUnitPeers, IMPLICIT_UNIT_LANGUAGES } from "./compilation-units.js";
 import { exportCutObserver } from "./export-cut-observer.js";
 import { phpNamedImportRole } from "./import-types.js";
 import { PHP_CLASS_LIKE_KINDS } from "./php-namespace-symbols.js";
-import { coalesceEquivalentCsharpPartialExports } from "./member-lookup-policies/csharp-owner.js";
 import {
   type ExportEntry,
   type ImportBinding,
@@ -41,7 +24,6 @@ import {
 } from "./types.js";
 import { importNamePolicyFor, isModuleNameCandidate } from "./name-lookup-policies/imports.js";
 import { selectFunctionOverloadByArity } from "./name-lookup-policies/jvm-imports.js";
-import { IMPORT_RESOLUTION_ROWS } from "./import-resolution-tables.js";
 import { isJvmLanguage } from "../util/syntax-tree.js";
 import type { ImportNameDeps, ImportNameResolutionOptions, ImportNameRules } from "./import-name-types.js";
 
@@ -261,43 +243,22 @@ function resolveImplicitUnitExport(
   index: ProjectIndex,
   file: FileId,
   exportedName: string,
-  matchesOptions: (def: SymbolDef, namespace: ResolveExportOptions["cNamespace"]) => boolean,
-  namespace: ResolveExportOptions["cNamespace"],
-  useIndex?: number,
-  qualification?: string,
+  matchesOptions: (def: SymbolDef) => boolean,
 ): SymbolDef | "ambiguous" | null {
-  // Only the implicit compilation-unit languages have bare-name unit visibility. C and C++
-  // keep their include-scope tag precedence and PHP its case-folded namespaces; the unit
-  // lookup must not preempt those established fallbacks.
+  // Only the implicit compilation-unit languages have bare-name unit visibility. PHP keeps
+  // its case-folded namespaces, which the unit lookup must not preempt.
   const languageId = supportForFileWithoutHeaderSample(file, index.languageExtensions)?.id;
   if (!languageId || !IMPLICIT_UNIT_LANGUAGES[languageId]) return null;
   const imports =
     moduleNameLookups.get(index)?.byFile.get(fileIdentityKey(file))?.imports ?? importNamePolicyFor(languageId);
   const namespaceLookup = imports.namespaceLookup;
   const candidates: SymbolDef[] = [];
-  const peers = getCompilationUnitPeers(
-    index,
-    file,
-    qualification !== undefined ? namespaceLookup?.qualifiedUnitOptions : undefined,
-  );
+  const peers = getCompilationUnitPeers(index, file);
   for (const peerFile of peers.files) {
     const names = moduleNameLookup(index, peerFile);
     if (!names) continue;
     for (const target of names.localExports.get(names.normalizeIdentifier(exportedName)) ?? []) {
-      if (target.isMember || !matchesOptions(target, namespace)) continue;
-      if (
-        !isUnitBareNameVisible({
-          index,
-          declarationFile: target.file,
-          declaration: target.range,
-          useFile: file,
-          ...(useIndex !== undefined ? { useIndex } : {}),
-          ...(qualification !== undefined ? { qualification } : {}),
-        })
-      ) {
-        continue;
-      }
-      candidates.push(target);
+      if (!target.isMember && matchesOptions(target)) candidates.push(target);
     }
   }
   const matches = distinctDefinitions(index, candidates);
@@ -313,29 +274,6 @@ function resolveImplicitUnitExport(
 
 function declaresMemberKind(def: SymbolDef): boolean {
   return def.kind === SymbolKind.Class || def.kind === SymbolKind.Interface || def.kind === SymbolKind.TypeAlias;
-}
-
-/**
- * `def` is one function of a Java or Kotlin overload set exported as `exportedName`.
- * A call chooses among them by argument count; the import itself names the whole set, so
- * reference search must still treat the import as able to reach each overload.
- */
-export function javaKotlinFunctionOverloadIncludes(
-  index: ProjectIndex,
-  file: FileId,
-  exportedName: string,
-  def: SymbolDef,
-): boolean {
-  if (def.kind !== SymbolKind.Function) return false;
-  const languageId = supportForFileWithoutHeaderSample(file, index.languageExtensions)?.id;
-  if (!isJvmLanguage(languageId)) return false;
-  const moduleEntry = moduleFor(index, file);
-  if (!moduleEntry) return false;
-  const names = moduleNameLookup(index, moduleEntry.file);
-  if (!names) return false;
-  const exported = names.localExports.get(names.normalizeIdentifier(exportedName)) ?? [];
-  if (exported.length < 2 || exported.some((candidate) => candidate.kind !== SymbolKind.Function)) return false;
-  return exported.some((candidate) => sameSymbolDef(index, candidate, def));
 }
 
 /**
@@ -382,17 +320,13 @@ export function resolveExport(
   let cycleCuts = 0;
   // Ambiguity is not absence: a sibling export must never turn a conflict into a unique target.
   type ExportResolution = ResolvedExport | "ambiguous" | null;
-  const matchesOptions = (def: SymbolDef, namespace: ResolveExportOptions["cNamespace"]): boolean =>
-    (!opts?.preferredKind || def.kind === opts.preferredKind) &&
-    (!opts?.typeOnly || declaresMemberKind(def)) &&
-    (namespace === undefined || (def.cTag ? "tag" : "ordinary") === namespace) &&
-    (opts?.csharpGenericArity === undefined || (def.csharpGenericArity ?? 0) === opts.csharpGenericArity);
+  const matchesOptions = (def: SymbolDef): boolean =>
+    (!opts?.preferredKind || def.kind === opts.preferredKind) && (!opts?.typeOnly || declaresMemberKind(def));
   const allowLocalFallback = opts?.allowLocalFallback ?? true;
 
   function resolveFromFile(
     fileInner: FileId,
     name: string,
-    namespace = opts?.cNamespace,
     allowCurrentLocalFallback = allowLocalFallback,
     isRoot = false,
     fromStar = false,
@@ -403,7 +337,6 @@ export function resolveExport(
     const names = moduleNameLookup(index, moduleEntry.file);
     if (!names) return null;
     const normalizedFile = names.file;
-    const referenceIndex = innerKey === fileKey ? opts?.referenceIndex : undefined;
     const languageId = names.languageId;
     const importRules = names.imports;
     const namespaceLookup = importRules.namespaceLookup;
@@ -411,19 +344,12 @@ export function resolveExport(
     // (`using PT = N.Inner.Point` resolves through the bound file, not a use site).
     // A bare name still needs a source position before namespace visibility applies.
     const filtersUseNamespace =
-      namespaceLookup &&
-      (referenceIndex !== undefined ||
-        name.includes(namespaceLookup.separator) ||
-        name.startsWith(namespaceLookup.globalPrefix));
+      namespaceLookup && (name.includes(namespaceLookup.separator) || name.startsWith(namespaceLookup.globalPrefix));
     const separator = filtersUseNamespace ? name.lastIndexOf(namespaceLookup.separator) : -1;
-    let qualification: string | undefined;
     let unqualifiedName = name;
     if (separator >= 0) {
-      // `@P.Target` and `P.Target` name the same namespace path.
-      qualification = namespaceLookup!.normalizeQualifier(name.slice(0, separator));
       unqualifiedName = name.slice(separator + namespaceLookup!.separator.length);
     } else if (filtersUseNamespace && name.startsWith(namespaceLookup.globalPrefix)) {
-      qualification = namespaceLookup.globalPrefix;
       unqualifiedName = name.slice(namespaceLookup.globalPrefix.length);
     }
     const canonicalName = names.normalizeIdentifier(unqualifiedName);
@@ -434,7 +360,6 @@ export function resolveExport(
     // own tables. That costs less to recompute than to cache, and one entry per module and absent name
     // is what made the cache grow with the project. Unit languages search their peers, so they keep theirs.
     if (
-      !namespace &&
       !(languageId && IMPLICIT_UNIT_LANGUAGES[languageId]) &&
       !names.hasExportStar &&
       !names.localExports.has(canonicalName) &&
@@ -447,7 +372,7 @@ export function resolveExport(
     const argumentCountKey = opts?.argumentCount === undefined ? "" : String(opts.argumentCount);
     // The current file's export-only mode and the enclosing lookup's fallback mode are separate:
     // a Python star excludes private locals, but an explicit re-export can still name one.
-    const key = `${names.id}|${opts?.preferredKind ?? ""}|${opts?.typeOnly ? 1 : 0}|${namespace ?? ""}|${allowLocalFallback ? 1 : 0}|${allowCurrentLocalFallback ? 1 : 0}|${referenceIndex ?? ""}|${argumentCountKey}|${opts?.csharpGenericArity ?? ""}|${names.normalizeIdentifier(name)}`;
+    const key = `${names.id}|${opts?.preferredKind ?? ""}|${opts?.typeOnly ? 1 : 0}|${allowLocalFallback ? 1 : 0}|${allowCurrentLocalFallback ? 1 : 0}|${""}|${argumentCountKey}|${names.normalizeIdentifier(name)}`;
     const cached = index.exportCache.get(key);
     if (cached !== undefined) return cached;
     // A root answer is safe for the same top-level query even when its walk cut a cycle.
@@ -473,15 +398,7 @@ export function resolveExport(
       return result;
     };
 
-    const implicitUnitExport = resolveImplicitUnitExport(
-      index,
-      normalizedFile,
-      canonicalName,
-      matchesOptions,
-      namespace,
-      referenceIndex,
-      qualification,
-    );
+    const implicitUnitExport = resolveImplicitUnitExport(index, normalizedFile, canonicalName, matchesOptions);
     if (implicitUnitExport === "ambiguous") return remember(implicitUnitExport);
     if (implicitUnitExport) {
       const result: ResolvedExport = { kind: "resolved", def: implicitUnitExport };
@@ -491,52 +408,15 @@ export function resolveExport(
     const exported: SymbolDef[] = [];
     for (const target of names.localExports.get(canonicalName) ?? []) {
       if (
-        matchesOptions(target, namespace) &&
+        matchesOptions(target) &&
         isModuleNameCandidate(target, languageId) &&
         // Nested types resolve through their owner, not as bare namespace names.
-        (!filtersUseNamespace ||
-          (!target.isMember &&
-            isUnitBareNameVisible({
-              index,
-              declarationFile: target.file,
-              declaration: target.range,
-              useFile: file,
-              ...(referenceIndex !== undefined ? { useIndex: referenceIndex } : {}),
-              ...(qualification !== undefined ? { qualification } : {}),
-            })))
+        (!filtersUseNamespace || !target.isMember)
       ) {
         exported.push(target);
       }
     }
     const localCandidates = distinctDefinitions(index, exported);
-    // A bodyless C tag use can introduce an incomplete tag, but must reuse a tag
-    // already brought into scope by an include. Do not let that use hide its header.
-    if (
-      namespace &&
-      (!localCandidates.length ||
-        localCandidates.every((candidate) => candidate.cTag === "reference" || candidate.cTag === "forward"))
-    ) {
-      const included: ResolvedExport[] = [];
-      for (const imp of moduleEntry.imports) {
-        if (typeof imp.resolved !== "string") continue;
-        if (imp.kind !== "star" && !(imp.kind === "named" && imp.local === name)) continue;
-        if (imp.kind === "named" && (imp.cNamespace ?? "ordinary") !== namespace) continue;
-        const downstream = resolveFromFile(imp.resolved, imp.kind === "named" ? imp.imported : name, namespace);
-        if (downstream === "ambiguous") {
-          // C include lookup retains its existing declaration recovery: an unresolved
-          // intermediate header must not hide another included definition.
-          if (importRules.includedAmbiguity === "continue") continue;
-          return remember("ambiguous");
-        }
-        if (downstream && !included.some((candidate) => sameResolvedExport(index, candidate, downstream))) {
-          included.push(downstream);
-        }
-      }
-      if (included.length) {
-        const result = included.length === 1 ? included[0]! : "ambiguous";
-        return remember(result);
-      }
-    }
     if (localCandidates.length === 1) {
       const target = localCandidates[0]!;
       const result: ResolvedExport = { kind: "resolved", def: target };
@@ -574,14 +454,13 @@ export function resolveExport(
       let downstream = resolveFromFile(
         entry.fromModule,
         entry.sourceSpecifier || canonicalName,
-        namespace,
         !exactReexportSource && allowLocalFallback,
       );
       // A qualified using target cannot fall back to an unrelated bare export. An ES named
       // re-export likewise names its source spelling, not another export with its alias.
       const mayTryBareName =
         !explicitExportsTakePrecedence && !exactReexportSource && !entry.sourceSpecifier.includes("::");
-      if (!downstream && mayTryBareName) downstream = resolveFromFile(entry.fromModule, canonicalName, namespace);
+      if (!downstream && mayTryBareName) downstream = resolveFromFile(entry.fromModule, canonicalName);
       if (downstream === "ambiguous") return remember("ambiguous");
       if (downstream && !reexportCandidates.some((candidate) => sameResolvedExport(index, candidate, downstream))) {
         reexportCandidates.push(downstream);
@@ -598,14 +477,14 @@ export function resolveExport(
       for (let entryIndex = moduleEntry.exports.length - 1; entryIndex >= 0; entryIndex -= 1) {
         const entry = moduleEntry.exports[entryIndex]!;
         if (entry.type !== "exportStar") continue;
-        const downstream = resolveFromFile(entry.fromModule, canonicalName, namespace, false, false, true);
+        const downstream = resolveFromFile(entry.fromModule, canonicalName, false, false, true);
         if (downstream) return remember(downstream);
       }
     } else {
       const starCandidates: ResolvedExport[] = [];
       for (const entry of moduleEntry.exports) {
         if (entry.type !== "exportStar") continue;
-        const downstream = resolveFromFile(entry.fromModule, canonicalName, namespace);
+        const downstream = resolveFromFile(entry.fromModule, canonicalName);
         if (downstream === "ambiguous") return remember("ambiguous");
         if (downstream && !starCandidates.some((candidate) => sameResolvedExport(index, candidate, downstream))) {
           starCandidates.push(downstream);
@@ -631,27 +510,17 @@ export function resolveExport(
           (local.isMember ||
             (local.kind !== SymbolKind.Class &&
               local.kind !== SymbolKind.Interface &&
-              local.kind !== SymbolKind.TypeAlias) ||
-            !isUnitBareNameVisible({
-              index,
-              declarationFile: local.file,
-              declaration: local.range,
-              useFile: file,
-              ...(referenceIndex !== undefined ? { useIndex: referenceIndex } : {}),
-              ...(qualification !== undefined ? { qualification } : {}),
-            }))
+              local.kind !== SymbolKind.TypeAlias))
         ) {
           continue;
         }
-        if (matchesOptions(local, namespace)) localDeclarations.push(local);
+        if (matchesOptions(local)) localDeclarations.push(local);
       }
     }
-    // Hidden same-file C# types are omitted from exports, so equivalent internal
-    // `partial` parts both land here. Collapse them with the same shared-owner
-    // identity used for exported candidates before uniqueness is judged.
+    // The exports leave out hidden C# types of the file, so all parts of an `internal partial` type land here.
     const localFallbackCandidates = distinctDefinitions(index, localDeclarations);
     const uniqueLocalFallback = filtersUseNamespace
-      ? coalesceEquivalentCsharpPartialExports(index, localFallbackCandidates)
+      ? namespaceLookup.coalesce(index, localFallbackCandidates)
       : localFallbackCandidates;
     if (uniqueLocalFallback.length === 1) {
       const local = uniqueLocalFallback[0]!;
@@ -665,7 +534,7 @@ export function resolveExport(
 
   activeExportLookups += 1;
   try {
-    const result = resolveFromFile(file, exportedName, opts?.cNamespace, allowLocalFallback, true, opts?.starImport);
+    const result = resolveFromFile(file, exportedName, allowLocalFallback, true, opts?.starImport);
     return result === "ambiguous" ? null : result;
   } finally {
     activeExportLookups -= 1;
@@ -781,9 +650,6 @@ function hasExportLookupContext(opts: ResolveExportOptions | undefined): boolean
   if (!opts) return false;
   return (
     opts.preferredKind !== undefined ||
-    opts.cNamespace !== undefined ||
-    opts.referenceIndex !== undefined ||
-    opts.csharpGenericArity !== undefined ||
     opts.argumentCount !== undefined ||
     opts.isCallableUse !== undefined ||
     opts.typeOnly !== undefined ||
@@ -890,8 +756,7 @@ function buildCsharpNamespaceImportDirectories(index: ProjectIndex): Map<ImportB
         }
         isNamespaceAlias = !!moduleNamespaceLookup;
       }
-      if (!isNamespaceAlias && (imp.kind !== "star" || imp.staticMembersOf || typeof imp.resolved !== "string"))
-        continue;
+      if (!isNamespaceAlias && (imp.kind !== "star" || typeof imp.resolved !== "string")) continue;
       const boundFile = typeof imp.resolved === "string" ? imp.resolved : undefined;
       if (boundFile) {
         const boundRules =
@@ -909,50 +774,6 @@ function buildCsharpNamespaceImportDirectories(index: ProjectIndex): Map<ImportB
   return result;
 }
 
-const csharpShadowedImportCache = new WeakMap<ProjectIndex, WeakSet<ImportBinding>>();
-
-/**
- * The C# alias and `using N;` bindings of `index` whose directive an enclosing namespace shadows: a namespace the
- * directive sits in declares the first segment of its target, so C# means that nearer declaration, and the binding
- * resolves nothing instead of the global one. Decided from the index's own declarations when the lookup first
- * runs, never from a flag a cached module holds. Built once per index.
- */
-export function csharpShadowedImports(index: ProjectIndex): WeakSet<ImportBinding> {
-  const cached = csharpShadowedImportCache.get(index);
-  if (cached) return cached;
-  const shadowed = new WeakSet<ImportBinding>();
-  for (const mod of index.byFile.values()) {
-    if (!mod.csharpNamespaceFacts) continue;
-    for (const imp of mod.imports) {
-      let directiveStart: number | undefined;
-      if (imp.kind === "star") directiveStart = imp.csharpDirectiveStartIndex;
-      else if (imp.kind === "named") directiveStart = imp.localRange?.start.index;
-      if (csharpUsingTargetShadowed(index, mod, directiveStart, imp.from)) shadowed.add(imp);
-    }
-  }
-  csharpShadowedImportCache.set(index, shadowed);
-  return shadowed;
-}
-
-/**
- * Whether a C# `using N;` of `mod` that an enclosing namespace shadows may still bring `name` in. The directive then
- * names the nearer namespace, which no lookup here resolves, so `name` may be a type of that namespace: a name that
- * other star imports supply is not the only candidate, and a namespace of that name must not stand in for it. A nearer
- * namespace that declares no such name, and a directive nothing shadows, never block.
- */
-export function csharpShadowedStarsMayHold(index: ProjectIndex, mod: ModuleIndex, name: string): boolean {
-  const declared = normalizeCsharpQualifiedName(name);
-  return mod.imports.some((imp) => {
-    if (imp.kind !== "star" || imp.staticMembersOf || imp.csharpDirectiveStartIndex === undefined) return false;
-    if (!csharpShadowedImports(index).has(imp)) return false;
-    const enclosing = csharpNamespaceAt(index, mod.file, imp.csharpDirectiveStartIndex);
-    return (
-      !!enclosing &&
-      csharpNamespaceChainDeclares(index, mod, enclosing, `${normalizeCsharpQualifiedName(imp.from)}.${declared}`)
-    );
-  });
-}
-
 /**
  * A name imported by C# `using N;`, looked up as `N.Name` from one declaring file per
  * directory. Distinct declarations (other than parts of one partial type) are ambiguous. Only
@@ -966,11 +787,8 @@ function resolveCsharpNamespaceImport(
   lookupName: string,
   opts: ResolveExportOptions | undefined,
 ): SymbolDef | { namespace: FileId } | null {
-  imp = csharpGlobalUsingSource(imp);
   // A binding that is not one of the index's own (a copy) falls back to the bound file's directory.
-  const files = csharpGlobalTypeFiles(imp, lookupName, opts?.csharpGenericArity) ??
-    csharpProjectUsingNamespaceFiles(imp) ??
-    csharpNamespaceImportDirectories(index).get(imp) ?? [boundFile];
+  const files = csharpNamespaceImportDirectories(index).get(imp) ?? [boundFile];
   const resolved: SymbolDef[] = [];
   let namespaceHit: FileId | undefined;
   for (const file of files) {
@@ -978,57 +796,10 @@ function resolveCsharpNamespaceImport(
     if (hit?.kind === "namespace") namespaceHit ??= hit.file;
     if (hit?.kind === "resolved") resolved.push(hit.def);
   }
-  const unique = coalesceEquivalentCsharpPartialExports(index, distinctDefinitions(index, resolved));
+  const unique = withoutFurtherParts(index, distinctDefinitions(index, resolved));
   if (unique.length === 1) return unique[0]!;
   if (unique.length) return null;
   return namespaceHit ? { namespace: namespaceHit } : null;
-}
-
-/**
- * A C# namespace-qualified type name (`N.Type`) used in `mod`. Qualified export lookup from the
- * use file covers its own directory; a `using N;` reaches all directories declaring `N`,
- * and `using X = N.Type;` also supplies a bound file for that exact type.
- */
-export function resolveCsharpQualifiedName(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  qualifiedName: string,
-  referenceIndex: number,
-  csharpGenericArity?: number,
-): ResolvedExport | null {
-  mod = withCsharpGlobalUsings(index, mod);
-  const options = { referenceIndex, ...(csharpGenericArity !== undefined ? { csharpGenericArity } : {}) };
-  const direct = resolveExport(index, mod.file, qualifiedName, options);
-  if (direct) return direct;
-  const normalized = normalizeCsharpQualifiedName(qualifiedName).replace(/^global::/u, "");
-  const separator = normalized.lastIndexOf(".");
-  if (separator <= 0) return null;
-  const namespaceName = normalized.slice(0, separator);
-  const typeName = normalized.slice(separator + 1);
-  for (const imp of mod.imports) {
-    if (imp.kind === "named" && normalizeCsharpIdentifier(imp.imported) === typeName) {
-      // A type alias resolved across namespace files records just the namespace in `from`.
-      const from = csharpImportNamespace(imp);
-      if (from !== normalized && from !== namespaceName) continue;
-      const hit = resolveImported(index, imp, qualifiedName, { ...options, allowLocalFallback: false });
-      if (hit && !("namespace" in hit)) return { kind: "resolved", def: hit };
-    }
-    if (imp.kind !== "namespace") continue;
-    if (csharpImportNamespace(imp) !== namespaceName) continue;
-    const files = csharpNamespaceImportDirectories(index).get(imp);
-    const boundFile = (typeof imp.resolved === "string" ? imp.resolved : undefined) ?? files?.[0];
-    if (!boundFile) continue;
-    const hit = resolveCsharpNamespaceImport(index, imp, boundFile, qualifiedName, options);
-    if (hit) return "namespace" in hit ? { kind: "namespace", file: hit.namespace } : { kind: "resolved", def: hit };
-  }
-  for (const imp of mod.imports) {
-    if (imp.kind !== "star" || imp.staticMembersOf || typeof imp.resolved !== "string") continue;
-    if (csharpImportNamespace(imp) !== namespaceName) continue;
-    const hit = resolveImported(index, imp, typeName, options);
-    if (!hit) return null;
-    return "namespace" in hit ? { kind: "namespace", file: hit.namespace } : { kind: "resolved", def: hit };
-  }
-  return null;
 }
 
 /** Select from the entire wildcard package before any representative file can win. */
@@ -1037,10 +808,7 @@ function resolveJvmPackageExport(
   files: readonly FileId[],
   name: string,
   argumentCount?: number,
-  importerLanguageId?: "java" | "kotlin",
   samePackage?: boolean,
-  incomplete = false,
-  isCallableUse = argumentCount !== undefined,
   typeOnly = false,
 ): SymbolDef | null {
   const visible: SymbolDef[] = [];
@@ -1053,49 +821,19 @@ function resolveJvmPackageExport(
       if (
         target.isMember ||
         (typeOnly && !declaresMemberKind(target)) ||
-        !isJvmPackageSymbolVisible(target, targetLanguage, importerLanguageId ?? targetLanguage, !!samePackage)
+        !isJvmPackageSymbolVisible(target, !!samePackage)
       )
         continue;
       visible.push(target);
     }
   }
   const candidates = distinctDefinitions(index, visible);
-  // An unread declaration can overload any Kotlin call or callable reference, including a class name with a factory
-  // function. Class type navigation remains safe: another class cannot redeclare the proven type.
-  const importerSyntax = importerLanguageId ? IMPORT_RESOLUTION_ROWS[importerLanguageId]?.packageSyntax : undefined;
-  if (
-    incomplete &&
-    importerSyntax?.importKind !== "type" &&
-    (isCallableUse || candidates.some((candidate) => candidate.kind === SymbolKind.Function))
-  )
-    return null;
   if (candidates.length === 1) return candidates[0]!;
   return argumentCount === undefined ? null : selectFunctionOverloadByArity(candidates, argumentCount);
-}
-/** Whether a Java named static import can expose this exact direct member. */
-export function javaStaticNamedImportIncludes(index: ProjectIndex, imp: ImportBinding, def: SymbolDef): boolean {
-  if (imp.kind !== "named" || !imp.jvmStaticWildcardName) return false;
-  const targetFile = typeof imp.resolved === "string" ? imp.resolved : undefined;
-  if (!targetFile || fileIdentityKey(targetFile) !== fileIdentityKey(def.file)) return false;
-  const target = moduleFor(index, targetFile);
-  if (!target) return false;
-  const owner = jvmWildcardTypeOwner(target, imp.jvmStaticWildcardName, "java");
-  if (!owner || owner.range.start.index === undefined || (owner.javaPackagePrivate && !imp.jvmSamePackage))
-    return false;
-  if (!isJvmStaticWildcardMember(def, owner.range.start.index) || (def.javaPackagePrivate && !imp.jvmSamePackage))
-    return false;
-  const names = moduleNameLookup(index, targetFile);
-  if (!names || names.normalizeIdentifier(imp.imported) !== names.normalizeIdentifier(def.localName)) return false;
-  return (
-    names.localExports
-      .get(names.normalizeIdentifier(imp.imported))
-      ?.some((candidate) => sameSymbolDef(index, candidate, def)) ?? false
-  );
 }
 
 const IMPORT_NAME_DEPS: ImportNameDeps = {
   resolveExport,
-  csharpShadowedImports,
   resolveCsharpNamespaceImport,
   resolvePhpExportByImportType,
   directModuleValueEntry,
@@ -1108,33 +846,20 @@ export function resolveImported(
   exportedName: string,
   opts?: ResolveExportOptions,
 ): SymbolDef | { namespace: FileId } | null {
-  if (!csharpGlobalNamespaceMayExport(imp, exportedName, opts?.csharpGenericArity)) return null;
   const targetFile = typeof imp.resolved === "string" ? imp.resolved : undefined;
   if (!targetFile) return null;
-  const packageSyntax =
-    imp.kind === "named" && imp.jvmPackageLanguageId
-      ? IMPORT_RESOLUTION_ROWS[imp.jvmPackageLanguageId]?.packageSyntax
-      : undefined;
-  if (imp.kind === "named" && imp.jvmPackageIncomplete && packageSyntax?.importKind === "declaration") {
-    if (opts?.isCallableUse || opts?.argumentCount !== undefined) return null;
-    const hit = resolveExport(index, targetFile, exportedName, opts);
-    return hit?.kind === "resolved" && hit.def.kind !== SymbolKind.Function ? hit.def : null;
-  }
   if (imp.kind === "star" && imp.jvmPackageFiles) {
     return resolveJvmPackageExport(
       index,
       imp.jvmPackageFiles,
       exportedName,
       opts?.argumentCount,
-      imp.jvmPackageLanguageId,
       imp.jvmSamePackage,
-      imp.jvmPackageIncomplete,
-      opts?.isCallableUse ?? opts?.argumentCount !== undefined,
       opts?.typeOnly,
     );
   }
   if (
-    (imp.kind === "star" && (imp.jvmTypeWildcardName || imp.jvmStaticWildcardName)) ||
+    (imp.kind === "star" && imp.jvmStaticWildcardName) ||
     (imp.kind === "named" && (imp.jvmTypeOwnerStartIndex !== undefined || imp.jvmStaticWildcardName !== undefined))
   ) {
     const target = moduleFor(index, targetFile);
@@ -1142,8 +867,7 @@ export function resolveImported(
     const targetLanguageId = supportForFileWithoutHeaderSample(targetFile, index.languageExtensions)?.id;
     let ownerStartIndex: number | undefined;
     if (imp.kind === "star" || imp.jvmTypeOwnerStartIndex === undefined) {
-      const ownerName =
-        imp.kind === "star" ? (imp.jvmTypeWildcardName ?? imp.jvmStaticWildcardName) : imp.jvmStaticWildcardName;
+      const ownerName = imp.jvmStaticWildcardName;
       const owner = ownerName && jvmWildcardTypeOwner(target, ownerName, targetLanguageId);
       if (!owner || (owner.javaPackagePrivate && !imp.jvmSamePackage)) return null;
       ownerStartIndex = owner.range.start.index;
@@ -1183,22 +907,12 @@ export function resolveImported(
     }
     return match ?? null;
   }
-  const namespace = opts?.cNamespace ?? (imp.kind === "named" ? imp.cNamespace : undefined);
-  if (opts?.cNamespace && imp.kind === "named" && (imp.cNamespace ?? "ordinary") !== opts.cNamespace) return null;
 
   const importRules =
     moduleNameLookups.get(index)?.byFile.get(fileIdentityKey(targetFile))?.imports ??
     importNamePolicyFor(supportForFileWithoutHeaderSample(targetFile, index.languageExtensions)?.id);
   if (importRules.resolveTarget) {
-    const specialized = importRules.resolveTarget(
-      index,
-      imp,
-      targetFile,
-      exportedName,
-      opts,
-      namespace,
-      IMPORT_NAME_DEPS,
-    );
+    const specialized = importRules.resolveTarget(index, imp, targetFile, exportedName, opts, IMPORT_NAME_DEPS);
     if (specialized !== undefined) return specialized;
   }
   const lookupName = importRules.aliasKey?.(exportedName) ?? exportedName;
@@ -1208,7 +922,6 @@ export function resolveImported(
     : resolveExport(index, targetFile, lookupName, {
         ...opts,
         ...(imp.kind === "star" && importRules.starExpansion?.allowsName ? { starImport: true } : {}),
-        ...(namespace ? { cNamespace: namespace } : {}),
       });
   if (hit?.kind === "resolved") {
     if (imp.kind === "named" && hit.def.javaPackagePrivate && !imp.jvmSamePackage) return null;
@@ -1220,10 +933,6 @@ export function resolveImported(
     const moduleEntry = moduleFor(index, targetFile);
     const directValue = moduleEntry && directModuleValueEntry(moduleEntry);
     if (directValue) return directValue.target;
-  }
-
-  if (importRules.resolveMissingTarget) {
-    return importRules.resolveMissingTarget(index, imp, targetFile, lookupName, IMPORT_NAME_DEPS);
   }
 
   // A named `from pkg import child` may load child as a submodule. A plain

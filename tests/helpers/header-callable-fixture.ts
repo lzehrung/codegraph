@@ -69,39 +69,6 @@ export function headerCallableFixture(language: "c" | "cpp", extension: "h" | "h
   return { sources, prototype, definition, call, control, controlUse, decoy, decoyUse, otherCallables };
 }
 
-export const uncertainHeaderCallables = [
-  {
-    name: "different signature spellings",
-    header: "using Width = int;\nint area(Width width);\n",
-    implementation: "int area(int width) { return width; }",
-  },
-  {
-    name: "same-arity type overloads",
-    header: "int area(double width);\nint area(float width);\n",
-    implementation: "int area(int width) { return width; }",
-  },
-  {
-    name: "a function template",
-    header: "template <typename T> T area(T width);\n",
-    implementation: "template <typename T> T area(T width) { return width; }",
-  },
-  {
-    name: 'an extern "C" block',
-    header: 'extern "C" {\nint area(int width);\n}\n',
-    implementation: "int area(int width) { return width; }",
-  },
-].map(({ name, header, implementation }) => ({
-  name,
-  definition: { file: "shapes.cpp", line: 3, token: "area" },
-  affectedHeader: "shapes.hpp",
-  sources: {
-    "shapes.hpp": header,
-    "shapes.cpp": `#include "shapes.hpp"\n#include "member.hpp"\n${implementation}\n`,
-    "member.hpp": "struct Box { int area(int width); };\n",
-    "unrelated.hpp": "int area(int width);\n",
-  },
-}));
-
 export const namespaceHeaderCallableSources = {
   "api.hpp": [
     "namespace impl {",

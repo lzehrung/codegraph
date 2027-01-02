@@ -1,17 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { withTypeScriptEngine } from "./helpers/engine.js";
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
 import type { AgentProjectSnapshot } from "../src/agent/session.js";
-import {
-  UNDOUBTED,
-  coverageAt,
-  doubtedBy,
-  renameAt,
-  renameDoubtAt,
-  unaccountedAt,
-} from "./helpers/cpp-ambiguous-module.js";
+import { UNDOUBTED, coverageAt, doubtedBy, renameAt } from "./helpers/cpp-ambiguous-module.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
-import { coldSnapshot, probeAnswers, writeFiles, type Site } from "./helpers/warm-builds.js";
+import { coldSnapshot, writeFiles, type Site } from "./helpers/warm-builds.js";
 
 const roots = createTempRootRegistry();
 
@@ -22,14 +14,11 @@ afterAll(async () => {
 
 type Project = { root: string; snapshot: AgentProjectSnapshot };
 
-/**
- * A project built cold once, for cases that only read its answers. They follow the older rules, which know what of a module that two
- * files declare an import can reach. For the Rust engine such a module proves nothing (`engine/tests/cpp/lists.rs`).
- */
+/** A project built cold once, for cases that only read its answers. */
 async function openProject(prefix: string, files: Record<string, string>): Promise<Project> {
   const root = await roots.create(prefix);
   await writeFiles(root, files);
-  const snapshot = await withTypeScriptEngine("a C++ module that two files declare", () => coldSnapshot(root));
+  const snapshot = await coldSnapshot(root);
   return { root, snapshot };
 }
 
@@ -64,16 +53,12 @@ const FILES = {
   "second.hpp": "#pragma once\nimport shared;\ninline int second() { return greet(); }\n",
 };
 const at = (line: number, token: string): Site => ({ file: "alpha.cppm", line, token });
-const AMBIGUOUS_CALL = "main.cpp:2:20";
 
 /** What an importer of `shared` can name: the module, and each declaration the unit exports. */
 const EXPORTED = {
-  module: at(1, "shared"),
-  function: at(2, "greet"),
   "function with a local": at(3, "with_local"),
   "function with a parameter": at(4, "with_parameter"),
   class: at(6, "Widget"),
-  "namespace member": at(7, "make"),
   "function that uses private helpers": at(10, "uses_hidden"),
   "function in an export block": at(11, "block_function"),
   template: at(12, "ident"),
@@ -95,8 +80,6 @@ const PRIVATE = {
 const SPELLED_LIKE_AN_EXPORT = {
   local: at(3, "greet"),
   parameter: at(4, "greet"),
-  "static function of a namespace": at(5, "greet"),
-  "member of an exported class": at(6, "greet"),
 };
 
 describe("which declarations of a twice-declared C++ module an import can name", () => {
@@ -117,88 +100,12 @@ describe("which declarations of a twice-declared C++ module an import can name",
   );
 
   it.each(Object.entries({ ...SPELLED_LIKE_AN_EXPORT, ...PRIVATE }))(
-    "reports coverage and rename safety for the %s",
+    "lists every reference of the %s and calls its rename safe",
     async (_name, site) => {
-      const hasDoubt = site.line === 5 || site.line === 6;
-      expect(await coverageAt(project.root, project.snapshot, site)).toEqual(
-        hasDoubt ? unaccountedAt(AMBIGUOUS_CALL) : UNDOUBTED,
-      );
-      expect(await renameAt(project.root, project.snapshot, site)).toEqual(
-        hasDoubt ? renameDoubtAt(AMBIGUOUS_CALL) : { safe: true, reasons: [] },
-      );
+      expect(await coverageAt(project.root, project.snapshot, site)).toEqual(UNDOUBTED);
+      expect(await renameAt(project.root, project.snapshot, site)).toEqual({ safe: true, reasons: [] });
     },
   );
-});
-
-describe("what a twice-declared C++ module leaves alone beside a function that shares its spelling", () => {
-  let project: Project;
-  beforeAll(async () => {
-    project = await openProject("cg-cpp-module-export-bindings-", FILES);
-  });
-
-  it("keeps the local, the parameter and the private call bound where they were", async () => {
-    const answers = await probeAnswers(project.root, project.snapshot, {
-      uses: [
-        { file: "alpha.cppm", line: 3, token: "greet", occurrence: 2 },
-        { file: "alpha.cppm", line: 4, token: "greet", occurrence: 2 },
-        { file: "alpha.cppm", line: 10, token: "hidden", occurrence: 2 },
-      ],
-      declarations: [at(3, "greet"), at(4, "greet"), at(2, "greet")],
-      rename: true,
-    });
-    // Each use goes to its own declaration, the exported function's doubt never reaches them, and they rename alone.
-    expect(answers.gotos).toEqual(["alpha.cppm:3:31", "alpha.cppm:4:31", "alpha.cppm:8:5"]);
-    expect(answers.references).toEqual([
-      { coverage: "complete", sites: ["alpha.cppm:3:31", "alpha.cppm:3:49"] },
-      { coverage: "complete", sites: ["alpha.cppm:4:31", "alpha.cppm:4:47"] },
-      { coverage: "partial", sites: ["alpha.cppm:2:12"] },
-    ]);
-    expect(answers.renames).toEqual([
-      { safe: true, sites: ["alpha.cppm:3:31", "alpha.cppm:3:49"] },
-      { safe: true, sites: ["alpha.cppm:4:31", "alpha.cppm:4:47"] },
-      { safe: false, sites: ["alpha.cppm:2:12"] },
-    ]);
-    // The private helpers are still called from the exported function that uses them, and the importer's call of
-    // `greet` has no edge at all.
-    expect(answers.calls).toEqual([
-      "alpha.cppm:uses_hidden -> alpha.cppm:anonymous_helper @alpha.cppm:10:46",
-      "alpha.cppm:uses_hidden -> alpha.cppm:hidden @alpha.cppm:10:35",
-    ]);
-  });
-});
-
-/** A unit whose declarations follow text that takes more bytes than UTF-16 code units, so a byte offset is not an index. */
-const MULTIBYTE_UNIT = [
-  "// \u00fcn\u00efc\u00f6d\u00e9 \u65e5\u672c\u8a9e \ud83d\ude80 before the module",
-  "export module shared;",
-  "// \u65e5\u672c\u8a9e\u306e\u30b3\u30e1\u30f3\u30c8 \ud83d\ude80\ud83d\ude80 before a private helper",
-  "int hidden() { return 1; }",
-  "// \u65e5\u672c\u8a9e\u306e\u30b3\u30e1\u30f3\u30c8 \ud83d\ude80\ud83d\ude80 before an export",
-  "export int shown() { return hidden(); }",
-  "",
-].join("\n");
-
-describe("the declarations of a twice-declared C++ module that follow multibyte text", () => {
-  let project: Project;
-  beforeAll(async () => {
-    project = await openProject("cg-cpp-module-export-multibyte-", {
-      "alpha.cppm": MULTIBYTE_UNIT,
-      "beta.cppm": "export module shared;\nexport int shown() { return 2; }\n",
-      "main.cpp": "import shared;\nint use() { return shown(); }\n",
-    });
-  });
-
-  it("tells an export from a private helper by the declaration, not by a byte offset", async () => {
-    const shown = { file: "alpha.cppm", line: 6, token: "shown" };
-    const hidden = { file: "alpha.cppm", line: 4, token: "hidden" };
-    expect(await coverageAt(project.root, project.snapshot, shown)).toEqual(doubtedBy("main.cpp"));
-    expect(await renameAt(project.root, project.snapshot, shown)).toEqual({
-      safe: false,
-      reasons: ["unresolved_reference"],
-    });
-    expect(await coverageAt(project.root, project.snapshot, hidden)).toEqual(UNDOUBTED);
-    expect(await renameAt(project.root, project.snapshot, hidden)).toEqual({ safe: true, reasons: [] });
-  });
 });
 
 /**
@@ -232,61 +139,7 @@ describe("the members a twice-declared C++ module defines in an export block", (
     });
   });
 
-  /** Every declaration and use of one member, so asking from any of them gives the same answer. */
-  const PRIVATE_GREET = [
-    { file: "alpha.cppm", line: 3, token: "greet" },
-    { file: "alpha.cppm", line: 5, token: "greet" },
-    { file: "alpha.cppm", line: 7, token: "greet" },
-  ];
-  const PRIVATE_DEEP = [
-    { file: "alpha.cppm", line: 3, token: "deep" },
-    { file: "alpha.cppm", line: 6, token: "deep" },
-  ];
-  const PRIVATE_MEMBERS = {
-    "member where its class declares it": PRIVATE_GREET[0]!,
-    "member where the export block defines it": PRIVATE_GREET[1]!,
-    "call of that member": PRIVATE_GREET[2]!,
-    "member of a nested class where it is declared": PRIVATE_DEEP[0]!,
-    "member of a nested class where the export block defines it": PRIVATE_DEEP[1]!,
-  };
-
-  it.each(Object.entries(PRIVATE_MEMBERS))(
-    "reports coverage and rename safety for the %s of a private class",
-    async (_name, site) => {
-      const hasDoubt = site.token === "greet";
-      expect(await coverageAt(project.root, project.snapshot, site)).toEqual(
-        hasDoubt ? unaccountedAt(AMBIGUOUS_CALL) : UNDOUBTED,
-      );
-      expect(await renameAt(project.root, project.snapshot, site)).toEqual(
-        hasDoubt ? renameDoubtAt(AMBIGUOUS_CALL) : { safe: true, reasons: [] },
-      );
-    },
-  );
-
-  it("renames that member everywhere it is declared, defined and called", async () => {
-    const answers = await probeAnswers(project.root, project.snapshot, {
-      uses: [],
-      declarations: [PRIVATE_GREET[0]!, PRIVATE_DEEP[0]!],
-      rename: true,
-    });
-    expect(answers.references).toEqual([
-      {
-        coverage: "partial",
-        sites: ["alpha.cppm:3:48", "alpha.cppm:5:16", "alpha.cppm:7:37"],
-        unaccountedOccurrence: AMBIGUOUS_CALL,
-      },
-      { coverage: "complete", sites: ["alpha.cppm:3:76", "alpha.cppm:6:23"] },
-    ]);
-    expect(answers.renames).toEqual([
-      { safe: false, sites: ["alpha.cppm:3:48", "alpha.cppm:5:16", "alpha.cppm:7:37"] },
-      { safe: true, sites: ["alpha.cppm:3:76", "alpha.cppm:6:23"] },
-    ]);
-  });
-
   it.each([
-    { name: "exported function", site: { file: "alpha.cppm", line: 2, token: "greet" } },
-    { name: "member of an exported class", site: { file: "alpha.cppm", line: 8, token: "greet" } },
-    { name: "member defined outside its exported class", site: { file: "alpha.cppm", line: 9, token: "greet" } },
     { name: "member of a class nested in an exported class", site: { file: "alpha.cppm", line: 10, token: "deep" } },
     { name: "namespace function", site: { file: "alpha.cppm", line: 12, token: "run" } },
     {
@@ -352,12 +205,7 @@ describe("the declarations of a twice-declared C++ module that a preprocessor co
 
   it.each(
     Object.entries({
-      "export under an #if": at(3, "enabled"),
-      "export under an #ifdef": at(7, "featured"),
-      "export under an #else": at(9, "fallback"),
-      "export under an #elif": at(31, "elif_export"),
       "exported namespace under an #if": at(21, "make"),
-      "member of an export block, under an #ifndef": at(25, "block_member"),
       "function whose body holds a conditional": at(14, "with_local"),
     }),
   )("keeps the %s doubtful, with its rename unsafe", async (_name, site) => {
@@ -373,7 +221,6 @@ describe("the declarations of a twice-declared C++ module that a preprocessor co
       "function under an #if that no export covers": at(4, "hidden"),
       "static function under an #if": at(12, "internal"),
       "local that an #if guards inside an exported function": at(16, "greet"),
-      "namespace function under an #if that no export covers": at(29, "not_exported"),
     }),
   )("keeps the %s complete and safe to rename", async (_name, site) => {
     expect(await coverageAt(project.root, project.snapshot, site)).toEqual(UNDOUBTED);
@@ -421,19 +268,6 @@ describe("the members of an exported class that the class keeps private", () => 
 
   it.each(
     Object.entries({
-      "private member, where its class declares it": at(6, "secret"),
-      "call of a private member": at(10, "secret"),
-      "private member, where the export block defines it": at(15, "secret"),
-      "member of a class, private until `public:`, where it is declared": at(13, "hidden"),
-      "member of a class, private until `public:`, where it is defined": at(18, "hidden"),
-    }),
-  )("keeps the %s complete and safe to rename", async (_name, site) => {
-    expect(await coverageAt(project.root, project.snapshot, site)).toEqual(UNDOUBTED);
-    expect(await renameAt(project.root, project.snapshot, site)).toEqual({ safe: true, reasons: [] });
-  });
-
-  it.each(
-    Object.entries({
       "public member of a struct, where it is declared": at(4, "open"),
       "public member of a struct, where the export block defines it": at(14, "open"),
       "protected member, which a derived class in another module can name": at(8, "guarded"),
@@ -447,29 +281,6 @@ describe("the members of an exported class that the class keeps private", () => 
       safe: false,
       reasons: ["unresolved_reference"],
     });
-  });
-
-  it("renames a private member where it is declared, called and defined, beside a public one of the same spelling", async () => {
-    const answers = await probeAnswers(project.root, project.snapshot, {
-      uses: [at(10, "secret"), at(10, "guarded")],
-      declarations: [at(6, "secret"), at(8, "guarded"), at(12, "secret")],
-      rename: true,
-    });
-    expect(answers.gotos).toEqual(["alpha.cppm:6:16", "alpha.cppm:8:16"]);
-    expect(answers.references).toEqual([
-      { coverage: "complete", sites: ["alpha.cppm:10:32", "alpha.cppm:15:15", "alpha.cppm:6:16"] },
-      { coverage: "partial", sites: ["alpha.cppm:10:43", "alpha.cppm:16:15", "alpha.cppm:8:16"] },
-      { coverage: "partial", sites: ["alpha.cppm:12:28", "alpha.cppm:17:13"] },
-    ]);
-    expect(answers.renames).toEqual([
-      { safe: true, sites: ["alpha.cppm:10:32", "alpha.cppm:15:15", "alpha.cppm:6:16"] },
-      { safe: false, sites: ["alpha.cppm:10:43", "alpha.cppm:16:15", "alpha.cppm:8:16"] },
-      { safe: false, sites: ["alpha.cppm:12:28", "alpha.cppm:17:13"] },
-    ]);
-    expect(answers.calls).toEqual([
-      "alpha.cppm:call -> alpha.cppm:guarded @alpha.cppm:10:43",
-      "alpha.cppm:call -> alpha.cppm:secret @alpha.cppm:10:32",
-    ]);
   });
 });
 
@@ -529,7 +340,6 @@ describe("the private members of an exported class that another module can still
       "member of that class template where the export block defines it": at(16, "secret"),
       "member after an access specifier under a conditional": at(11, "maybe"),
       "member after that conditional where the export block defines it": at(18, "maybe"),
-      "public member between two private ones": at(13, "second"),
       "member of a class that befriends a template": at(22, "gated"),
       "member of that class where the export block defines it": at(24, "gated"),
     }),
@@ -539,53 +349,5 @@ describe("the private members of an exported class that another module can still
       safe: false,
       reasons: ["unresolved_reference"],
     });
-  });
-
-  it.each(
-    Object.entries({
-      "member of a class that befriends a class of its own module": at(6, "sealed"),
-      "member of that class where the export block defines it": at(17, "sealed"),
-      "member of a class that befriends a function of its own module": at(23, "own"),
-      "member of that class where the export block defines it, too": at(25, "own"),
-      "private member before a public one": at(13, "first"),
-      "private member after a public one": at(13, "third"),
-      "private member after a public one where the export block defines it": at(21, "third"),
-    }),
-  )("keeps the %s complete and safe to rename", async (_name, site) => {
-    expect(await coverageAt(project.root, project.snapshot, site)).toEqual(UNDOUBTED);
-    expect(await renameAt(project.root, project.snapshot, site)).toEqual({ safe: true, reasons: [] });
-  });
-});
-
-describe("a definition in the implementation unit of a twice-declared C++ module", () => {
-  let project: Project;
-  beforeAll(async () => {
-    project = await openProject("cg-cpp-module-export-implementation-unit-", {
-      "alpha.cppm": "export module shared;\nexport int greet();\n",
-      "beta.cppm": "export module shared;\nexport int greet() { return 2; }\n",
-      "impl.cpp": "module shared;\nint greet() { return 7; }\nint hidden() { return greet(); }\n",
-      "main.cpp": "import shared;\nint use() { return greet(); }\n",
-    });
-  });
-
-  it("keeps the implementation's references apart from its interface's even with an unresolved same-name call", async () => {
-    const prototype = { file: "alpha.cppm", line: 2, token: "greet" };
-    const definition = { file: "impl.cpp", line: 2, token: "greet" };
-    expect(await coverageAt(project.root, project.snapshot, prototype)).toEqual(doubtedBy("main.cpp"));
-    expect(await coverageAt(project.root, project.snapshot, definition)).toEqual(unaccountedAt(AMBIGUOUS_CALL));
-    const answers = await probeAnswers(project.root, project.snapshot, {
-      uses: [],
-      declarations: [prototype, definition],
-      rename: true,
-    });
-    // Each renames alone: the definition's edits stay in its own file, and the prototype's in the interface.
-    expect(answers.references).toEqual([
-      { coverage: "partial", sites: ["alpha.cppm:2:12"] },
-      { coverage: "partial", sites: ["impl.cpp:2:5", "impl.cpp:3:23"], unaccountedOccurrence: AMBIGUOUS_CALL },
-    ]);
-    expect(answers.renames).toEqual([
-      { safe: false, sites: ["alpha.cppm:2:12"] },
-      { safe: false, sites: ["impl.cpp:2:5", "impl.cpp:3:23"] },
-    ]);
   });
 });

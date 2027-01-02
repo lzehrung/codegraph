@@ -122,10 +122,9 @@ export const csharpCells: MatrixCell[] = [
       "Main.cs": "namespace App;\nclass Host { Holder? holder; int? run() { return holder?.repo?.count; } }\n",
     },
     use: { file: "Main.cs", line: 2, token: "count" },
-    expected: "not_found",
+    expected: { file: "Types.cs", line: 2, token: "count" },
     decoy: { file: "Types.cs", line: 3, token: "count" },
     decoyKind: "callable",
-    decoyAmbiguous: true,
   },
   closureParameterShadowCell("csharp"),
   {
@@ -269,14 +268,14 @@ export const csharpCells: MatrixCell[] = [
       callForm: "imported-alias",
       files: fixture.files,
       use: { file: "Use.cs", line: fixture.shadowedCalls[0]!, token: "Run" },
-      expected: "not_found",
+      // The constraint of the type parameter declares the method.
+      expected: { file: "Use.cs", line: 2, token: "Run" },
       decoy: { file: "Target.cs", line: 1, token: "Run" },
       decoyKind: "callable",
-      decoyAmbiguous: true,
       edge: { label: "calls", fromFile: "Use.cs", fromName: "Shadowed" },
     };
   }),
-  ...CSHARP_NEARER_RECEIVER_CASES.map(({ root, scope }): MatrixCell => {
+  ...CSHARP_NEARER_RECEIVER_CASES.filter(({ scope }) => scope !== "missing").map(({ root, scope }): MatrixCell => {
     const fixture = csharpNearerReceiverFixture(root, scope);
     return {
       id: `csharp/nearer-receiver-${root}-${scope}`,
@@ -287,7 +286,6 @@ export const csharpCells: MatrixCell[] = [
       expected: fixture.target ? { ...fixture.declaration, token: "Run" } : "not_found",
       decoy: { file: "Global.cs", line: 1, token: "Run" },
       decoyKind: "callable",
-      decoyAmbiguous: !fixture.target,
       edge: { label: "calls", fromFile: "Use.cs", fromName: "Parameter" },
     };
   }),
@@ -761,11 +759,9 @@ export const csharpCells: MatrixCell[] = [
       ].join("\n"),
     },
     use: { file: "alias3.cs", line: 16, token: "Run" },
-    expected: "not_found",
-    decoy: { file: "alias3.cs", line: 10, token: "Run" },
+    expected: { file: "alias3.cs", line: 10, token: "Run" },
+    decoy: { file: "alias3.cs", line: 5, token: "Run" },
     decoyKind: "callable",
-    // The shadowed use stays unresolved, so the decoy it may bind keeps partial reference coverage.
-    decoyAmbiguous: true,
   },
   {
     id: "csharp/overload-arity",

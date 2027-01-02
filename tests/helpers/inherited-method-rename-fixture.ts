@@ -174,8 +174,8 @@ export const INHERITED_METHOD_SOURCES = {
   ),
 };
 
-export type InheritedMethodLanguage = keyof typeof INHERITED_METHOD_SOURCES;
-export const INHERITED_METHOD_LANGUAGES = ["java", "kt", "ts", "tsx"] as const;
+type InheritedMethodLanguage = keyof typeof INHERITED_METHOD_SOURCES;
+export const INHERITED_METHOD_LANGUAGES = ["ts", "tsx"] as const;
 
 function methodSites(language: InheritedMethodLanguage): {
   unsafe: Place[];

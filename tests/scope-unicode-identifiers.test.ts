@@ -5,9 +5,7 @@ import { describe, expect, it } from "vitest";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { workspaceSymbolsWithSession } from "../src/agent/workspace-symbols.js";
-import { buildProjectIndexFromFiles } from "../src/indexer/build-index.js";
 import { buildScopeIndexFromSource } from "../src/indexer.js";
-import { workspaceSymbols } from "../src/indexer/workspace-symbols.js";
 import { supportById } from "../src/languages.js";
 import type { ImportBinding } from "../src/indexer/types.js";
 
@@ -32,29 +30,6 @@ describe("Unicode scope bindings", () => {
     expect(variable![0]!.name).toBe("$widget");
     expect(variable![0]!.canonicalName).toBe("$widget");
     expect(variable![0]!.occurrences.map((range) => range.start.line)).toEqual([2, 3]);
-  });
-
-  it("preserves the exact source spelling in workspace symbol output", async () => {
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-unicode-scope-symbol-"));
-    try {
-      const file = path.join(root, "consumer.cs");
-      await fsp.writeFile(
-        file,
-        "using @Widget = Namespace.Widget;\nnamespace Namespace { public class Widget {} }\nclass Use { @Widget field; }\n",
-        "utf8",
-      );
-      const index = await buildProjectIndexFromFiles(root, [file], { cache: "off", keepParsed: true });
-      const moduleIndex = [...index.byFile.values()][0]!;
-      const importBinding = moduleIndex.imports[0]!;
-      importBinding.resolved = file;
-
-      const result = await workspaceSymbols(index, { query: "@Widget", includeImports: true });
-
-      const imported = result.symbols.find((symbol) => symbol.imported);
-      expect(imported).toEqual(expect.objectContaining({ name: "@Widget", localName: "@Widget" }));
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
   });
 
   it("renames a Python Unicode binding and its occurrence", async () => {

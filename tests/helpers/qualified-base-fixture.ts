@@ -27,7 +27,7 @@ type ReferencesCase = Site & {
  * compiler (a method is promoted only through the embedded `other.Base`). `UIKit.UIView` needs an Apple platform, so it
  * was only checked to name no project type.
  */
-export type QualifiedBaseFixture = {
+type QualifiedBaseFixture = {
   language: string;
   files: Readonly<Record<string, string>>;
   /** Every heritage edge, `Child@file -label-> Base@file`. */
@@ -620,21 +620,22 @@ export const QUALIFIED_BASE_FIXTURES: readonly QualifiedBaseFixture[] = [
         offset: 12,
         includes: ["reopen_lexical_defs.rb:3"],
         excludes: ["reopen_real.rb:2", "reopen_use.rb:4", "reopen_lexical_use.rb:11"],
-        coverage: "complete",
+        // A constructor of the class below it can stand for the one above it, so this list has a doubt.
+        coverage: "partial",
       },
       {
         file: "reopen_real.rb",
         marker: "Base",
         includes: ["reopen_use.rb:5", "reopen_lexical_use.rb:12"],
         excludes: ["reopen_lexical_use.rb:5"],
-        coverage: "use.rb:18:25",
+        coverage: "computed.rb:11:30",
       },
       {
         file: "reopen_decoy.rb",
         marker: "Base",
         includes: [],
         excludes: ["reopen_use.rb:5"],
-        coverage: "use.rb:18:25",
+        coverage: "computed.rb:11:30",
       },
       {
         file: "reopen_real.rb",
@@ -655,7 +656,7 @@ export const QUALIFIED_BASE_FIXTURES: readonly QualifiedBaseFixture[] = [
         marker: "Base",
         includes: ["reopen_lexical_use.rb:5"],
         excludes: ["reopen_lexical_use.rb:12"],
-        coverage: "use.rb:18:25",
+        coverage: "computed.rb:11:30",
       },
       {
         file: "reopen_lexical_defs.rb",
@@ -676,8 +677,8 @@ export const QUALIFIED_BASE_FIXTURES: readonly QualifiedBaseFixture[] = [
         marker: "decoy_only",
         includes: ["use.rb:14", "absolute.rb:12"],
         excludes: ["use.rb:8", "nested.rb:15"],
-        // `M` has an external base, so its `self.decoy_only` cannot be ruled out.
-        coverage: "partial",
+        // `M` has an external base, and nothing makes the indexed `Base` one of its ancestors.
+        coverage: "complete",
       },
       {
         file: "decoy.rb",

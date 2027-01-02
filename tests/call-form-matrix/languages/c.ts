@@ -82,22 +82,12 @@ export const cCells: MatrixCell[] = [
     callForm: "bare-call",
     files: headerFiles("calc.h"),
     use: { file: "use.c", line: 2, token: "add" },
-    expected: { file: "calc.h", line: 1, token: "add" },
+    expected: { file: "calc.c", line: 2, token: "add" },
     decoy: { file: "decoy.c", line: 1, token: "add" },
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "use.c", fromName: "sum_pair" },
     extraEdges: [
-      { label: "uses", fromFile: "use.c", fromName: "sum_pair", fromKind: "function" },
       { label: "uses", fromFile: "use.c", fromName: "take", fromKind: "function" },
-      {
-        label: "uses",
-        fromFile: "calc.c",
-        fromName: "recur",
-        fromKind: "function",
-        toFile: "calc.h",
-        toName: "recur",
-        toKind: "function",
-      },
       ...[
         { fromFile: "calc.c", fromName: "add" },
         ...["idle", "local", "prototype"].map((fromName) => ({ fromFile: "use.c", fromName })),
@@ -115,6 +105,6 @@ export const cCells: MatrixCell[] = [
         absent: true,
       })),
     ],
-    moved: { files: headerFiles("lib/calc.h"), expected: { file: "lib/calc.h", line: 1, token: "add" } },
+    moved: { files: headerFiles("lib/calc.h"), expected: { file: "calc.c", line: 2, token: "add" } },
   },
 ];

@@ -223,7 +223,7 @@ function leftOutDefinition(
 }
 
 /** What an answer leads to: a declaration of the index, or a whole module. A file as a whole opens at its start. */
-function definitionOf(
+export function definitionOf(
   view: EngineView,
   { kind, file: number, decl }: Pick<EngineDefinition, "kind" | "file" | "decl">,
 ): SymbolDef | undefined {
@@ -332,13 +332,22 @@ type EngineReferencesOptions = NewNameOptions & {
   includeCounterpart?: (definition: SymbolDef, origin: SymbolDef) => void;
 };
 
-/** The engine's reference list with its coverage, or undefined when another engine must answer. */
-/** The other declarations of the same thing, such as the prototype in a header. Nothing for a file of the TypeScript engine. */
+/**
+ * The other declarations of the same thing, such as the prototype in a header or the parts of a type. Nothing for a
+ * file of the TypeScript engine.
+ */
 export function engineCounterparts(index: ProjectIndex, def: SymbolDef): SymbolDef[] | undefined {
   const target = requestedTarget(index, { def });
   if (!target) return undefined;
   const { view } = target.owned;
   return target.isModule ? [] : twinsOf(view, view.generation.references(target.file, target.decl));
+}
+
+/** Whether a definition is one of the places that open a namespace. */
+export function opensNamespace(index: ProjectIndex, def: SymbolDef): boolean {
+  const target = requestedTarget(index, { def });
+  if (!target || target.isModule) return false;
+  return target.owned.view.declarationsOf(target.file).isNamespace(target.decl);
 }
 
 function twinsOf(view: EngineView, found: EngineReferences): SymbolDef[] {
@@ -350,6 +359,7 @@ function twinsOf(view: EngineView, found: EngineReferences): SymbolDef[] {
   return twins;
 }
 
+/** The engine's reference list with its coverage, or undefined when another engine must answer. */
 export function engineReferences(
   index: ProjectIndex,
   request: EngineReferencesRequest,

@@ -23,7 +23,6 @@ import {
 import { createRootPathMapper, sortProjectFiles } from "../util/paths.js";
 import { languageExtensionPatterns } from "../languages.js";
 import type { BuildOptions, BuildReport, ManifestReport } from "./types.js";
-import { compareStrings } from "../util/strings.js";
 
 export function toManifestFileEntry(entry: GraphCacheEntry): ManifestFileEntry | undefined {
   if (!entry.sig) return undefined;
@@ -34,25 +33,6 @@ export function toManifestFileEntry(entry: GraphCacheEntry): ManifestFileEntry |
     ...(entry.declarationSpecifiers ? { declarationSpecifiers: entry.declarationSpecifiers } : {}),
     edges: entry.edges,
   };
-}
-
-/**
- * Store the declared-container index with project-relative file paths, matching how manifest
- * file keys are stored, so a relocated project root does not invalidate the index. Names and
- * file lists are sorted for a stable serialized form.
- */
-function serializeDeclaredContainers(
-  projectRoot: string,
-  index: Map<string, readonly string[]> | Record<string, readonly string[]>,
-): Record<string, string[]> {
-  const entries = index instanceof Map ? [...index] : Object.entries(index);
-  const serialized: Record<string, string[]> = {};
-  for (const [name, files] of entries.sort(([left], [right]) => compareStrings(left, right))) {
-    serialized[name] = files
-      .map((file) => cacheRelativePath(projectRoot, file))
-      .sort((left, right) => compareStrings(left, right));
-  }
-  return serialized;
 }
 
 function recordManifestTimingStep(timings: BuildReport["timings"] | undefined, name: string, startedAt: number): void {
@@ -88,7 +68,6 @@ export async function writeIndexManifestSnapshot(args: {
   symlinks?: string[];
   /** Resolver inputs not represented in the manifest's file list, already project-relative. */
   unlistedSymlinkTargets?: IndexManifest["unlistedSymlinkTargets"];
-  declaredContainers?: Map<string, readonly string[]> | Record<string, readonly string[]>;
   jsonCandidates?: JsonCandidateRecord[];
   resolverEnvironmentFingerprint?: string;
   /** When present, used verbatim instead of hashing config files again. */
@@ -173,9 +152,6 @@ export async function writeIndexManifestSnapshot(args: {
       : {}),
     files: transformManifestEntries(args.projectRoot, files, true),
     ...(args.projectEdgesDigest !== undefined ? { projectEdgesDigest: args.projectEdgesDigest } : {}),
-    ...(args.declaredContainers !== undefined
-      ? { declaredContainers: serializeDeclaredContainers(args.projectRoot, args.declaredContainers) }
-      : {}),
     ...(args.jsonCandidates !== undefined ? { jsonCandidates: args.jsonCandidates } : {}),
     transientFiles: (args.transientFiles ?? []).map((file) =>
       path.relative(args.projectRoot, file).replace(/\\/g, "/"),

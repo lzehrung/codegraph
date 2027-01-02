@@ -13,7 +13,6 @@ import {
 import { createAgentSession } from "../src/agent/session.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const options = { cache: "off" as const, threads: 1, useNativeWorkers: false };
 it.each([
@@ -78,31 +77,6 @@ it.each([
     const after = await buildProjectIndex(root, options);
     const resolved = await goToDefinition(after, site(5, "total"));
     expect(resolved.status === "ok" && resolved.definition.localName).toBe("level");
-  } finally {
-    await fsp.rm(root, { recursive: true, force: true });
-  }
-});
-
-it("keeps unmodeled lambda operand binders partial instead of renaming the outer local", async () => {
-  useTypeScriptEngine("a Ruby variable");
-  const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-shadowed-operands-"));
-  const file = path.join(root, "fixture.rb");
-  try {
-    await fsp.writeFile(file, "total = 10\ncall = ->(total) { total -1 }\np [total, call.call(5)]\n");
-    const index = await buildProjectIndex(root, options);
-    const refs = await findReferences(index, { file, line: 1, column: 1 });
-    expect(refs.status).toBe("ok");
-    if (refs.status !== "ok") throw new Error("Missing shadowed local");
-    expect(refs.referenceCoverage.state).toBe("partial");
-    expect(refs.references.map((ref) => ref.range.start.line)).toEqual([1, 3]);
-    const session = createAgentSession({ root, useConfig: false, buildOptions: options });
-    const preview = await previewRenameWithSession(session, {
-      root,
-      handle: "fixture.rb:1:1",
-      newName: "level",
-    });
-    expect(preview.safe).toBe(false);
-    expect(preview.edits.some((edit) => edit.range.start.line === 2)).toBe(false);
   } finally {
     await fsp.rm(root, { recursive: true, force: true });
   }

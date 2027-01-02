@@ -1,11 +1,8 @@
 /**
- * Lets the TypeScript engine index in the tests of `typescript-engine.json`, by file and reason. They state step by step what
- * that engine answers about C# and Rust, or look into a part that only that engine has. They go when it no longer reads
- * them.
+ * Lets the TypeScript engine index the tests listed in `typescript-engine.json`.
  *
- * - `answers`: the compiler agrees with the Rust engine. The programs of these tests are among those of
- *   `tests/accuracy/csharp/programs.test.ts` and `tests/rust-engine-rust-programs.test.ts`, which hold the Rust engine to it.
- * - `parts`: import bindings, module rows, native workers, kept syntax trees, and what an edit makes that engine read again.
+ * - `answers`: pins the TypeScript answer while both readers exist.
+ * - `parts`: exercises a TypeScript-only mechanism such as module rows, workers or retained syntax trees.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";

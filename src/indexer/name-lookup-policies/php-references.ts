@@ -159,7 +159,7 @@ export const phpReferenceHooks: ReferenceHooks = {
   labelledParameterOwner: ({ parent }) => (parent?.type.endsWith("_parameter") ? parent.parent?.parent : undefined),
   globalNameStrategy: "php_qualified_name",
   unboundImportFiles: phpFilesWithUnboundUseOf,
-  namedNodeVisitor(parsed, canonicalName, symbolKind, filter, importDeclarationKeys, collection, rangeKey) {
+  namedNodeVisitor(parsed, canonicalName, symbolKind, importDeclarationKeys, collection, rangeKey) {
     return (node): void => {
       const text = parsed.sup.normalizeIdentifier(sliceText(node, parsed.source));
       const comparisonText =
@@ -170,7 +170,6 @@ export const phpReferenceHooks: ReferenceHooks = {
       });
       if (comparison === "unverified") collection.nameEquivalenceUnavailable = true;
       if (comparison !== "equivalent") return;
-      if (filter && !filter.includes(node)) return;
       const range = toRange(node);
       if (!importDeclarationKeys.has(rangeKey(range)) && !isInsidePhpUseDeclaration(node)) {
         collection.matched.push({ range, node });

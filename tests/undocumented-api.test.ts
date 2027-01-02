@@ -54,13 +54,13 @@ const fixtures = [
     language: "c",
     extension: "c",
     source: "/** documented */\nint documented(void) { return 1; }\nint undocumented(void) { return 2; }\n",
-    captures: byEngine("the documentation of a C or C++ name", false, true),
+    captures: true,
   },
   {
     language: "cpp",
     extension: "cpp",
     source: "/** documented */\nint documented() { return 1; }\nint undocumented() { return 2; }\n",
-    captures: byEngine("the documentation of a C or C++ name", false, true),
+    captures: true,
   },
   {
     language: "csharp",
@@ -78,7 +78,7 @@ const fixtures = [
     language: "ruby",
     extension: "rb",
     source: "# documented\nclass Documented\nend\nclass Undocumented\nend\n",
-    captures: byEngine("the documentation of a Ruby name", false, true),
+    captures: true,
   },
   {
     language: "rust",

@@ -264,7 +264,6 @@ function walkMembers<Owner, Member>(
           candidates.push(member);
           owners?.set(member, ownerKey);
         }
-        if (options.firstDeclarationWins && (matchesScope || !options.separateMemberScopes)) break;
       }
       if (!ownerNamed && phpTraits?.unresolvedMember?.(owner, queryName)) unresolved = true;
     }

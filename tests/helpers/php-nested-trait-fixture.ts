@@ -10,7 +10,7 @@ import { withPhpFiles } from "./php-project-fixture.js";
 import { positionOf, type Site } from "./qualified-base-fixture.js";
 
 /** A project, the call sites it holds with the declaration each must reach, and the inherited decoys. */
-export type PhpNestedTraitProject = {
+type PhpNestedTraitProject = {
   files: Readonly<Record<string, string>>;
   /** A `null` target is unresolved; `reason` is the one go-to-definition must give for it. */
   calls: readonly { site: Site; target: Site | null; reason?: string }[];

@@ -846,8 +846,8 @@ export const swiftMemberLookupPolicy: MemberLookupPolicy = {
   genericParameterFit: ({ index, inherited, inheritedType, derivedType, typeParameters, deps }) =>
     swiftGenericParameterFit(index, inherited, inheritedType, derivedType, typeParameters, deps),
   verifiesCallableReferences: true,
-  async hidesMemberFromFile(index, file, expected, hasEquivalents) {
-    if (!expected.isMember || hasEquivalents || fileIdentityKey(file) === fileIdentityKey(expected.file)) return false;
+  async hidesMemberFromFile(index, file, expected) {
+    if (!expected.isMember || fileIdentityKey(file) === fileIdentityKey(expected.file)) return false;
     try {
       const declaration = await ensureParsedContextForIndex(index, expected.file);
       const start = expected.range.start.index;
@@ -859,16 +859,16 @@ export const swiftMemberLookupPolicy: MemberLookupPolicy = {
       return false;
     }
   },
-  visibleThroughUnit(index, file, definitions) {
-    const peers = [...getCompilationUnitPeers(index, file).files].map((peer) => fileIdentityKey(peer));
-    return definitions.some((definition) => peers.includes(fileIdentityKey(definition.file)));
+  visibleThroughUnit(index, file, definition) {
+    const key = fileIdentityKey(definition.file);
+    return Array.from(getCompilationUnitPeers(index, file).files).some((peer) => fileIdentityKey(peer) === key);
   },
   // Swift has no cross-language member binding. A same-named unresolved Swift use can make coverage partial only for
   // a visible Swift unit candidate.
-  uncertaintyRelevant(index, expected, equivalents, definitionVisible) {
+  uncertaintyRelevant(index, expected, definitionVisible) {
     const isSwiftFile = (definition: SymbolDef): boolean =>
       supportForFileWithoutHeaderSample(definition.file, index.languageExtensions)?.id === "swift";
-    return (isSwiftFile(expected) || equivalents.some(isSwiftFile)) && definitionVisible();
+    return isSwiftFile(expected) && definitionVisible();
   },
   unprovenReference(node, reason, declaration, context) {
     if (isSwiftShorthandCase(node) && reason === "Swift enum case type is unproven") return true;

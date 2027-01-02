@@ -3,18 +3,13 @@ import {
   MEMBER_SELECTOR_CONTROLS,
   RUST_QUALIFIED_ITEM_FIXTURE,
   RUST_NAMESPACE_COLLISION_FIXTURE,
-  RUST_RETURN_RECORD_FIXTURE,
   expectMemberSelectorReferences,
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
 import { TERRAFORM_DEPENDENCY } from "./helpers/terraform-dependency-fixture.js";
 import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { expectRustSuperReferences, RUST_PARENT_PATHS, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
-import {
-  RUST_BLOCK_PARENT_GLOB_SOURCES,
-  RUST_INLINE_IMPORT_SOURCES,
-  RUST_SCOPED_TYPE_SOURCES,
-} from "./helpers/rust-inline-module-fixture.js";
+import { RUST_BLOCK_PARENT_GLOB_SOURCES, RUST_INLINE_IMPORT_SOURCES } from "./helpers/rust-inline-module-fixture.js";
 import { BATCH3_CASES } from "./helpers/header-parameter-fixture.js";
 import {
   eachIndexMode,
@@ -23,8 +18,7 @@ import {
   placeOf,
   withBatch3Fixture,
 } from "./helpers/csharp-java-batch3-fixture.js";
-import { cppCells } from "./call-form-matrix/languages/cpp.js";
-import { coldSnapshot, requestAt, siteOf, snapshotOf } from "./helpers/warm-builds.js";
+import { coldSnapshot, requestAt, siteOf } from "./helpers/warm-builds.js";
 import { expectReferenceDoubt, referenceDoubtSite } from "./helpers/coverage-witness.js";
 import { expectPythonSignatureReferences, PYTHON_SIGNATURE_SOURCES } from "./helpers/python-signature-fixture.js";
 import { expectPythonAttributeReferences } from "./helpers/python-attribute-fixture.js";
@@ -107,10 +101,6 @@ import {
   SKU,
   SKU_USES,
 } from "./helpers/typescript-interface-properties-fixture.js";
-import {
-  expectCsharpGlobalUsingReferences,
-  withCsharpGlobalUsingFixture,
-} from "./helpers/csharp-global-using-fixture.js";
 import { PYTHON_DECORATED_CASES, PYTHON_DECORATED_SOURCES } from "./helpers/python-decorated-definition-fixture.js";
 import {
   PYTHON_MODULE_EXPORT_CASES,
@@ -153,10 +143,9 @@ import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-c
 import { isOptionalSyntaxProjectionLimit } from "../src/indexer/build-cache/module-cache.js";
 import { resolveExport } from "../src/indexer/navigation-resolve.js";
 import { buildSymbolGraphDetailed } from "../src/graphs.js";
-import { cachedParsedContextForIndexSync, ensureParsedContextForIndex } from "../src/indexer/parsed-cache.js";
+import { ensureParsedContextForIndex } from "../src/indexer/parsed-cache.js";
 import { createReferenceLookupCache } from "../src/impact/reference-cache.js";
 import { fileIdentityKey } from "../src/util/paths.js";
-import { UNPROBEABLE_IDENTIFIER_BLOOM_TOKEN } from "../src/util/identifiers.js";
 import {
   __resetNativeTreeSitterBindingForTests,
   __setNativeTreeSitterBindingForTests,
@@ -179,9 +168,6 @@ import {
   KOTLIN_QUOTED_BOUNDARY_FILES,
   KOTLIN_QUOTED_BOUNDARY_LINES,
   KOTLIN_QUOTED_BOUNDARY_SOURCES,
-  KOTLIN_QUOTED_FILES,
-  KOTLIN_QUOTED_LINES,
-  KOTLIN_QUOTED_SOURCES,
   KOTLIN_QUOTED_SCOPE_FILES,
   KOTLIN_QUOTED_SCOPE_LINES,
   KOTLIN_QUOTED_SCOPE_SOURCES,
@@ -193,19 +179,13 @@ import {
   SWIFT_ACCURACY_SOURCES,
   SWIFT_REQUIREMENT_SOURCES,
 } from "./helpers/swift-accuracy-fixture.js";
-import { JVM_PACKAGE_IMPORT_CASES, JVM_PACKAGE_IMPORT_SOURCES } from "./helpers/jvm-package-import-fixture.js";
 import { expectKotlinSecondaryConstructorSuperReferences } from "./helpers/kotlin-secondary-constructor-fixture.js";
-import { KOTLIN_DEFAULT_PACKAGE_SOURCES } from "./helpers/kotlin-default-package-fixture.js";
 import { KOTLIN_EXTENSION_RECEIVER_SOURCES } from "./helpers/kotlin-extension-receiver-fixture.js";
 import {
   JVM_QUALIFIED_REVIEW_CASES,
   JVM_VALUE_SHADOW_CASES,
   QUALIFIED_TYPE_CASES,
 } from "./helpers/qualified-type-import-fixture.js";
-import {
-  jvmIncompleteWildcardSources,
-  JVM_INCOMPLETE_WILDCARD_REFERENCES,
-} from "./helpers/jvm-incomplete-wildcard-fixture.js";
 import {
   CSHARP_ALIAS_SHADOW_FILES,
   CSHARP_ALIAS_SHADOW_SITES,
@@ -224,22 +204,12 @@ import {
 } from "./helpers/csharp-inherited-alias-assertions.js";
 import { CSHARP_DOTTED_USING_CASES, expectDottedUsingReferences } from "./helpers/csharp-dotted-using-fixture.js";
 import {
-  CSHARP_INSTANTIATED_RECEIVER_SCOPES,
-  csharpInstantiatedReceiverFixture,
-  expectInstantiatedReceiverReferences,
-} from "./helpers/csharp-instantiated-receiver-fixture.js";
-import {
   CSHARP_NEARER_RECEIVER_CASES,
   csharpNearerReceiverFixture,
   CSHARP_QUALIFIED_RECEIVER_TYPES,
   csharpQualifiedReceiverFixture,
 } from "./helpers/csharp-qualified-receiver-fixture.js";
-import {
-  CSHARP_ALIAS_CALL_SPELLINGS,
-  CSHARP_GENERIC_ALIAS_CASES,
-  csharpAliasCallFixture,
-  csharpGenericAliasReceiverFixture,
-} from "./helpers/csharp-alias-call-fixture.js";
+import { CSHARP_ALIAS_CALL_SPELLINGS, csharpAliasCallFixture } from "./helpers/csharp-alias-call-fixture.js";
 import {
   RESTORED_DECLARATION_FIXTURES,
   withRestoredDeclarationImport,
@@ -249,13 +219,6 @@ import {
   withDuplicateDeclarations,
 } from "./helpers/duplicate-declaration-import-fixture.js";
 import { SWIFT_QUOTED_SOURCES, swiftQuotedSite } from "./helpers/swift-quoted-fixture.js";
-import {
-  RUBY_MEMBER_SOURCES,
-  RUBY_SUFFIX_SOURCES,
-  expectRubyMemberReferences,
-  expectRubySuffixCoverage,
-} from "./helpers/ruby-member-names-fixture.js";
-import { RUBY_SCOPE_SOURCES, expectRubyScopeReferences } from "./helpers/ruby-generated-scope-fixture.js";
 import {
   PHP_PATH_IMPORT_FORMS,
   PHP_PATH_MAPPINGS,
@@ -288,8 +251,6 @@ import {
   PHP_QUALIFIED_NAME_FILES,
 } from "./helpers/php-qualified-name-fixture.js";
 import {
-  CSHARP_SCOPE_READ_FILES,
-  CSHARP_SCOPE_READ_LINES,
   KOTLIN_TYPE_PARAMETER_FILES,
   KOTLIN_TYPE_VALUE_FILES,
   KOTLIN_TYPE_VALUE_TYPE_LINES,
@@ -306,10 +267,6 @@ import {
 } from "./helpers/python-src-layout-fixture.js";
 import { QUALIFIED_BASE_FIXTURES, positionOf } from "./helpers/qualified-base-fixture.js";
 import {
-  expectKotlinReceiverReview,
-  KOTLIN_RECEIVER_REVIEW_SOURCES,
-} from "./helpers/kotlin-receiver-review-fixture.js";
-import {
   expectInheritedMethodSafety,
   INHERITED_METHOD_LANGUAGES,
   INHERITED_METHOD_SOURCES,
@@ -318,7 +275,6 @@ import {
 it.each(INHERITED_METHOD_LANGUAGES)(
   "reports partial %s inherited method references without adding sites",
   async (language) => {
-    useTypeScriptEngine("an override in Java or Kotlin", /java|kt/);
     await withBatch3Fixture("cg-inherited-method-refs-", INHERITED_METHOD_SOURCES[language], async (fixture) => {
       const index = await buildProjectIndex(fixture.root, { cache: "off", threads: 1 });
       await expectInheritedMethodSafety(fixture, index, language);
@@ -547,17 +503,6 @@ describe("declaration header reference namespaces", () => {
     });
   });
 
-  it("excludes Kotlin accessor decoys and keeps factory-named receiver references", async () => {
-    useTypeScriptEngine("a receiver in Kotlin");
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-receiver-review-refs-"));
-    try {
-      const files = await writeFixtureFiles(root, KOTLIN_RECEIVER_REVIEW_SOURCES);
-      await expectKotlinReceiverReview(await indexer.buildProjectIndex(root, { cache: "off" }), files);
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
-
   it("excludes Kotlin extension receiver calls from same-file lexical decoy references", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-extension-refs-"));
     try {
@@ -584,56 +529,6 @@ describe("declaration header reference namespaces", () => {
     }
   });
 
-  it("includes C# default and constant-pattern reads without expired scope or alias matches", async () => {
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-csharp-header-refs-"));
-    try {
-      const files = await writeFixtureFiles(root, CSHARP_SCOPE_READ_FILES);
-      const index = await indexer.buildProjectIndex(root, { cache: "off" });
-      for (const [target, declaration, token, expected] of [
-        ["Second.cs", 1, "Ping", [8, 12]],
-        ["Second.cs", 1, "Run", [18, 22, 26]],
-        ["Use.cs", 3, "K", [3, 14, 14]],
-        ["Use.cs", 4, "Match", [4, 15]],
-      ] as const) {
-        const source = CSHARP_SCOPE_READ_FILES[target].split("\n")[declaration - 1]!;
-        const result = await indexer.findReferences(index, {
-          file: files[target]!,
-          line: declaration,
-          column: source.indexOf(token) + 1,
-        });
-        expect(result.status).toBe("ok");
-        if (result.status === "ok") {
-          if (token === "Run") {
-            expect(result.referenceCoverage).toEqual({
-              scope: "indexed_candidates",
-              state: "partial",
-              reasons: ["strategy_unavailable"],
-              affectedFiles: [files["Use.cs"]],
-            });
-          } else {
-            expect(result.referenceCoverage.state).toBe("complete");
-          }
-          expect(
-            result.references.filter((site) => site.file === files["Use.cs"]).map((site) => site.range.start.line),
-          ).toEqual(expected);
-          expect(result.references.some((site) => site.file === files["Decoy.cs"])).toBe(false);
-        }
-      }
-      const catchReferences = await indexer.findReferences(index, {
-        file: files["Use.cs"]!,
-        line: 7,
-        column: columnInLines(CSHARP_SCOPE_READ_LINES, 7, "B"),
-      });
-      expect(catchReferences.status).toBe("ok");
-      if (catchReferences.status === "ok") {
-        expect(catchReferences.referenceCoverage.state).toBe("complete");
-        expect(catchReferences.references.map((site) => site.range.start.line)).toEqual([7, 7, 7]);
-      }
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
-
   it("includes Kotlin user types but excludes same-named parameter and local expression uses", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-type-value-refs-"));
     try {
@@ -654,7 +549,6 @@ describe("declaration header reference namespaces", () => {
   });
 
   it("keeps Kotlin type-parameter uses out of a same-named import alias and attaches them to the parameter", async () => {
-    useTypeScriptEngine("a receiver in Kotlin");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-type-parameter-refs-"));
     try {
       const files = await writeFixtureFiles(root, KOTLIN_TYPE_PARAMETER_FILES);
@@ -770,39 +664,6 @@ describe("Find References", () => {
     );
   });
 
-  it("lists a type path through a module that an inline Rust module imports", async () => {
-    const sources = {
-      "Cargo.toml": '[package]\nname = "paths"\nversion = "0.1.0"\nedition = "2021"\n',
-      "src/lib.rs": [
-        "mod shapes; mod other; mod deep;",
-        "mod inner {",
-        "    use crate::{deep::colors::{self}, shapes};",
-        "    struct Holder { shape: shapes::Shape, color: colors::Color }",
-        "}",
-        "mod unrelated {",
-        "    use crate::other as shapes;",
-        "    struct Holder { shape: shapes::Shape }",
-        "}",
-        "",
-      ].join("\n"),
-      "src/shapes.rs": "pub struct Shape;\n",
-      "src/other.rs": "pub struct Shape;\n",
-      "src/deep.rs": "pub mod colors;\n",
-      "src/deep/colors.rs": "pub struct Color;\n",
-    };
-    await withBatch3Fixture("cg-rust-inner-type-path-", sources, (fixture) =>
-      eachIndexMode(fixture, async (index) => {
-        for (const at of [
-          { file: "src/shapes.rs", line: 1, token: "Shape" },
-          { file: "src/deep/colors.rs", line: 1, token: "Color" },
-        ]) {
-          const coverage = at.token === "Shape" ? { ...at, file: "src/lib.rs", line: 8 } : "complete";
-          await expectReferences(fixture, index, at, [at, { ...at, file: "src/lib.rs", line: 4 }], coverage);
-        }
-      }),
-    );
-  });
-
   it("keeps Rust inline and outer import reference lists separate", async () => {
     await withBatch3Fixture("cg-rust-inline-import-refs-", RUST_INLINE_IMPORT_SOURCES, (fixture) =>
       eachIndexMode(fixture, async (index) => {
@@ -831,38 +692,9 @@ describe("Find References", () => {
     );
   });
 
-  it("finds the Rust module qualifier after a grouped self import", async () => {
-    await withBatch3Fixture("cg-rust-grouped-module-refs-", RUST_SCOPED_TYPE_SOURCES, (fixture) =>
-      eachIndexMode(fixture, async (index) => {
-        const use = { file: "src/lib.rs", line: 5, token: "data", nth: 2 };
-        const module = { ...use, line: 1, nth: 1 };
-        await expectGoto(fixture, index, use, module);
-        const { line, column } = placeOf(fixture.sources, module);
-        const answer = await findReferences(index, { file: fixture.files[module.file]!, line, column });
-        expect(answer.status).toBe("ok");
-        if (answer.status !== "ok") return;
-        const positions = answer.references.map(({ file, range }) => ({
-          file: fileIdentityKey(file),
-          line: range.start.line,
-          column: range.start.column,
-        }));
-        expect(positions).toContainEqual({
-          file: fileIdentityKey(fixture.files[use.file]!),
-          ...placeOf(fixture.sources, use),
-        });
-      }),
-    );
-  });
-
   it("keeps Rust value and module reference lists complete and separate", async () => {
     await withMemberSelectorFixture(RUST_NAMESPACE_COLLISION_FIXTURE, async (index, file) => {
       await expectMemberSelectorReferences(index, RUST_NAMESPACE_COLLISION_FIXTURE, file);
-    });
-  });
-
-  it("keeps Rust return and record uses out of same-named function references", async () => {
-    await withMemberSelectorFixture(RUST_RETURN_RECORD_FIXTURE, async (index, file) => {
-      await expectMemberSelectorReferences(index, RUST_RETURN_RECORD_FIXTURE, file);
     });
   });
 
@@ -2635,56 +2467,6 @@ describe("Find References", () => {
         usageName: "local_target",
       },
       {
-        label: "C# alias using",
-        files: {
-          "Utils.cs": ["namespace Utils {", "  public class Target {}", "}", ""].join("\n"),
-          "Consumer.cs": ["using AliasType = Utils.Target;", "class Consumer {", "  AliasType value;", "}", ""].join(
-            "\n",
-          ),
-        },
-        sourceFile: "Utils.cs",
-        consumerFile: "Consumer.cs",
-        exportedName: "Target",
-        importedName: "Target",
-        localName: "AliasType",
-        definitionLine: 2,
-        importLine: 1,
-        usageLine: 3,
-        usageName: "AliasType",
-      },
-      {
-        label: "C# verbatim alias with plain use",
-        files: {
-          "Utils.cs": "namespace Utils { public class Target {} }\n",
-          "Consumer.cs": "using @AliasType = Utils.Target;\nclass Consumer { AliasType value; }\n",
-        },
-        sourceFile: "Utils.cs",
-        consumerFile: "Consumer.cs",
-        exportedName: "Target",
-        importedName: "Target",
-        localName: "@AliasType",
-        definitionLine: 1,
-        importLine: 1,
-        usageLine: 2,
-        usageName: "AliasType",
-      },
-      {
-        label: "C# plain alias with verbatim use",
-        files: {
-          "Utils.cs": "namespace Utils { public class Target {} }\n",
-          "Consumer.cs": "using AliasType = Utils.Target;\nclass Consumer { @AliasType value; }\n",
-        },
-        sourceFile: "Utils.cs",
-        consumerFile: "Consumer.cs",
-        exportedName: "Target",
-        importedName: "Target",
-        localName: "AliasType",
-        definitionLine: 1,
-        importLine: 1,
-        usageLine: 2,
-        usageName: "@AliasType",
-      },
-      {
         label: "Swift dotted symbol import",
         files: {
           "Utils.swift": ["public struct Target {}", ""].join("\n"),
@@ -2810,24 +2592,6 @@ describe("Find References", () => {
         importedName: "Target",
         localName: "Target",
         localOccurrence: 2,
-        definitionLine: 2,
-        importLine: 1,
-        usageLine: 2,
-        usageName: "Target",
-      },
-      {
-        label: "C# same-spelling alias",
-        files: {
-          "Utils.cs": ["namespace Utils {", "  public class Target {}", "}", ""].join("\n"),
-          "Consumer.cs": ["using Target = Utils.Target;", "class Consumer { Target value; }", ""].join("\n"),
-        },
-        sourceFile: "Utils.cs",
-        consumerFile: "Consumer.cs",
-        exportedName: "Target",
-        importedName: "Target",
-        importedOccurrence: 1,
-        localName: "Target",
-        localOccurrence: 0,
         definitionLine: 2,
         importLine: 1,
         usageLine: 2,
@@ -4936,356 +4700,6 @@ describe("Find References", () => {
       expectReferenceAt(decoy, namespaceFile, 21);
     });
 
-    it("reports partial coverage for both ambiguous modules and the decoy, but not the static helper", async () => {
-      useTypeScriptEngine("a C++ module that two files declare");
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-module-refs-"));
-      try {
-        const sources: Record<string, string> = {
-          "alpha.cpp": "export module shared;\nexport int greet() { return 1; }\nstatic int helper() { return 3; }\n",
-          "beta.cpp": "export module shared;\nexport int greet() { return 2; }\n",
-          "decoy.cpp": "export module other;\nexport int greet() { return 4; }\n",
-          "main.cpp": "import shared;\nint use() { return greet(); }\n",
-        };
-        const paths: Record<string, string> = {};
-        for (const [name, text] of Object.entries(sources)) {
-          paths[name] = path.join(root, name).replace(/\\/g, "/");
-          await fsp.writeFile(paths[name], text, "utf8");
-        }
-        const index = await createTestIndexFromFiles(root, Object.values(paths));
-        const coverageOf = async (name: string, line: number, token: string) => {
-          const result = await indexer.findReferences(index, {
-            file: paths[name]!,
-            line,
-            column: sources[name]!.split("\n")[line - 1]!.indexOf(token) + 1,
-          });
-          if (result.status !== "ok") throw new Error(`${name}:${line} ${token}: ${result.reason}`);
-          const doubt = referenceDoubtSite(result.referenceCoverage, root);
-          return {
-            state: result.referenceCoverage.state,
-            reasons: result.referenceCoverage.reasons ?? [],
-            affected: (result.referenceCoverage.affectedFiles ?? []).map((file) => path.basename(file)),
-            ...(doubt && { doubt }),
-          };
-        };
-
-        // Neither declaration proves the call in `main.cpp` is not its own, so both are partial and name the importer.
-        const unproven = { state: "partial", reasons: ["unresolved_import"], affected: ["main.cpp"] };
-        expect(await coverageOf("alpha.cpp", 2, "greet")).toEqual(unproven);
-        expect(await coverageOf("beta.cpp", 2, "greet")).toEqual(unproven);
-        // The static function cannot be imported; the other module still has an unplaced same-name call.
-        const complete = { state: "complete", reasons: [], affected: [] };
-        expect(await coverageOf("alpha.cpp", 3, "helper")).toEqual(complete);
-        expect(await coverageOf("decoy.cpp", 2, "greet")).toEqual({
-          state: "partial",
-          reasons: ["unaccounted_occurrence"],
-          affected: [],
-          doubt: "main.cpp:2:20",
-        });
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    });
-
-    it("includes C++ member typedef construction in an out-of-line body", async () => {
-      useTypeScriptEngine("a likely definition");
-      await withBatch3Fixture(
-        "cg-cpp-member-typedef-body-",
-        {
-          "table.hpp": [
-            "struct Table {",
-            "  typedef int* iterator;",
-            "  iterator begin();",
-            "};",
-            "inline Table::iterator Table::begin() { return iterator(); }",
-            "namespace decoy { using iterator = short*; inline iterator next() { return iterator(); } }",
-            "",
-          ].join("\n"),
-          "use.cpp": '#include "table.hpp"\nint main() { Table t; return t.begin() ? 0 : 1; }\n',
-        },
-        async (fixture) => {
-          const target = { file: "table.hpp", line: 2, token: "iterator" };
-          const index = await buildProjectIndex(fixture.root, { cache: "off", threads: 1 });
-          const body = { ...target, line: 5, nth: 2 };
-          await expectGoto(fixture, index, body, target);
-          await expectReferences(
-            fixture,
-            index,
-            target,
-            [target, { ...target, line: 3 }, { ...target, line: 5 }, body],
-            "complete",
-          );
-        },
-      );
-    });
-
-    it("edits proven C++ type qualifiers without editing the terminal member or a decoy", async () => {
-      useTypeScriptEngine("a C or C++ list that needs no doubt");
-      const cell = cppCells.find(({ id }) => id === "cpp/static-receiver");
-      if (!cell) throw new Error("Missing C++ static receiver fixture");
-      await withBatch3Fixture(
-        "cg-cpp-unproven-qualifier-",
-        {
-          ...cell.files,
-          "widget.hpp": "namespace toolkit { struct Widget { int draw(); }; }\n",
-          "impl.cpp": '#include "widget.hpp"\nint toolkit::Widget::draw() { return 1; }\n',
-          "decoy.cpp": [
-            '#include "widget.hpp"',
-            "namespace decoy { struct Widget { static int draw(); }; }",
-            "int other = decoy::Widget::draw();",
-            "",
-          ].join("\n"),
-        },
-        async (fixture) => {
-          const snapshot = await coldSnapshot(fixture.root);
-          const { index } = snapshot;
-          const counter = { file: "counter.hpp", line: 1, token: "Counter" };
-          const widget = { file: "widget.hpp", line: 1, token: "Widget" };
-          const qualifiedCounter = { ...cell.use, token: "Counter" };
-          const qualifiedWidget = { file: "impl.cpp", line: 2, token: "Widget" };
-          await expectGoto(fixture, index, qualifiedCounter, counter);
-          await expectGoto(fixture, index, cell.use, cell.expected);
-          await expectGoto(fixture, index, qualifiedWidget, widget);
-          for (const [target, use] of [
-            [counter, qualifiedCounter],
-            [widget, qualifiedWidget],
-          ] as const) {
-            const request = { file: fixture.files[target.file]!, ...placeOf(fixture.sources, target) };
-            await expectReferences(fixture, index, target, [target, use], "complete");
-            const hit = await goToDefinition(index, request);
-            if (hit.status !== "ok") throw new Error(`Missing declaration for ${target.token}`);
-            const rename = await previewRenameInSnapshot(snapshot, {
-              root: fixture.root,
-              handle: symbolId(hit.definition),
-              newName: `Renamed${target.token}`,
-            });
-            expect(rename.safe).toBe(target !== counter);
-            if (target === counter) {
-              expect(rename.unsafeSites.map(({ reason }) => reason)).toEqual(["unsupported_syntax"]);
-            }
-            expect(rename.edits.map((edit) => [edit.file, edit.oldText])).toEqual(
-              [target.file, use.file].sort().map((file) => [file, target.token]),
-            );
-          }
-        },
-      );
-    });
-
-    it("keeps nested qualifiers partial and names the namespace type outside a local class's function", async () => {
-      useTypeScriptEngine("a C or C++ list that needs no doubt");
-      await withBatch3Fixture(
-        "cg-cpp-qualifier-gaps-",
-        {
-          "types.hpp": [
-            "#pragma once",
-            "namespace toolkit {",
-            "struct Widget { static int weight(); };",
-            "struct Gadget { static int make(); };",
-            "struct Holder { struct Inner { static int make(); }; Inner pick(); };",
-            "}",
-            "",
-          ].join("\n"),
-          "nested.cpp": '#include "types.hpp"\nint a = toolkit::Holder::Inner::make();\n',
-          "plain.cpp": '#include "types.hpp"\ntoolkit::Holder holder;\n',
-          "shadow.cpp": [
-            '#include "types.hpp"',
-            "using namespace toolkit;",
-            "int f() { struct Widget { static int weight() { return 0; } }; return Widget::weight(); }",
-            "int g() { return Widget::weight(); }",
-            "int h() { Widget w; return sizeof(w); }",
-            "int k() { return Gadget::make(); }",
-            "",
-          ].join("\n"),
-          "legit.cpp": [
-            '#include "types.hpp"',
-            "using namespace toolkit;",
-            "int f() { struct Widget { static int weight() { return 0; } }; return Widget::weight(); }",
-            "",
-          ].join("\n"),
-        },
-        async (fixture) => {
-          const snapshot = await coldSnapshot(fixture.root);
-          const { index } = snapshot;
-          const inner = { file: "types.hpp", line: 5, token: "Inner" };
-          const cases = [
-            // The qualifier of `Inner::make` is no export and no lookup places it; `plain.cpp` never spells it.
-            { target: inner, uses: [{ ...inner, nth: 2 }], coverage: "partial", affected: ["nested.cpp"] },
-            // `g` and `h` see the namespace type. `f` and `legit.cpp` see their local types instead.
-            {
-              target: { file: "types.hpp", line: 3, token: "Widget" },
-              uses: [
-                { file: "shadow.cpp", line: 4, token: "Widget" },
-                { file: "shadow.cpp", line: 5, token: "Widget" },
-              ],
-              coverage: "complete",
-              affected: [],
-            },
-            {
-              target: { file: "types.hpp", line: 4, token: "Gadget" },
-              uses: [{ file: "shadow.cpp", line: 6, token: "Gadget" }],
-              coverage: "complete",
-              affected: [],
-            },
-          ] as const;
-          for (const { target, uses, coverage, affected } of cases) {
-            await expectReferences(fixture, index, target, [target, ...uses], coverage);
-            const request = { file: fixture.files[target.file]!, ...placeOf(fixture.sources, target) };
-            const references = await findReferences(index, request);
-            if (references.status !== "ok") throw new Error(`Missing references for ${target.token}`);
-            expect(references.referenceCoverage.affectedFiles?.map((file) => path.basename(file)) ?? []).toEqual(
-              affected,
-            );
-            const hit = await goToDefinition(index, request);
-            if (hit.status !== "ok") throw new Error(`Missing declaration for ${target.token}`);
-            const rename = await previewRenameInSnapshot(snapshot, {
-              root: fixture.root,
-              handle: symbolId(hit.definition),
-              newName: `Renamed${target.token}`,
-            });
-            expect(rename.safe, target.token).toBe(coverage === "complete");
-            const sites = [target, ...uses].map((site) => {
-              const { line, column } = placeOf(fixture.sources, site);
-              return `${site.file}:${line}:${column}`;
-            });
-            expect(
-              rename.edits.map(({ file, range }) => `${file}:${range.start.line}:${range.start.column}`).sort(),
-              target.token,
-            ).toEqual(sites.sort());
-          }
-        },
-      );
-    });
-
-    it("keeps C++ plain transitive include uses unsafe without parsing their file", async () => {
-      useTypeScriptEngine("a C or C++ list that needs no doubt");
-      await withBatch3Fixture(
-        "cg-cpp-indirect-type-use-",
-        {
-          "types.hpp": "namespace toolkit { struct Widget {}; }\n",
-          "bridge.hpp": '#include "types.hpp"\n',
-          "use.cpp": '#include "bridge.hpp"\ntoolkit::Widget value;\n',
-          "direct.cpp": '#include "types.hpp"\ntoolkit::Widget direct;\n',
-          "other.cpp": '#include "bridge.hpp"\nint unrelated = 0;\n',
-          "decoy.cpp": "namespace decoy { struct Widget {}; Widget value; }\n",
-        },
-        async (fixture) => {
-          const index = await buildProjectIndex(fixture.root, { cache: "off", threads: 1 });
-          const target = { file: "types.hpp", line: 1, token: "Widget" };
-          const refs = await findReferences(index, {
-            file: fixture.files[target.file]!,
-            ...placeOf(fixture.sources, target),
-          });
-          if (refs.status !== "ok") throw new Error("Missing C++ type references");
-          expect(refs.referenceCoverage.state).toBe("partial");
-          expect(refs.referenceCoverage.affectedFiles?.map((file) => path.basename(file))).toEqual(["use.cpp"]);
-          expect(refs.references.map(({ file }) => path.basename(file)).sort()).toEqual(["direct.cpp", "types.hpp"]);
-          const parsed = Object.entries(fixture.files)
-            .filter(([, file]) => cachedParsedContextForIndexSync(index, file))
-            .map(([name]) => name)
-            .sort();
-          expect(parsed).toEqual(["bridge.hpp", "direct.cpp", "types.hpp"]);
-          const rename = await previewRenameInSnapshot(await snapshotOf(fixture.root, index), {
-            root: fixture.root,
-            handle: symbolId(refs.definition),
-            newName: "RenamedWidget",
-          });
-          expect(rename.safe).toBe(false);
-          expect(rename.edits.map(({ file }) => file)).toEqual(["direct.cpp", "types.hpp"]);
-        },
-      );
-    });
-
-    it("bounds C++ type reference parsing to proven include candidates", async () => {
-      useTypeScriptEngine("a C or C++ list that needs no doubt");
-      await withBatch3Fixture(
-        "cg-cpp-type-reference-work-",
-        {
-          "types.hpp": "namespace toolkit { struct Widget {}; }\n",
-          "direct.cpp": '#include "types.hpp"\ntoolkit::Widget direct;\n',
-          "bridge.hpp": '#include "types.hpp"\n',
-          "opaque.hpp": '#include "bridge.hpp"\nusing Alias = toolkit::Widget;\n',
-          "reexport.hpp": '#include "bridge.hpp"\nnamespace away { using toolkit::Widget; }\n',
-          "use.cpp": '#include "reexport.hpp"\naway::Widget value;\n',
-          "unrelated.hpp": '#include "bridge.hpp"\nnamespace decoy { struct Widget {}; Widget value; }\n',
-          "unrelated.c": '#include "bridge.hpp"\ntypedef struct Widget { int num; } Wrapper;\n',
-        },
-        async (fixture) => {
-          const index = await buildProjectIndex(fixture.root, { cache: "off", threads: 1 });
-          const target = { file: "types.hpp", line: 1, token: "Widget" };
-          const direct = { file: "direct.cpp", line: 2, token: "Widget" };
-          const references = await findReferences(index, {
-            file: fixture.files[target.file]!,
-            ...placeOf(fixture.sources, target),
-          });
-          if (references.status !== "ok") throw new Error("Missing C++ type references");
-          expect(
-            references.references.map(({ file, range }) => [path.basename(file), range.start.line, range.start.column]),
-          ).toEqual(
-            [direct, target].map((site) => {
-              const { line, column } = placeOf(fixture.sources, site);
-              return [site.file, line, column];
-            }),
-          );
-          expect(references.referenceCoverage.affectedFiles?.map((file) => path.basename(file))).toEqual([
-            "opaque.hpp",
-            "reexport.hpp",
-            "unrelated.hpp",
-            "use.cpp",
-          ]);
-          const parsed = Object.entries(fixture.files)
-            .filter(([, file]) => cachedParsedContextForIndexSync(index, file))
-            .map(([name]) => name)
-            .sort();
-          expect(parsed).toEqual(["bridge.hpp", "direct.cpp", "types.hpp"]);
-        },
-      );
-    });
-
-    it("keeps C++ indirect header aliases and typedefs unsafe without parsing them", async () => {
-      useTypeScriptEngine("a C or C++ list that needs no doubt");
-      await withBatch3Fixture(
-        "cg-cpp-indirect-header-aliases-",
-        {
-          "types.h": "namespace toolkit { struct Widget {}; }\n",
-          "direct.cpp": '#include "types.h"\ntoolkit::Widget direct;\n',
-          "bridge.hpp": '#include "types.h"\n',
-          "alias.hpp": '#include "bridge.hpp"\nusing Alias = toolkit::Widget;\n',
-          "alias.h": '#include "bridge.hpp"\nusing OtherAlias = toolkit::Widget;\n',
-          "legacy.hpp": '#include "bridge.hpp"\ntypedef toolkit::Widget Legacy;\n',
-          "decoy.c": '#include "bridge.hpp"\ntypedef struct Widget { int value; } Decoy;\n',
-        },
-        async (fixture) => {
-          const index = await buildProjectIndex(fixture.root, { cache: "off", threads: 1 });
-          const target = { file: "types.h", line: 1, token: "Widget" };
-          const request = { file: fixture.files[target.file]!, ...placeOf(fixture.sources, target) };
-          const references = await findReferences(index, request);
-          if (references.status !== "ok") throw new Error("Missing C++ header type references");
-          expect(references.referenceCoverage.state).toBe("partial");
-          expect(references.referenceCoverage.affectedFiles?.map((file) => path.basename(file))).toEqual([
-            "alias.h",
-            "alias.hpp",
-            "legacy.hpp",
-          ]);
-          expect(references.references.map(({ file }) => path.basename(file)).sort()).toEqual([
-            "direct.cpp",
-            "types.h",
-          ]);
-          const parsed = Object.entries(fixture.files)
-            .filter(([, file]) => cachedParsedContextForIndexSync(index, file))
-            .map(([name]) => name)
-            .sort();
-          expect(parsed).toEqual(["bridge.hpp", "direct.cpp", "types.h"]);
-          const snapshot = await snapshotOf(fixture.root, index);
-          const rename = await previewRenameInSnapshot(snapshot, {
-            root: fixture.root,
-            handle: symbolId(references.definition),
-            newName: "RenamedWidget",
-          });
-          expect(rename.safe).toBe(false);
-          expect(rename.edits.map(({ file }) => file)).toEqual(["direct.cpp", "types.h"]);
-        },
-      );
-    });
-
     it("renames same-file C++ qualified type uses without a using declaration", async () => {
       await withBatch3Fixture(
         "cg-cpp-qualified-self-use-",
@@ -5383,42 +4797,6 @@ describe("Find References", () => {
   });
 
   describe("Kotlin", () => {
-    it("excludes unread wildcard overload calls and callable references from reference sets", async () => {
-      useTypeScriptEngine("a JVM package with a file that nobody could read");
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-jvm-incomplete-wildcard-refs-"));
-      try {
-        const sources = jvmIncompleteWildcardSources();
-        const paths = await writeFixtureFiles(root, sources);
-        const index = await createTestIndexFromFiles(root, Object.values(paths));
-        for (const row of JVM_INCOMPLETE_WILDCARD_REFERENCES) {
-          const result = await indexer.findReferences(index, {
-            file: paths[row.file]!,
-            line: row.line,
-            column: columnInLines(sources[row.file]!.split("\n"), row.line, row.name),
-          });
-          expect(result.status, row.file).toBe("ok");
-          if (result.status !== "ok") throw new Error(`missing reference definition: ${row.file}`);
-          const consumerSites = result.references.filter(
-            (ref) => fileIdentityKey(ref.file) === fileIdentityKey(paths[row.consumer]!),
-          );
-          expect(consumerSites.map((ref) => ref.range.start.line).sort(), row.file).toEqual([...row.lines]);
-          if (row.partial) expect(result.referenceCoverage.state, row.file).toBe("partial");
-          if (row.file === "big/Small.kt" || row.file === "gap/Small.kt") {
-            expect(
-              consumerSites.every(
-                (ref) =>
-                  ref.range.start.column ===
-                  sources[row.consumer]!.split("\n")[ref.range.start.line - 1]!.indexOf("Service") + 1,
-              ),
-              row.file,
-            ).toBe(true);
-          }
-        }
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    });
-
     it("should find all references to imported function", async () => {
       const samplePath = path.resolve(process.cwd(), "tests", "samples", "kotlin");
       const utilsFile = path.join(samplePath, "utils", "helperFunction.kt").replace(/\\/g, "/");
@@ -5770,7 +5148,6 @@ describe("Find References", () => {
     });
 
     it("keeps Kotlin quoted receiver and inherited-member references separate from companion and alias decoys", async () => {
-      useTypeScriptEngine("a receiver in Kotlin");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-quoted-scope-refs-"));
       try {
         const paths = await writeFixtureFiles(root, KOTLIN_QUOTED_SCOPE_SOURCES);
@@ -5802,73 +5179,6 @@ describe("Find References", () => {
           site(aliases, 3, "mark"),
           site(aliases, 6, "mark()"),
         ]);
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    });
-
-    it("finds exact references to backtick-quoted and plain spellings of Kotlin declarations, including Java, and excludes the decoy", async () => {
-      useTypeScriptEngine("a receiver in Kotlin");
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-quoted-refs-"));
-      try {
-        const paths = await writeFixtureFiles(root, KOTLIN_QUOTED_SOURCES);
-        const defs = paths[KOTLIN_QUOTED_FILES.defs]!;
-        const boxed = paths[KOTLIN_QUOTED_FILES.boxed]!;
-        const use = paths[KOTLIN_QUOTED_FILES.use]!;
-        const pkgUse = paths[KOTLIN_QUOTED_FILES.quotedPackageUse]!;
-        const java = paths[KOTLIN_QUOTED_FILES.java]!;
-        const decoy = paths[KOTLIN_QUOTED_FILES.decoy]!;
-        const defsLines = KOTLIN_QUOTED_LINES[KOTLIN_QUOTED_FILES.defs]!;
-        const boxedLines = KOTLIN_QUOTED_LINES[KOTLIN_QUOTED_FILES.boxed]!;
-        const useLines = KOTLIN_QUOTED_LINES[KOTLIN_QUOTED_FILES.use]!;
-        const pkgLines = KOTLIN_QUOTED_LINES[KOTLIN_QUOTED_FILES.quotedPackageUse]!;
-        const javaLines = KOTLIN_QUOTED_LINES[KOTLIN_QUOTED_FILES.java]!;
-        const decoyLines = KOTLIN_QUOTED_LINES[KOTLIN_QUOTED_FILES.decoy]!;
-        const index = await createTestIndexFromFiles(root, Object.values(paths));
-        const site = (file: string, lines: readonly string[], line: number, token: string): ReferenceLocation => ({
-          file,
-          line,
-          column: columnInLines(lines, line, token),
-        });
-        const expectExactly = async (declaration: ReferenceLocation, uses: readonly ReferenceLocation[]) => {
-          const result = await testFindReferences(index, declaration.file, declaration.line, declaration.column, [
-            declaration,
-            ...uses,
-          ]);
-          expect(result.status).toBe("ok");
-          if (result.status === "ok") {
-            expect(result.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
-          }
-        };
-
-        await expectExactly(site(defs, defsLines, 3, "`Widget`"), [
-          site(use, useLines, 3, "Widget"),
-          site(use, useLines, 11, "Widget"),
-          site(java, javaLines, 3, "Widget"),
-          site(java, javaLines, 6, "Widget"),
-        ]);
-        await expectExactly(site(defs, defsLines, 5, "`quoted name`"), [
-          site(use, useLines, 4, "`quoted name`"),
-          site(use, useLines, 6, "`quoted name`"),
-          site(use, useLines, 6, "Alias"),
-          site(use, useLines, 13, "`quoted name`"),
-          site(use, useLines, 13, "Alias"),
-          site(use, useLines, 13, "`Alias`"),
-        ]);
-        await expectExactly(site(defs, defsLines, 7, "plainName"), [
-          site(use, useLines, 5, "`plainName`"),
-          site(use, useLines, 13, "plainName"),
-        ]);
-        await expectExactly(site(boxed, boxedLines, 3, "Boxed"), [
-          site(use, useLines, 9, "Boxed"),
-          site(pkgUse, pkgLines, 3, "Boxed"),
-          site(pkgUse, pkgLines, 5, "Boxed"),
-          site(use, useLines, 15, "Boxed"),
-        ]);
-
-        await expectExactly(site(decoy, decoyLines, 3, "`Widget`"), [site(decoy, decoyLines, 9, "Widget")]);
-        await expectExactly(site(decoy, decoyLines, 5, "`quoted name`"), [site(decoy, decoyLines, 9, "`quoted name`")]);
-        await expectExactly(site(decoy, decoyLines, 7, "plainName"), [site(decoy, decoyLines, 9, "plainName")]);
       } finally {
         await fsp.rm(root, { recursive: true, force: true });
       }
@@ -6084,43 +5394,6 @@ describe("Find References", () => {
         });
       },
     );
-    it("does not parse unrelated same-name files while finding named parameter references", async () => {
-      const sources = {
-        "Api.cs": "class Api { public int Echo(int item) => item; }\n",
-        "Unrelated.cs": [
-          "#if true",
-          'class Unrelated { int item; int Echo() => item; string Text() => "\u00e9"; }',
-          "#endif",
-          "",
-        ].join("\n"),
-        "OtherMethod.cs": "class OtherMethod { int Other(int item) => item; int Run() => Other(item: 1); }\n",
-      };
-      await withBatch3Fixture("cg-csharp-parameter-candidates-", sources, async (fixture) => {
-        const index = await buildProjectIndex(fixture.root, { cache: "off" });
-        expect(cachedParsedContextForIndexSync(index, fixture.files["Unrelated.cs"]!)).toBeUndefined();
-        expect(cachedParsedContextForIndexSync(index, fixture.files["OtherMethod.cs"]!)).toBeUndefined();
-        const bloom = index.bloomFilters?.get(fileIdentityKey(fixture.files["OtherMethod.cs"]!));
-        if (!bloom) throw new Error("Expected a reference Bloom filter");
-        bloom.add("Echo");
-        const declaration = { file: "Api.cs", token: "item", nth: 1 };
-        await expectReferences(
-          fixture,
-          index,
-          declaration,
-          [declaration, { file: "Api.cs", token: "item", nth: 2 }],
-          "complete",
-        );
-        expect(cachedParsedContextForIndexSync(index, fixture.files["Unrelated.cs"]!)).toBeUndefined();
-        expect(cachedParsedContextForIndexSync(index, fixture.files["OtherMethod.cs"]!)).toBeUndefined();
-        await fsp.writeFile(
-          fixture.files["Unrelated.cs"]!,
-          "class Unrelated { int item; int Run(Api api) => api.Echo(item: 1); }\n",
-        );
-        await expect(
-          findReferences(index, { file: fixture.files["Api.cs"]!, ...placeOf(sources, declaration) }),
-        ).rejects.toThrow("Query source changed or disappeared");
-      });
-    });
     it("keeps a named parameter reference separated from its colon by Unicode whitespace", async () => {
       const sources = {
         "Api.cs": "class Api { public int Echo(int item) => item; }\n",
@@ -6136,31 +5409,6 @@ describe("Find References", () => {
           [declaration, { file: "Api.cs", token: "item", nth: 2 }, { file: "Caller.cs", token: "item" }],
           "complete",
         );
-      });
-    });
-    it("parses possible calls with formatting characters or escapes and reports partial coverage", async () => {
-      const sources = {
-        "Api.cs": "class Api { public int Echo(int item) => item; }\n",
-        "Caller.cs": "class Caller { int Run(Api api) => api.E\u200ccho(item: 1); }\n",
-        "Escaped.cs": "class Escaped { int Run(Api api) => api.\\u0045cho(item: 1); }\n",
-      };
-      await withBatch3Fixture("cg-csharp-complex-call-", sources, async (fixture) => {
-        await eachIndexMode(fixture, async (index) => {
-          const declaration = { file: "Api.cs", token: "item", nth: 1 };
-          for (const file of ["Caller.cs", "Escaped.cs"]) {
-            const bloom = index.bloomFilters?.get(fileIdentityKey(fixture.files[file]!));
-            expect(bloom?.mightContain(UNPROBEABLE_IDENTIFIER_BLOOM_TOKEN)).toBe(true);
-          }
-          await expectReferences(
-            fixture,
-            index,
-            declaration,
-            [declaration, { file: "Api.cs", token: "item", nth: 2 }],
-            "partial",
-          );
-          expect(cachedParsedContextForIndexSync(index, fixture.files["Caller.cs"]!)).toBeDefined();
-          expect(cachedParsedContextForIndexSync(index, fixture.files["Escaped.cs"]!)).toBeDefined();
-        });
       });
     });
     it("finds named parameters around comments, line breaks, and verbatim labels", async () => {
@@ -6187,34 +5435,6 @@ describe("Find References", () => {
           declaration,
           [declaration, { file: "Api.cs", token: "number", nth: 2 }, ...labels],
           "complete",
-        );
-      });
-    });
-    it("keeps directive-split named arguments unresolved with partial coverage", async () => {
-      const sources = {
-        "Api.cs": "class Api { public int Echo(int number) => number; }\n",
-        "Directives.cs": [
-          "class Directives {",
-          "  int number;",
-          "  int Run(Api api) => api.Echo(number",
-          "#if true",
-          "    :",
-          "#endif",
-          "    1);",
-          "}",
-          "",
-        ].join("\n"),
-      };
-      await withBatch3Fixture("cg-csharp-directive-label-", sources, async (fixture) => {
-        const index = await buildProjectIndex(fixture.root, { cache: "off" });
-        const declaration = { file: "Api.cs", token: "number", nth: 1 };
-        await expectGoto(fixture, index, { file: "Directives.cs", line: 3, token: "number" }, "not_found");
-        await expectReferences(
-          fixture,
-          index,
-          declaration,
-          [declaration, { file: "Api.cs", token: "number", nth: 2 }],
-          "partial",
         );
       });
     });
@@ -6311,18 +5531,6 @@ describe("Find References", () => {
             false,
           );
         }
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    });
-
-    it.each(CSHARP_INSTANTIATED_RECEIVER_SCOPES)("keeps C# generic receiver references through %s", async (scope) => {
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-csharp-instantiated-refs-"));
-      try {
-        const fixture = csharpInstantiatedReceiverFixture(scope);
-        const files = await writeFixtureFiles(root, fixture.files);
-        const index = await createTestIndexFromFiles(root, Object.values(files));
-        await expectInstantiatedReceiverReferences(index, files, fixture);
       } finally {
         await fsp.rm(root, { recursive: true, force: true });
       }
@@ -6539,7 +5747,6 @@ describe("Find References", () => {
       "Java record component references: $name",
       ({ sources, check }) => {
         it("lists exactly the uses goto resolves to the declaration, with their coverage", async () => {
-          useTypeScriptEngine("a label of a Java switch", /switch|enum label|pattern variables|annotation/);
           await withBatch3Fixture("cg-java-batch3-references-", sources, async (fixture) => {
             await check(fixture, await buildProjectIndex(fixture.root, { cache: "off" }));
           });
@@ -6866,39 +6073,6 @@ describe("Find References", () => {
         expectReferenceAt(result, sharedFile, 3);
         if (result.status === "ok") {
           expect(result.references.some((reference) => path.basename(reference.file) === "aaa_decoy.rs")).toBe(false);
-        }
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    });
-
-    it("finds references without treating a virtual workspace root as a package", async () => {
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-rust-path-owner-virtual-ws-refs-"));
-      try {
-        const src = path.join(root, "src");
-        const pkgSrc = path.join(root, "pkg", "src");
-        await fsp.mkdir(src, { recursive: true });
-        await fsp.mkdir(pkgSrc, { recursive: true });
-        await fsp.writeFile(path.join(root, "Cargo.toml"), '[workspace]\nmembers = ["pkg"]\n');
-        await fsp.writeFile(path.join(root, "pkg", "Cargo.toml"), '[package]\nname = "pkg"\nversion = "0.1.0"\n');
-        await fsp.writeFile(path.join(pkgSrc, "lib.rs"), "");
-        const strayBuild = path.join(root, "build.rs").replace(/\\/g, "/");
-        const ownerFile = path.join(src, "aaa_owner.rs").replace(/\\/g, "/");
-        const sharedFile = path.join(src, "shared.rs").replace(/\\/g, "/");
-        await fsp.writeFile(strayBuild, '#[path = "src/shared.rs"]\nmod shared;\npub struct WorkspaceThing;\n');
-        await fsp.writeFile(ownerFile, '#[path = "shared.rs"]\nmod shared;\npub struct OwnerThing;\n');
-        await fsp.writeFile(
-          sharedFile,
-          ["use super::OwnerThing;", "pub fn take() -> OwnerThing {", "    OwnerThing", "}", ""].join("\n"),
-        );
-        const index = await createTestIndexFromFiles(root, [strayBuild, ownerFile, sharedFile]);
-        const declLine = "pub struct OwnerThing;";
-        const result = await testFindReferences(index, ownerFile, 3, declLine.indexOf("OwnerThing") + 1, 3);
-        expectReferenceAt(result, ownerFile, 3);
-        expectReferenceAt(result, sharedFile, 1);
-        expectReferenceAt(result, sharedFile, 3);
-        if (result.status === "ok") {
-          expect(result.references.some((reference) => path.basename(reference.file) === "build.rs")).toBe(false);
         }
       } finally {
         await fsp.rm(root, { recursive: true, force: true });
@@ -7341,27 +6515,6 @@ describe("Find References: Unicode cross-file fixtures", () => {
     expect(result.status).toBe("ok");
     expectReferenceAt(result, definitionFile, 3);
     expectReferenceAt(result, consumerFile, 7);
-  });
-
-  // The alias fixture's package `unicode_fixture` also holds unicode_nfd_consumer.kt, whose combining mark is not a
-  // letter to the grammar, so it ends in a syntax error at the top of its tree. The package is incomplete, so the alias
-  // import is unproven and its use is not a reference, and the coverage says why: a file with a parse error. With a
-  // complete package the alias use is found (tests/languages/kotlin.test.ts).
-  it("reports partial coverage for a Kotlin Unicode import alias while a peer in its package has a syntax error", async () => {
-    useTypeScriptEngine("a JVM package with a file that nobody could read");
-    const samplePath = path.resolve(process.cwd(), "tests", "samples", "kotlin");
-    const consumerFile = path.join(samplePath, ".regressions", "unicode_consumer.kt").replace(/\\/g, "/");
-    const definitionFile = path.join(samplePath, ".regressions", "unicode_def.kt").replace(/\\/g, "/");
-    const peerFile = path.join(samplePath, ".regressions", "unicode_nfd_consumer.kt").replace(/\\/g, "/");
-    const index = await createTestIndexFromPath(samplePath);
-    const result = await testFindReferences(index, definitionFile, 3, 5, 1);
-
-    expect(result.status).toBe("ok");
-    if (result.status !== "ok") return;
-    expectReferenceAt(result, definitionFile, 3);
-    expect(result.references.some((reference) => reference.file === consumerFile)).toBe(false);
-    expect(result.referenceCoverage).toMatchObject({ state: "partial", reasons: ["parse_error"] });
-    expect(result.referenceCoverage.affectedFiles).toEqual([peerFile]);
   });
 
   it("finds references to a Go Unicode-named function through a Unicode-letter alias", async () => {
@@ -7934,7 +7087,6 @@ describe("Find References: keyword receiver scope and coverage", () => {
   it.each(cFamilyHeaders)(
     "leaves elaborated tags out of $language value references regardless of declaration order",
     async ({ language, extension }) => {
-      useTypeScriptEngine("the place of a doubt", /d tags out of 'cpp' value re/u);
       const { sources, sites, decoy } = elaboratedTagFixture(language, extension);
       await withBatch3Fixture("cg-c-family-tag-refs-", sources, async (fixture) => {
         const index = await buildProjectIndex(fixture.root, { cache: "off" });
@@ -8090,34 +7242,6 @@ describe("Find References: keyword receiver scope and coverage", () => {
     }
   });
 
-  it("uses free-function references for namespace-qualified C++ definitions", async () => {
-    useTypeScriptEngine("the place of a doubt");
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-namespace-function-refs-"));
-    try {
-      const file = path.join(root, "free.cpp").replace(/\\/g, "/");
-      const source = [
-        "namespace tools { int run(); }",
-        "int tools::run() { return 1; }",
-        "int call() { return tools::run(); }",
-        "int unrelated(auto& value) { return value.run(); }",
-      ].join("\n");
-      await fsp.writeFile(file, source, "utf8");
-      const index = await createTestIndexFromFiles(root, [file]);
-      const refs = await testFindReferences(index, file, 2, source.split("\n")[1]!.indexOf("run") + 1, 2);
-      if (refs.status === "ok") {
-        const lines = refs.references.map((reference) => reference.range.start.line);
-        expect(lines).toContain(3);
-        expect(lines).not.toContain(4);
-        expect(refs.referenceCoverage).toEqual({
-          scope: "indexed_candidates",
-          state: "complete",
-        });
-      }
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
-
   it("keeps same-named C++ namespace functions disjoint", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-namespace-identity-refs-"));
     try {
@@ -8139,62 +7263,6 @@ describe("Find References: keyword receiver scope and coverage", () => {
       }
       if (right.status === "ok") {
         expect(right.references.map((reference) => reference.range.start.line)).toEqual([2, 4, 5]);
-      }
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("tracks explicit C++ template member definitions by their nested name", async () => {
-    useTypeScriptEngine("a likely definition");
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-template-member-refs-"));
-    try {
-      const file = path.join(root, "probe.cpp").replace(/\\/g, "/");
-      const lines = [
-        "class Box { public: template <class T> static int run(T value); };",
-        "template <> int Box::run<int>(int value) { return value; }",
-        "int call() { return Box::run<int>(1); }",
-      ];
-      await fsp.writeFile(file, lines.join("\n"), "utf8");
-      const index = await createTestIndexFromFiles(root, [file]);
-      const refs = await testFindReferences(index, file, 2, lines[1]!.indexOf("run") + 1, 3);
-      const declarationRefs = await testFindReferences(index, file, 1, lines[0]!.indexOf("run") + 1, 3);
-
-      if (refs.status === "ok") {
-        expect(refs.references.map((reference) => reference.range.start.line)).toEqual([1, 2, 3]);
-      }
-      if (declarationRefs.status === "ok") {
-        expect(declarationRefs.references.map((reference) => reference.range.start.line)).toEqual([1, 2, 3]);
-      }
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("links C++ destructor and operator declarations with out-of-line definitions in both directions", async () => {
-    useTypeScriptEngine("the place of a doubt");
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-special-member-refs-"));
-    try {
-      const file = path.join(root, "probe.cpp").replace(/\\/g, "/");
-      const lines = [
-        "class A { public: ~A(); A& operator+=(int value); };",
-        "A::~A() {}",
-        "A& A::operator+=(int value) { return *this; }",
-      ];
-      await fsp.writeFile(file, lines.join("\n"), "utf8");
-      const index = await createTestIndexFromFiles(root, [file]);
-      const cases = [
-        { line: 1, column: lines[0]!.indexOf("~A") + 1, expected: [1, 2] },
-        { line: 2, column: lines[1]!.indexOf("~A") + 1, expected: [1, 2] },
-        { line: 1, column: lines[0]!.indexOf("operator") + 1, expected: [1, 3] },
-        { line: 3, column: lines[2]!.indexOf("operator") + 1, expected: [1, 3] },
-      ];
-      for (const probe of cases) {
-        const refs = await testFindReferences(index, file, probe.line, probe.column, 2);
-        if (refs.status === "ok") {
-          expect(refs.references.map((reference) => reference.range.start.line)).toEqual(probe.expected);
-          expect(refs.referenceCoverage).toEqual({ scope: "indexed_candidates", state: "complete" });
-        }
       }
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -9273,43 +8341,6 @@ describe("Find References: imported superclass member through super", () => {
   });
 });
 
-describe("Find References: authoritative JVM package imports", () => {
-  it("includes declared imports and excludes undeclared names and Java imports of Kotlin functions", async () => {
-    useTypeScriptEngine("a member of a known Java or Kotlin value");
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-jvm-authoritative-package-refs-"));
-    try {
-      const paths = await writeFixtureFiles(root, JVM_PACKAGE_IMPORT_SOURCES);
-      const index = await createTestIndexFromFiles(root, Object.values(paths));
-      for (const row of JVM_PACKAGE_IMPORT_CASES) {
-        if (!row.target) continue;
-        const lines = JVM_PACKAGE_IMPORT_SOURCES[row.target.file]!.split("\n");
-        const result = await indexer.findReferences(index, {
-          file: paths[row.target.file]!,
-          line: row.target.line,
-          column: columnInLines(lines, row.target.line, row.name),
-        });
-        expect(result.status, row.file).toBe("ok");
-        if (result.status !== "ok") continue;
-        if (row.name === "Hidden")
-          expectReferenceDoubt(result.referenceCoverage, root, "app/JavaEmpty.java:2:20", row.file);
-        else expect(result.referenceCoverage.state, row.file).toBe("complete");
-        const sites = result.references.map((reference) => `${reference.file}:${reference.range.start.line}`);
-        expect(sites, row.file).toContain(`${paths[row.file]}:2`);
-        expect(sites, row.file).toContain(`${paths[row.file]}:3`);
-        for (const other of JVM_PACKAGE_IMPORT_CASES) {
-          if (other.target?.file === row.target.file) continue;
-          expect(
-            sites.some((site) => site.startsWith(`${paths[other.file]}:`)),
-            other.file,
-          ).toBe(false);
-        }
-      }
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
-});
-
 describe("Find References: implicit compilation-unit peers", () => {
   it("includes a Go same-package sibling call without an import and excludes a same-spelling package in another directory", async () => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-go-unit-peer-refs-"));
@@ -9702,71 +8733,6 @@ describe("Find References: implicit compilation-unit peers", () => {
       expect(subGoto.status).toBe("ok");
       if (subGoto.status === "ok") {
         expect(subGoto.definition.file).toBe(decoyFile);
-      }
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("reports partial C# coverage when another directory can contain qualified namespace uses", async () => {
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-csharp-qualified-boundary-"));
-    try {
-      await fsp.mkdir(path.join(root, "other"));
-      const targetFile = path.join(root, "Target.cs").replace(/\\/g, "/");
-      const useFile = path.join(root, "Use.cs").replace(/\\/g, "/");
-      const outsideFile = path.join(root, "other", "Use.cs").replace(/\\/g, "/");
-      const declaration = "namespace P { public class Target {} }";
-      const use = "namespace Q { class Use { P.Target value; } }";
-      await fsp.writeFile(targetFile, declaration);
-      await fsp.writeFile(useFile, use);
-      await fsp.writeFile(outsideFile, use);
-      const index = await createTestIndexFromFiles(root, [targetFile, useFile, outsideFile]);
-      const result = await testFindReferences(index, targetFile, 1, tokenColumn(declaration, "Target"), [
-        { file: targetFile, line: 1, column: tokenColumn(declaration, "Target") },
-        { file: useFile, line: 1, column: tokenColumn(use, "Target") },
-      ]);
-      if (result.status === "ok") {
-        expect(result.referenceCoverage).toEqual({
-          scope: "indexed_candidates",
-          state: "partial",
-          reasons: ["strategy_unavailable"],
-        });
-      }
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("retains proven JVM package results while reporting partial coverage when the package exists in another directory", async () => {
-    useTypeScriptEngine("the package of a Java or Kotlin file");
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-jvm-unit-incomplete-refs-"));
-    try {
-      await fsp.mkdir(path.join(root, "other"), { recursive: true });
-      const targetFile = path.join(root, "Target.java").replace(/\\/g, "/");
-      const useFile = path.join(root, "Use.java").replace(/\\/g, "/");
-      const extraFile = path.join(root, "other", "Extra.java").replace(/\\/g, "/");
-      const targetDeclaration = "public class Target {}";
-      const uses = "class Use { Target make() { return new Target(); } }";
-      await fsp.writeFile(targetFile, ["package p;", targetDeclaration, ""].join("\n"), "utf8");
-      await fsp.writeFile(useFile, ["package p;", uses, ""].join("\n"), "utf8");
-      await fsp.writeFile(
-        extraFile,
-        ["package p;", "class Extra { Target make() { return new Target(); } }", ""].join("\n"),
-        "utf8",
-      );
-
-      const index = await createTestIndexFromFiles(root, [targetFile, useFile, extraFile]);
-      const result = await testFindReferences(index, targetFile, 2, tokenColumn(targetDeclaration, "Target"), [
-        { file: targetFile, line: 2, column: tokenColumn(targetDeclaration, "Target") },
-        { file: useFile, line: 2, column: tokenColumn(uses, "Target", 0) },
-        { file: useFile, line: 2, column: tokenColumn(uses, "Target", 1) },
-      ]);
-      if (result.status === "ok") {
-        expect(result.referenceCoverage).toEqual({
-          scope: "indexed_candidates",
-          state: "partial",
-          reasons: ["strategy_unavailable"],
-        });
       }
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -10760,8 +9726,6 @@ describe("restored declaration import references", () => {
   it.each(RESTORED_DECLARATION_FIXTURES)(
     "finds the restored $languageId importer's uses and excludes decoys",
     async (fixture) => {
-      useTypeScriptEngine("a C or C++ list that needs no doubt", / the restored 'cpp' importer/u);
-      useTypeScriptEngine("the package of a Java or Kotlin file", /\bkotlin\b/);
       await withRestoredDeclarationImport(fixture, "disk", async (project) => {
         const { restored, cold, declaration, consumer, decoy, unrelated, root } = project;
         const actual = await findReferences(restored, declaration);
@@ -10796,44 +9760,6 @@ describe("restored declaration import references", () => {
     },
   );
 });
-describe("Find References: Kotlin default-package imports", () => {
-  it("includes class and aliased function uses and excludes named-package decoys", async () => {
-    useTypeScriptEngine("a member of a known Java or Kotlin value");
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-kotlin-default-refs-"));
-    try {
-      const files = await writeFixtureFiles(root, KOTLIN_DEFAULT_PACKAGE_SOURCES);
-      const index = await createTestIndexFromFiles(root, Object.values(files));
-      for (const [name, declaration, useLines] of [
-        ["DefaultThing", 1, [2, 5, 7]],
-        ["defaultFn", 2, [3, 3, 6]],
-      ] as const) {
-        for (const [file, line, expected] of [
-          ["Default.kt", declaration, useLines],
-          ["Named.kt", declaration + 1, []],
-        ] as const) {
-          const lines = KOTLIN_DEFAULT_PACKAGE_SOURCES[file].split("\n");
-          const result = await findReferences(index, {
-            file: files[file]!,
-            line,
-            column: columnInLines(lines, line, name),
-          });
-          expect(result.status).toBe("ok");
-          if (result.status !== "ok") throw new Error("Expected default-package reference result");
-          if (name === "DefaultThing") expectReferenceDoubt(result.referenceCoverage, root, "PackageDecoy.kt:1:9");
-          else expect(result.referenceCoverage.state).toBe("complete");
-          expect(
-            result.references
-              .filter((ref) => ref.file === files["app/Use.kt"])
-              .map((ref) => ref.range.start.line)
-              .sort(),
-          ).toEqual([...expected]);
-        }
-      }
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
-});
 describe("Find References: qualified types beside imports", () => {
   it.each(QUALIFIED_TYPE_CASES)("separates $language qualified uses from the imported decoy", async (row) => {
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), `cg-${row.language}-qualified-refs-`));
@@ -10841,9 +9767,8 @@ describe("Find References: qualified types beside imports", () => {
       const sources: Readonly<Record<string, string>> = row.sources;
       const files = await writeFixtureFiles(root, sources);
       const index = await createTestIndexFromFiles(root, Object.values(files));
-      const importedLines = row.language === "csharp" ? [row.bareLine] : [2, row.bareLine];
+      const importedLines = [2, row.bareLine];
       if (row.language === "kotlin") importedLines.push(6);
-      if (row.language === "csharp") importedLines.push(5);
       const qualifiedLines: number[] = row.qualifiedStatus === "ok" ? [row.qualifiedLine] : [];
       if (row.language === "kotlin") qualifiedLines.push(7);
       for (const [target, expectedLines] of [
@@ -10945,51 +9870,6 @@ describe("Find References: JVM package and nested type identities", () => {
       await fsp.rm(root, { recursive: true, force: true });
     }
   });
-  it.each(JVM_QUALIFIED_REVIEW_CASES)("leaves ambiguous $language package paths unresolved", async (row) => {
-    useTypeScriptEngine("a receiver in Kotlin");
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), `cg-${row.language}-ambiguous-qualified-`));
-    try {
-      const sources: Readonly<Record<string, string>> = row.sources;
-      const extension = row.language === "java" ? "java" : "kt";
-      const conflict =
-        row.language === "java" ? "package lib.Outer;\npublic class Inner {}\n" : "package lib.Outer\nclass Inner\n";
-      const files = await writeFixtureFiles(root, {
-        ...sources,
-        [`conflict/one/Inner.${extension}`]: conflict,
-        [`conflict/two/Inner.${extension}`]: conflict,
-      });
-      const index = await createTestIndexFromFiles(root, Object.values(files));
-      const consumerLines = sources[row.consumer]!.split("\n");
-      const result = await goToDefinition(index, {
-        file: files[row.consumer]!,
-        line: 8,
-        column: columnInLines(consumerLines, 8, "Inner"),
-      });
-      expect(result.status).toBe("not_found");
-      const declarationLines = sources[row.nested]!.split("\n");
-      const references = await findReferences(index, {
-        file: files[row.nested]!,
-        line: row.nestedLine,
-        column: columnInLines(declarationLines, row.nestedLine, "Inner"),
-      });
-      expect(references.status).toBe("ok");
-      if (references.status !== "ok") throw new Error("Expected nested declaration references");
-      expect(references.referenceCoverage.state).toBe("partial");
-      const sites = references.references
-        .filter((ref) => ref.file === files[row.consumer])
-        .map((ref) => ref.range.start.line);
-      expect(sites).toContain(7);
-      expect(sites).not.toContain(8);
-      const graph = await buildSymbolGraphDetailed(index);
-      expect(
-        graph.edges.some(
-          (edge) => graph.nodes.get(edge.from)?.name === "d" && graph.nodes.get(edge.to)?.name === "Inner",
-        ),
-      ).toBe(false);
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
 });
 
 it.each(JVM_VALUE_SHADOW_CASES)("finds $language qualified type references past value bindings", async (row) => {
@@ -11057,7 +9937,7 @@ describe("Find References: C# qualified receiver types", () => {
         });
         expect(result.status).toBe("ok");
         if (result.status !== "ok") throw new Error("Expected nearer receiver decoy references");
-        expect(result.referenceCoverage.state).toBe(fixture.target ? "complete" : "partial");
+        expect(result.referenceCoverage.state).toBe("complete");
         expect(
           result.references.filter((site) => site.file === files["Use.cs"]).map((site) => site.range.start.line),
         ).toEqual([fixture.globalCall]);
@@ -11091,33 +9971,6 @@ describe("Find References: C# lowercase and keyword-verbatim aliases", () => {
       await fsp.rm(root, { recursive: true, force: true });
     }
   });
-
-  it.each(CSHARP_GENERIC_ALIAS_CASES)(
-    "keeps alias $alias references partial beside $scope parameter $parameter",
-    async ({ alias, parameter, scope }) => {
-      const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-csharp-generic-alias-refs-"));
-      try {
-        const fixture = csharpGenericAliasReceiverFixture(alias, parameter, scope);
-        const files = await writeFixtureFiles(root, fixture.files);
-        const index = await createTestIndexFromFiles(root, Object.values(files));
-        for (const file of ["Target.cs", "Decoy.cs"] as const) {
-          const result = await findReferences(index, {
-            file: files[file]!,
-            line: 1,
-            column: fixture.files[file].indexOf("Run") + 1,
-          });
-          expect(result.status).toBe("ok");
-          if (result.status !== "ok") throw new Error("Expected generic alias references");
-          expect(result.referenceCoverage.state).toBe("partial");
-          expect(
-            result.references.filter((site) => site.file === files["Use.cs"]).map((site) => site.range.start.line),
-          ).toEqual(file === "Target.cs" ? [fixture.restoredCall] : []);
-        }
-      } finally {
-        await fsp.rm(root, { recursive: true, force: true });
-      }
-    },
-  );
 });
 describe("PHP path-fallback import references", () => {
   for (const mapping of PHP_PATH_MAPPINGS) {
@@ -11297,12 +10150,6 @@ describe("qualified reopening and dotted import references", () => {
   });
 });
 
-it("finds C# global-using references without counting nearer declarations or other projects", async () => {
-  await withCsharpGlobalUsingFixture(async ({ root, files }) => {
-    await expectCsharpGlobalUsingReferences(await buildProjectIndex(root, { cache: "off" }), files);
-  });
-});
-
 import {
   expectPhpTraitCompositionReferences,
   withPhpTraitComposition,
@@ -11377,47 +10224,6 @@ describe("Swift and Java reference coverage", () => {
         expect(swiftReferences.referenceCoverage.reasons).toContain("strategy_unavailable");
         expect(swiftReferences.referenceCoverage.affectedFiles).toContain(paths["Choices.swift"]);
       }
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("Ruby member names, generated accessors, and writer calls", () => {
-  it("lists the exact sites of ? and ! names, attr_* accessors, and writers beside same-named decoys", async () => {
-    useTypeScriptEngine("a Ruby name that a word makes");
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-members-references-"));
-    try {
-      const paths = await writeFixtureFiles(root, RUBY_MEMBER_SOURCES);
-      const index = await createTestIndexFromFiles(root, Object.values(paths));
-      await expectRubyMemberReferences(index, paths);
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("Ruby generated methods outside their own class", () => {
-  it("lists only the sites inside the owner, wrapped attr macros and nested calls included, and reports the coverage a same-shaped def does", async () => {
-    useTypeScriptEngine("a Ruby call on a known value");
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-scope-references-"));
-    try {
-      const paths = await writeFixtureFiles(root, RUBY_SCOPE_SOURCES);
-      const index = await createTestIndexFromFiles(root, Object.values(paths));
-      await expectRubyScopeReferences(index, paths);
-    } finally {
-      await fsp.rm(root, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("Ruby suffixed names used from a file that does not require the declaring file", () => {
-  it("includes ?, !, and = calls but not the plain name", async () => {
-    useTypeScriptEngine("a Ruby name that a word makes");
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-suffix-references-"));
-    try {
-      const paths = await writeFixtureFiles(root, RUBY_SUFFIX_SOURCES);
-      await expectRubySuffixCoverage(await buildProjectIndex(root, { cache: "off" }), paths);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
     }

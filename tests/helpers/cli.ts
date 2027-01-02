@@ -2,18 +2,18 @@ import { spawn } from "node:child_process";
 import { runCli } from "../../src/cli.js";
 import { tsxCliPath } from "./tsx.js";
 
-export type CapturedCliResult = {
+type CapturedCliResult = {
   stdout: string;
   stderr: string;
   exitCode: number | undefined;
 };
 
-export type SuccessfulCliResult = {
+type SuccessfulCliResult = {
   stdout: string;
   stderr: string;
 };
 
-export type CliCaptureOptions = {
+type CliCaptureOptions = {
   cwd?: string | undefined;
   stdin?: string | (() => string | Promise<string>) | undefined;
   stdinIsTTY?: boolean | undefined;
@@ -22,7 +22,7 @@ export type CliCaptureOptions = {
   progressPreparationDelayMs?: number | undefined;
   onStderr?: (chunk: string) => void;
 };
-export type TsxScriptCaptureOptions = {
+type TsxScriptCaptureOptions = {
   cwd?: string | undefined;
   stdin?: string | undefined;
   env?: NodeJS.ProcessEnv | undefined;

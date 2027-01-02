@@ -1,4 +1,3 @@
-import type { LanguageSupport } from "../languages.js";
 import type { SyntaxNodeLike } from "../languages/types.js";
 import type { Range } from "../types.js";
 import type { ImportBinding } from "./import-types.js";
@@ -6,21 +5,8 @@ import type { CallableIdentity } from "../languages/callable-arity.js";
 
 /** Special same-scope binding behavior; absent fields preserve the generic scope walk. */
 export type ScopeBindingRules = Readonly<{
-  functionRedeclarations?: "shared-occurrences" | "overload-group";
-  usesTagNamespace?: boolean;
-  qualifiedFunctionNames?: boolean;
   variablePrefix?: string;
   implicitReceiverName?: string;
-  /** Pattern nodes whose name alone binds, while all other children are reads. */
-  nameOnlyPatternTypes?: ReadonlySet<string>;
-  /** Function declarations under these parents bind outside the type-parameter scope. */
-  functionOutsideTypeScopeParents?: ReadonlySet<string>;
-  /** Nested type scopes keyed by node type and constrained by their parent's node type. */
-  nestedTypeScopeParents?: Readonly<Record<string, string>>;
-  /** A declaration-shaped name that is instead a use. */
-  declarationNameIsUse?: (node: SyntaxNodeLike) => boolean;
-  /** Member-access property names do not bind lexically. */
-  nonLexicalMemberAccess?: true;
   /** A special use that bypasses lexical lookup. */
   nonLexicalUse?: (node: SyntaxNodeLike) => boolean;
   /** Class declarations carrying this keyword do not declare a new class binding. */
@@ -37,18 +23,6 @@ export type ScopeBindingRules = Readonly<{
     containerTypes: ReadonlySet<string>;
     collect: (container: SyntaxNodeLike, source: string) => readonly SyntaxNodeLike[];
   };
-  /** Resolve a qualified lexical name through nested owner scopes. */
-  qualifiedNameBinding?: (
-    index: ScopeIndex,
-    name: string,
-    node: SyntaxNodeLike,
-    support: LanguageSupport,
-    resolve: (index: ScopeIndex, name: string, node: SyntaxNodeLike, support: LanguageSupport) => Binding | null,
-    qualifiedNameNode: (node: SyntaxNodeLike) => SyntaxNodeLike | null,
-  ) => Binding | null;
-  /** Type-argument arity and a specialized binding rejection for the current use. */
-  typeArgumentArity?: (node: SyntaxNodeLike) => number;
-  rejectsTypeArity?: (binding: Binding, use: SyntaxNodeLike, arity: number) => boolean;
 }>;
 
 export type BindingKind =
@@ -62,14 +36,6 @@ export type BindingKind =
   | "namespace";
 
 export type ScopeImportBinding = ImportBinding;
-
-/** A binding can cover an earlier use. The occurrence walk also records any uncertain candidates. */
-export type BindingBeforeDeclaration = (
-  binding: Partial<Pick<Binding, "kind" | "node" | "canonicalName" | "earlierSameScope">>,
-  use: SyntaxNodeLike,
-  scope: Pick<Scope, "kind" | "parent" | "map">,
-  collectingScopes?: readonly Scope[],
-) => boolean;
 
 export type Binding = {
   /** Exact identifier spelling from source, for display and persisted identities. */
@@ -103,10 +69,7 @@ export type Binding = {
    * compare source indexes instead of walking the declaration's ancestors.
    */
   coversEnclosingScope?: boolean;
-  /**
-   * The class or module that declares a generated member (Ruby `attr_reader :name`). Every class of a file shares the
-   * file scope, so the language decides which uses the member names.
-   */
+  /** @deprecated Always absent, since the Rust engine reads Ruby. */
   generatedOwner?: SyntaxNodeLike;
   /** @deprecated Always absent, since the Rust engine reads JavaScript and TypeScript. */
   heldModuleSpecifier?: string | null;
@@ -122,24 +85,12 @@ export type ScopeLookup = (
   accept?: (binding: Binding) => boolean,
 ) => Binding | undefined;
 
-/** Register the proven names of a language-owned pattern; undefined leaves it to the shared walk. */
-export type ScopePatternBinder = (
-  pattern: SyntaxNodeLike,
-) =>
-  | ((bind: (name: SyntaxNodeLike, alternatives?: readonly SyntaxNodeLike[], incomplete?: true) => void) => void)
-  | undefined;
-
-/** Whether a nearer, unproven pattern can shadow this binding at the read. */
-export type ScopePatternShadow = (use: SyntaxNodeLike, declaration?: SyntaxNodeLike) => boolean;
-
 /** A file-local name-read observer that reuses the scope walk's traversal of relevant syntax. */
 export type ScopeNameReadWalk = {
   scopeTypes: Readonly<Record<string, true>>;
   enter: (node: SyntaxNodeLike, type: string) => void;
   leave: (node: SyntaxNodeLike, type: string) => void;
   unproven: (node: SyntaxNodeLike, type: string, alreadyBound: boolean) => readonly Binding[] | undefined;
-  /** A walk can reject impossible pattern reads without rediscovering the open scopes. */
-  patternMayShadow?: ScopePatternShadow;
 };
 
 export type Scope = {
@@ -147,29 +98,22 @@ export type Scope = {
   map: Map<string, Binding>;
   node: SyntaxNodeLike;
   parent: Scope | undefined;
-  /** Rust wildcard imports written in this scope. */
+  /** @deprecated Always absent, since the Rust engine reads Ruby. */
+  gate?: "def" | "body";
+  /** @deprecated Always absent, since the Rust engine reads Rust. */
   starImports?: ImportBinding[];
   /** @deprecated Always absent, since the Rust engine reads JavaScript and TypeScript. */
   pendingCoveringNames?: Set<string>;
   /** Syntax-node ids of uses resolved when this scope closes. Absent when nothing is waiting. */
   queuedUseIds?: number[];
-  /**
-   * Set when the scope's node is a gate the locals of the outer scopes do not reach through: a Ruby `def`, or the body
-   * of a `class`, `module`, or `class << self`. A body holds only its own locals (its methods, classes, and constants
-   * bind in the scope outside it), so it never gains a binding that covers an earlier use. Reading it here keeps a
-   * lookup from reading the node's type at every scope it climbs. A Rust module body is a gate for every outer name.
-   */
-  gate?: "def" | "body";
 };
 
 export type ScopeIndex = {
   bindings: Map<string, Binding[]>;
   all: Binding[];
   allScopes: Scope[];
+  /** @deprecated Always empty, since the Rust engine reads C++. */
   cppQualifiedFunctionBindings: Map<string, Binding[]>;
-  /**
-   * Whether a call in this file may generate methods (Ruby `attr_reader :name`), so uses of the generated names must
-   * check `Binding.generatedOwner`. Absent means unknown; a file without the generating text costs nothing.
-   */
+  /** @deprecated Always absent, since the Rust engine reads Ruby. */
   hasGeneratedMembers?: boolean;
 };

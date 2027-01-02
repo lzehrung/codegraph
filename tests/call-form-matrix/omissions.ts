@@ -22,7 +22,7 @@ export function omissionReason(
   return omissions.find((omission) => omission.callForm === callForm)?.reason;
 }
 
-export type CoverageProblem = {
+type CoverageProblem = {
   language: Language;
   callForm: CallForm;
   /** "uncovered": no cell and no omission reason. "conflicting": both a cell and an omission reason. */

@@ -106,7 +106,6 @@ describe("compact index manifest", () => {
       gitFlaggedFiles: ["lib/b.ts"],
       symlinks: ["link"],
       unlistedSymlinkTargets: { link: { kind: "file", path: "ignored/c.ts" }, gone: null },
-      declaredContainers: { Kit: ["lib/b.ts"] },
     });
     const reads = vi.spyOn(fsp, "readFile");
     const load = async (): Promise<[manifest: IndexManifest | null, reads: number]> => {

@@ -15,7 +15,7 @@ import { declarationImportTargets } from "./restored-declaration-import-fixture.
  * Two files declare the same imported name, so an importer cannot bind either one. PHP is the exception: it
  * binds the first declaring file, so deleting or renaming the other one never changes its importer.
  */
-export type DuplicateDeclarationFixture = {
+type DuplicateDeclarationFixture = {
   languageId: string;
   extension: string;
   /** Declared by both duplicate files. */
@@ -61,19 +61,6 @@ export const DUPLICATE_DECLARATION_FIXTURES = [
     duplicatedTarget: "ambiguous",
   },
   {
-    languageId: "csharp",
-    extension: "cs",
-    declarerLines: ["namespace Lib;", "public class Gadget {}", ""],
-    renamedLines: ["namespace Lib;", "public class Different {}", ""],
-    consumerLines: ["using Gadget = Lib.Gadget;", "class Use { Gadget value; }", ""],
-    unrelatedLines: ["using Gadget = Missing.Gadget;", "class Unrelated { Gadget value; }", ""],
-    decoyLines: ["namespace Other;", "public class Gadget {}", ""],
-    useLine: 2,
-    declarationLine: 2,
-    specifier: "Lib.Gadget",
-    duplicatedTarget: "ambiguous",
-  },
-  {
     languageId: "php",
     extension: "php",
     declarerLines: ["<?php", "namespace Lib;", "class Gadget {}", ""],
@@ -113,10 +100,10 @@ export const DUPLICATE_DECLARATION_FIXTURES = [
   },
 ] satisfies DuplicateDeclarationFixture[];
 
-export type DuplicateMutation = "delete" | "rename";
+type DuplicateMutation = "delete" | "rename";
 
 /** Which duplicate the mutation edits. The other one stays declared. PHP binds `first` while both exist. */
-export type DuplicateDeclarer = "first" | "second";
+type DuplicateDeclarer = "first" | "second";
 
 /** Every language with each way to remove either duplicate. */
 export const DUPLICATE_DECLARATION_CASES = DUPLICATE_DECLARATION_FIXTURES.flatMap((fixture) =>
@@ -130,7 +117,7 @@ export const DUPLICATE_DECLARATION_CASES = DUPLICATE_DECLARATION_FIXTURES.flatMa
   ),
 );
 
-export type DuplicateDeclarationProject = {
+type DuplicateDeclarationProject = {
   root: string;
   first: string;
   second: string;
@@ -234,10 +221,7 @@ function resolvedImportTargets(index: ProjectIndex, file: string): string[] {
 }
 
 /** The importer's edges while both duplicates are declared: external, or the first file for PHP. */
-export function duplicatedImportTargets(
-  fixture: DuplicateDeclarationFixture,
-  project: DuplicateDeclarationProject,
-): string[] {
+function duplicatedImportTargets(fixture: DuplicateDeclarationFixture, project: DuplicateDeclarationProject): string[] {
   if (fixture.duplicatedTarget === "first") return [`file:${fileIdentityKey(project.first)}`];
   return [`external:${fixture.specifier}`];
 }

@@ -1,4 +1,4 @@
-import fs, { type Dirent } from "node:fs";
+import { type Dirent } from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { directoryListingPath, fileIdentityKey, isFilePathWithinRoot } from "../paths.js";
@@ -226,60 +226,6 @@ export async function resolveNearestManifestRoot(
   if (!startDir) return root;
   const manifest = await findNearestManifest(startDir, root, names);
   return manifest ? path.dirname(path.resolve(manifest)) : root;
-}
-
-function statIsFileSync(target: string): boolean {
-  try {
-    return fs.statSync(target).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function directoryHasManifestSync(dir: string, name: string): boolean {
-  if (!isExtensionManifestPattern(name)) return statIsFileSync(path.join(dir, name));
-  const suffix = name.slice(1).toLowerCase();
-  let entries: Dirent[];
-  try {
-    entries = fs.readdirSync(directoryListingPath(dir), { withFileTypes: true });
-  } catch {
-    return false;
-  }
-  return entries.some((entry) => {
-    if (!entry.name.toLowerCase().endsWith(suffix) || entry.isDirectory()) return false;
-    return entry.isFile() || statIsFileSync(path.join(dir, entry.name));
-  });
-}
-
-/**
- * {@link resolveNearestManifestRoot} for the one lookup that cannot await: C# alias shadowing runs inside
- * synchronous name resolution. It walks the same directories under the same nearest-manifest rule, so both name
- * the same project root. It reads the live file system, as the build does when it resolves a using directive.
- */
-export function resolveNearestManifestRootSync(
-  projectRoot: string,
-  fromFile: string,
-  names: readonly string[],
-  cache?: Map<string, string>,
-): string {
-  const { root, startDir } = manifestSearchStart(projectRoot, fromFile);
-  if (!startDir) return root;
-  const prefix = cache ? `${fileIdentityKey(root)}\0${names.join("\0")}\0` : "";
-  const checked: string[] = [];
-  const remember = (result: string): string => {
-    if (cache) for (const key of checked) cache.set(key, result);
-    return result;
-  };
-  for (const dir of ancestorDirectories(startDir, root)) {
-    if (cache) {
-      const key = prefix + fileIdentityKey(dir);
-      const previous = cache.get(key);
-      if (previous !== undefined) return remember(previous);
-      checked.push(key);
-    }
-    if (names.some((name) => directoryHasManifestSync(dir, name))) return remember(dir);
-  }
-  return remember(root);
 }
 
 export async function isDirectory(p: string): Promise<boolean> {

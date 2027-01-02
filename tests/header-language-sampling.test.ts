@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import fsp from "node:fs/promises";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -26,18 +25,6 @@ type SampledResult<T> = {
 
 const tempRoots: string[] = [];
 
-async function makeHeaderProject(prefix: string, headerCount: number): Promise<string> {
-  const files = Array.from({ length: headerCount }, (_, index) => ({
-    path: `widget${index}.h`,
-    contents: CPP_HEADER,
-  }));
-  files.push({ path: "main.cpp", contents: '#include "widget0.h"\nint main() { return 0; }\n' });
-  files.push({ path: "schema.sql", contents: SQL_SOURCE });
-  const root = await createTempProjectRoot(prefix, files);
-  tempRoots.push(root);
-  return root;
-}
-
 /**
  * Runs `action` while counting the synchronous `.h` reads header classification performs.
  * `readFileSample` is the only code that reads a header synchronously, so this isolates the
@@ -54,14 +41,6 @@ async function withHeaderSampleReads<T>(action: () => Promise<T> | T): Promise<S
   } finally {
     readFileSync.mockRestore();
   }
-}
-
-function exportedNames(index: ProjectIndex, suffix: string): string[] {
-  for (const [file, module] of index.byFile) {
-    if (!file.endsWith(suffix)) continue;
-    return module.exports.map((entry) => (entry.type === "local" ? entry.exportedAs : entry.type)).sort();
-  }
-  throw new Error(`No indexed module ended with ${suffix}`);
 }
 
 function moduleFileEndingWith(index: ProjectIndex, suffix: string): string {
@@ -181,34 +160,6 @@ describe("header language classification", () => {
     // Both headers plus the SQL file; Markdown is graph-only and JSON is unsupported.
     expect(counted.value).toEqual({ fileCount: 3, sourceBytes: 6 });
     expect(counted.reads).toBe(0);
-  });
-
-  it("samples each header exactly once for a full project index", async () => {
-    useTypeScriptEngine("parsed files");
-    const headerCount = 4;
-    const root = await makeHeaderProject("cg-header-sampling-index-", headerCount);
-
-    const built = await withHeaderSampleReads(() => buildProjectIndex(root, { cache: "off" }));
-
-    expect(built.reads).toBe(headerCount);
-    // The single remaining sample still drives the parser: C++ syntax yields C++ symbols.
-    expect(exportedNames(built.value, "widget0.h")).toEqual(["widgets", "widgets::Widget"]);
-    expect(exportedNames(built.value, "schema.sql")).toEqual(["widgets"]);
-  });
-
-  it("indexes a mapped header project without sampling any header", async () => {
-    useTypeScriptEngine("parsed files");
-    const root = await makeHeaderProject("cg-header-sampling-index-mapped-", 2);
-
-    const built = await withHeaderSampleReads(() =>
-      buildProjectIndex(root, { cache: "off", languageExtensions: { ".h": "c" } }),
-    );
-
-    expect(built.reads).toBe(0);
-    // Parsed as C, so the C++ namespace, class and its field never become symbols: the C exports
-    // query only publishes translation-unit scope, and this header has none once it misparses.
-    expect(exportedNames(built.value, "widget0.h")).toEqual([]);
-    expect(exportedNames(built.value, "schema.sql")).toEqual(["widgets"]);
   });
   it("builds a header bloom filter without a second synchronous sample", async () => {
     const root = await createTempProjectRoot("cg-header-sampling-bloom-", [{ path: "widget.h", contents: CPP_HEADER }]);

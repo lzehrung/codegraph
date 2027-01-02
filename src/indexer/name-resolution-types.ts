@@ -2,7 +2,7 @@
  * Types and small result helpers for shared bare-name lookup and its per-language policies.
  * A leaf module, so policies and member navigation can use them without a cycle.
  */
-import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
+import type { SyntaxNodeLike } from "../languages/types.js";
 import type { FileId, Range } from "../types.js";
 import type { ParsedFileContext } from "./parse-context.js";
 import type { ParsedFileProvider } from "./parsed-cache.js";
@@ -10,50 +10,18 @@ import type { Binding, ScopeIndex } from "./scope-types.js";
 import type { GoToResult, ModuleIndex, ProjectIndex, ReferenceCoverage, SymbolDef } from "./types.js";
 import type { ImportNameRules } from "./import-name-types.js";
 import type { NamedImportStage } from "./name-import-stage-types.js";
-import type { ParameterReferenceScanFilter } from "./reference-scan-types.js";
 
 /** A lookup step that needs async member resolution before its answer is known. */
 export type DeferredNameRequest =
-  /** A C++ constructor initializer names a direct field, never a parameter in scope. */
-  | { kind: "cpp-member-initializer" }
-  /** Inside a C++ member function, a member of its class (or a proven base) hides a namespace-scope name. */
-  | { kind: "cpp-implicit-member" }
   /** A member of the enclosing type, found through `this`/`self`. */
   | { kind: "implicit-self-member"; lookupName: string }
-  /**
-   * Kotlin lambda and extension-body receivers between the call and its enclosing type, innermost first.
-   */
-  | { kind: "kotlin-lambda-receiver-member"; lookupName: string; receivers: readonly SyntaxNodeLike[]; value: boolean }
-  /** A C# attribute name `Marker` names the type `Marker` or `MarkerAttribute`; both lookups settle together. */
-  | { kind: "csharp-attribute-suffix" }
-  /** An enclosing C# member (only a nested type in type positions) binds before a using alias of that name. */
-  | { kind: "csharp-alias-member"; lookupName: string }
-  /** A C# named argument selects a parameter of its uniquely resolved callable. */
-  | { kind: "csharp-named-argument"; call: SyntaxNodeLike }
-  /** A Java switch subject proves an enum owner, or leaves a potentially colliding constant unproven. */
-  | { kind: "java-switch-case"; subject: SyntaxNodeLike | null; declaredType: SyntaxNodeLike | null }
-  /** A C# initializer/pattern or Java annotation element names a member of an explicit type. */
-  | {
-      kind: "contextual-member";
-      owner: SyntaxNodeLike;
-      expectedKind: SymbolDef["kind"];
-      jvmTypeOnly: boolean;
-    }
-  /**
-   * A C# header parameter (a record's positional parameter or a primary-constructor parameter) read in a member body
-   * binds after a member of another `partial` part or a project base class of the same name. `owner` is the declaration
-   * whose header declares it.
-   */
-  | { kind: "csharp-header-parameter-member"; lookupName: string; owner: SyntaxNodeLike }
   /** A later segment of a dotted Swift type (`Base` in `Other.Base`) names a type nested in the segments before it. */
   | { kind: "swift-nested-type"; root: SyntaxNodeLike; names: readonly string[] }
   /**
    * A leading-dot Swift name needs its contextual type. Without one, only a static member the bare-name lookup finds
    * (`staticFallback`) stays the answer.
    */
-  | { kind: "swift-enum-case"; staticFallback: NameResolution | null }
-  /** Several included C/C++ declarations that may be one callable. */
-  | { kind: "c-included-star"; lookupName: string; cNamespace: "tag" | "ordinary" | undefined };
+  | { kind: "swift-enum-case"; staticFallback: NameResolution | null };
 
 export type NameResolution =
   | GoToResult
@@ -65,15 +33,6 @@ export type NameResolution =
       /** The answer when the lookup proves a hiding member that is not a valid target. */
       hidden?: GoToResult;
     };
-
-/** Resolve a JVM type with the parsed files required by the shared name lookup. */
-export type JvmTypeNameResolver = (
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  parsed: ParsedFileContext,
-  scopeIndex: ScopeIndex,
-  node: SyntaxNodeLike,
-) => Promise<NameResolution | null>;
 
 /** Positioned lookup used for both halves of a receiver proof, with deferred member steps settled. */
 export type PositionedNameResolver = (
@@ -93,9 +52,6 @@ export function definitionWithoutDeferredSteps(resolution: NameResolution | null
   return current?.status === "ok" ? current.definition : null;
 }
 
-/** Include positions depend on the index and the use tree. Do not carry them to another query. */
-export type CppIncludeOffsetMemo = WeakMap<SyntaxTreeLike, ReadonlyMap<string, number>>;
-
 export type BareNameUse = {
   index: ProjectIndex;
   mod: ModuleIndex;
@@ -103,15 +59,12 @@ export type BareNameUse = {
   parsed: ParsedFileContext;
   scopeIndex: ScopeIndex;
   files: ParsedFileProvider;
-  cppIncludeOffsets?: CppIncludeOffsetMemo | undefined;
   node: SyntaxNodeLike;
   name: string;
   /** PHP import role at the use, when the caller knows it. */
   phpImportType?: "class" | "function" | "const";
   /** PHP `use` binding when this position is on its source or alias token. */
   phpImport?: Extract<ModuleIndex["imports"][number], { kind: "named" }>;
-  /** A C# attribute name whose `Attribute`-suffixed spelling is already part of this lookup. */
-  attributeSuffixTried?: true;
 };
 
 /** What a lookup step knows about the use once the closest scope binding is found. */
@@ -123,13 +76,7 @@ export type NameLookupState = {
 };
 
 /** Language-specific alias keys and import lookup stages. */
-export type ImportNameHooks = ImportNameRules &
-  Readonly<{
-    /** A named import may name a module its target declares (Rust `use crate::module`), checked before its exports. */
-    moduleNamedImports?: true;
-    /** A star-only name declared in another language's file takes that language's spelling as its alias key. */
-    starNamesUseTargetSpelling?: true;
-  }>;
+export type ImportNameHooks = ImportNameRules;
 
 /** Existing state needed to plan references to one definition. */
 export type ReferencePlanContext = Readonly<{
@@ -156,62 +103,25 @@ export type NamedNodeReferenceCollection = {
  */
 export type OccurrenceScanResults = ReadonlyMap<string, "bound" | "unresolved">;
 
-export type SameFileParameterLabelLookup = {
-  /** Positioned declaration lookup: null if unproven, undefined if it identifies another file. */
-  owner(name: SyntaxNodeLike): Promise<SyntaxNodeLike | null | undefined>;
-  enclosingMemberOwner(node: SyntaxNodeLike): SyntaxNodeLike | null;
-  receiverTypeNode(node: SyntaxNodeLike): SyntaxNodeLike | null;
-  hasBinding(name: SyntaxNodeLike): boolean;
-  hasClassNamed(name: string): boolean;
-};
-
-type ParameterLabelTarget = SyntaxNodeLike | null | undefined;
-
-/** A nonlexical label that could name a parameter declared in this file. */
-export type SameFileParameterLabel = {
-  couldName(owner: SyntaxNodeLike): boolean;
-  /** Return the parameter token, null for an unproven candidate, or undefined for an unrelated label. */
-  select(lookup: SameFileParameterLabelLookup): ParameterLabelTarget | Promise<ParameterLabelTarget>;
-};
-
-/** The syntax of a language's same-file label candidates and the declarations they can name. */
-export type SameFileParameterLabels = {
-  ownerOfParameter(name: SyntaxNodeLike): SyntaxNodeLike | undefined;
-  callAt(label: SyntaxNodeLike, parsed: ParsedFileContext): SameFileParameterLabel | undefined;
-};
-
 /** Additional equivalents, candidates, and coverage for a references query. */
 export type ReferenceHooks = Readonly<{
-  /** Additional same-file name candidates that are not assigned lexical occurrences. */
-  additionalSameFileReferences?: (name: SyntaxNodeLike) => ((node: SyntaxNodeLike) => boolean) | undefined;
   /** Select the complete specialized visitor once, rather than dispatching on every identifier. */
   namedNodeVisitor?: (
     parsed: ParsedFileContext,
     canonicalName: string,
     symbolKind: string | undefined,
-    filter: ParameterReferenceScanFilter | undefined,
     importDeclarationKeys: ReadonlySet<string>,
     collection: NamedNodeReferenceCollection,
     rangeKey: (range: Range) => string,
   ) => (node: SyntaxNodeLike) => void;
-  sameFileParameterLabels?: SameFileParameterLabels;
   /** A namespace-wide spelling scan and its candidate-file partition. */
   globalNameStrategy?: "php_qualified_name";
-  /** Imported candidate names may use another language's quoted identifier syntax. */
-  candidateName?: (name: string) => string;
-  unitPeerOptions?: Readonly<{ csharpQualifiedName: true }>;
-  namespaceBindingScope?: "lexical-alias";
-  /** A written import expression may reach a member even where the file creates no import binding for it. */
-  graphImporterOccurrence?: (node: SyntaxNodeLike) => boolean;
-  exportedNameSeparator?: string;
   unprobeableNameScan?: "always" | "non-token";
   parseErrorCoverage?: "ignore";
   /** Rechecking a lexical binding with unproven occurrence ownership cannot certify coverage. */
   partialOnUnprovenBinding?: true;
   /** Verify the site with positioned lookup; "required" reports partial coverage if it cannot be placed. */
   verifyLexicalOccurrence?: (node: SyntaxNodeLike) => boolean | "required";
-  /** Require positioned proof for same-name receiver sites before renaming this declaration. */
-  requiresRenameReceiverOccurrenceProof?: (declaration: SyntaxNodeLike) => boolean;
   /** Whether syntax rules the target out, or a positioned lookup can only answer one of its roles. */
   occurrenceRole?: (
     node: SyntaxNodeLike,
@@ -233,45 +143,10 @@ export type ReferenceHooks = Readonly<{
         firstUnlisted(parsed: ParsedFileContext, listed: (range: Range) => boolean): Range | undefined;
       }
     | undefined;
-  /** Extra identifier tokens distinct from the spellings used by reference collection. */
-  occurrenceTokenTypes?: readonly string[];
   /** A declaration no other file can name, even if the language allows a same-spelled use there. */
   occurrenceFileLocal?: (node: SyntaxNodeLike, parsed: ParsedFileContext, module: ModuleIndex) => boolean;
-  /** A local or parameter receiver is not a module, and selector syntax cannot invoke a free function. */
-  occurrenceLocalSelector?: true;
-  /** Whether the declaration also names a file, which a rename would have to move. */
-  namesFile?: (declaration: SyntaxNodeLike) => boolean;
-  callableVerification?: "all" | "binding-collisions";
-  callableEquivalence?: Readonly<{
-    links: "includes" | "qualified-owners";
-  }>;
-  includedCallableMissReason?: string;
-  extensionDeclaration?: Readonly<{
-    receiverType: (node: SyntaxNodeLike) => SyntaxNodeLike | null;
-    wrapperType: string;
-  }>;
-  memberDefinition?: Readonly<{
-    functionType: string;
-    containerTypes: Readonly<Record<string, true>>;
-  }>;
-  /**
-   * Struct, union and enum tags are names apart from ordinary names: a definition is referenced only in its own
-   * namespace, and an export lookup in a namespace also walks the files the starting file includes.
-   */
-  separateTagNamespace?: true;
-  /** A namespace import names the directories that hold the namespace's files, rather than one resolved file. */
-  namespaceImportDirectories?: true;
-  /** A named import may bind a file-backed namespace re-export and reach its members. */
-  namespaceReexportMembers?: true;
-  /** Project-wide (global) imports can name a definition from any file of the compilation, like a unit peer. */
-  globalImports?: true;
-  /**
-   * A same-named export that structurally reaches the definition makes an import a candidate even when export
-   * resolution names another overload; goto still proves each use.
-   */
-  structuralOverloadExports?: true;
-  /** A project-wide constant: search by the terminal name and verify uses against all its openings. */
-  projectConstant?: (definition: SymbolDef, parsed: ParsedFileContext) => SyntaxNodeLike | undefined;
+  /** A function can have a prototype and a body in different places, which are one thing all the same. */
+  callableEquivalence?: true;
   /**
    * Mixins, functions and `$` variables can be scoped to a block: the stylesheet resolver decides which uses belong to
    * such a name and when its coverage stays partial.
@@ -292,22 +167,8 @@ export type ReferenceHooks = Readonly<{
     index: ProjectIndex,
     definition: SymbolDef,
     candidateFiles: readonly FileId[],
-    equivalentDefinitions: readonly SymbolDef[],
     occurrences: OccurrenceScanResults,
   ) => readonly FileId[] | Promise<readonly FileId[]>;
-  /**
-   * Whether an import binds the definition's name in `file` to another declaration, so a use of the name that no lookup
-   * step placed (`reason`) is that import's and never the definition's: Java and Kotlin let an explicit single-type import
-   * shadow the names of the file's own package, even when the index holds nothing the import names. The scan then leaves
-   * that use out of the unresolved files `occurrences` reports.
-   */
-  useBoundByOtherImport?: (
-    index: ProjectIndex,
-    file: FileId,
-    definition: SymbolDef,
-    reason: string | undefined,
-  ) => boolean;
-  equivalentDefinitions?: (context: ReferencePlanContext) => Promise<readonly SymbolDef[] | undefined>;
   candidateFiles?: (context: ReferencePlanContext) => Promise<readonly FileId[] | undefined>;
   coverage?: (context: ReferencePlanContext, current: ReferenceCoverage) => ReferenceCoverage | undefined;
 }>;
@@ -331,36 +192,12 @@ export type NameLookupPolicy = {
     lookupName: string,
     resolveName: (use: BareNameUse) => NameResolution | null,
   ): NameResolution | null | undefined;
-  /**
-   * Whether the closest scope binding is in a different namespace than the use and must be
-   * ignored (a Java variable cannot be called as a method).
-   */
-  ignoresBinding?(use: BareNameUse, binding: Binding): boolean;
   /** From the closest binding before anything else (a C++ `using` declaration). */
   fromClosestBinding?(state: NameLookupState): NameResolution | null | undefined;
   /** Wraps the rest of the lookup, for a deferred step whose fallback is that rest. */
   wrapRest?(state: NameLookupState, rest: () => NameResolution | null): NameResolution | null;
-  /** Before the closest binding's definition is taken (C++ same-scope overload collisions). */
-  beforeLocal?(state: NameLookupState): NameResolution | null | undefined;
   /** Adjusts a lexical hit (member precedence, role checks). */
   onLocal?(state: NameLookupState, local: SymbolDef): NameResolution | null | undefined;
-  /** No lexical hit, before the shared later-local check. */
-  onUnboundLocal?(state: NameLookupState): NameResolution | null | undefined;
-  /** No lexical hit, before cross-module lookup (visible C++ callables, `using namespace`). */
-  beforeCrossModule?(state: NameLookupState): NameResolution | null | undefined;
-  /** Name for cross-module lookup (C# alias-qualified). */
-  crossModuleName?(state: NameLookupState): string;
-  /** C ordinary versus tag namespace. */
-  cNamespace?(node: SyntaxNodeLike): "tag" | "ordinary" | undefined;
   /** Adjusts the cross-module result (arity, roles, member precedence, deferred recovery). */
   afterCrossModule?(state: NameLookupState, resolved: GoToResult | null): NameResolution | null | undefined;
-  /** Whether a file import alias remains visible at this use, after lexical shadowing. */
-  moduleAliasIsUnshadowed?(state: NameLookupState): boolean;
-  /**
-   * Whether a language rule hides a file import alias at this use (C#: a member of an enclosing namespace, or a
-   * project file whose declarations are unknown).
-   */
-  shadowsModuleAlias?(use: BareNameUse): boolean;
-  /** Files a synchronous consumer loads before resolving names in a module of this language. */
-  preloadFiles?(index: ProjectIndex, mod: ModuleIndex): Iterable<FileId>;
 };

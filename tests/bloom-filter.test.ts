@@ -17,7 +17,7 @@ import {
   RUBY_SUPPORT,
   TS_SUPPORT,
 } from "../src/languages.js";
-import { BLOOM_FILTER_IDENTIFIER_SOURCE, UNPROBEABLE_IDENTIFIER_BLOOM_TOKEN } from "../src/util/identifiers.js";
+import { BLOOM_FILTER_IDENTIFIER_SOURCE } from "../src/util/identifiers.js";
 describe("BloomFilter", () => {
   test("should detect items that were added", () => {
     const filter = new BloomFilter();
@@ -451,14 +451,6 @@ describe("bloomFilterMayContainName", () => {
     expect(escaped.mightContain(JAVA_UNICODE_ESCAPE_BLOOM_TOKEN)).toBe(true);
     expect(bloomFilterMayContainName(escaped, JAVA_SUPPORT, ["greet"])).toBe(true);
     // A file of an unknown language may hold either marker.
-    expect(bloomFilterMayContainName(chance, undefined, ["writeEnv"])).toBe(true);
-  });
-
-  test("reads the unprobeable-identifier marker only in a language that records it", () => {
-    const chance = kotlinFilter();
-    chance.add(UNPROBEABLE_IDENTIFIER_BLOOM_TOKEN);
-    expect(bloomFilterMayContainName(chance, KOTLIN_SUPPORT, ["writeEnv"])).toBe(false);
-    expect(bloomFilterMayContainName(chance, CSHARP_SUPPORT, ["writeEnv"])).toBe(true);
     expect(bloomFilterMayContainName(chance, undefined, ["writeEnv"])).toBe(true);
   });
 });
