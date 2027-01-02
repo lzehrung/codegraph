@@ -1392,6 +1392,76 @@
   {
     "oldVersion": "3.19.1",
     "newVersion": "next",
+    "project": "mixed",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto miss explanation changed",
+    "digest": "dbaec0881dc987b1b0537fcc4f8eedfaced98e87b43c30590fd48b7b37a257ca",
+    "reason": "`color` in `.card { color: red; }` is a property of CSS. It names nothing that a project declares."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "mixed",
+    "phase": "after",
+    "surface": "goto",
+    "cause": "goto miss explanation changed",
+    "digest": "dbaec0881dc987b1b0537fcc4f8eedfaced98e87b43c30590fd48b7b37a257ca",
+    "reason": "`color` in `.card { color: red; }` is a property of CSS. It names nothing that a project declares."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "mixed",
+    "phase": "after",
+    "surface": "rename",
+    "cause": "answer changed",
+    "digest": "328b7a740965638ea3d8a21c1c67cc8209546ec87149c4290ab36a7ebc363a78",
+    "reason": "The preview also edits `styles.card` in `panel.ts`, and no longer names a stylesheet as unread. It stays unsafe."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "mixed",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites added",
+    "digest": "5b761ad59bf250d10d7c4711a711409ca9d68d2bf2a2459a5770f948daec8a9b",
+    "reason": "`styles.card` in `panel.ts` reads the class `.card` of the CSS module that the file imports."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "mixed",
+    "phase": "after",
+    "surface": "refs",
+    "cause": "answer changed",
+    "digest": "a2e4dfe872b933bc8e242f4eb6be61be17ccdd294cafce0032928125d3789d91",
+    "reason": "The stylesheets beside the class are all read now, so only the uses that no stylesheet shows leave the list partial."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "mixed",
+    "phase": "after",
+    "surface": "refs",
+    "cause": "reference sites added",
+    "digest": "bdd403f96c4ece5e4812bf78230a321e4730d1ead042286a92205b920954f4bf",
+    "reason": "`styles.card` in `panel.ts` reads the class `.card` of the CSS module that the file imports."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "mixed",
+    "phase": "before",
+    "surface": "rename",
+    "cause": "answer changed",
+    "digest": "932feeef174c9832449229bfa231669bd390dca886b1f07ce2590dccbc604d5e",
+    "reason": "The preview also edits `styles.card` in `panel.ts`, and no longer names a stylesheet as unread. It stays unsafe."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
     "project": "guzzle",
     "phase": "before",
     "surface": "refs",
@@ -1416,7 +1486,7 @@
     "phase": "before",
     "surface": "refs",
     "cause": "reference sites lost",
-    "digest": "c406dd61d3b8659aeaea941ede8b6e620f877d95a083786b2f1cd1541a52429a",
+    "digest": "2243fec685ddf496e64ae74b633f1b619afa20a65803915043a1b2121f5831c9",
     "reason": "Two lists had the uses of a static and of a local variable among those of a property of the same name. In CurlFactory and StreamHandler, $name and $headers are read inside their own first assignment, which is likely and not listed. All four lists stay partial."
   },
   {
@@ -1494,20 +1564,10 @@
     "newVersion": "next",
     "project": "guzzle",
     "phase": "before",
-    "surface": "goto",
-    "cause": "goto confidence changed",
-    "digest": "924a6bcbda75cf66153ccdd827de6c74bfcf69cb7805540829cf01b85498daaf",
-    "reason": "2411 answers that came from a class name or a written type went from medium to high. Four are likely: a variable that is read inside its own first assignment."
-  },
-  {
-    "oldVersion": "3.19.1",
-    "newVersion": "next",
-    "project": "guzzle",
-    "phase": "before",
     "surface": "refs",
     "cause": "reference sites added",
-    "digest": "18a83303f47a7ac870277fa780acb4cf9e3acaa60718ed4194d0c0d47241d12e",
-    "reason": "The uses were missed before: self and static, names with other case, captured variables, and calls behind written types."
+    "digest": "3f53445a997f82da88f7d84eeadb3e2c83083f85380660f08934214a624c2c38",
+    "reason": "The uses were missed before: self and static, names with other case, captured variables, and calls behind written types. Six are likely, which PHP itself confirms, and their lists stay partial."
   },
   {
     "oldVersion": "3.19.1",
@@ -1516,18 +1576,8 @@
     "phase": "before",
     "surface": "refs",
     "cause": "answer changed",
-    "digest": "691ea0cdcce219a8c01d6a26cdb883472731cdfddc870e0154703bfe5c728b0f",
+    "digest": "99c79d4eaf7d822005644d80a80b57f56bd1afa7820aac3d6f409750144f4786",
     "reason": "The sites and the partial state are equal. The reason is now a place in the text that stays open instead of a missing strategy."
-  },
-  {
-    "oldVersion": "3.19.1",
-    "newVersion": "next",
-    "project": "guzzle",
-    "phase": "before",
-    "surface": "graph.edge.uses",
-    "cause": "answer changed",
-    "digest": "82085f635352e99f50ba3e51dafe52ca8037c5a875d662ca546948a5134a1035",
-    "reason": "No target is lost in any of the 85 groups. Each has more, because the types of parameters, results and properties count."
   },
   {
     "oldVersion": "3.19.1",
@@ -1538,6 +1588,16 @@
     "cause": "goto miss explanation changed",
     "digest": "3f4d1a414ce8a88c3fea9ee3f93e45f7ecc1d90f4576e2a8cb5a62bafde1ea6f",
     "reason": "Each name had no definition in the project before and has none now. The words of a namespace, $this and names of PHP give other reasons."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto confidence changed",
+    "digest": "924a6bcbda75cf66153ccdd827de6c74bfcf69cb7805540829cf01b85498daaf",
+    "reason": "2411 answers that came from a class name or a written type went from medium to high. Four are likely: a variable that is read inside its own first assignment."
   },
   {
     "oldVersion": "3.19.1",
@@ -1568,6 +1628,16 @@
     "cause": "reference coverage partial -> complete",
     "digest": "f2732dcbe7c35d5840b652969c3c7ae57862200a1b5d5e898846f2e2b1497180",
     "reason": "The type of every receiver with this name is written, so no use is open any more. PHP itself finds no use that a complete list of Guzzle misses."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "graph.edge.uses",
+    "cause": "answer changed",
+    "digest": "82085f635352e99f50ba3e51dafe52ca8037c5a875d662ca546948a5134a1035",
+    "reason": "No target is lost in any of the 85 groups. Each has more, because the types of parameters, results and properties count."
   },
   {
     "oldVersion": "3.19.1",
@@ -1628,75 +1698,5 @@
     "cause": "answer changed",
     "digest": "b17f2e0340a683319525fb9cc391aaa5bf881cb793f2458c641a28afeb318415",
     "reason": "The query still returns 500 entries. It reports 2144 candidates instead of 1087, because variables of functions are found as well."
-  },
-  {
-    "oldVersion": "3.19.1",
-    "newVersion": "next",
-    "project": "mixed",
-    "phase": "before",
-    "surface": "goto",
-    "cause": "goto miss explanation changed",
-    "digest": "dbaec0881dc987b1b0537fcc4f8eedfaced98e87b43c30590fd48b7b37a257ca",
-    "reason": "`color` in `.card { color: red; }` is a property of CSS. It names nothing that a project declares."
-  },
-  {
-    "oldVersion": "3.19.1",
-    "newVersion": "next",
-    "project": "mixed",
-    "phase": "after",
-    "surface": "goto",
-    "cause": "goto miss explanation changed",
-    "digest": "dbaec0881dc987b1b0537fcc4f8eedfaced98e87b43c30590fd48b7b37a257ca",
-    "reason": "`color` in `.card { color: red; }` is a property of CSS. It names nothing that a project declares."
-  },
-  {
-    "oldVersion": "3.19.1",
-    "newVersion": "next",
-    "project": "mixed",
-    "phase": "after",
-    "surface": "rename",
-    "cause": "answer changed",
-    "digest": "328b7a740965638ea3d8a21c1c67cc8209546ec87149c4290ab36a7ebc363a78",
-    "reason": "The preview also edits `styles.card` in `panel.ts`, and no longer names a stylesheet as unread. It stays unsafe."
-  },
-  {
-    "oldVersion": "3.19.1",
-    "newVersion": "next",
-    "project": "mixed",
-    "phase": "before",
-    "surface": "refs",
-    "cause": "reference sites added",
-    "digest": "5b761ad59bf250d10d7c4711a711409ca9d68d2bf2a2459a5770f948daec8a9b",
-    "reason": "`styles.card` in `panel.ts` reads the class `.card` of the CSS module that the file imports."
-  },
-  {
-    "oldVersion": "3.19.1",
-    "newVersion": "next",
-    "project": "mixed",
-    "phase": "after",
-    "surface": "refs",
-    "cause": "answer changed",
-    "digest": "a2e4dfe872b933bc8e242f4eb6be61be17ccdd294cafce0032928125d3789d91",
-    "reason": "The stylesheets beside the class are all read now, so only the uses that no stylesheet shows leave the list partial."
-  },
-  {
-    "oldVersion": "3.19.1",
-    "newVersion": "next",
-    "project": "mixed",
-    "phase": "after",
-    "surface": "refs",
-    "cause": "reference sites added",
-    "digest": "bdd403f96c4ece5e4812bf78230a321e4730d1ead042286a92205b920954f4bf",
-    "reason": "`styles.card` in `panel.ts` reads the class `.card` of the CSS module that the file imports."
-  },
-  {
-    "oldVersion": "3.19.1",
-    "newVersion": "next",
-    "project": "mixed",
-    "phase": "before",
-    "surface": "rename",
-    "cause": "answer changed",
-    "digest": "932feeef174c9832449229bfa231669bd390dca886b1f07ce2590dccbc604d5e",
-    "reason": "The preview also edits `styles.card` in `panel.ts`, and no longer names a stylesheet as unread. It stays unsafe."
   }
 ]
