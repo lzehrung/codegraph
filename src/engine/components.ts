@@ -114,8 +114,9 @@ export function scriptsOf(
   threads: number,
   guessesFrom?: string,
 ): (EngineScript | undefined)[] {
-  const sql = texts.map((text, at) => (files[at]!.language === "sql" ? text : null));
-  const torn = new Set(sql.some((text) => text !== null) ? update.torn(sql, threads) : []);
+  // Only SQL has another reader.
+  const taking = new Set(update.takesFound());
+  const torn = new Set(taking.size ? update.torn(texts.map((text, at) => (taking.has(at) ? text : null)), threads) : []);
   return texts.map((text, at) => {
     if (text === null) return undefined;
     if (!torn.has(at)) return scriptOf(files[at]!, text, guessesFrom);

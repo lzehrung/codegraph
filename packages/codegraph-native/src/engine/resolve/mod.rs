@@ -378,6 +378,8 @@ pub(crate) struct Resolver<'g> {
     unit: UnitId,
     reader: Reader<'g>,
     uses: RefCell<Vec<Option<Resolution>>>,
+    /// Those that have one, since [`Self::forget`].
+    asked: RefCell<Vec<UseId>>,
     /// Types of terms already read, in any file. Nothing while a type is being worked out.
     terms: RefCell<HashedMap<(FileId, bool, TermId), Option<Ty<'g>>>>,
     /// What each call with labels or function literals can mean.
@@ -647,6 +649,7 @@ impl<'g> Resolver<'g> {
             imports: RefCell::default(),
             reader,
             uses: RefCell::default(),
+            asked: RefCell::default(),
             terms: RefCell::default(),
             calls: RefCell::default(),
             unfit: RefCell::default(),
@@ -662,7 +665,8 @@ impl<'g> Resolver<'g> {
     /// follows from the types of the arguments. What comes out in the middle of such a circle only holds for the name that
     /// somebody has asked about.
     fn forget(&self) {
-        self.uses.borrow_mut().fill(None);
+        let mut uses = self.uses.borrow_mut();
+        self.asked.borrow_mut().drain(..).for_each(|id| uses[id.index()] = None);
         self.terms.borrow_mut().clear();
         self.calls.borrow_mut().clear();
     }
@@ -674,6 +678,7 @@ impl<'g> Resolver<'g> {
         // Whoever comes back here while the answer is being worked out must not run in a circle.
         self.uses.borrow_mut().resize(self.facts.uses.len(), None);
         self.uses.borrow_mut()[id.index()] = Some(Resolution::Unresolved(Reason::TooFar));
+        self.asked.borrow_mut().push(id);
         let found = self.look_up(id);
         let resolution = self.in_one_build(id, found);
         self.uses.borrow_mut()[id.index()] = Some(resolution);

@@ -124,10 +124,9 @@ export type EngineUpdate = {
   stale(): Uint32Array;
   /** Takes what `keep` once gave for the stale files, in their order. What came through is not stale any more. */
   restore(found: (Uint8Array | undefined)[], threads: number): void;
-  /**
-   * The stale files, by their place among them, with a mistake in their text for which the engine takes the names that
-   * another reader finds. `texts` has null for a file that cannot be one.
-   */
+  /** The stale files, by their place among them, for which the engine takes what another reader finds in a broken text. */
+  takesFound(): Uint32Array;
+  /** Those of them whose text has a mistake. `texts` has null for every other file. */
   torn(texts: (string | null)[], threads: number): Uint32Array;
   /**
    * Makes the next generation from one text for each stale file, or null for one that could not be read. `scripts` say

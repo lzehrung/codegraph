@@ -63,10 +63,9 @@ export declare class EngineUpdate {
   stale(): Uint32Array
   /** Takes what a store has for the stale files, in their order. Those whose facts came through are not stale any more. */
   restore(found: Array<Uint8Array | undefined | null>, threads: number): void
-  /**
-   * The stale files, by their place in the list, whose text has a mistake and whose rules take what another reader finds
-   * there. `texts` only needs those that can be such a file.
-   */
+  /** The stale files, by their place in the list, whose rules take what another reader finds in a text with a mistake. */
+  takesFound(): Uint32Array
+  /** Those of them whose text has a mistake. `texts` only needs the texts of such files. */
   torn(texts: Array<string | undefined | null>, threads: number): Uint32Array
   /**
    * Makes the next generation. `texts` belong to the stale files in their order; nothing stands for one that could
@@ -124,7 +123,7 @@ export interface DeclarationColumns {
  * of several files at the import there whose number plus one is `decl`.
  * `how` is a number of `How`, plus [`LIKELY`] for a declaration that nobody can prove. Kind 8 is a place that only another
  * build reads. If [`EngineGeneration::read_elsewhere`] needs the texts of `files` first, there are some. Otherwise
- * `declared` is the declaration that the name means there.
+ * `declared` is the declaration that the name means there. Kind 9 is an implicit local with no declaration.
  */
 export interface EngineDefinition {
   kind: number
@@ -236,7 +235,9 @@ export interface GraphColumns {
 /**
  * `files`: [file, outcome, imports, errors, build tag, marks, note, public-name count]. The marks are 1 for a file with
  * export clauses, 2 if it spells the given word, 4 for renameable imports, 8 for an unchecked list, 16 for a literal one,
- * and 32 for a program whose files share their names.
+ * 32 for a program whose files share their names, 64 for module names relative to the path, 128 for textual
+ * includes and 256 for a language that supplies the names of wildcard imports.
+ * The mark 16 identifies a text that passes names on to another reader.
  * `imports`: [kind, from, local, imported, target kind, target file or path string, marks, local range, imported
  * range]. The marks are 1 for types only, 2 for tests only and 4 for `require`. The kind 5 is a package around another import, on which the file does not depend by itself.
  * What other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.

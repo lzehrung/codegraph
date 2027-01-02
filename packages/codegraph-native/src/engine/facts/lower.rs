@@ -107,8 +107,17 @@ fn read(language: Language, path: &str, source: &str, script: Option<&Script>) -
     if source.len() > MAX_BYTES {
         return Err(LowerError::TooLarge);
     }
+    read_parsed(language, path, source, script, parse(language, source)?)
+}
+
+fn read_parsed(
+    language: Language,
+    path: &str,
+    source: &str,
+    script: Option<&Script>,
+    (mut tree, mut hidden): (Tree, Vec<Range<usize>>),
+) -> Result<FileFacts, LowerError> {
     let (_, grammar) = language.grammar().ok_or(LowerError::Parse)?;
-    let (mut tree, mut hidden) = parse(language, source)?;
     let active = language.rules().symbols.and_then(|has| arms::active(source, tree.root_node(), &has));
     let (source, left_out) = active.as_ref().map_or((source, &[][..]), |(text, left_out)| (text, left_out));
     if active.is_some() {
@@ -145,10 +154,14 @@ fn parse(language: Language, source: &str) -> Result<(Tree, Vec<Range<usize>>), 
     }
 }
 
-/// Whether the parser finds a mistake in a text, for a language whose rules then ask another reader.
-pub(crate) fn has_mistakes(language: Language, source: &str) -> bool {
-    let is_read = language.rules().takes_found && source.len() <= MAX_BYTES;
-    is_read && parse(language, source).is_ok_and(|(tree, _)| tree.root_node().has_error())
+/// The facts of a text, or nothing if it has a mistake, for a language whose rules then ask another reader.
+pub(crate) fn lower_sound(language: Language, path: &str, source: &str) -> Result<Option<FileFacts>, LowerError> {
+    if source.len() > MAX_BYTES {
+        return Err(LowerError::TooLarge);
+    }
+    let (tree, hidden) = parse(language, source)?;
+    let is_torn = tree.root_node().has_error();
+    (!is_torn).then(|| read_parsed(language, path, source, None, (tree, hidden))).transpose()
 }
 
 /// The text as a build has it in which every symbol is the other way round, so that it reads what the usual one leaves out.

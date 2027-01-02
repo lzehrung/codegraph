@@ -171,8 +171,13 @@ impl EngineUpdate {
         guarded(|| self.update.restore(&found, threads as usize))
     }
 
-    /// The stale files, by their place in the list, whose text has a mistake and whose rules take what another reader finds
-    /// there. `texts` only needs those that can be such a file.
+    /// The stale files, by their place in the list, whose rules take what another reader finds in a text with a mistake.
+    #[napi]
+    pub fn takes_found(&self) -> Uint32Array {
+        self.update.takes_found().map(|at| at as u32).collect::<Vec<_>>().into()
+    }
+
+    /// Those of them whose text has a mistake. `texts` only needs the texts of such files.
     #[napi]
     pub fn torn(&self, texts: Vec<Option<String>>, threads: u32) -> Result<Uint32Array> {
         let torn = guarded(|| self.update.torn(&texts, threads as usize))?;
