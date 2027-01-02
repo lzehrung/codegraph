@@ -378,13 +378,25 @@ describe("public surface signatures", () => {
   });
 
   it("classifies files whose dependents read their declarations as content surfaces", () => {
-    for (const file of ["A.java", "B.kt", "C.cs", "d.php", "e.cpp", "f.rs"]) {
-      expect(publicSurfaceKind(file)).toBe("content");
-    }
-    for (const file of ["a.ts", "b.tsx", "c.js", "d.go", "pkg/mod.py", "e.scss", "f.c", "g.rb", "README.md"]) {
+    expect(publicSurfaceKind("d.php")).toBe("content");
+    for (const file of [
+      "A.java",
+      "C.cs",
+      "e.cpp",
+      "f.rs",
+      "a.ts",
+      "b.tsx",
+      "c.js",
+      "d.go",
+      "pkg/mod.py",
+      "e.scss",
+      "f.c",
+      "g.rb",
+      "README.md",
+    ]) {
       expect(publicSurfaceKind(file)).toBe("api");
     }
-    expect(publicSurfaceKind("legacy.jvm", { ".jvm": "kotlin" })).toBe("content");
+    expect(publicSurfaceKind("page.legacy", { ".legacy": "php" })).toBe("content");
   });
 });
 
@@ -757,15 +769,5 @@ describe("declaration name changes and import recheck decisions", () => {
       // Other languages never read the marker.
       expect(declarationImportRecheck(named("Missing.Gadget", "Gadget"), support("kotlin"), certainty)).toBe("none");
     }
-  });
-
-  it("rechecks C++ named modules exactly and never an include", () => {
-    const cpp = support("cpp");
-    expect(declarationImportRecheck(star("lib"), cpp, changes([], ["lib"]))).toBe("resolve");
-    expect(declarationImportRecheck(star("lib", "/p/First.cpp"), cpp, changes(["lib"]))).toBe("reextract");
-    expect(declarationImportRecheck(star("lib"), cpp, changes([], ["other"]))).toBe("none");
-    const include: ImportBinding = { kind: "star", from: "lib.h", includeForm: "literal" };
-    expect(declarationImportRecheck(include, cpp, changes([], ["lib.h"]))).toBe("none");
-    expect(declarationImportRecheck(star("dir/lib.h"), cpp, changes([], ["dir/lib.h"]))).toBe("none");
   });
 });

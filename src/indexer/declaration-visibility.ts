@@ -19,10 +19,6 @@ export type DeclarationVisibilityRow = {
   modifierNodeTypes: ReadonlySet<string>;
   /** Modifier tokens that hide a declaration from module exports at any scope. */
   hiddenModifierTexts: ReadonlySet<string>;
-  /** Extra hidden tokens that apply only outside a type body (C# `internal` at namespace scope). */
-  namespaceHiddenModifierTexts?: ReadonlySet<string>;
-  /** Ancestor types that mean the declaration is nested in a type, not at namespace/file scope. */
-  typeContainerTypes?: ReadonlySet<string>;
   /** An enclosing owner whose visibility also restricts a member to its file. */
   fileHiddenOwner?: (node: SyntaxNodeLike) => SyntaxNodeLike | null;
 };
@@ -43,22 +39,10 @@ const SWIFT_ROW: DeclarationVisibilityRow = {
   fileHiddenOwner: enclosingSwiftExtension,
 };
 
-/**
- * C and C++ `storage_class_specifier` is a named child of `function_definition`,
- * `declaration`, and `field_declaration` with no field name (pinned tree-sitter-c
- * 0.24.1 and tree-sitter-cpp 8b5b49eb). File-scope `static` is internal linkage;
- * `static` on a class/struct/union member is storage duration and stays exported.
- */
-const C_FAMILY_ROW: DeclarationVisibilityRow = {
-  declarationTypes: new Set(["function_definition", "declaration", "field_declaration"]),
-  modifierNodeTypes: new Set(["storage_class_specifier"]),
-  hiddenModifierTexts: new Set(),
-  namespaceHiddenModifierTexts: new Set(["static"]),
-  typeContainerTypes: new Set(["class_specifier", "struct_specifier", "union_specifier"]),
-};
-
 /** Languages that can hide a declaration. The Rust engine lists the exports of most: what is missing there is hidden. */
 const HIDES_DECLARATIONS: Readonly<Record<string, true>> = {
+  c: true,
+  cpp: true,
   csharp: true,
   java: true,
   kotlin: true,
@@ -69,8 +53,6 @@ const HIDES_DECLARATIONS: Readonly<Record<string, true>> = {
 
 const VISIBILITY_BY_LANGUAGE: Record<string, DeclarationVisibilityRow> = {
   swift: SWIFT_ROW,
-  c: C_FAMILY_ROW,
-  cpp: C_FAMILY_ROW,
 };
 
 /** Whether a declaration that a file of the language does not export is hidden on purpose. */
@@ -130,14 +112,6 @@ function isExportedByRow(declaration: SyntaxNodeLike, row: DeclarationVisibility
   const texts = collectModifierTexts(target, row);
   const tokens = modifierTokens(texts);
   if (hasAnyToken(tokens, row.hiddenModifierTexts)) return false;
-  if (
-    row.namespaceHiddenModifierTexts &&
-    hasAnyToken(tokens, row.namespaceHiddenModifierTexts) &&
-    row.typeContainerTypes &&
-    !enclosingAncestor(declaration, row.typeContainerTypes)
-  ) {
-    return false;
-  }
   return true;
 }
 

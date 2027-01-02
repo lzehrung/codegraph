@@ -212,7 +212,7 @@ function leftOutDefinition(
 }
 
 /** What an answer leads to: a declaration of the index, or a whole module. A file as a whole opens at its start. */
-function definitionOf(
+export function definitionOf(
   view: EngineView,
   { kind, file: number, decl }: Pick<EngineDefinition, "kind" | "file" | "decl">,
 ): SymbolDef | undefined {

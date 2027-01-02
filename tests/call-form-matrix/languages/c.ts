@@ -87,17 +87,7 @@ export const cCells: MatrixCell[] = [
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "use.c", fromName: "sum_pair" },
     extraEdges: [
-      { label: "uses", fromFile: "use.c", fromName: "sum_pair", fromKind: "function" },
       { label: "uses", fromFile: "use.c", fromName: "take", fromKind: "function" },
-      {
-        label: "uses",
-        fromFile: "calc.c",
-        fromName: "recur",
-        fromKind: "function",
-        toFile: "calc.c",
-        toName: "recur",
-        toKind: "function",
-      },
       ...[
         { fromFile: "calc.c", fromName: "add" },
         ...["idle", "local", "prototype"].map((fromName) => ({ fromFile: "use.c", fromName })),

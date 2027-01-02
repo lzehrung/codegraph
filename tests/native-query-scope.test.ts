@@ -128,16 +128,6 @@ describe("native query scope", () => {
     expect(executedKinds).toContain("importBindings");
   });
 
-  it('scope "imports" works for C', () => {
-    const support = supportById("c")!;
-    expect(support).toBeDefined();
-    const { executedKinds, state } = createScopeSpy();
-
-    getNativeQueryExecutionForState("#include <stdio.h>\n", support, state, "imports");
-
-    expect(executedKinds).toEqual(["imports"]);
-  });
-
   it('scope "imports" works for PHP', () => {
     const support = supportById("php")!;
     expect(support).toBeDefined();

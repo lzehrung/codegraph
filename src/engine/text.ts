@@ -38,6 +38,7 @@ import {
 } from "./modules.js";
 import type { EngineModule } from "./modules.js";
 import { engineOfText, isOnlyInRust } from "./selection.js";
+import { definitionOf } from "./navigation.js";
 import { declarationAt, type EngineView } from "./view.js";
 import { WRITTEN_IMPORTS, type WrittenImport } from "./written-imports.js";
 
@@ -304,16 +305,17 @@ function filesOfParts(view: EngineView, { file }: SymbolDef, meant: { file: numb
 /** The imports as the text writes them, each with the target that the engine has found for it. */
 function withTargets(written: readonly WrittenImport[], row: EngineModule, view: EngineView): ImportBinding[] {
   const number = view.numbers.get(fileIdentityKey(row.module.file))!;
-  return written.flatMap(({ specifier, binding, name, alias }): ImportBinding[] => {
-    if (!specifier || !binding) return binding ? [binding] : [];
+  return written.flatMap(({ binding, isOutside, name, alias }): ImportBinding[] => {
+    if (!binding) return [];
+    if (isOutside) return [binding];
     const { from } = binding;
     if (name) {
       const { line, column } = toRange(name).start;
       const meant = view.generation.definition(number, line, column);
-      const target = meant.kind === 0 ? declarationAt(view, meant.file, meant.decl) : undefined;
+      const target = definitionOf(view, meant);
       const resolved = target?.file ?? { external: from };
       if (binding.kind === "star") {
-        const [first = resolved, other] = target ? filesOfParts(view, target, meant) : [];
+        const [first = resolved, other] = target && !meant.kind ? filesOfParts(view, target, meant) : [];
         const { staticMembersOf, ...plain } = binding;
         if (!staticMembersOf) return [{ ...plain, resolved: first }];
         // The static members of a type come from one file, or from nobody knows which.
@@ -341,8 +343,11 @@ function withTargets(written: readonly WrittenImport[], row: EngineModule, view:
     files.sort((left, right) => left.localeCompare(right));
     const edge = row.edges.find(({ raw }) => raw === from)?.to;
     const resolved = files[0] ?? (edge?.type === "file" ? edge.path : { external: from });
-    const isPackage = binding.kind === "star" && files.length && !binding.jvmStaticWildcardName;
-    return [{ ...binding, resolved, ...(isPackage ? { jvmPackageFiles: files } : {}) }];
+    if (binding.kind === "star" && binding.jvmTypeWildcardName && files.length) {
+      return [{ ...binding, resolved, jvmPackageFiles: files }];
+    }
+    const isBeside = binding.kind === "named" && known.some((each) => each.kind === "named" && each.jvmSamePackage);
+    return [{ ...binding, resolved, ...(isBeside ? { jvmSamePackage: true } : {}) }];
   });
 }
 

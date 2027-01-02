@@ -20,11 +20,11 @@ Status key:
 | Python     | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Omitted                    | Covered          | Covered         | Covered         | Omitted    | Covered         | Omitted              | Covered         | Omitted    | Covered           | Covered     | Covered        |
 | PHP        | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Omitted                    | Covered          | Covered         | Covered         | Omitted    | Known gap       | Known gap            | Known gap       | Omitted    | Covered           | Covered     | Covered        |
 | Go         | Covered   | Covered                  | Omitted               | Covered              | Omitted              | Covered      | Covered               | Omitted                    | Covered          | Covered         | Covered         | Omitted    | Covered         | Omitted              | Covered         | Covered    | Covered           | Covered     | Covered        |
-| Java       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Known gap            | Covered         | Covered    | Covered           | Covered     | Covered        |
+| Java       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Covered              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | C          | Covered   | Omitted                  | Omitted               | Omitted              | Omitted              | Omitted      | Omitted               | Omitted                    | Omitted          | Omitted         | Covered         | Omitted    | Omitted         | Omitted              | Omitted         | Covered    | Omitted           | Covered     | Omitted        |
 | C++        | Covered   | Covered                  | Covered               | Covered              | Known gap            | Known gap    | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Omitted              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | C#         | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Covered              | Covered         | Covered    | Covered           | Covered     | Covered        |
-| Kotlin     | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Covered              | Covered         | Covered    | Covered           | Covered     | Covered        |
+| Kotlin     | Known gap | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Covered              | Known gap       | Covered    | Covered           | Covered     | Covered        |
 | Ruby       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Omitted               | Omitted                    | Covered          | Covered         | Omitted         | Known gap  | Known gap       | Omitted              | Covered         | Omitted    | Covered           | Covered     | Covered        |
 | Rust       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Omitted                    | Covered          | Omitted         | Covered         | Omitted    | Covered         | Omitted              | Omitted         | Omitted    | Covered           | Covered     | Covered        |
 | Swift      | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Omitted              | Covered         | Covered    | Covered           | Covered     | Covered        |
@@ -102,17 +102,17 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | Python     | 40    | 0          |
 | PHP        | 55    | 3          |
 | Go         | 32    | 0          |
-| Java       | 40    | 1          |
+| Java       | 40    | 0          |
 | C          | 5     | 0          |
-| C++        | 51    | 2          |
-| C#         | 182   | 0          |
-| Kotlin     | 67    | 0          |
+| C++        | 49    | 2          |
+| C#         | 166   | 0          |
+| Kotlin     | 67    | 2          |
 | Ruby       | 53    | 2          |
-| Rust       | 36    | 0          |
+| Rust       | 35    | 0          |
 | Swift      | 56    | 0          |
 | Zig        | 13    | 2          |
 
-Total: 725 cells across 15 languages, 12 known gaps.
+Total: 706 cells across 15 languages, 13 known gaps.
 
 ## Moved-declaration coverage
 
@@ -150,12 +150,14 @@ The moved-declaration metamorphic check only runs for a cell that sets a `moved`
   Repro: class Host { function \_\_construct(private Repo $repo) {} function run() { $this->repo->save(); } }
 - `php/inherited-field` (common-code miss): The receiver does not reach its declared member.
   Repro: class Base { protected Repo $repo; } class Host extends Base { function run() { $this->repo->save(); } }
-- `java/constructor-property` (common-code miss): The receiver does not reach its declared member.
-  Repro: record Host(Repo repo) { void run() { this.repo.save(); } }
 - `cpp/namespaced-out-of-line-static-receiver` (common-code miss): Missing calls edge to a namespaced out-of-line static method
   Repro: studio::Widget::make() reaches the header declaration in goto but adds no calls edge.
 - `cpp/qualified-base-initializer-explicit` (rare-form miss): An unresolved qualified base initializer makes a different namespace's callable partial
   Repro: studio::Widget(1) stays unresolved, but findReferences of decoy::Widget overstates its uncertainty.
+- `kotlin/enclosing-field-external-class` (common-code miss): A member inherited from an unread class leaves the enclosing receiver unproven.
+  Repro: inner class Inner : Thread() { override fun run() { repo.save() } }
+- `kotlin/lambda-receiver-unproven` (common-code miss): An unread library may supply a lambda receiver, so the outer member is not proven.
+  Repro: outside { append(1) }
 - `ruby/bare-field` (common-code miss): The receiver does not reach its declared member.
   Repro: class Host
   def initialize; @repo = Repo.new; end
@@ -187,20 +189,20 @@ Situations that once went wrong in one language, asked of every language. Each c
 | 2. Loop, catch and header variables              | right      | right   | right      | right   | WRONG   | right   | right   | right   | right   | right   | right\* | right   | right   | right\* | right\* |
 | 3. Reassignment or redeclaration                 | right      | right   | right      | right   | WRONG   | right   | right   | right   | right   | right   | right\* | right   | right   | right\* | right\* |
 | 4. A variable holding one of two types           | right      | right   | right      | right   | WRONG   | right   | right   | n/a     | right   | right   | right\* | WRONG   | right   | right\* | right\* |
-| 5. One name for a type and a value               | right      | right   | n/a        | miss    | miss    | right   | right   | right   | right   | WRONG   | right\* | miss    | right   | right\* | n/a     |
-| 6. Call on a receiver of unknown type            | right      | right   | right      | right   | right   | right   | right\* | n/a     | right   | right\* | right\* | right   | right\* | right\* | right\* |
-| 7. Renaming an override or a required method     | miss       | miss    | right      | right   | miss    | miss    | right   | n/a     | right   | miss    | right\* | right   | right   | miss\*  | right\* |
-| 8. Member redeclared in another form             | miss       | miss    | right      | right   | WRONG   | miss    | right   | n/a     | miss    | miss    | right\* | right   | right   | miss\*  | n/a     |
+| 5. One name for a type and a value               | right      | right   | n/a        | miss    | miss    | right   | right   | right   | right   | right   | right\* | miss    | right   | right\* | n/a     |
+| 6. Call on a receiver of unknown type            | right      | right   | right      | right   | right   | right   | right\* | n/a     | right   | WRONG\* | right\* | right   | right\* | right\* | right\* |
+| 7. Renaming an override or a required method     | miss       | miss    | right      | right   | miss    | miss    | right   | n/a     | right   | right   | right\* | right   | right   | miss\*  | right\* |
+| 8. Member redeclared in another form             | miss       | miss    | right      | right   | WRONG   | miss    | right   | n/a     | miss    | right   | right\* | right   | right   | miss\*  | n/a     |
 | 9. Parameters, types and members with one name   | miss       | miss    | miss       | miss    | miss    | right   | miss    | right   | right   | right   | miss\*  | right   | right   | miss\*  | right\* |
-| 10. Import a neighbouring file could satisfy     | miss       | miss    | miss       | right   | WRONG   | right   | miss    | WRONG   | WRONG   | miss    | miss\*  | WRONG   | right   | miss\*  | right\* |
+| 10. Import a neighbouring file could satisfy     | miss       | miss    | miss       | right   | WRONG   | right   | miss    | WRONG   | WRONG   | right   | miss\*  | WRONG   | right   | miss\*  | right\* |
 | 11. Re-export, alias and star import             | right      | right   | right      | right   | miss    | right   | right   | right   | right   | right   | right\* | right   | right   | miss\*  | right\* |
-| 12. Inner module, namespace or nested type       | right      | right   | right      | right   | right   | right   | right   | right   | right   | miss    | right\* | right   | right   | miss\*  | right\* |
-| 13. Declarations for different builds            | right      | right   | right      | miss\*  | WRONG   | right   | right\* | WRONG   | WRONG   | right   | right\* | WRONG   | WRONG   | right\* | right\* |
-| 14. One token with two meanings                  | right      | right   | right      | miss    | miss    | right   | right   | n/a     | right   | WRONG   | right\* | miss    | right   | miss\*  | n/a     |
-| 15. One name written two ways                    | miss       | miss    | miss       | n/a     | miss    | n/a     | miss    | n/a     | n/a     | miss    | right\* | n/a     | right   | miss\*  | right\* |
+| 12. Inner module, namespace or nested type       | right      | right   | right      | right   | right   | right   | right   | right   | right   | right   | right\* | right   | right   | miss\*  | right\* |
+| 13. Declarations for different builds            | right      | right   | right      | miss\*  | WRONG   | right   | right\* | WRONG   | WRONG   | miss    | right\* | WRONG   | WRONG   | right\* | right\* |
+| 14. One token with two meanings                  | right      | right   | right      | miss    | miss    | right   | right   | n/a     | right   | miss    | right\* | miss    | right   | miss\*  | n/a     |
+| 15. One name written two ways                    | miss       | miss    | miss       | n/a     | miss    | n/a     | miss    | n/a     | n/a     | right   | right\* | n/a     | right   | miss\*  | right\* |
 | 16. Use in text the engine does not read         | right\*    | right   | right\*    | right   | miss    | right\* | right   | right   | right   | right   | right\* | miss    | miss    | right\* | miss\*  |
 | 17. Broken line next to a use                    | right\*    | right\* | right\*    | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* | right\* |
-| 18. Rename to a taken, reserved or captured name | right      | right   | right      | right   | WRONG   | right   | right   | right   | right   | miss    | WRONG\* | right   | right   | right\* | right\* |
+| 18. Rename to a taken, reserved or captured name | right      | right   | right      | right   | WRONG   | right   | right   | right   | right   | right   | WRONG\* | right   | right   | right\* | right\* |
 | 19. Static through a value, extension or mixin   | miss       | miss    | miss       | right   | miss    | miss    | right   | n/a     | right   | right   | right\* | right   | right   | miss\*  | n/a     |
 | 20. Rename that meets a member from another type | right      | right   | right      | right   | WRONG   | right   | right   | n/a     | right   | right   | right\* | right   | right   | miss    | n/a     |
 | 21. One body in several files                    | miss       | miss    | n/a        | n/a     | miss    | right   | n/a     | n/a     | right   | right   | right\* | right   | n/a     | right   | n/a     |
@@ -219,13 +221,13 @@ Situations that once went wrong in one language, asked of every language. Each c
 | Java       | 17    | 3    | 0     | 2   |
 | C          | 10    | 0    | 2     | 10  |
 | C++        | 17    | 1    | 2     | 2   |
-| C#         | 14    | 6    | 2     | 0   |
+| C#         | 19    | 2    | 1     | 0   |
 | Kotlin     | 19    | 2    | 1     | 0   |
 | Ruby       | 15    | 3    | 3     | 1   |
 | Rust       | 18    | 1    | 1     | 2   |
 | Swift      | 12    | 10   | 0     | 0   |
 | Zig        | 13    | 1    | 0     | 8   |
-| Total      | 220   | 61   | 19    | 30  |
+| Total      | 225   | 57   | 18    | 30  |
 
 ### Why each situation matters
 
@@ -258,10 +260,9 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `php/reassignment` (everyday): With `global`, each assignment is taken for a new variable: the global's list misses uses and is called complete.
 - `php/two-types` (everyday): A variable that may hold either class opens only the first, and renaming either method is called safe.
 - `php/redeclared-member` (everyday): `$this->name` (a property) opens the method `name()`, and renaming the method rewrites the property read.
-- `csharp/type-and-value` (everyday): In the `Color Color` form, `Color.Red` opens the property: renaming the type or the property rewrites the wrong one.
 - `php/build-variants` (usual): Renaming one of two conditional definitions is called safe.
 - `php/gained-member` (usual): The new name of a method is not compared with the methods of another trait that the same class uses.
-- `csharp/two-meanings` (usual): Renaming a local also renames the member of an anonymous object, and calls it safe.
+- `csharp/unknown-receiver` (usual): A call on a value whose type comes from a package leaves the methods of the project that have its name certain.
 - `ruby/two-types` (usual): Only a run says which of two values the variable has. One of the two methods is shown as likely.
 - `ruby/build-variants` (usual): Only a run says which of two branches defines the method. One of them is shown as likely.
 - `rust/build-variants` (usual): Of two functions for a feature and for its absence the first opens, whatever the manifest turns on.
@@ -283,7 +284,6 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `php/static-and-mixin` (everyday): Static calls through an object and trait methods are not found.
 - `php/split-body` (everyday): A call of a function that another file of the namespace declares counts as an import, and the preview refuses it because no import names the function.
 - `go/override-rename` (everyday): The methods of a Go type decide which interfaces it satisfies, so the rename of a method is refused.
-- `csharp/override-rename` (everyday): Renaming a method with implementations in the project is refused instead of renaming the family.
 - `swift/override-rename` (everyday): Renaming a method with implementations in the project is refused instead of renaming the family.
 - `swift/parameter-names` (everyday): An argument label is missed by the parameter's references, so the list is partial.
 - `swift/two-meanings` (everyday): The shorthand `if let name` is not split into its two meanings.
@@ -308,9 +308,8 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `go/static-and-mixin` (usual): The methods of a Go type decide which interfaces it satisfies, so the rename of a method is refused.
 - `java/parameter-names` (usual): The `name()` that every enum has is not known, so it leaves a field with that name in doubt.
 - `java/neighbour-import` (usual): What a type from a package has is not known, so a member of our own type with that name stays in doubt.
-- `csharp/neighbour-import` (usual): A declaration that a same-named standard library import cannot reach is reported partial and unsafe to rename.
-- `csharp/nesting` (usual): A static call of the outer class from a nested class is not found.
-- `csharp/rename-target` (usual): A call of an outer static method from a nested class is not found, so renaming it is refused.
+- `csharp/build-variants` (usual): The index does not list a method that only another build declares.
+- `csharp/two-meanings` (usual): A local that also names a member of an anonymous object gets no new name.
 - `kotlin/parameter-names` (usual): The `name` that every enum has is not known, so it leaves a property with that name in doubt.
 - `kotlin/neighbour-import` (usual): Whether an imported function takes the arguments is not known, so one of the package with that name stays in doubt.
 - `ruby/two-meanings` (usual): The shorthand `{ name: }` is a key as well, so the rename of the local is refused.
@@ -329,8 +328,6 @@ Situations that once went wrong in one language, asked of every language. Each c
 - `go/redeclared-member` (rare): The methods of a Go type decide which interfaces it satisfies, so the rename of a method is refused.
 - `java/two-spellings` (rare): A name with a unicode escape is only counted as a doubt.
 - `cpp/redeclared-member` (rare): The qualified base call and its references are found, but renaming either member is still refused.
-- `csharp/redeclared-member` (rare): Members hidden with `new` are not found.
-- `csharp/two-spellings` (rare): The `@name` spelling is not found.
 - `ruby/type-and-value` (rare): A method that is written like a constant keeps its name.
 - `rust/unread-text` (rare): A macro may have replaced the receiver, so the references of the old method stay partial.
 - `swift/redeclared-member` (rare): A property and a method with one base name are partly unresolved.

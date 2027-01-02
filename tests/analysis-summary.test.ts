@@ -577,10 +577,10 @@ describe("analysis summary", () => {
   it("adds a file the build report names that the index holds no module for, and counts an indexed file once", async () => {
     const root = await createProject("cg-analysis-report-only-file-", {
       "src/big.ts": oversizedSource(),
-      "src/ready.rb": "class Ready\nend\n",
-      "src/hidden.rb": "# REPORT_ONLY_DEGRADED\nclass Hidden\nend\n",
+      "src/ready.php": "<?php\nclass Ready {}\n",
+      "src/hidden.php": "<?php\n// REPORT_ONLY_DEGRADED\nclass Hidden {}\n",
     });
-    const [big, ready, hidden] = ["big.ts", "ready.rb", "hidden.rb"].map((file) => path.join(root, "src", file));
+    const [big, ready, hidden] = ["big.ts", "ready.php", "hidden.php"].map((file) => path.join(root, "src", file));
     const hiddenKey = fileIdentityKey(normalizePath(hidden));
     const options = { threads: 1, logLevel: "silent" } as const;
     failNativeTreeReconstructionFor("REPORT_ONLY_DEGRADED");
@@ -606,7 +606,7 @@ describe("analysis summary", () => {
     });
 
     // One file can appear in both lists, but still has only one entry in the total.
-    const fallback = { file: hidden, languageId: "ruby", reason: "queryFailure", message: "forced" } as const;
+    const fallback = { file: hidden, languageId: "php", reason: "queryFailure", message: "forced" } as const;
     report.backend?.native.errors.push(fallback, fallback);
     expect(summarizeAnalysis({ index: outside, report })).toMatchObject({ ...incomplete, nativeFilesFellBack: 2 });
   });

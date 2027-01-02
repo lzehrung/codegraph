@@ -14,8 +14,9 @@ import { cFamilyImportFormFromText, type ModuleSpecifier } from "../util/specifi
 export type WrittenImport = {
   /** How it is listed as a dependency. Nothing for one that names no file, such as `extern alias`. */
   specifier?: ModuleSpecifier;
-  /** What it binds. The engine says where that is. */
+  /** What it binds. The engine says where that is, unless no file can be behind it. */
   binding?: ImportBinding;
+  isOutside?: true;
   /** The name that leads to the target, where the engine lists no import of the same form. */
   name?: SyntaxNodeLike;
   /** The name of a C# alias. Only its target tells whether it stands for a type or for a namespace. */
@@ -102,7 +103,7 @@ function csharpImports(tree: SyntaxTreeLike, source: string): WrittenImport[] {
   return csharpDirectives(tree.rootNode).flatMap((directive): WrittenImport[] => {
     const alias = directive.childForFieldName("name");
     if (directive.type === "extern_alias_directive") {
-      return alias ? [{ binding: { kind: "namespace", localNS: alias.text, from: alias.text } }] : [];
+      return alias ? [{ binding: { kind: "namespace", localNS: alias.text, from: alias.text }, isOutside: true }] : [];
     }
     const written = directive.namedChildren.find((child) => child !== alias && child.type !== "comment");
     if (!written) return [];
@@ -131,7 +132,7 @@ function csharpImports(tree: SyntaxTreeLike, source: string): WrittenImport[] {
       // `using Rows = List<int>;` gives a type a name and takes none from a file.
       const from = written.text;
       const imported = (csharpLeaf(written) ?? written).text;
-      return [{ binding: { ...aliased, imported, from, resolved: { external: from } } }];
+      return [{ binding: { ...aliased, imported, from, resolved: { external: from } }, isOutside: true }];
     }
     const importedRange = csharpRange(path.leaf, source);
     const imported = source.slice(importedRange.start.index, path.leaf.endIndex);
@@ -231,20 +232,52 @@ function rustSegments(node: SyntaxNodeLike): string[] {
   return [...(path ? rustSegments(path) : []), ...(name ? [name.text] : [])];
 }
 
-/** The paths of a `use`, each with the groups around it: `kit::{self, Box as Lid, tools::*}` has three. */
-function rustPaths(node: SyntaxNodeLike, around: readonly string[] = []): string[][] {
+/** The names of a path with the groups around it, the last one of them in the text, and what it is called here. */
+type RustPath = { names: string[]; leaf: SyntaxNodeLike; alias?: SyntaxNodeLike };
+
+const lastRustName = (node: SyntaxNodeLike): SyntaxNodeLike =>
+  (node.type === "scoped_identifier" && node.childForFieldName("name")) || node;
+
+/** The paths of a `use`: `kit::{self, Box as Lid, tools::*}` has three. */
+function rustPaths(node: SyntaxNodeLike, around: readonly string[] = []): RustPath[] {
   const path = node.childForFieldName("path");
-  if (node.type === "use_as_clause") return path ? rustPaths(path, around) : [];
+  if (node.type === "use_as_clause") {
+    const alias = node.childForFieldName("alias");
+    return (path ? rustPaths(path, around) : []).map((each) => ({ ...each, ...(alias ? { alias } : {}) }));
+  }
   if (node.type === "use_list") return node.namedChildren.flatMap((part) => rustPaths(part, around));
   if (node.type === "scoped_use_list") {
     const list = node.childForFieldName("list");
     return list ? rustPaths(list, path ? [...around, ...rustSegments(path)] : around) : [];
   }
-  if (node.type === "use_wildcard") return [[...around, ...node.namedChildren.flatMap(rustSegments), "*"]];
-  return node.type.endsWith("comment") ? [] : [[...around, ...rustSegments(node)]];
+  if (node.type === "use_wildcard") {
+    const within = node.namedChildren.find((child) => !child.type.endsWith("comment"));
+    // `kit::{*}` takes from the path in front of the group.
+    const from = within ?? node.parent?.parent?.childForFieldName("path");
+    return [{ names: [...around, ...(within ? rustSegments(within) : []), "*"], leaf: lastRustName(from ?? node) }];
+  }
+  return node.type.endsWith("comment") ? [] : [{ names: [...around, ...rustSegments(node)], leaf: lastRustName(node) }];
 }
 
-function rustUse(path: string[], statementStartIndex: number): ModuleSpecifier | undefined {
+/** What a path of a `use` binds. */
+function rustBinding({ names, leaf, alias }: RustPath): WrittenImport | undefined {
+  const last = names.at(-1)!;
+  const before = names.slice(0, -1).join("::");
+  if (last === "*") {
+    return before ? { binding: { kind: "star", from: `${before}::*`, typeOnly: false }, name: leaf } : undefined;
+  }
+  const localRange = toRange(alias ?? leaf);
+  if (before && last !== "self") {
+    const given = alias ? { explicitAlias: true as const } : {};
+    const names = { local: (alias ?? leaf).text, imported: last, importedRange: toRange(leaf), localRange };
+    return { binding: { kind: "named", ...names, from: before, ...given, typeOnly: false } };
+  }
+  const from = before || last;
+  const localNS = alias?.text ?? names.at(before ? -2 : -1)!;
+  return { binding: { kind: "namespace", localNS, from, localRange, typeOnly: false } };
+}
+
+function rustUse({ names: path }: RustPath, statementStartIndex: number): ModuleSpecifier | undefined {
   const last = path.at(-1)!;
   const before = path.slice(0, -1).join("::");
   // `use kit::{self}` and `use kit` name the module itself.
@@ -256,24 +289,41 @@ function rustUse(path: string[], statementStartIndex: number): ModuleSpecifier |
   return { spec: before, ...(isRelative ? { raw: `${before}::${last}` } : {}), ...at };
 }
 
-/** What a Rust file takes from others, without what only its tests need. */
+/** What a Rust file takes from others, and what it binds. A file does not depend on what only its tests need. */
 function rustImports(tree: SyntaxTreeLike): WrittenImport[] {
   const found: ModuleSpecifier[] = [];
   const add = (specifiers: ModuleSpecifier[]): void => appendUniqueSpecifiers(found, specifiers, makeSeenSet(found));
-  const pending: { node: SyntaxNodeLike; modules: readonly string[] }[] = [{ node: tree.rootNode, modules: [] }];
+  const bindings: WrittenImport[] = [];
+  const pending: { node: SyntaxNodeLike; modules: readonly string[]; isTest?: boolean }[] = [
+    { node: tree.rootNode, modules: [] },
+  ];
   for (let next = pending.pop(); next; next = pending.pop()) {
     const { node } = next;
-    let { modules } = next;
+    let { modules, isTest = false } = next;
     const isModule = node.type === "mod_item";
-    const name = node.childForFieldName("name")?.text;
+    const nameNode = node.childForFieldName("name");
+    const name = nameNode?.text;
     const argument = node.type === "use_declaration" ? node.childForFieldName("argument") : null;
     if (isModule || argument || node.type === "extern_crate_declaration") {
       const attributes = rustAttributes(node);
-      if (attributes.some(isForTests)) continue;
+      const isForTest = attributes.some(isForTests);
+      isTest ||= isForTest;
       const { startIndex: statementStartIndex } = node;
+      const body = isModule ? node.childForFieldName("body") : null;
       if (argument) {
+        if (!isForTest) bindings.push(...rustPaths(argument).flatMap((path) => rustBinding(path) ?? []));
+      } else if (name && !isForTest) {
+        const alias = node.childForFieldName("alias") ?? nameNode;
+        const binding = { kind: "namespace", localNS: alias.text, from: name, typeOnly: false } as const;
+        // A module with a body is no file, and its name has always stood here.
+        if (body) bindings.push({ binding: { ...binding, resolved: { external: name } }, isOutside: true });
+        else bindings.push({ binding: { ...binding, localRange: toRange(alias) } });
+      }
+      if (isTest) {
+        // What follows counts only for the code of a build without tests.
+      } else if (argument) {
         add(rustPaths(argument).flatMap((path) => rustUse(path, statementStartIndex) ?? []));
-      } else if (name && isModule && !node.childForFieldName("body")) {
+      } else if (name && isModule && !body) {
         const pathAttribute = attributes.map(pathIn).find(Boolean);
         // The directory of such a path depends on the modules around it.
         const spec = pathAttribute ? [...modules, name].join("::") : name;
@@ -283,9 +333,9 @@ function rustImports(tree: SyntaxTreeLike): WrittenImport[] {
         if (isModule) modules = [...modules, name];
       }
     }
-    for (const child of node.namedChildren.toReversed()) pending.push({ node: child, modules });
+    for (const child of node.namedChildren.toReversed()) pending.push({ node: child, modules, isTest });
   }
-  return found.map((specifier) => ({ specifier }));
+  return [...found.map((specifier) => ({ specifier })), ...bindings];
 }
 
 /** `const kit = @import("kit.zig")`, `const Box = @import("kit.zig").Box` and `const c = @cImport(...)`. */
@@ -342,7 +392,9 @@ function cImports(tree: SyntaxTreeLike): WrittenImport[] {
     const included = node.namedChildren.find((child) => C_INCLUDED[child.type]);
     if (!included) continue;
     const includeForm = cFamilyImportFormFromText(node.text, included.text);
-    found.push({ specifier: { spec: unquote(included.text), ...(includeForm ? { includeForm } : {}) } });
+    const from = unquote(included.text);
+    const form = includeForm ? { includeForm } : {};
+    found.push({ specifier: { spec: from, ...form }, binding: { kind: "star", from, ...form, typeOnly: false } });
   }
   return found;
 }

@@ -414,7 +414,7 @@ describe("Java export scope blockers", () => {
   it("does not export members of method, constructor, or lambda-local classes", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-java-local-class-"));
     const file = path.join(root, "Scope.java");
-    const source = `class Keep {
+    const source = `public class Keep {
   void keep() {}
   Keep() {
     class CtorLocal { void ctorHidden() {} }

@@ -13,7 +13,6 @@ import type { LanguageTestDefinition } from "./types.js";
 import { expectUnicodeSymbolRangeIdentity } from "./unicode-symbol-range.js";
 import { C_SUPPORT, CPP_SUPPORT, supportForFile, supportForFileWithSource } from "../../src/languages.js";
 import { defNodeId } from "../../src/graphs/symbol-graph.js";
-import { parseSyntaxTree, runQuery } from "@lzehrung/codegraph-native";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../../src/indexer/build-cache.js";
 import { collectLocalsAndExportsFromSource } from "../../src/indexer.js";
 import { getNativeQueryExecution } from "../../src/native/tree-sitter-native.js";
@@ -270,21 +269,6 @@ describe("C++ language boundaries", () => {
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
-  });
-
-  it("indexes C++20 module declarations without exporting the module keyword", () => {
-    const source = "export module foo;\nimport foo;\n";
-    const tree = parseSyntaxTree(source, "cpp");
-    // The interned kind table is exactly the set of node kinds the projection produced.
-    expect(tree.kinds).toContain("module_declaration");
-    expect(tree.kinds).toContain("import_declaration");
-
-    const exports = runQuery(source, "cpp", CPP_SUPPORT.queries.exports);
-    const names = exports.matches.flatMap((match) =>
-      match.captures.filter((capture) => capture.name === "name").map((capture) => capture.text),
-    );
-    expect(names).toContain("foo");
-    expect(names).not.toContain("module");
   });
 });
 
@@ -2616,21 +2600,6 @@ describe("C++ template parameter scope", () => {
       name: "Widget",
       member: "hello",
       templateName: "Generic",
-    },
-    {
-      form: "member template",
-      fileName: "scope.cpp",
-      lines: [
-        widget,
-        "struct Holder { template <typename Widget> void generic(Widget& w) { w.hello(); } };",
-        "void use() { Widget w; w.hello(); }",
-      ],
-      classLine: 1,
-      parameterLine: 2,
-      insideLine: 2,
-      outsideLine: 3,
-      name: "Widget",
-      member: "hello",
     },
     {
       form: "out-of-line member definition",

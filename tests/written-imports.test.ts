@@ -118,6 +118,38 @@ describe("the imports of one text", () => {
     expect(await importsOf(files)).toEqual([]);
   });
 
+  it("leads each `::*` of Rust to the file of its module or type, also in code for tests", async () => {
+    const main = [
+      "mod kit;",
+      "enum Own { A }",
+      "use self::Own::*;",
+      "use crate::kit::{*, Shape::*};",
+      "use gone::*;",
+      "pub mod inner { use super::kit::Shape as Form; }",
+      "#[cfg(test)]",
+      "mod tests { use super::*; }",
+      "",
+    ].join("\n");
+    expect(await importsOf({ "lib.rs": main, "kit.rs": "pub enum Shape { Round }\n" })).toEqual([
+      ["namespace", "kit", "kit", "kit.rs"],
+      ["star", "*", "self::Own::*", "lib.rs"],
+      ["star", "*", "crate::kit::*", "kit.rs"],
+      ["star", "*", "crate::kit::Shape::*", "kit.rs"],
+      ["star", "*", "gone::*", { external: "gone::*" }],
+      ["namespace", "inner", "inner", { external: "inner" }],
+      ["named", "Form", "super::kit", "kit.rs", "alias"],
+      ["star", "*", "super::*", "lib.rs"],
+    ]);
+  });
+
+  it("finds the header of a C include, and none of the system", async () => {
+    const main = '#include "kit.h"\n#include <stdio.h>\nint main(void) { return kit(); }\n';
+    expect(await importsOf({ "main.c": main, "kit.h": "int kit(void);\n" })).toEqual([
+      ["star", "*", "kit.h", "kit.h"],
+      ["star", "*", "<stdio.h>", { external: "<stdio.h>" }],
+    ]);
+  });
+
   it("gives the headers of Zig no file, and a member the file of its module", async () => {
     const main = 'const c = @cImport({});\nconst kit = @import("kit.zig");\nconst Box = @import("kit.zig").Box;\n';
     expect(await importsOf({ "main.zig": main, "kit.zig": "pub const Box = struct {};\n" })).toEqual([

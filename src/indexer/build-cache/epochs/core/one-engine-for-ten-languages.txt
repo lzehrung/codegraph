@@ -1,1 +1,0 @@
-Read C#, Java, Kotlin, Rust, Terraform and Zig with the Rust engine alone, and keep no facts of their older rules.

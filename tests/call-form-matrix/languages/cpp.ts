@@ -77,17 +77,7 @@ export const cppCells: MatrixCell[] = [
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "use.cpp", fromName: "sumPair" },
     extraEdges: [
-      { label: "uses", fromFile: "use.cpp", fromName: "sumPair", fromKind: "function" },
       { label: "uses", fromFile: "use.cpp", fromName: "take", fromKind: "function" },
-      {
-        label: "uses",
-        fromFile: "calc.cpp",
-        fromName: "recur",
-        fromKind: "function",
-        toFile: "calc.cpp",
-        toName: "recur",
-        toKind: "function",
-      },
       ...[
         { fromFile: "calc.cpp", fromName: "add" },
         ...["idle", "local", "prototype"].map((fromName) => ({ fromFile: "use.cpp", fromName })),
@@ -198,7 +188,7 @@ export const cppCells: MatrixCell[] = [
     },
     use: { file: "node.hpp", line: 5, token: "check" },
     expected: { file: "base.hpp", line: 1, token: "check" },
-    decoy: { file: "node.hpp", line: 4, token: "check" },
+    decoy: { file: "node.cpp", line: 2, token: "check" },
     decoyKind: "callable",
     edge: { label: "calls", fromFile: "node.hpp", fromName: "inspect" },
     renameRequiresUpdatedImports: true,

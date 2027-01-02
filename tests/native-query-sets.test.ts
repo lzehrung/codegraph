@@ -7,7 +7,7 @@ import { Worker } from "node:worker_threads";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { collectLocalsAndExportsFromSource } from "../src/indexer.js";
-import { CPP_SUPPORT, supportForFile, SWIFT_SUPPORT, TS_SUPPORT } from "../src/languages.js";
+import { CPP_SUPPORT, PHP_SUPPORT, SWIFT_SUPPORT, TS_SUPPORT, supportForFile } from "../src/languages.js";
 import type { NativeBinding, NativeQueryResults } from "../src/native/contracts.js";
 import { getNativeQuerySetId } from "../src/native/queries.js";
 import {
@@ -417,12 +417,12 @@ nativeDescribe("native query sets", () => {
         },
       },
     });
-    const source = '#include "a.h"\nint b() { return 1; }\n';
+    const source = '<?php\nrequire "a.php";\nfunction b() { return 1; }\n';
 
-    expect(getNativeExtractionExecution(source, CPP_SUPPORT).results?.imports).toHaveLength(1);
-    expect(getNativeQueryExecution(source, CPP_SUPPORT, "full").results?.exports).not.toHaveLength(0);
-    expect(getNativeQueryExecution(source, CPP_SUPPORT, "imports").results?.imports).toHaveLength(1);
-    expect(getCompactImportsExecution(source, CPP_SUPPORT).results?.imports).toHaveLength(1);
+    expect(getNativeExtractionExecution(source, PHP_SUPPORT).results?.imports).toHaveLength(1);
+    expect(getNativeQueryExecution(source, PHP_SUPPORT, "full").results?.exports).not.toHaveLength(0);
+    expect(getNativeQueryExecution(source, PHP_SUPPORT, "imports").results?.imports).toHaveLength(1);
+    expect(getCompactImportsExecution(source, PHP_SUPPORT).results?.imports).toHaveLength(1);
 
     expect(argumentCounts).toEqual({ extractLanguage: [2], runLanguageQueries: [2, 2], compact: [2] });
   });
@@ -432,12 +432,12 @@ nativeDescribe("native query sets", () => {
     const threadCount = 4;
     // A private set: the comment makes its text unlike any other test's, so its compile count is its own.
     const texts: [string, string, string, string] = [
-      `; ${randomUUID()}\n${CPP_SUPPORT.queries.imports}`,
-      CPP_SUPPORT.queries.exports,
-      CPP_SUPPORT.queries.locals,
-      CPP_SUPPORT.queries.importBindings,
+      `; ${randomUUID()}\n${PHP_SUPPORT.queries.imports}`,
+      PHP_SUPPORT.queries.exports,
+      PHP_SUPPORT.queries.locals,
+      PHP_SUPPORT.queries.importBindings,
     ];
-    const source = '#include "a.h"\nint b() { return 1; }\nint c() { return 2; }\n';
+    const source = '<?php\nrequire "a.php";\nfunction b() { return 1; }\nfunction c() { return 2; }\n';
     // Every thread tells the main thread it has loaded the addon, then parks on `gate` until all have, so they ask
     // for the set at the same moment. The main thread learns that from their messages, not from a timer.
     const gate = new Int32Array(new SharedArrayBuffer(4));
@@ -457,7 +457,7 @@ nativeDescribe("native query sets", () => {
       const worker = new Worker(workerSource, {
         eval: true,
         execArgv: [],
-        workerData: { addonPath: path.resolve(loadedPath), gate: gate.buffer, language: "cpp", texts, source },
+        workerData: { addonPath: path.resolve(loadedPath), gate: gate.buffer, language: "php", texts, source },
       });
       worker.on("message", (message: { type: "ready" } | { type: "done"; id: number; results: NativeQueryResults }) => {
         if (message.type === "ready") {
@@ -483,7 +483,7 @@ nativeDescribe("native query sets", () => {
     }
     expect(first.results.imports).toHaveLength(1);
     expect(first.results.exports.length).toBeGreaterThan(0);
-    expect(binding.registerQuerySet("cpp", ...texts)).toBe(first.id);
+    expect(binding.registerQuerySet("php", ...texts)).toBe(first.id);
     expect(binding.runLanguageQueries(source, first.id)).toEqual(first.results);
     expect(compileCount(binding, first.id)).toBe(1);
   }, 60_000);
@@ -504,11 +504,11 @@ nativeDescribe("native query sets", () => {
   it("compiles a language's set once for every thread of a worker pool", async () => {
     const { binding } = realBinding();
 
-    // Nothing in this file runs the real C++ set on the main thread, so a count above zero shows the pool's threads
+    // Nothing in this file runs the real Swift set on the main thread, so a count above zero shows the pool's threads
     // compiled into the registry the main thread reads, and a count of one shows they shared that compile.
-    const threadsUsed = await extractOnWorkerPool("cpp", "cpp", (name) => `int ${name}() { return 1; }\n`);
+    const threadsUsed = await extractOnWorkerPool("swift", "swift", (name) => `func ${name}() -> Int { 1 }\n`);
 
     expect(threadsUsed).toBeGreaterThan(1);
-    expect(compileCount(binding, getNativeQuerySetId(binding, CPP_SUPPORT, "full"))).toBe(1);
+    expect(compileCount(binding, getNativeQuerySetId(binding, SWIFT_SUPPORT, "full"))).toBe(1);
   }, 60_000);
 });

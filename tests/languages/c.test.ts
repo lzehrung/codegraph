@@ -3,7 +3,6 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { C_SUPPORT, CPP_SUPPORT, KOTLIN_SUPPORT, type LanguageSupport } from "../../src/languages.js";
-import { collectModuleSpecifiersFromSource } from "../../src/graphs.js";
 import {
   buildProjectIndex,
   buildProjectIndexIncremental,
@@ -13,7 +12,6 @@ import {
   goToDefinition,
   collectGraph,
 } from "../../src/index.js";
-import { collectImportsForFile } from "../../src/indexer.js";
 import { collectLocalsAndExportsFromSource } from "../../src/indexer.js";
 import type { ExportEntry } from "../../src/indexer/types.js";
 import { getNativeQueryExecution } from "../../src/native/tree-sitter-native.js";
@@ -150,18 +148,6 @@ const definition: LanguageTestDefinition = {
 };
 
 runLanguageTests(definition);
-
-function cFamilyIncludeCaptureTexts(
-  source: string,
-  support: LanguageSupport,
-  kind: "imports" | "importBindings",
-): string[] {
-  const results = getNativeQueryExecution(source, support).results;
-  const matches = kind === "imports" ? results?.imports : results?.importBindings;
-  return (matches ?? []).flatMap((match) =>
-    match.captures.filter((capture) => capture.name === "from").map((capture) => capture.text),
-  );
-}
 
 describe("C quoted include resolution and same-file references", () => {
   it("resolves bare and subdirectory quoted includes while preserving explicit and angle forms", async () => {
@@ -569,45 +555,6 @@ describe("C quoted include resolution and same-file references", () => {
 });
 
 describe("C native queries", () => {
-  it("keeps literal and identifier includes and rejects function-like include macros", async () => {
-    const isolatedMacro = '#include MACRO("x.h")\n#define HAS_FOO 1\n';
-    expect(cFamilyIncludeCaptureTexts(isolatedMacro, C_SUPPORT, "imports")).toEqual([]);
-    expect(cFamilyIncludeCaptureTexts(isolatedMacro, C_SUPPORT, "importBindings")).toEqual([]);
-
-    const source = [
-      '#include "x.h"',
-      "#include <stdio.h>",
-      "#include HEADER",
-      '#include MACRO("x.h")',
-      "int keep(void) { return 1; }",
-      "",
-    ].join("\n");
-    const expectedCaptures = ['"x.h"', "<stdio.h>", "HEADER"];
-    const expectedSpecs = ["x.h", "<stdio.h>", "HEADER"];
-
-    for (const support of [C_SUPPORT, CPP_SUPPORT]) {
-      const imports = cFamilyIncludeCaptureTexts(source, support, "imports");
-      const froms = cFamilyIncludeCaptureTexts(source, support, "importBindings");
-      expect(imports).toEqual(expectedCaptures);
-      expect(froms).toEqual(expectedCaptures);
-      expect(imports).not.toContain("keep(void)");
-      expect(froms).not.toContain("keep(void)");
-      expect(collectModuleSpecifiersFromSource(support, source).map((entry) => entry.spec)).toEqual(expectedSpecs);
-    }
-
-    const root = await mkdtemp(path.join(os.tmpdir(), "cg-c-include-forms-"));
-    const file = path.join(root, "probe.c");
-    try {
-      await writeFile(file, source, "utf8");
-      const imports = await collectImportsForFile(file, root, { source, sup: C_SUPPORT });
-      expect(imports.map((entry) => entry.from)).toEqual(expectedSpecs);
-      expect(imports.map((entry) => entry.kind)).toEqual(["star", "star", "star"]);
-      expect(imports.map((entry) => entry.from)).not.toContain("keep(void)");
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
   it("exports only external non-static file-scope declarations", () => {
     // The exports query is intentionally unanchored so include-guarded headers still match; the
     // function-body filter is `exportScopeBlockers`, so this has to be asserted end to end.

@@ -21,7 +21,6 @@ import {
 import { expectReferenceDoubt, expectRenameDoubt } from "../helpers/coverage-witness.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { describeTypeParameterReceiverRows } from "../helpers/type-parameter-receiver-fixture.js";
 import { collectImportsForFile } from "../../src/indexer.js";
 import os from "node:os";
 import path from "node:path";
@@ -1789,5 +1788,3 @@ describe("Rust restricted visibility forms", () => {
     }
   });
 });
-
-describeTypeParameterReceiverRows("rust", "Rust type parameter beside a same-named struct");

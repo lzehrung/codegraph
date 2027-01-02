@@ -443,12 +443,12 @@ describe("thin project snapshot", () => {
 
   it("expands star imports after hydrating SQLite module bodies", async () => {
     const root = await roots.create("cg-thin-snapshot-star-");
-    await fsp.writeFile(path.join(root, "shared.rb"), "def widget\n  1\nend\n", "utf8");
-    await fsp.writeFile(path.join(root, "consumer.rb"), "require_relative 'shared'\nwidget\n", "utf8");
-    await fsp.writeFile(path.join(root, "other.rb"), "class Other\nend\n", "utf8");
+    await fsp.writeFile(path.join(root, "shared.php"), "<?php\nfunction widget() { return 1; }\n", "utf8");
+    await fsp.writeFile(path.join(root, "consumer.php"), "<?php\nrequire 'shared.php';\nwidget();\n", "utf8");
+    await fsp.writeFile(path.join(root, "other.php"), "<?php\nclass Other {}\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
 
-    const consumerKey = fileIdentityKey(normalizePath(path.join(root, "consumer.rb")));
+    const consumerKey = fileIdentityKey(normalizePath(path.join(root, "consumer.php")));
     const hasWidget = (index: {
       byFile: Map<string, { imports: Array<{ kind: string; imported?: string; local?: string }> }>;
     }): boolean =>
@@ -458,7 +458,7 @@ describe("thin project snapshot", () => {
           ?.imports.some((binding) => binding.kind === "named" && binding.local === "widget"),
       );
 
-    await fsp.writeFile(path.join(root, "other.rb"), "class Other\n  Value = 2\nend\n", "utf8");
+    await fsp.writeFile(path.join(root, "other.php"), "<?php\nclass Other { const VALUE = 2; }\n", "utf8");
     const updated = await buildProjectIndexIncremental(root, { cache: "disk", threads: 1 });
     expect(hasWidget(updated)).toBe(true);
 

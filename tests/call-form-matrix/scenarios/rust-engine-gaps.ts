@@ -65,6 +65,22 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
     reason: "The hidden type still has a possible use in the adjoining module.",
     failures: ["cautious: references hidden: says partial"],
   },
+  "csharp/build-variants": {
+    frequency: "usual",
+    reason: "The index does not list a method that only another build declares.",
+    failures: ["cautious: references debug: not found"],
+  },
+  "csharp/two-meanings": {
+    frequency: "usual",
+    reason: "A local that also names a member of an anonymous object gets no new name.",
+    failures: ["cautious: rename var to who: says unsafe"],
+  },
+  "csharp/unknown-receiver": {
+    frequency: "usual",
+    reason:
+      "A call on a value whose type comes from a package leaves the methods of the project that have its name certain.",
+    failures: ["wrong: references run: says complete", "wrong: rename run to Execute: says safe"],
+  },
   "swift/two-meanings": SCENARIO_GAPS["swift/two-meanings"]!,
   "swift/two-spellings": {
     frequency: "rare",
@@ -374,8 +390,8 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
 /** The gaps of the engine that answers. Those of most languages that the Rust engine reads stand here, all others in `gaps.ts`. */
 export function scenarioGaps(isRust: boolean): Readonly<Record<string, ScenarioGap>> {
   const owned = isRust
-    ? /^(?:c|cpp|go|java|js|kotlin|python|ruby|rust|ts|tsx|zig)\//u
-    : /^(?:c|cpp|go|java|js|kotlin|python|rust|ts|tsx|zig)\//u;
+    ? /^(?:c|cpp|csharp|go|java|js|kotlin|python|ruby|rust|ts|tsx|zig)\//u
+    : /^(?:c|cpp|csharp|go|java|js|kotlin|python|rust|ts|tsx|zig)\//u;
   const own = Object.entries(RUST_ENGINE_GAPS).filter(([id]) => owned.test(id));
   const others = Object.entries(SCENARIO_GAPS).filter(([id]) => !owned.test(id));
   return Object.fromEntries([...others, ...own]);

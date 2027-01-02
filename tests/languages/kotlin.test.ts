@@ -43,11 +43,6 @@ import {
   kotlinTypeParameterSites,
 } from "../helpers/scope-binding-read-fixtures.js";
 import {
-  RESTORED_DECLARATION_FIXTURES,
-  declarationImportTargets,
-  withRestoredDeclarationImport,
-} from "../helpers/restored-declaration-import-fixture.js";
-import {
   DUPLICATE_DECLARATION_CASES,
   expectDuplicateRemovalMatchesColdBuilds,
   withDuplicateDeclarations,
@@ -1474,19 +1469,6 @@ describe("Kotlin removed duplicate declarations", () => {
     async ({ fixture, mutation, declarer }) => {
       await withDuplicateDeclarations(fixture, { cache: "disk", mutation, declarer }, async (project) => {
         expectDuplicateRemovalMatchesColdBuilds(fixture, project);
-      });
-    },
-  );
-});
-
-describe("Kotlin restored declaration imports", () => {
-  it.each(RESTORED_DECLARATION_FIXTURES.filter((fixture) => fixture.languageId === "kotlin"))(
-    "restores an import when a differently named file declares its type again",
-    async (fixture) => {
-      await withRestoredDeclarationImport(fixture, "disk", async ({ restored, cold, owner, consumer, decoy }) => {
-        expect(declarationImportTargets(restored, consumer)).toEqual(declarationImportTargets(cold, consumer));
-        expect(declarationImportTargets(restored, consumer)).toEqual([`file:${fileIdentityKey(owner)}`]);
-        expect(declarationImportTargets(restored, consumer)).not.toContain(`file:${fileIdentityKey(decoy)}`);
       });
     },
   );

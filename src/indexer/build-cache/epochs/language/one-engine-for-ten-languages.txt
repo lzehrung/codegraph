@@ -1,1 +1,0 @@
-Remove the lookup, scope and import hooks of C#, Java, Kotlin, Rust, Terraform and Zig.

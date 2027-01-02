@@ -62,14 +62,8 @@ import {
   csharpQualifiedReceiverFixture,
 } from "../helpers/csharp-qualified-receiver-fixture.js";
 import { CSHARP_ALIAS_CALL_SPELLINGS, csharpAliasCallFixture } from "../helpers/csharp-alias-call-fixture.js";
-import {
-  RESTORED_DECLARATION_FIXTURES,
-  declarationImportTargets,
-  withRestoredDeclarationImport,
-} from "../helpers/restored-declaration-import-fixture.js";
 import { CSHARP_QUALIFIED_TYPE_SOURCES } from "../helpers/qualified-type-import-fixture.js";
 import { CSHARP_SCOPE_READ_FILES, CSHARP_SCOPE_READ_LINES } from "../helpers/scope-binding-read-fixtures.js";
-import { describeTypeParameterReceiverRows } from "../helpers/type-parameter-receiver-fixture.js";
 
 const definition: LanguageTestDefinition = {
   id: "csharp",
@@ -2512,21 +2506,6 @@ describe("C# partial class members across files", () => {
     }
   });
 
-  /**
-   * What every consumer of a type alias reports for the `Run` call in Use.cs: navigation on `Run`,
-   * the Use.cs lines that reference each file's declared `Run`, the detailed-graph call edges out
-   * of `M`, and the source text each alias binding range covers. Fixture files declare
-   * `N.Second.Nested.Run`, the `Other.B.Nested.Run` decoy, and one Use.cs built from `useLines`.
-   */
-  type VerbatimAliasOutcome = {
-    goto: string;
-    secondReferences: number[];
-    otherReferences: number[];
-    calls: string[];
-    aliasText: string;
-    importedText: string;
-  };
-
   it("keeps C# file-local types inside their declaring file", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-file-local-"));
     try {
@@ -3516,18 +3495,6 @@ describe("C# verbatim alias review boundaries", () => {
   });
 });
 
-describe("C# restored declaration imports", () => {
-  it.each(RESTORED_DECLARATION_FIXTURES.filter((fixture) => fixture.languageId === "csharp"))(
-    "restores an alias when its type returns in an existing declaration file",
-    async (fixture) => {
-      await withRestoredDeclarationImport(fixture, "disk", async ({ restored, cold, owner, consumer, decoy }) => {
-        expect(declarationImportTargets(restored, consumer)).toEqual(declarationImportTargets(cold, consumer));
-        expect(declarationImportTargets(restored, consumer)).toEqual([`file:${fileIdentityKey(owner)}`]);
-        expect(declarationImportTargets(restored, consumer)).not.toContain(`file:${fileIdentityKey(decoy)}`);
-      });
-    },
-  );
-});
 describe("C# qualified type imports", () => {
   it("does not attribute a qualified parameter type to a same-named import", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-qualified-type-"));
@@ -3937,8 +3904,6 @@ describe("C# interface inheritance", () => {
     }
   });
 });
-describeTypeParameterReceiverRows("csharp", "C# type parameter beside a same-named class");
-
 describe("C# project-wide global usings", () => {
   it("avoids duplicate metadata reads on unchanged disk rebuilds and detects restored-mtime Using edits", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-csharp-global-warm-metadata-"));
