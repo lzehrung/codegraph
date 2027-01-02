@@ -494,8 +494,11 @@ function cli(root: string, cacheDir: string): Client {
         : await exec(process.execPath, command, { env, windowsHide: true, timeout: 15_000 }).catch((error: unknown) => {
             if (error instanceof Error && "code" in error && error.code === 1 && "stdout" in error && error.stdout)
               return { stdout: string(error.stdout) };
+            if (error instanceof Error && error.message.includes("Query source changed or disappeared"))
+              return undefined;
             throw error;
           });
+      if (!result) return { facts: ["refused"], freshness: "not-reported" };
       const reply = projectReply(root, question, JSON.parse(result.stdout), "cli");
       if (reportsEngine) {
         const { index } = row(JSON.parse(await fs.readFile(reportFile, "utf8")));

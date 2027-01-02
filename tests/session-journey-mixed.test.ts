@@ -1,5 +1,6 @@
 import { it } from "vitest";
 import { isFileIdentityCaseInsensitive } from "../src/util/paths.js";
+import { PREFERS_RUST } from "./helpers/engine.js";
 import { ask, rename, runJourney, type KnownFinding } from "./helpers/session-journey.js";
 
 const INITIAL = "export function joined() { return 1; }\n\n";
@@ -64,6 +65,7 @@ function mixedGaps(): KnownFinding[] {
     { ...claimsFresh, query: "search joined", got: ["decoy.ts:1:33", "target.ts:1:17"] },
     { ...claimsFresh, query: "rename target.ts::joined", got: ["unsafe"] },
   ];
+  if (PREFERS_RUST) stale.push({ ...cli, query: "impact STAGED", got: ["refused"] });
   const findings = isStaleHere ? stale : [];
   if (isFileIdentityCaseInsensitive()) {
     const caseGap = {
@@ -113,7 +115,7 @@ it("Mixed: staged callers, refused reads, case and old timestamps", async () => 
         write: { "target.ts": MOVED },
         mtime: MTIME,
         // Where the Rust engine reads every file, the CLI refuses an impact report here and asks for a new index.
-        ask: joined("target.ts", 2, true).filter(({ kind }) => kind !== "impact"),
+        ask: joined("target.ts", 2, true),
       },
       {
         name: "restore bytes and stamp",
