@@ -344,8 +344,8 @@ ref dev-classmap/DevSpecific.php:5:7-5:18 class "DevSpecific" -> composer-dev-cl
 ref dev-classmap/DevSpecific.php:5:7-5:18 class "DevSpecific" -> composer-dev-classmap-consumer.php:5:5-5:16 order=1 via={"import":{"from":"DevClassMap\\DevSpecific","imported":"DevSpecific","importedRange":"3:17-3:28@23:34","kind":"named","local":"DevSpecific","localRange":"3:17-3:28@23:34","mechanism":"php","phpImportType":"class","resolved":"dev-classmap/DevSpecific.php"}} prov={"backend":"native","confidence":"high","resolution":"import"}
 ref dev-classmap/DevSpecific.php:5:7-5:18 class "DevSpecific" -> dev-classmap/DevSpecific.php:5:7-5:18 order=2
 ref dev-legacy/Tools/Box.php:3:11-3:20 type "DevLegacy" -> dev-legacy/Tools/Box.php:3:11-3:20 order=0
-ref dev-legacy/Tools/Box.php:5:7-5:16 class "Tools_Box" -> composer-dev-psr0-consumer.php:3:15-3:24 order=0 prov={"backend":"native","confidence":"medium","resolution":"exact"}
-ref dev-legacy/Tools/Box.php:5:7-5:16 class "Tools_Box" -> composer-dev-psr0-consumer.php:5:5-5:14 order=1 prov={"backend":"native","confidence":"medium","resolution":"exact"}
+ref dev-legacy/Tools/Box.php:5:7-5:16 class "Tools_Box" -> composer-dev-psr0-consumer.php:3:15-3:24 order=0 prov={"backend":"native","confidence":"low"}
+ref dev-legacy/Tools/Box.php:5:7-5:16 class "Tools_Box" -> composer-dev-psr0-consumer.php:5:5-5:14 order=1 prov={"backend":"native","confidence":"low"}
 ref dev-legacy/Tools/Box.php:5:7-5:16 class "Tools_Box" -> dev-legacy/Tools/Box.php:5:7-5:16 order=2
 ref dev-src/Tool.php:3:11-3:14 type "Dev" -> dev-src/Tool.php:3:11-3:14 order=0
 ref dev-src/Tool.php:5:7-5:11 class "Tool" -> composer-dev-psr4-consumer.php:3:9-3:13 order=0 via={"import":{"from":"Dev\\Tool","imported":"Tool","importedRange":"3:9-3:13@15:19","kind":"named","local":"Tool","localRange":"3:9-3:13@15:19","mechanism":"php","phpImportType":"class","resolved":"dev-src/Tool.php"},"importBinding":"imported"}
@@ -361,8 +361,8 @@ ref helpers.php:3:10-3:29 function "helper_from_helpers" -> grouped-consumer.php
 ref helpers.php:3:10-3:29 function "helper_from_helpers" -> helpers.php:3:10-3:29 order=2
 ref helpers.php:3:10-3:29 function "helper_from_helpers" -> main.php:11:6-11:25 order=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 ref legacy/Tools/Box.php:3:11-3:17 type "Legacy" -> legacy/Tools/Box.php:3:11-3:17 order=0
-ref legacy/Tools/Box.php:5:7-5:16 class "Tools_Box" -> composer-psr0-consumer.php:3:12-3:21 order=0 prov={"backend":"native","confidence":"medium","resolution":"exact"}
-ref legacy/Tools/Box.php:5:7-5:16 class "Tools_Box" -> composer-psr0-consumer.php:5:5-5:14 order=1 prov={"backend":"native","confidence":"medium","resolution":"exact"}
+ref legacy/Tools/Box.php:5:7-5:16 class "Tools_Box" -> composer-psr0-consumer.php:3:12-3:21 order=0 prov={"backend":"native","confidence":"low"}
+ref legacy/Tools/Box.php:5:7-5:16 class "Tools_Box" -> composer-psr0-consumer.php:5:5-5:14 order=1 prov={"backend":"native","confidence":"low"}
 ref legacy/Tools/Box.php:5:7-5:16 class "Tools_Box" -> legacy/Tools/Box.php:5:7-5:16 order=2
 ref main.php:10:1-10:9 variable "$utility" -> main.php:10:1-10:9 order=0
 ref main.php:9:1-9:8 variable "$result" -> main.php:9:1-9:8 order=0

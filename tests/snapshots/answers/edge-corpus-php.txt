@@ -817,7 +817,7 @@ ref members/model.php:20:7-20:13 class "Record" -> members/model.php:35:27-35:33
 ref members/model.php:24:21-24:32 function "__construct" -> members/model.php:24:21-24:32 order=0
 ref members/model.php:24:47-24:52 variable "$name" -> members/model.php:24:47-24:52 order=1
 ref members/model.php:24:47-24:52 variable "$name" -> members/model.php:36:24-36:28 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
-ref members/model.php:24:47-24:52 variable "$name" -> members/model.php:8:53-8:57 order=0 prov={"backend":"native","confidence":"medium","resolution":"exact"}
+ref members/model.php:24:47-24:52 variable "$name" -> members/model.php:8:53-8:57 order=0 prov={"backend":"native","confidence":"low"}
 ref members/model.php:24:66-24:72 variable "$count" -> members/model.php:24:66-24:72 order=0
 ref members/model.php:24:66-24:72 variable "$count" -> members/model.php:37:25-37:30 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref members/model.php:26:21-26:29 function "describe" -> members/model.php:26:21-26:29 order=0

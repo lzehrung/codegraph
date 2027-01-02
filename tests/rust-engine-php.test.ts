@@ -402,6 +402,12 @@ describe("PHP in the Rust engine", () => {
     });
     const index = await buildProjectIndex(root, BUILD);
     expect(await targetOf(index, "src/Named.php", 4, "tail")).toBe("src/Host.php:5");
+    const tail = index.byFile.get(fileIdentityKey(at("src/Host.php")))!.locals.find((def) => def.localName === "tail")!;
+    const uses = await findReferences(index, { def: tail });
+    if (uses.status !== "ok") throw new Error(uses.reason);
+    expect(uses.referenceCoverage.state).toBe("partial");
+    const shown = uses.references.map(({ file, provenance }) => `${path.basename(file)} ${provenance?.confidence}`);
+    expect(shown.sort()).toEqual(["Host.php undefined", "Named.php low"]);
     const graph = await buildSymbolGraphDetailed(index);
     expect(
       graph.edges.filter(({ from, label }) => label === "calls" && graph.nodes.get(from)?.name === "label"),
