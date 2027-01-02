@@ -6,7 +6,7 @@ file containers/consumer.zig language=zig identifiers=51 declarations=11 syntax=
 file cross-file-receivers/main.zig language=zig identifiers=39 declarations=16 syntax=available
 file cross-file-receivers/other.zig language=zig identifiers=10 declarations=6 syntax=available
 file cross-file-receivers/repo.zig language=zig identifiers=11 declarations=6 syntax=available
-file grammar-forms/main.zig language=zig identifiers=38 declarations=19 syntax=available
+file grammar-forms/main.zig language=zig identifiers=47 declarations=24 syntax=available
 file parameter-recovery/main.zig language=zig identifiers=3 declarations=2 syntax=available
 file parameters/api.zig language=zig identifiers=9 declarations=6 syntax=available
 file parameters/main.zig language=zig identifiers=72 declarations=36 syntax=available
@@ -156,29 +156,38 @@ goto grammar-forms/main.zig:13:5 "token" -> ok grammar-forms/main.zig:13:5-13:10
 goto grammar-forms/main.zig:16:7 "Flags" -> ok grammar-forms/main.zig:16:7-16:12 type "Flags" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto grammar-forms/main.zig:17:5 "async" -> ok grammar-forms/main.zig:17:5-17:10 variable "async" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto grammar-forms/main.zig:18:5 "alignment" -> ok grammar-forms/main.zig:18:5-18:14 variable "alignment" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto grammar-forms/main.zig:21:10 "hash" -> ok grammar-forms/main.zig:21:10-21:14 variable "hash" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto grammar-forms/main.zig:21:21 "loc" -> ok grammar-forms/main.zig:21:21-21:24 variable "loc" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto grammar-forms/main.zig:21:26 "SmallLoc" -> ok grammar-forms/main.zig:2:7-2:15 type "SmallLoc" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto grammar-forms/main.zig:21:4 "split" -> ok grammar-forms/main.zig:21:4-21:9 function "split" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto grammar-forms/main.zig:22:11 "halves" -> ok grammar-forms/main.zig:22:11-22:17 type "halves" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto grammar-forms/main.zig:23:9 "fingerprint" -> ok grammar-forms/main.zig:23:9-23:20 variable "fingerprint" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto grammar-forms/main.zig:24:9 "index" -> ok grammar-forms/main.zig:24:9-24:14 variable "index" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto grammar-forms/main.zig:25:18 "hash" -> ok grammar-forms/main.zig:21:10-21:14 variable "hash" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto grammar-forms/main.zig:26:11 "flags" -> ok grammar-forms/main.zig:26:11-26:16 variable "flags" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto grammar-forms/main.zig:26:18 "Flags" -> ok grammar-forms/main.zig:16:7-16:12 type "Flags" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto grammar-forms/main.zig:26:30 "async" -> ok grammar-forms/main.zig:17:5-17:10 variable "async" prov={"backend":"native","confidence":"high","resolution":"member-access"}
-goto grammar-forms/main.zig:27:11 "data" -> ok grammar-forms/main.zig:27:11-27:15 variable "data" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto grammar-forms/main.zig:27:17 "Data" -> ok grammar-forms/main.zig:11:7-11:11 type "Data" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto grammar-forms/main.zig:27:28 "node" -> ok grammar-forms/main.zig:12:5-12:9 variable "node" prov={"backend":"native","confidence":"high","resolution":"member-access"}
-goto grammar-forms/main.zig:27:35 "halves" -> ok grammar-forms/main.zig:22:11-22:17 type "halves" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto grammar-forms/main.zig:27:42 "index" -> not_found "The type has no such member"
-goto grammar-forms/main.zig:28:15 "async" -> ok grammar-forms/main.zig:17:5-17:10 variable "async" prov={"backend":"native","confidence":"high","resolution":"member-access"}
-goto grammar-forms/main.zig:28:29 "data" -> ok grammar-forms/main.zig:27:11-27:15 variable "data" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto grammar-forms/main.zig:28:34 "node" -> ok grammar-forms/main.zig:12:5-12:9 variable "node" prov={"backend":"native","confidence":"high","resolution":"member-access"}
-goto grammar-forms/main.zig:28:9 "flags" -> ok grammar-forms/main.zig:26:11-26:16 variable "flags" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto grammar-forms/main.zig:29:12 "loc" -> ok grammar-forms/main.zig:21:21-21:24 variable "loc" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto grammar-forms/main.zig:29:16 "length" -> ok grammar-forms/main.zig:6:8-6:14 function "length" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto grammar-forms/main.zig:22:7 "Float" -> ok grammar-forms/main.zig:22:7-22:12 type "Float" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/main.zig:27:21 "Float" -> ok grammar-forms/main.zig:22:7-22:12 type "Float" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/main.zig:27:4 "pick" -> ok grammar-forms/main.zig:27:4-27:8 function "pick" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/main.zig:27:9 "wide" -> ok grammar-forms/main.zig:27:9-27:13 variable "wide" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/main.zig:28:16 "wide" -> ok grammar-forms/main.zig:27:9-27:13 variable "wide" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/main.zig:28:22 "Float" -> ok grammar-forms/main.zig:22:7-22:12 type "Float" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/main.zig:28:28 "f80" -> ok grammar-forms/main.zig:23:5-23:8 variable "f80" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto grammar-forms/main.zig:28:37 "Float" -> ok grammar-forms/main.zig:22:7-22:12 type "Float" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/main.zig:28:43 "c_char" -> ok grammar-forms/main.zig:24:5-24:11 variable "c_char" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto grammar-forms/main.zig:2:7 "SmallLoc" -> ok grammar-forms/main.zig:2:7-2:15 type "SmallLoc" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/main.zig:31:10 "hash" -> ok grammar-forms/main.zig:31:10-31:14 variable "hash" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/main.zig:31:21 "loc" -> ok grammar-forms/main.zig:31:21-31:24 variable "loc" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/main.zig:31:26 "SmallLoc" -> ok grammar-forms/main.zig:2:7-2:15 type "SmallLoc" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/main.zig:31:4 "split" -> ok grammar-forms/main.zig:31:4-31:9 function "split" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/main.zig:32:11 "halves" -> ok grammar-forms/main.zig:32:11-32:17 variable "halves" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/main.zig:33:9 "fingerprint" -> ok grammar-forms/main.zig:33:9-33:20 variable "fingerprint" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/main.zig:34:9 "index" -> ok grammar-forms/main.zig:34:9-34:14 variable "index" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/main.zig:35:18 "hash" -> ok grammar-forms/main.zig:31:10-31:14 variable "hash" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/main.zig:36:11 "flags" -> ok grammar-forms/main.zig:36:11-36:16 variable "flags" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/main.zig:36:18 "Flags" -> ok grammar-forms/main.zig:16:7-16:12 type "Flags" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/main.zig:36:30 "async" -> ok grammar-forms/main.zig:17:5-17:10 variable "async" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto grammar-forms/main.zig:37:11 "data" -> ok grammar-forms/main.zig:37:11-37:15 variable "data" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/main.zig:37:17 "Data" -> ok grammar-forms/main.zig:11:7-11:11 type "Data" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/main.zig:37:28 "node" -> ok grammar-forms/main.zig:12:5-12:9 variable "node" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto grammar-forms/main.zig:37:35 "halves" -> ok grammar-forms/main.zig:32:11-32:17 variable "halves" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/main.zig:37:42 "index" -> ok grammar-forms/main.zig:34:9-34:14 variable "index" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto grammar-forms/main.zig:38:15 "async" -> ok grammar-forms/main.zig:17:5-17:10 variable "async" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto grammar-forms/main.zig:38:29 "data" -> ok grammar-forms/main.zig:37:11-37:15 variable "data" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/main.zig:38:34 "node" -> ok grammar-forms/main.zig:12:5-12:9 variable "node" prov={"backend":"native","confidence":"high","resolution":"member-access"}
+goto grammar-forms/main.zig:38:9 "flags" -> ok grammar-forms/main.zig:36:11-36:16 variable "flags" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/main.zig:39:12 "loc" -> ok grammar-forms/main.zig:31:21-31:24 variable "loc" prov={"backend":"native","confidence":"high","resolution":"exact"}
+goto grammar-forms/main.zig:39:16 "length" -> ok grammar-forms/main.zig:6:8-6:14 function "length" prov={"backend":"native","confidence":"high","resolution":"member-access"}
 goto grammar-forms/main.zig:3:5 "start" -> ok grammar-forms/main.zig:3:5-3:10 variable "start" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto grammar-forms/main.zig:4:5 "end" -> ok grammar-forms/main.zig:4:5-4:8 variable "end" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto grammar-forms/main.zig:6:15 "self" -> ok grammar-forms/main.zig:6:15-6:19 variable "self" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -274,7 +283,7 @@ goto parameters/main.zig:7:3 "Item" -> ok parameters/main.zig:4:14-4:18 variable
 goto parameters/main.zig:8:12 "value" -> ok parameters/main.zig:5:5-5:10 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}
 project tests/edge-corpus/zig/containers files=2 goto=80 declarations=26 referenceTargets=26
 project tests/edge-corpus/zig/cross-file-receivers files=3 goto=60 declarations=28 referenceTargets=28
-project tests/edge-corpus/zig/grammar-forms files=1 goto=38 declarations=19 referenceTargets=19
+project tests/edge-corpus/zig/grammar-forms files=1 goto=47 declarations=24 referenceTargets=24
 project tests/edge-corpus/zig/parameter-recovery files=1 goto=3 declarations=2 referenceTargets=2
 project tests/edge-corpus/zig/parameters files=2 goto=81 declarations=42 referenceTargets=42
 ref containers/api.zig:13:11-13:17 type "Hidden" -> containers/api.zig:13:11-13:17 order=0
@@ -413,33 +422,45 @@ ref cross-file-receivers/repo.zig:4:12-4:16 function "make" -> cross-file-receiv
 ref cross-file-receivers/repo.zig:4:12-4:16 function "make" -> cross-file-receivers/main.zig:11:31-11:35 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref cross-file-receivers/repo.zig:4:12-4:16 function "make" -> cross-file-receivers/repo.zig:4:12-4:16 order=2
 ref grammar-forms/main.zig:11:7-11:11 type "Data" -> grammar-forms/main.zig:11:7-11:11 order=0
-ref grammar-forms/main.zig:11:7-11:11 type "Data" -> grammar-forms/main.zig:27:17-27:21 order=1
+ref grammar-forms/main.zig:11:7-11:11 type "Data" -> grammar-forms/main.zig:37:17-37:21 order=1
 ref grammar-forms/main.zig:12:5-12:9 variable "node" -> grammar-forms/main.zig:12:5-12:9 order=0
-ref grammar-forms/main.zig:12:5-12:9 variable "node" -> grammar-forms/main.zig:27:28-27:32 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
-ref grammar-forms/main.zig:12:5-12:9 variable "node" -> grammar-forms/main.zig:28:34-28:38 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref grammar-forms/main.zig:12:5-12:9 variable "node" -> grammar-forms/main.zig:37:28-37:32 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref grammar-forms/main.zig:12:5-12:9 variable "node" -> grammar-forms/main.zig:38:34-38:38 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref grammar-forms/main.zig:13:5-13:10 variable "token" -> grammar-forms/main.zig:13:5-13:10 order=0
 ref grammar-forms/main.zig:16:7-16:12 type "Flags" -> grammar-forms/main.zig:16:7-16:12 order=0
-ref grammar-forms/main.zig:16:7-16:12 type "Flags" -> grammar-forms/main.zig:26:18-26:23 order=1
+ref grammar-forms/main.zig:16:7-16:12 type "Flags" -> grammar-forms/main.zig:36:18-36:23 order=1
 ref grammar-forms/main.zig:17:5-17:10 variable "async" -> grammar-forms/main.zig:17:5-17:10 order=0
-ref grammar-forms/main.zig:17:5-17:10 variable "async" -> grammar-forms/main.zig:26:30-26:35 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
-ref grammar-forms/main.zig:17:5-17:10 variable "async" -> grammar-forms/main.zig:28:15-28:20 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref grammar-forms/main.zig:17:5-17:10 variable "async" -> grammar-forms/main.zig:36:30-36:35 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref grammar-forms/main.zig:17:5-17:10 variable "async" -> grammar-forms/main.zig:38:15-38:20 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref grammar-forms/main.zig:18:5-18:14 variable "alignment" -> grammar-forms/main.zig:18:5-18:14 order=0
-ref grammar-forms/main.zig:21:10-21:14 variable "hash" -> grammar-forms/main.zig:21:10-21:14 order=0
-ref grammar-forms/main.zig:21:10-21:14 variable "hash" -> grammar-forms/main.zig:25:18-25:22 order=1
-ref grammar-forms/main.zig:21:21-21:24 variable "loc" -> grammar-forms/main.zig:21:21-21:24 order=0
-ref grammar-forms/main.zig:21:21-21:24 variable "loc" -> grammar-forms/main.zig:29:12-29:15 order=1
-ref grammar-forms/main.zig:21:4-21:9 function "split" -> grammar-forms/main.zig:21:4-21:9 order=0
-ref grammar-forms/main.zig:22:11-22:17 type "halves" -> grammar-forms/main.zig:22:11-22:17 order=0
-ref grammar-forms/main.zig:22:11-22:17 type "halves" -> grammar-forms/main.zig:27:35-27:41 order=1
-ref grammar-forms/main.zig:23:9-23:20 variable "fingerprint" -> grammar-forms/main.zig:23:9-23:20 order=0
-ref grammar-forms/main.zig:24:9-24:14 variable "index" -> grammar-forms/main.zig:24:9-24:14 order=0
-ref grammar-forms/main.zig:26:11-26:16 variable "flags" -> grammar-forms/main.zig:26:11-26:16 order=0
-ref grammar-forms/main.zig:26:11-26:16 variable "flags" -> grammar-forms/main.zig:28:9-28:14 order=1
-ref grammar-forms/main.zig:27:11-27:15 variable "data" -> grammar-forms/main.zig:27:11-27:15 order=0
-ref grammar-forms/main.zig:27:11-27:15 variable "data" -> grammar-forms/main.zig:28:29-28:33 order=1
-ref grammar-forms/main.zig:2:7-2:15 type "SmallLoc" -> grammar-forms/main.zig:21:26-21:34 order=2
+ref grammar-forms/main.zig:22:7-22:12 type "Float" -> grammar-forms/main.zig:22:7-22:12 order=0
+ref grammar-forms/main.zig:22:7-22:12 type "Float" -> grammar-forms/main.zig:27:21-27:26 order=1
+ref grammar-forms/main.zig:22:7-22:12 type "Float" -> grammar-forms/main.zig:28:22-28:27 order=2
+ref grammar-forms/main.zig:22:7-22:12 type "Float" -> grammar-forms/main.zig:28:37-28:42 order=3
+ref grammar-forms/main.zig:23:5-23:8 variable "f80" -> grammar-forms/main.zig:23:5-23:8 order=0
+ref grammar-forms/main.zig:23:5-23:8 variable "f80" -> grammar-forms/main.zig:28:28-28:31 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref grammar-forms/main.zig:24:5-24:11 variable "c_char" -> grammar-forms/main.zig:24:5-24:11 order=0
+ref grammar-forms/main.zig:24:5-24:11 variable "c_char" -> grammar-forms/main.zig:28:43-28:49 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref grammar-forms/main.zig:27:4-27:8 function "pick" -> grammar-forms/main.zig:27:4-27:8 order=0
+ref grammar-forms/main.zig:27:9-27:13 variable "wide" -> grammar-forms/main.zig:27:9-27:13 order=0
+ref grammar-forms/main.zig:27:9-27:13 variable "wide" -> grammar-forms/main.zig:28:16-28:20 order=1
 ref grammar-forms/main.zig:2:7-2:15 type "SmallLoc" -> grammar-forms/main.zig:2:7-2:15 order=0
+ref grammar-forms/main.zig:2:7-2:15 type "SmallLoc" -> grammar-forms/main.zig:31:26-31:34 order=2
 ref grammar-forms/main.zig:2:7-2:15 type "SmallLoc" -> grammar-forms/main.zig:6:21-6:29 order=1
+ref grammar-forms/main.zig:31:10-31:14 variable "hash" -> grammar-forms/main.zig:31:10-31:14 order=0
+ref grammar-forms/main.zig:31:10-31:14 variable "hash" -> grammar-forms/main.zig:35:18-35:22 order=1
+ref grammar-forms/main.zig:31:21-31:24 variable "loc" -> grammar-forms/main.zig:31:21-31:24 order=0
+ref grammar-forms/main.zig:31:21-31:24 variable "loc" -> grammar-forms/main.zig:39:12-39:15 order=1
+ref grammar-forms/main.zig:31:4-31:9 function "split" -> grammar-forms/main.zig:31:4-31:9 order=0
+ref grammar-forms/main.zig:32:11-32:17 variable "halves" -> grammar-forms/main.zig:32:11-32:17 order=0
+ref grammar-forms/main.zig:32:11-32:17 variable "halves" -> grammar-forms/main.zig:37:35-37:41 order=1
+ref grammar-forms/main.zig:33:9-33:20 variable "fingerprint" -> grammar-forms/main.zig:33:9-33:20 order=0
+ref grammar-forms/main.zig:34:9-34:14 variable "index" -> grammar-forms/main.zig:34:9-34:14 order=0
+ref grammar-forms/main.zig:34:9-34:14 variable "index" -> grammar-forms/main.zig:37:42-37:47 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref grammar-forms/main.zig:36:11-36:16 variable "flags" -> grammar-forms/main.zig:36:11-36:16 order=0
+ref grammar-forms/main.zig:36:11-36:16 variable "flags" -> grammar-forms/main.zig:38:9-38:14 order=1
+ref grammar-forms/main.zig:37:11-37:15 variable "data" -> grammar-forms/main.zig:37:11-37:15 order=0
+ref grammar-forms/main.zig:37:11-37:15 variable "data" -> grammar-forms/main.zig:38:29-38:33 order=1
 ref grammar-forms/main.zig:3:5-3:10 variable "start" -> grammar-forms/main.zig:3:5-3:10 order=0
 ref grammar-forms/main.zig:3:5-3:10 variable "start" -> grammar-forms/main.zig:7:32-7:37 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref grammar-forms/main.zig:4:5-4:8 variable "end" -> grammar-forms/main.zig:4:5-4:8 order=0
@@ -447,7 +468,7 @@ ref grammar-forms/main.zig:4:5-4:8 variable "end" -> grammar-forms/main.zig:7:21
 ref grammar-forms/main.zig:6:15-6:19 variable "self" -> grammar-forms/main.zig:6:15-6:19 order=0
 ref grammar-forms/main.zig:6:15-6:19 variable "self" -> grammar-forms/main.zig:7:16-7:20 order=1
 ref grammar-forms/main.zig:6:15-6:19 variable "self" -> grammar-forms/main.zig:7:27-7:31 order=2
-ref grammar-forms/main.zig:6:8-6:14 function "length" -> grammar-forms/main.zig:29:16-29:22 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref grammar-forms/main.zig:6:8-6:14 function "length" -> grammar-forms/main.zig:39:16-39:22 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref grammar-forms/main.zig:6:8-6:14 function "length" -> grammar-forms/main.zig:6:8-6:14 order=0
 ref parameter-recovery/main.zig:2:4-2:13 function "recovered" -> parameter-recovery/main.zig:2:4-2:13 order=0
 ref parameter-recovery/main.zig:3:5-3:18 variable "recoveryInput" -> parameter-recovery/main.zig:3:5-3:18 order=0
@@ -588,15 +609,20 @@ refs grammar-forms/main.zig:13:5-13:10 variable "token" -> ok grammar-forms/main
 refs grammar-forms/main.zig:16:7-16:12 type "Flags" -> ok grammar-forms/main.zig:16:7-16:12 type "Flags" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs grammar-forms/main.zig:17:5-17:10 variable "async" -> ok grammar-forms/main.zig:17:5-17:10 variable "async" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs grammar-forms/main.zig:18:5-18:14 variable "alignment" -> ok grammar-forms/main.zig:18:5-18:14 variable "alignment" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs grammar-forms/main.zig:21:10-21:14 variable "hash" -> ok grammar-forms/main.zig:21:10-21:14 variable "hash" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs grammar-forms/main.zig:21:21-21:24 variable "loc" -> ok grammar-forms/main.zig:21:21-21:24 variable "loc" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs grammar-forms/main.zig:21:4-21:9 function "split" -> ok grammar-forms/main.zig:21:4-21:9 function "split" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs grammar-forms/main.zig:22:11-22:17 type "halves" -> ok grammar-forms/main.zig:22:11-22:17 type "halves" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs grammar-forms/main.zig:23:9-23:20 variable "fingerprint" -> ok grammar-forms/main.zig:23:9-23:20 variable "fingerprint" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs grammar-forms/main.zig:24:9-24:14 variable "index" -> ok grammar-forms/main.zig:24:9-24:14 variable "index" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=["grammar-forms/main.zig"] at=grammar-forms/main.zig:27:42-27:47 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs grammar-forms/main.zig:26:11-26:16 variable "flags" -> ok grammar-forms/main.zig:26:11-26:16 variable "flags" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs grammar-forms/main.zig:27:11-27:15 variable "data" -> ok grammar-forms/main.zig:27:11-27:15 variable "data" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/main.zig:22:7-22:12 type "Float" -> ok grammar-forms/main.zig:22:7-22:12 type "Float" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/main.zig:23:5-23:8 variable "f80" -> ok grammar-forms/main.zig:23:5-23:8 variable "f80" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/main.zig:24:5-24:11 variable "c_char" -> ok grammar-forms/main.zig:24:5-24:11 variable "c_char" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/main.zig:27:4-27:8 function "pick" -> ok grammar-forms/main.zig:27:4-27:8 function "pick" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/main.zig:27:9-27:13 variable "wide" -> ok grammar-forms/main.zig:27:9-27:13 variable "wide" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs grammar-forms/main.zig:2:7-2:15 type "SmallLoc" -> ok grammar-forms/main.zig:2:7-2:15 type "SmallLoc" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/main.zig:31:10-31:14 variable "hash" -> ok grammar-forms/main.zig:31:10-31:14 variable "hash" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/main.zig:31:21-31:24 variable "loc" -> ok grammar-forms/main.zig:31:21-31:24 variable "loc" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/main.zig:31:4-31:9 function "split" -> ok grammar-forms/main.zig:31:4-31:9 function "split" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/main.zig:32:11-32:17 variable "halves" -> ok grammar-forms/main.zig:32:11-32:17 variable "halves" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/main.zig:33:9-33:20 variable "fingerprint" -> ok grammar-forms/main.zig:33:9-33:20 variable "fingerprint" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/main.zig:34:9-34:14 variable "index" -> ok grammar-forms/main.zig:34:9-34:14 variable "index" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/main.zig:36:11-36:16 variable "flags" -> ok grammar-forms/main.zig:36:11-36:16 variable "flags" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs grammar-forms/main.zig:37:11-37:15 variable "data" -> ok grammar-forms/main.zig:37:11-37:15 variable "data" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs grammar-forms/main.zig:3:5-3:10 variable "start" -> ok grammar-forms/main.zig:3:5-3:10 variable "start" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs grammar-forms/main.zig:4:5-4:8 variable "end" -> ok grammar-forms/main.zig:4:5-4:8 variable "end" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs grammar-forms/main.zig:6:15-6:19 variable "self" -> ok grammar-forms/main.zig:6:15-6:19 variable "self" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}

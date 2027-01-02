@@ -473,7 +473,9 @@ impl Zig<'_, '_> {
                 "," => mixed = true,
                 "=" => left = false,
                 "identifier" if declares && self.b.text(part) != "_" => {
-                    let is_container = part.next_named_sibling().is_some_and(container);
+                    // `var x: struct {...}` is a variable of that type, not a name of the type.
+                    let is_container = node.child_by_field_name("type").is_none()
+                        && node.child_by_field_name("value").is_some_and(container);
                     let kind = if is_container { DeclKind::Type } else { DeclKind::Variable };
                     let id = self.item(node, part, kind);
                     if self.b.facts.scopes[self.b.scope()].kind == ScopeKind::Block {
