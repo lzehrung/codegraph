@@ -9,7 +9,6 @@ import { supportForFileWithoutHeaderSample, type LanguageExtensionMap, type Lang
 import { isUnsupportedParserInputError } from "../languages/file-prep.js";
 import { engineDefinition, engineReferences, type NewNameOptions } from "../engine/navigation.js";
 import { engineFileOf } from "../engine/view.js";
-import { isSqlFilePath } from "../languages/sql/classify-sql-file.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import {
   isSyntaxProjectionLimitError,
