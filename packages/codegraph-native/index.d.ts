@@ -64,6 +64,10 @@ export declare class EngineUpdate {
   stale(): Uint32Array
   /** Takes what a store has for the stale files, in their order. Those whose facts came through are not stale any more. */
   restore(found: Array<Uint8Array | undefined | null>, threads: number): void
+  /** The stale files, by their place in the list, whose rules take what another reader finds in a text with a mistake. */
+  takesFound(): Uint32Array
+  /** Those of them whose text has a mistake. `texts` only needs the texts of such files. */
+  torn(texts: Array<string | undefined | null>, threads: number): Uint32Array
   /**
    * Makes the next generation. `texts` belong to the stale files in their order; nothing stands for one that could
    * not be read. `scripts` say of a text what of it is script, unless all is. `signed` says of each text whether it is
@@ -184,7 +188,8 @@ export interface EngineReferences {
  * `count` of `$count`, 8 for a property of the file's own object or the key of a literal, 16 for a property of another such
  * file that it sets, and 32 for a key if the script writes the name. Without one nobody knows what it is. In front of that,
  * `places` has the [start, end] of the part of the script with a scope of its own, or two zeros. `note` comes back with the
- * module of the file (`ModuleColumns`).
+ * module of the file (`ModuleColumns`). For a file that [`EngineUpdate::torn`] names, the names are what another reader has
+ * found, with the roles that the rules of the language have for it.
  */
 export interface EngineScript {
   language: string
@@ -232,7 +237,7 @@ export interface GraphColumns {
  * `files`: [file, outcome, imports, errors, build tag, marks, note, public-name count]. The marks are 1 for a file with
  * export clauses, 2 if it spells the given word, 4 for renameable imports, 8 for an unchecked list, 16 for a literal one,
  * 32 for a program whose files share their names, 64 for module names relative to the path, 128 for textual
- * includes and 256 for a language that supplies the names of wildcard imports.
+ * includes, 256 for a language that supplies the names of wildcard imports and 512 if `has_edges` left dependencies out.
  * The mark 16 identifies a text that passes names on to another reader.
  * `imports`: [kind, from, local, imported, target kind, target file or path string, marks, local range, imported
  * range]. The marks are 1 for types only, 2 for tests only and 4 for `require`. The kind 5 is a package around another import, on which the file does not depend by itself.

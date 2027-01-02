@@ -98,9 +98,10 @@ fn what_nobody_can_say_opens_a_list() {
 /// Another program puts a template together, and can name the columns of its result.
 #[test]
 fn a_template_leaves_its_lists_open() {
-    for (text, is_open) in
-        [("select id as own from {{ ref('a') }} as b;\n", true), ("select id as own from a as b;\n", false)]
-    {
+    for (text, is_open) in [
+        ("select id from {{ ref('a') }} as b;\nselect id as own from a as b;\n", true),
+        ("select id as own from a as b;\n", false),
+    ] {
         let now = Fixture::new(&[("a.sql", text)]).now();
         assert_eq!(!uses_of(&now, "a.sql", text, "|own", Purpose::Read).is_empty(), is_open, "{text}");
     }

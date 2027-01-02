@@ -2,6 +2,8 @@
 
 use std::ops::Range;
 
+use tree_sitter::Tree;
+
 use super::builder::Builder;
 use super::tokens::{known_kinds, Tokens};
 use super::{arms, FileFacts, Language, ScopeKind};
@@ -55,6 +57,8 @@ pub(crate) struct Beside {
     pub is_set: bool,
     /// Whether it stands behind a `$`, and so is nothing if the script has no such name or makes it of the same `$name`.
     pub is_stored: bool,
+    /// What the rules of a language take the name for that ask another reader for it ([`Rules::takes_found`]).
+    pub role: u32,
     /// The start of the `#if` of which another build reads this arm. There it can be anything. It declares nothing in this
     /// one.
     pub left_out_of: Option<u32>,
@@ -63,8 +67,8 @@ pub(crate) struct Beside {
 impl Beside {
     /// A name that nobody knows more about.
     pub(super) fn new(name: &str, span: Span) -> Self {
-        let (is_bare, is_member, is_key, is_own_key, is_set, is_stored, left_out_of) = Default::default();
-        Self { name: name.into(), span, is_bare, is_member, is_key, is_own_key, is_set, is_stored, left_out_of }
+        let (is_bare, is_member, is_key, is_own_key, is_set, is_stored, role, left_out_of) = Default::default();
+        Self { name: name.into(), span, is_bare, is_member, is_key, is_own_key, is_set, is_stored, role, left_out_of }
     }
 }
 
@@ -103,25 +107,28 @@ fn read(language: Language, path: &str, source: &str, script: Option<&Script>) -
     if source.len() > MAX_BYTES {
         return Err(LowerError::TooLarge);
     }
-    let (id, grammar) = language.grammar().ok_or(LowerError::Parse)?;
-    let raw = |source: &str| parse_source(source, id, &grammar).map_err(|_| LowerError::Parse);
-    let parse = |source: &str| {
-        let tree = raw(source)?;
-        match language.rules().mended.and_then(|mended| mended(source, tree.root_node())) {
-            Some(Mended { text, names }) => Ok((raw(&text)?, names)),
-            None => Ok((tree, Vec::new())),
-        }
-    };
-    let (mut tree, mut hidden) = parse(source)?;
+    read_parsed(language, path, source, script, parse(language, source)?)
+}
+
+fn read_parsed(
+    language: Language,
+    path: &str,
+    source: &str,
+    script: Option<&Script>,
+    (mut tree, mut hidden): (Tree, Vec<Range<usize>>),
+) -> Result<FileFacts, LowerError> {
+    let (_, grammar) = language.grammar().ok_or(LowerError::Parse)?;
     let active = language.rules().symbols.and_then(|has| arms::active(source, tree.root_node(), &has));
     let (source, left_out) = active.as_ref().map_or((source, &[][..]), |(text, left_out)| (text, left_out));
     if active.is_some() {
-        (tree, hidden) = parse(source)?;
+        (tree, hidden) = parse(language, source)?;
     }
     let root = tree.root_node();
     let tokens = Tokens::of_tree(root, source, known_kinds(language, &grammar), language.rules())?;
     let mut builder = Builder::new(language, source);
     builder.path = path;
+    let given = script.filter(|_| language.rules().takes_found);
+    builder.given = given.map(|script| script.beside.clone()).unwrap_or_default();
     if let Some(span) = script.and_then(|script| script.part) {
         builder.part = Some(builder.enter(ScopeKind::Block, span));
         builder.leave();
@@ -131,10 +138,30 @@ fn read(language: Language, path: &str, source: &str, script: Option<&Script>) -
     let hidden: Vec<_> = hidden.iter().map(word).collect();
     builder.beside(&hidden);
     builder.beside(left_out);
-    if let Some(script) = script {
+    if let Some(script) = script.filter(|_| !language.rules().takes_found) {
         builder.surround(script);
     }
     Ok(builder.finish())
+}
+
+fn parse(language: Language, source: &str) -> Result<(Tree, Vec<Range<usize>>), LowerError> {
+    let (id, grammar) = language.grammar().ok_or(LowerError::Parse)?;
+    let raw = |source: &str| parse_source(source, id, &grammar).map_err(|_| LowerError::Parse);
+    let tree = raw(source)?;
+    match language.rules().mended.and_then(|mended| mended(source, tree.root_node())) {
+        Some(Mended { text, names }) => Ok((raw(&text)?, names)),
+        None => Ok((tree, Vec::new())),
+    }
+}
+
+/// The facts of a text, or nothing if it has a mistake, for a language whose rules then ask another reader.
+pub(crate) fn lower_sound(language: Language, path: &str, source: &str) -> Result<Option<FileFacts>, LowerError> {
+    if source.len() > MAX_BYTES {
+        return Err(LowerError::TooLarge);
+    }
+    let (tree, hidden) = parse(language, source)?;
+    let is_torn = tree.root_node().has_error();
+    (!is_torn).then(|| read_parsed(language, path, source, None, (tree, hidden))).transpose()
 }
 
 /// The text as a build has it in which every symbol is the other way round, so that it reads what the usual one leaves out.

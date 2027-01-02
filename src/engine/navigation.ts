@@ -43,6 +43,10 @@ const PROVENANCE: readonly ResolutionProvenance[] = [
 /** The `kind` of an answer that is a whole module. */
 const MODULE = 1;
 
+/** The `kind` of an answer that depends on something open, and of one about an unread file. */
+const OPEN = 4;
+const UNREAD = 5;
+
 /** The `kind` of an answer about a place that only another build reads, because `#if` leaves it out. */
 const LEFT_OUT = 8;
 
@@ -144,6 +148,7 @@ const OBSTACLES: Readonly<Record<number, Omit<RenameObstacle, "file" | "range">>
   },
   24: { reason: "dynamic_access", message: "The program reads this name here while it runs." },
   25: { reason: "unsupported_syntax", message: "Renaming a block label is not supported." },
+  27: { reason: "unaccounted_occurrence", message: "A statement that Codegraph cannot read has this name." },
 };
 
 /** By the kind of a doubt: why the new name itself does not fit. */
@@ -179,6 +184,12 @@ export function engineDefinition(index: ProjectIndex, request: GoToRequest): GoT
     resolution: resolution!,
     confidence: confidence!,
   });
+}
+
+/** The files that use a declaration, without a limit. Nothing if other rules read its language. */
+export function engineUserFiles(index: ProjectIndex, def: SymbolDef): readonly string[] {
+  const found = engineReferences(index, { def }, "usages", {});
+  return found?.status === "ok" ? [...new Set(found.references.map(({ file }) => file))] : [];
 }
 
 /** What a name means that the usual build leaves out, in the build that has every symbol the other way round. */
@@ -241,8 +252,8 @@ export function engineModuleAt(index: ProjectIndex, { file, line, column }: GoTo
 
 function notFoundReason({ kind, reason }: EngineDefinition): string {
   // Nothing follows about a name in a file that nobody could read.
-  if (kind === 5) return `Syntax tree unavailable: ${FAILURES[reason]}`;
-  return (kind === 4 ? OPEN_REASONS[reason] : NOT_FOUND[kind]) ?? "Could not resolve definition";
+  if (kind === UNREAD) return `Syntax tree unavailable: ${FAILURES[reason]}`;
+  return (kind === OPEN ? OPEN_REASONS[reason] : NOT_FOUND[kind]) ?? "Could not resolve definition";
 }
 
 export type EngineReferencesRequest = { file: string; line: number; column: number } | { def: SymbolDef };

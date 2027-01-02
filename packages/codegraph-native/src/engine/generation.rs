@@ -175,6 +175,8 @@ pub(crate) struct Change {
 
 pub(crate) enum ChangeKind {
     Text(String, Option<Script>),
+    /// Somebody has read it already.
+    Lowered(String, Arc<FileFacts>),
     /// From a store, in place of the text.
     Kept(Kept),
     NoText,
@@ -423,7 +425,7 @@ impl Generation {
         built.sort_unstable_by_key(|(change, _)| change.file);
         for (change, (file, rows)) in built {
             let old = files.get(change.file.index());
-            let is_read = matches!(change.kind, ChangeKind::Text(..));
+            let is_read = matches!(change.kind, ChangeKind::Text(..) | ChangeKind::Lowered(..));
             stats.lowered += u32::from(is_read && file.facts.is_some() && !file.has_facts_of(old));
             weight = weight + file.weight() - old.map_or(0, SourceFile::weight);
             states.push((change.file, FileState { path: file.path.clone(), rows }));
@@ -629,6 +631,7 @@ impl Generation {
         };
         let (text, script) = match &change.kind {
             ChangeKind::Text(text, script) => (Some(text.as_str()), script.as_ref()),
+            ChangeKind::Lowered(text, _) => (Some(text.as_str()), None),
             ChangeKind::Kept(Kept { outcome, is_utf8, text, facts: at_rest }) => {
                 (file.outcome, file.is_utf8, file.text) = (*outcome, *is_utf8, *text);
                 let facts = FileFacts::from_rest(at_rest);
@@ -680,21 +683,26 @@ impl Generation {
         count(Work::FactsBuilt, 1);
         // A bug in one lowering must cost one file, not the project.
         let lowered = catch_unwind(AssertUnwindSafe(|| {
-            let (facts, problem) = lower(language, &change.path, text, script);
+            let (facts, problem) = if let ChangeKind::Lowered(_, facts) = &change.kind {
+                (facts.clone(), None)
+            } else {
+                let (facts, problem) = lower(language, &change.path, text, script);
+                (Arc::new(facts), problem)
+            };
             let rows = rows_of(Some(&facts));
             (facts, problem, rows)
         }));
         let (facts, problem, rows) = lowered.unwrap_or_else(|_| {
             let facts = words_of(language, text, script);
             let rows = rows_of(Some(&facts));
-            (facts, Some(LowerError::Failed), rows)
+            (Arc::new(facts), Some(LowerError::Failed), rows)
         });
         file.outcome = problem.map_or(Outcome::Read, Outcome::Failed);
         let at_rest = facts.to_rest();
         let stays = open.has_room(at_rest.as_slice().len(), self.small_room());
         file.take_facts(&facts, at_rest);
         if stays {
-            open.files[change.file.index()].get_or_init(|| Arc::new(facts));
+            open.files[change.file.index()].get_or_init(|| facts);
         }
         (file, rows)
     }

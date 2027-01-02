@@ -6,9 +6,12 @@ own_flags! {
     TABLE = 0 => table,
     VIEW = 1 => view,
     INDEX = 2 => index,
-    SEQUENCE = 3 => sequence,
+    /// The file writes its schema, and it is the usual one of PostgreSQL: `public.a`. So `dbo.a` is something else.
+    PUBLIC = 3 => public,
     TYPE = 4 => of_type,
-    SCHEMA = 5 => schema,
+    /// Says in lower case what another declaration is called between quotes. Only SQLite finds it like that. No text
+    /// declares this.
+    CASED = 5 => cased,
     CONSTRAINT = 6 => constraint,
     TRIGGER = 7 => trigger,
     /// Every column of it is known: nothing of it comes from a query or another table.

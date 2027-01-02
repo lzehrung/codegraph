@@ -18,7 +18,8 @@
       "in_build": "Code under `#ifdef DEBUG` calls the function that the same build has."
     },
     "nobody yet": {
-      "announcements": "A header says that there is a function `size`, and another file has its body."
+      "announcements": "A header says that there is a function `size`, and another file has its body.",
+      "takes_found": "Only SQL still has an older reader that knows dialects which the parser does not."
     }
   },
   "sites": []

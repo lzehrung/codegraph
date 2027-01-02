@@ -108,7 +108,7 @@ it("lets the container answer only for the release that is named", async () => {
 
 it("accepts a language on trial only from a build that has it on trial", () => {
   const addon = { digest: "d", layout: 1, onlyInRust: [] };
-  const report = { engine: { addon, families: { sql: { engine: "rust", files: 1 } } } };
-  expect(() => requireEngineReport(report, { ...addon, trials: ["sql"] }, "rust", "here")).not.toThrow();
+  const report = { engine: { addon, families: { php: { engine: "rust", files: 1 } } } };
+  expect(() => requireEngineReport(report, { ...addon, trials: ["php"] }, "rust", "here")).not.toThrow();
   expect(() => requireEngineReport(report, { ...addon, trials: [] }, "rust", "here")).toThrow("answered by rust");
 });

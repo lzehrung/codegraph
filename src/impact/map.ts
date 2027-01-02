@@ -1,6 +1,10 @@
 import type { FileId, Range } from "../types.js";
 import { type ProjectIndex, SymbolKind, type SymbolDef, type SymbolHandle } from "../indexer/types.js";
-import { ensureParsedContextForIndex, rethrowStaleQuerySource } from "../indexer/parsed-cache.js";
+import {
+  ensureParsedContextForIndex,
+  readQuerySourceForIndexSync,
+  rethrowStaleQuerySource,
+} from "../indexer/parsed-cache.js";
 import {
   buildTrackedSymbolPositions,
   findLocalByStartPosition,
@@ -14,6 +18,7 @@ import type { LanguageSupport } from "../languages.js";
 import { isJsTsLanguage } from "../languages/js-family.js";
 import type { ImpactDefinitionShapes, SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import { isSqlFilePath } from "../languages/sql/classify-sql-file.js";
+import { splitSqlStatements } from "../languages/sql/extract-facts.js";
 import { fileIdentityKey } from "../util/paths.js";
 import { pushAll } from "../util/collections.js";
 import type { FileChange, ChangedSymbol } from "./types.js";
@@ -371,30 +376,41 @@ function isGraphOnlyFile(file: FileId, languageExtensions?: LanguageExtensionMap
   return support ? isGraphOnlyLanguage(support.id) : false;
 }
 
+const SQL_OBJECT_KINDS = new Set([SymbolKind.Table, SymbolKind.View, SymbolKind.Index, SymbolKind.Routine]);
+
+/**
+ * What the statements around the changed lines define. `CREATE TABLE` stands for its columns. A statement that defines no
+ * object, such as `ALTER TABLE ... ADD COLUMN`, counts with the names on the changed lines.
+ */
 function sqlLocalsOverlappingChangedLines(
   index: ProjectIndex,
   file: FileId,
   changedLines: ReadonlySet<number>,
 ): Array<{ handle: SymbolHandle; symbolDef: SymbolDef; lines: number[] }> {
-  const mod = index.byFile.get(fileIdentityKey(file));
-  if (!mod) return [];
+  const declared = (index.byFile.get(fileIdentityKey(file))?.locals ?? [])
+    .filter((local) => !local.functionScoped)
+    .sort((left, right) => (left.range.start.index ?? 0) - (right.range.start.index ?? 0));
+  const source = declared.length && changedLines.size ? readQuerySourceForIndexSync(index, file) : null;
+  if (source === null) return [];
   const matched: Array<{ handle: SymbolHandle; symbolDef: SymbolDef; lines: number[] }> = [];
-  for (const symbolDef of mod.locals) {
-    const lines: number[] = [];
-    for (const line of changedLines) {
-      if (line >= symbolDef.range.start.line && line <= symbolDef.range.end.line) {
-        lines.push(line);
-      }
+  const ordered = [...changedLines].sort((left, right) => left - right);
+  let next = 0;
+  for (const { startLine, endLine, endIndex } of splitSqlStatements(source)) {
+    const first = next;
+    while (next < declared.length && (declared[next]!.range.start.index ?? 0) < endIndex) next += 1;
+    const own = declared.slice(first, next);
+    const objects = own.filter(({ kind }) => SQL_OBJECT_KINDS.has(kind));
+    for (const symbolDef of objects.length ? objects : own) {
+      const { start, end } = objects.length ? { start: startLine, end: endLine } : linesOf(symbolDef.range);
+      const lines = ordered.filter((line) => line >= start && line <= end);
+      if (lines.length) matched.push({ handle: symbolHandleFromLocal(file, symbolDef), symbolDef, lines });
     }
-    if (!lines.length) continue;
-    lines.sort((left, right) => left - right);
-    matched.push({
-      handle: symbolHandleFromLocal(file, symbolDef),
-      symbolDef,
-      lines,
-    });
   }
   return matched;
+}
+
+function linesOf({ start, end }: Range): { start: number; end: number } {
+  return { start: start.line, end: end.line };
 }
 
 function changedSymbolsFromSqlLocals(

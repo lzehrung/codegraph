@@ -89,6 +89,8 @@ pub(crate) enum DoubtKind {
     Label,
     /// A selector also matches names outside the indexed source files.
     Selector,
+    /// A statement that the parser could not read has the name.
+    Unread,
 }
 
 impl DoubtKind {
@@ -131,6 +133,7 @@ impl DoubtKind {
             Self::Observed => 24,
             Self::Label => 25,
             Self::Selector => 26,
+            Self::Unread => 27,
             Self::OpenUse(reason) => 32 + reason as u32,
         }
     }
@@ -926,6 +929,11 @@ impl Search<'_> {
                 if is_own || !*self.wanted.get_or_init(|| are_wanted(self.generation, &self.targets)) {
                     continue;
                 }
+            }
+            if facts.rules().takes_found && matches!(self.generation.likely(file, id), Some(Resolution::Target(symbol))
+                if Declared::of_symbol(self.generation, symbol).is_some_and(|likely| self.targets.contains(&likely)))
+            {
+                found.sites.push(Site { file, at: id, how: How::Tentative, through: None });
             }
             // A bare name can be a member after all, if an enum has parts in several files.
             let is_part = each.place == Place::Bare && results.candidates(id).is_some();

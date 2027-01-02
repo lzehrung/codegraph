@@ -63,7 +63,7 @@ function cachedSampleIndex(key: string, build: () => Promise<ProjectIndex>): Pro
 export async function createTestIndex(language: SampleLanguage): Promise<ProjectIndex> {
   const samplePath = getSamplePath(language);
   return await cachedSampleIndex(
-    `root:${normalizeFilePath(samplePath)}`,
+    `${process.env.CODEGRAPH_ENGINE ?? ""}:root:${normalizeFilePath(samplePath)}`,
     async () => await buildProjectIndex(samplePath),
   );
 }
@@ -71,7 +71,7 @@ export async function createTestIndex(language: SampleLanguage): Promise<Project
 export async function createTestIndexFromPath(samplePath: string): Promise<ProjectIndex> {
   if (isSamplePath(samplePath)) {
     return await cachedSampleIndex(
-      `root:${normalizeFilePath(path.resolve(samplePath))}`,
+      `${process.env.CODEGRAPH_ENGINE ?? ""}:root:${normalizeFilePath(path.resolve(samplePath))}`,
       async () => await buildProjectIndex(samplePath),
     );
   }
@@ -83,7 +83,7 @@ export async function createTestIndexFromFiles(samplePath: string, files: string
     const normalizedRoot = normalizeFilePath(path.resolve(samplePath));
     const normalizedFiles = files.map((file) => normalizeFilePath(path.resolve(file))).sort();
     return await cachedSampleIndex(
-      `files:${normalizedRoot}:${normalizedFiles.join("\0")}`,
+      `${process.env.CODEGRAPH_ENGINE ?? ""}:files:${normalizedRoot}:${normalizedFiles.join("\0")}`,
       async () => await buildProjectIndexFromFiles(samplePath, files),
     );
   }
