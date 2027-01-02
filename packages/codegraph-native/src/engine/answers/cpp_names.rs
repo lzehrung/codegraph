@@ -17,17 +17,20 @@ use super::new_names::uses_of;
 use super::references::{Doubt, DoubtKind, Site};
 use super::things::same;
 use super::{is_type, Declared};
-use crate::engine::facts::cpp::{is_loud, MACROS};
+use crate::engine::facts::cpp::{is_loud, MACROS, MODULES};
 use crate::engine::facts::flags::cpp as marks;
-use crate::engine::facts::{name_in, of_values, Decl, DeclId, DeclKind, FileFacts, Flags, Lexical, Place, ScopeKind, Term, Usage, Use, UseId};
+use crate::engine::facts::{name_in, of_values, path_of, ROOT_PATH, Decl, DeclId, DeclKind, FileFacts, Flags, Import, Language, Lexical, Place, ScopeKind, Term, Usage, Use, UseId};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::{HashedMap, Name};
-use crate::engine::resolve::Resolution;
+use crate::engine::resolve::cpp::STANDARD;
+use crate::engine::resolve::{ImportTarget, Resolution};
 
-/// Functions that the program starts with, or that the library and a `for` over a value look for beside its type.
-const FIXED: &str = "main wmain WinMain wWinMain DllMain begin end swap get hash_value tag_invoke \
-    LLVMFuzzerTestOneInput LLVMFuzzerInitialize";
+/// Functions that the program starts with.
+const FIXED: &str = "main wmain WinMain wWinMain DllMain LLVMFuzzerTestOneInput LLVMFuzzerInitialize";
+
+/// Functions that the library or a `for` over a value of C++ finds by the type of what they are given.
+const OF_TYPES: &str = "begin end swap get hash_value tag_invoke";
 
 /// Members that the library, a `for` over a value, a coroutine or `auto [first, second]` look for in any type.
 const OF_MEMBERS: &str = "allocate await_ready await_resume await_suspend back begin c_str capacity cbegin cend char_type clear \
@@ -40,25 +43,65 @@ const OF_MEMBERS: &str = "allocate await_ready await_resume await_suspend back b
     select_on_container_copy_construction size size_type swap test_and_set traits_type try_lock try_lock_for \
     try_lock_until type unhandled_exception unlock unlock_shared value value_compare value_type wait what yield_value";
 
+/// Those of them that it calls without an argument.
+const WITHOUT_ARGUMENTS: &str = "await_ready await_resume back begin c_str capacity cbegin cend clear data empty end final_suspend first front \
+    get_return_object initial_suspend lock max min pop_back pop_front rbegin release rend second size top try_lock unlock what";
+
 /// What the language or somebody outside needs by its name.
 pub(crate) fn unproven(generation: &Generation, facts: &FileFacts, decl: &Decl) -> Option<DoubtKind> {
     let text = facts.text(decl.name);
     let is_one_of = |names: &str| names.split_whitespace().any(|name| name == text);
-    let is_local = decl.flags.has(Flags::LOCAL);
+    let (is_local, is_cpp) = (decl.flags.has(Flags::LOCAL), facts.language == Language::Cpp);
     match () {
-        // Every file can hold a part of it, and a macro or a library one that nobody here sees.
-        _ if decl.kind == DeclKind::Namespace && !decl.flags.has(Flags::ALIAS) => Some(DoubtKind::Linked),
+        _ if decl.kind == DeclKind::Namespace => None,
+        // What builds the program asks for a module by its name.
+        _ if decl.container == MODULES => Some(DoubtKind::Fixed),
         _ if marks::picky(decl.flags) && decl.kind == DeclKind::Variable => Some(DoubtKind::Generated),
-        _ if text.starts_with("operator") => Some(DoubtKind::Fixed),
+        _ if text.starts_with("operator") || text.starts_with('~') => Some(DoubtKind::Fixed),
+        // `namespace std { template <> struct hash<Row> {}; }`
+        _ if decl.container == of_values(path_of(ROOT_PATH, Name::new("std"))) => Some(DoubtKind::Outside),
         _ if is_local => None,
-        _ if decl.flags.has(Flags::MEMBER) && is_one_of(OF_MEMBERS) => Some(DoubtKind::Framework),
-        _ if !is_type(decl.kind) && !decl.flags.has(Flags::MEMBER) && is_one_of(FIXED) => Some(DoubtKind::Framework),
+        // A build or a header from outside can have the macro, and the text asks for it: `#ifndef KIT_SIZE`.
+        _ if decl.container == MACROS && is_asked_for(facts, decl) => Some(DoubtKind::Configured),
+        _ if decl.container == MACROS && decl.flags.has(Flags::VARIANT) => None,
+        // Nobody looks for a value of the object itself: `row.size` with `int size;` is only what the code writes.
+        _ if decl.kind == DeclKind::Variable && !decl.flags.has(Flags::STATIC) && decl.flags.has(Flags::MEMBER) => None,
+        // `first(3)` is not what `first()` asks for.
+        _ if decl.flags.has(Flags::MEMBER) && is_one_of(OF_MEMBERS) && !(is_given(facts, decl) && is_one_of(WITHOUT_ARGUMENTS)) => {
+            Some(DoubtKind::Framework)
+        }
+        _ if !is_type(decl.kind) && !decl.flags.has(Flags::MEMBER) && (is_one_of(FIXED) || is_cpp && is_one_of(OF_TYPES)) => Some(DoubtKind::Framework),
         // `typename Box<T>::held` is the member of whichever of these templates takes the type.
         _ if decl.flags.has(Flags::MEMBER) && has_special(generation, facts, decl) => Some(DoubtKind::Linked),
         // The arms of an `#if` can each have one, and a build that nobody reads another one still.
-        _ if marks::chosen(decl.flags) => Some(DoubtKind::OpenUse(crate::engine::resolve::Reason::BuildVariants)),
+        _ if marks::chosen(decl.flags) && !marks::internal(decl.flags) => Some(DoubtKind::Linked),
         _ => None,
     }
+}
+
+/// Whether nobody can call a function without an argument.
+fn is_given(facts: &FileFacts, decl: &Decl) -> bool {
+    decl.signature.is_some_and(|own| !facts.signatures[own].takes(0))
+}
+
+/// Whether a directive names a macro before the file defines it.
+fn is_asked_for(facts: &FileFacts, decl: &Decl) -> bool {
+    let all = facts.decls.iter().filter(|(_, each)| each.container == MACROS && each.name == decl.name);
+    let first = all.map(|(_, each)| each.span.start).min();
+    let is_directive = |each: &Use| matches!(each.place, Place::Member(of) if facts.terms[of] == Term::Space(MACROS));
+    facts.uses.iter().any(|(_, each)| each.name == decl.name && Some(each.span.start) < first && is_directive(each))
+}
+
+/// Whether a namespace can have a part that no file shows: one that a macro opens, or one of a library whose header a file
+/// with the name includes. The headers of the language itself open no other one than `std`.
+fn has_far_part(generation: &Generation, name: Name) -> bool {
+    let of_language = |from: &str| from.starts_with('<') && (!from.contains(['.', '/']) || STANDARD.contains(&Name::new(from.trim_matches(['<', '>']))));
+    name == Name::new("std") || generation.mentions().of([About::Name(name)]).into_iter().any(|file| {
+        let Some((facts, leads)) = generation.facts(file).zip(generation.imports(file)) else { return true };
+        let is_lost = |(id, import): (_, &Import)| !of_language(&import.from) && !leads.targets_of(id).any(|target| matches!(target, ImportTarget::File(_)));
+        let is_of_macro = |decl: &Decl| decl.kind == DeclKind::Namespace && marks::unusual(decl.flags) && facts.name(decl.name) == name;
+        facts.imports.iter().any(is_lost) || facts.decls.iter().any(|(_, decl)| is_of_macro(decl))
+    })
 }
 
 /// Whether the class around a member is one of several templates of a name: `template <class T> struct Box<T *> {}`.
@@ -79,6 +122,12 @@ pub(crate) fn related(generation: &Generation, targets: &[Declared], new_name: O
     let mut first: Vec<_> = targets.to_vec();
     first.sort_by_key(|target| target.get(generation).is_some_and(|decl| marks::outside(decl.flags)));
     let mut found = members::related(generation, &first, new_name, threads);
+    if own.kind == DeclKind::Namespace && !own.flags.has(Flags::ALIAS) && has_far_part(generation, name) {
+        found.obstacles.push(Doubt { kind: DoubtKind::Linked, file: targets[0].file, at: facts.declaring_use(targets[0].decl) });
+    }
+    // No static function takes the place of another one.
+    let is_static = own.kind == DeclKind::Function && targets.iter().filter_map(known).any(|(_, decl)| decl.flags.has(Flags::STATIC));
+    found.obstacles.retain(|each| !is_static || each.kind != DoubtKind::Outside);
     let mut bodies = Related::default();
     for member in &found.members {
         let others = same(generation, *member);

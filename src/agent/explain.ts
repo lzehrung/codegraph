@@ -60,6 +60,7 @@ import {
   normalizeAgentFilePath,
   resolveAgentSnapshotFile,
 } from "./normalize.js";
+import { nodeIdIn } from "./semantic-symbols.js";
 import { createRequestSession, type AgentProjectSnapshot, type AgentSession } from "./session.js";
 import { declaredSymbolDef, definitionWithId, localExportIds, symbolDefsInFile } from "./symbol-lookup.js";
 import { formatAgentFollowUpAsCli, type AgentFollowUp, toolFollowUp } from "./follow-ups.js";
@@ -382,7 +383,7 @@ function resolveSymbolHandle(
     const file = resolveAgentSnapshotFile(snapshot, parsed.file);
     if (!file) return null;
     const def = findHandleDefinition(snapshot, parsed, file);
-    if (def) return symbolTarget(def, snapshot.symbolGraph.nodes.get(defNodeId(def)));
+    if (def) return symbolTarget(def, snapshot.symbolGraph.nodes.get(nodeIdIn(snapshot, def)));
     for (const node of snapshot.symbolGraph.nodes.values()) {
       if (node.name !== parsed.name || isAgentSqlObjectNode(node) || normalizePath(node.file) !== file) continue;
       const nodeDef = declaredSymbolDef(snapshot, node.id);
@@ -459,7 +460,7 @@ function findSymbolByName(
   }
   const first = defMatches.sort(compareSymbolDefs)[0];
   const def = first && definitionWithId(snapshot, defNodeId(first));
-  return def ? symbolTarget(def, snapshot.symbolGraph.nodes.get(defNodeId(def))) : null;
+  return def ? symbolTarget(def, snapshot.symbolGraph.nodes.get(nodeIdIn(snapshot, def))) : null;
 }
 
 function findSqlObjectByName(

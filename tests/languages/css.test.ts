@@ -4,9 +4,12 @@ import fsp from "node:fs/promises";
 import { expect, it } from "vitest";
 import { collectGraph, collectModuleSpecifiersFromSource } from "../../src/graphs.js";
 import { supportById } from "../../src/languages.js";
+import { byStylesheetEngine } from "../helpers/engine.js";
 import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
 
+const selector = { file: "base.css", line: 1 };
+const selectorDifference = "a CSS selector declaration";
 const definition: LanguageTestDefinition = {
   id: "css",
   samples: [
@@ -59,21 +62,29 @@ const definition: LanguageTestDefinition = {
       ],
       references: [
         {
-          name: "find references is not available",
-          file: "base.css",
-          line: 1,
+          name: "lists the CSS selector declaration",
+          ...selector,
           column: 2,
-          expectedStatus: "not_found",
+          ...byStylesheetEngine(selectorDifference, { expectedStatus: "not_found" } as const, {
+            expectedStatus: "ok",
+            references: [selector],
+          } as const satisfies { expectedStatus: "ok"; references: [typeof selector] }),
         },
       ],
     },
     goToDefinition: [
       {
-        name: "go to definition is not available",
-        file: "base.css",
-        line: 1,
+        name: "opens the CSS selector declaration",
+        ...selector,
         column: 2,
-        expectedStatus: "not_found",
+        ...byStylesheetEngine(
+          selectorDifference,
+          { expectedStatus: "not_found" } as const,
+          {
+            expectedStatus: "ok",
+            expectedDefinition: selector,
+          } as const,
+        ),
       },
     ],
     absentDependencyGraph: [

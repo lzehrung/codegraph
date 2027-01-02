@@ -86,3 +86,75 @@ int Table::late() { return row(/*26*/).size; }
         ("main.cpp", "|by_class(odd)", "open"),
     ]);
 }
+
+#[test]
+fn a_class_hides_what_it_takes_from_above() {
+    let main = "struct Base { int f(int by) { return 1; } int f(long by) { return 2; } };
+struct Row : Base { using Base::f; int f(int by) { return 0; } };
+int use(Row row, long wide) { return row.f(1) + row.f(wide); }
+";
+    check(&[("main.cpp", main)], &[("main.cpp", "row.|f(1)", "; int |f(int by) { return 0"), ("main.cpp", "row.|f(wide)", "int |f(long by)")]);
+}
+
+#[test]
+fn a_call_asks_for_the_function_that_takes_its_arguments_best() {
+    let kit = "template <class T> int by_kind(T by); int by_kind(unsigned by);
+int by_width(double by); int by_width(long double by); int by_width(int by);
+template <class T> int by_type(T by); template <> int by_type<double>(double by);
+int by_array(const int *by); template <int N> int by_array(int (&by)[N]);
+template <class T> concept Row = requires(T by) { by.size(); };
+template <Row T> int by_rule(T by); template <class T> int by_rule(T by);
+template <class T> requires Row<T> int by_need(T by); int by_need(long by);
+int by_alias(int by); int by_alias(long by);
+namespace kit { struct Item { }; }
+namespace view { namespace kit { struct Item { }; } int read(::kit::Item by); int read(kit::Item by); }
+struct Point { int mark(int by); }; struct Left : Point { }; struct Right { int mark(double by); };
+struct Leaf : Left, Right { using Left::mark; using Right::mark; };
+template <class T> struct Safe; template <class T> int show(const Safe<T> &by);
+template <class T> struct Safe { friend int show<T>(const Safe &by); };
+";
+    let main = "#include \"kit.h\"
+int use(float some, char letter, int32_t whole, Leaf leaf, Safe<int> safe) {
+  int rows[2]; by_kind(1u); by_kind(2); by_kind<unsigned>(3u);
+  by_width(4.L); by_width(some); by_width(letter); by_type(5.5); by_type(6); by_type(rows);
+  by_array(rows); by_rule(7); by_need(8); by_alias(whole);
+  view::read(view::kit::Item{}); view::read(::kit::Item{});
+  return leaf.mark(9) + leaf.mark(9.5) + show(safe);
+}
+";
+    check(&[("kit.h", kit), ("main.cpp", main)], &[
+        ("main.cpp", "|by_kind(1u)", "int |by_kind(unsigned by)"),
+        ("main.cpp", "|by_kind(2)", "int |by_kind(T by)"),
+        ("main.cpp", "|by_kind<unsigned>", "int |by_kind(T by)"),
+        ("main.cpp", "|by_width(4.L)", "int |by_width(long double by)"),
+        ("main.cpp", "|by_width(some)", "int |by_width(double by)"),
+        ("main.cpp", "|by_width(letter)", "int |by_width(int by)"),
+        ("main.cpp", "|by_type(5.5)", "int |by_type<double>"),
+        ("main.cpp", "|by_type(6)", "int |by_type(T by)"),
+        ("main.cpp", "|by_array(rows)", "open"),
+        ("main.cpp", "|by_rule(7)", "open"),
+        ("main.cpp", "|by_need(8)", "open"),
+        // Nobody says here which number `int32_t` is.
+        ("main.cpp", "|by_alias(whole)", "open"),
+        ("main.cpp", "|read(view", "int |read(kit::Item by)"),
+        ("main.cpp", "|read(::kit", "int |read(::kit::Item by)"),
+        ("main.cpp", "leaf.|mark(9)", "int |mark(int by)"),
+        ("main.cpp", "leaf.|mark(9.5)", "int |mark(double by)"),
+        ("main.cpp", "|show(safe)", "int |show(const Safe<T> &by)"),
+        ("kit.h", "friend int |show<T>", "~int |show(const Safe<T> &by)"),
+    ]);
+}
+
+#[test]
+fn a_using_takes_what_stands_before_it() {
+    let main = "namespace kit { int print(long by) { return 1; } int plain(long by) { return 1; } }
+using kit::print; using kit::plain;
+namespace kit { int print(int by) { return 2; } }
+int use() { return print(7) + kit::print(8) + plain(9); }
+";
+    check(&[("main.cpp", main)], &[
+        ("main.cpp", "return |print(7)", "~int |print(long by)"),
+        ("main.cpp", "kit::|print(8)", "int |print(int by)"),
+        ("main.cpp", "|plain(9)", "int |plain(long by)"),
+    ]);
+}

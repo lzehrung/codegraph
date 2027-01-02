@@ -23,7 +23,9 @@ use crate::engine::text::Span;
 
 /// `files`: [file, outcome, imports, errors, build tag, marks, note, public-name count]. The marks are 1 for a file with
 /// export clauses, 2 if it spells the given word, 4 for renameable imports, 8 for an unchecked list, 16 for a literal one,
-/// and 32 for a program whose files share their names.
+/// 32 for a program whose files share their names, 64 for module names relative to the path, 128 for textual
+/// includes and 256 for a language that supplies the names of wildcard imports.
+/// The mark 16 identifies a text that passes names on to another reader.
 /// `imports`: [kind, from, local, imported, target kind, target file or path string, marks, local range, imported
 /// range]. The marks are 1 for types only, 2 for tests only and 4 for `require`. The kind 5 is a package around another import, on which the file does not depend by itself.
 /// What other builds take in place of those, and what an export names, stands behind them as imports that bind nothing.
@@ -127,12 +129,14 @@ pub(super) fn scopes(facts: &FileFacts) -> ScopeColumns {
 /// 0 when the edge has no site. Flags: 1 for overridable, 2 for a callable field (the target of a call or the member).
 /// `calls`: [file, range of the origin, origin, to file, to declaration, range of the call] for calls outside any named
 /// function. The origin is 0 for the module, or the kind of a function without a name plus one.
+/// `joined`: [file, declaration, file, declaration] for each that only announces something, and what stands for it.
 ///
 /// A range is [line, column, index] of its start and then of its end.
 #[napi(object)]
 pub struct GraphColumns {
     pub edges: Uint32Array,
     pub calls: Uint32Array,
+    pub joined: Uint32Array,
 }
 
 /// Each distinct string once.
@@ -153,8 +157,7 @@ impl<'g> Strings<'g> {
             ImportTarget::File(file) => [1, file.0],
             ImportTarget::Outside => [2, 0],
             ImportTarget::Directory(key) => {
-                let path = self.reader.space_path(key).expect("a resolved namespace directory is listed");
-                [3, self.add(path)]
+                self.reader.space_path(key).map_or([0, 0], |path| [3, self.add(path)])
             }
         }
     }
@@ -240,6 +243,12 @@ pub(super) fn modules(
             let imported = imported.map_or(0, |name| strings.add(facts.text(name)) + 1);
             imports.extend([kind, strings.add(&import.from), local, imported]);
             imports.extend(strings.target(lead));
+            let passes_on = facts.rules().globs.is_some() && facts.rules().takes_text && match &facts.public_api {
+                PublicApi::Forwards(list) if import.kind == ImportKind::Effect => {
+                    list.binary_search_by_key(&id.index(), |c| c.import.index()).is_ok()
+                }
+                _ => import.kind == ImportKind::Whole,
+            };
             imports.push(if is_program(facts) {
                 visibility(&import.from, lead, !import.type_only)
             } else {
@@ -247,6 +256,7 @@ pub(super) fn modules(
                     | u32::from(import.way == Way::ForTests) << 1
                     | u32::from(import.by_require()) << 2
                     | u32::from(import.way == Way::Within) << 3
+                    | u32::from(passes_on) << 4
             });
             imports.extend(optional_range(facts, import.local_span.or(name.map(|decl| decl.span))));
             imports.extend(optional_range(facts, import.imported_span));
@@ -305,6 +315,7 @@ pub(super) fn modules(
         let is_relative = matches!(address, Some(ModuleName::Relative(_)));
         let marks = marks | u32::from(is_relative) << 6;
         let marks = marks | u32::from(facts.rules().takes_text) << 7;
+        let marks = marks | u32::from(facts.rules().globs.is_some()) << 8;
         let before = public_names.len();
         let marks = if let PublicApi::Listed(names) = &facts.public_api {
             public_names.extend(names.iter().map(|name| strings.add(facts.text(*name))));
@@ -727,7 +738,9 @@ pub(super) fn graph(generation: &Generation, graph: &Graph) -> GraphColumns {
         calls.extend([origin, call.to.file.0, call.to.decl.index() as u32]);
         calls.extend(range(facts, call.at));
     }
-    GraphColumns { edges: edges.into(), calls: calls.into() }
+    let joined = graph.joined.iter().flat_map(|(own, one)| [own.file.0, own.decl.index() as u32, one.file.0, one.decl.index() as u32]);
+    let joined: Vec<_> = joined.collect();
+    GraphColumns { edges: edges.into(), calls: calls.into(), joined: joined.into() }
 }
 
 pub(super) fn references(generation: &Generation, found: &References) -> EngineReferences {
@@ -796,7 +809,7 @@ fn place(place: Place) -> u32 {
 /// The version of every layout on this page. TypeScript refuses an addon with another one instead of misreading it.
 #[napi]
 pub fn engine_layout() -> u32 {
-    32
+    33
 }
 
 /// The names of the labels, in the order of [`EdgeLabel`].

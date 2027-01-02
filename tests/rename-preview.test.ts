@@ -22,7 +22,7 @@ import * as navigationModule from "../src/indexer/navigation.js";
 import { buildProjectIndexFromFiles } from "../src/indexer/build-index.js";
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
 import { expectRenameDoubt } from "./helpers/coverage-witness.js";
-import { byEngine, useTypeScriptEngine, isInRust } from "./helpers/engine.js";
+import { byEngine, byStylesheetEngine, useTypeScriptEngine, isInRust } from "./helpers/engine.js";
 import { isSymlinkUnavailable, mkTmpDir } from "./helpers/filesystem.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { setAfterConfinedPathVerifiedForTests } from "../src/util/confined-file.js";
@@ -252,7 +252,9 @@ function expectProvenRename(preview: RenamePreviewResponse): void {
 
 async function previewMember(snapshot: AgentProjectSnapshot, file: string, name: string) {
   const symbols = await workspaceSymbolsInSnapshot(snapshot, { query: name });
-  const symbol = symbols.symbols.find(({ location, name: spelling }) => location.file === file && spelling === name);
+  // The Rust engine names a member of C++ with its class.
+  const isMeant = (spelling: string): boolean => spelling === name || spelling.endsWith(`::${name}`);
+  const symbol = symbols.symbols.find(({ location, name: spelling }) => location.file === file && isMeant(spelling));
   if (!symbol) throw new Error(`Missing rename target ${file}::${name}`);
   return previewRenameInSnapshot(snapshot, { root: snapshot.root, handle: symbol.handle, newName: "renamedMember" });
 }
@@ -260,9 +262,10 @@ async function previewMember(snapshot: AgentProjectSnapshot, file: string, name:
 const outsideReason = (preview: RenamePreviewResponse) =>
   preview.unsafeSites.find((site) => site.provenance.reason?.includes("the outside supertype"));
 
-/** Python, and Java, Kotlin and Ruby in the Rust engine, say that an outside type can have the member, and not which one. */
+/** Python, and C++, Java, Kotlin and Ruby in the Rust engine, say that an outside type can have the member, and not which one. */
 const isBaseUnnamed = (extension: string): boolean =>
   extension === "py" ||
+  (extension === "cpp" && byEngine("a member of a known C or C++ value", false, true)) ||
   (extension === "rb" && byEngine("an override in Ruby", false, true)) ||
   ((extension === "kt" || extension === "java") && byEngine("an override in Java or Kotlin", false, true));
 
@@ -680,6 +683,12 @@ describe("PHP runtime names in string literals", () => {
       String.raw`$class = 'app\service'; new $class();`,
     ],
     ["rooted function", "zap", "namespace App { function zap() {} }", String.raw`call_user_func('\\APP\\ZAP');`],
+    [
+      "PHPUnit attribute",
+      "provide",
+      "class Provider { public static function provide() {} }",
+      "class Suite { #[DataProvider('provide')] public function testIt() {} }",
+    ],
   ])("does not claim complete references or a safe rename for a %s", async (_label, target, declaration, call) => {
     const files = { "decl.php": `<?php\n${declaration}\n`, "call.php": `<?php\n${call}\n` };
     await withBatch3Fixture("cg-rename-php-literal-", files, async ({ root }) => {
@@ -731,6 +740,35 @@ describe("PHP runtime names in string literals", () => {
       const preview = await previewMember(snapshot, "decl.php", target);
       expectProvenRename(preview);
       expect(preview.edits.map((edit) => edit.file)).toEqual(["decl.php"]);
+    });
+  });
+
+  it("names the PHPDoc tag line without treating ordinary comment words as uses", async () => {
+    const files = {
+      "decl.php": "<?php\nclass Provider { public function dateProvider() {} public function testA() {} }\n",
+      "call.php": [
+        "<?php",
+        "/* @dataProvider testA */",
+        "/** Prose mentions testA and @see TESTA.",
+        " * @dataProvider \\App\\Provider::dateProvider",
+        " * @depends testA",
+        " */",
+        "class Suite { public function testIt() {} }",
+      ].join("\n"),
+    };
+    await withBatch3Fixture("cg-rename-phpdoc-", files, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      for (const [name, line] of [
+        ["dateProvider", 4],
+        ["testA", 5],
+      ] as const) {
+        const preview = await previewMember(snapshot, "decl.php", name);
+        expect(preview.safe).toBe(false);
+        expect(preview.edits.map((edit) => edit.file)).toEqual(["decl.php"]);
+        expect(preview.unsafeSites).toMatchObject([
+          { reason: "unaccounted_occurrence", location: { file: "call.php", range: { start: { line } } } },
+        ]);
+      }
     });
   });
 
@@ -792,15 +830,19 @@ describe("outside supertype member rename safety", () => {
           );
         }
         const indexed = await previewMember(snapshot, owner, "indexed");
+        // The member of the project's own base takes the new name as well.
         const linked =
-          (row.extension === "kt" || row.extension === "java") &&
-          byEngine("an override in Java or Kotlin", false, true);
+          ((row.extension === "kt" || row.extension === "java") &&
+            byEngine("an override in Java or Kotlin", false, true)) ||
+          (row.extension === "cpp" && byEngine("a member of a known C or C++ value", false, true));
         expect(indexed.safe, JSON.stringify(indexed.unsafeSites)).toBe(linked || !!row.indexedSafe);
         if (linked) expect(indexed.edits.map((edit) => edit.file).sort()).toEqual([bases, owner]);
         expect(outsideReason(indexed)).toBeUndefined();
         const privateName = row.extension === "py" ? "__hidden" : "hidden";
         const hidden = await previewMember(snapshot, owner, privateName);
-        expect(hidden.safe, JSON.stringify(hidden.unsafeSites)).toBe(row.extension !== "rb");
+        // A private function of C++ can still override a virtual one of the outside base.
+        const canOverride = row.extension === "cpp" && byEngine("a member of a known C or C++ value", false, true);
+        expect(hidden.safe, JSON.stringify(hidden.unsafeSites)).toBe(row.extension !== "rb" && !canOverride);
         expect((await previewMember(snapshot, owner, "onlyHere")).safe).toBe(true);
         for (const name of row.unrelated ?? []) {
           const preview = await previewMember(snapshot, owner, name);
@@ -862,6 +904,7 @@ describe("outside supertype member rename safety", () => {
   });
 
   it("recognizes a reopened C++ project's base without offering an isolated override rename", async () => {
+    useTypeScriptEngine("a C or C++ list that needs no doubt");
     const sources = {
       "base.hpp": [
         "namespace app { class Base {",
@@ -952,6 +995,7 @@ describe("outside supertype member rename safety", () => {
   });
 
   it("keeps a C++ virtual rename unsafe when indexed descendants exceed the hierarchy bound", async () => {
+    useTypeScriptEngine("a C or C++ list that needs no doubt");
     const sources = {
       "deep.cpp": [
         "struct Root { virtual void method(); };",
@@ -995,22 +1039,92 @@ use Countable as SizeContract;
 class Rows implements SizeContract { public function count(): int { return 0; } }
 `,
       "decoy.php": `<?php namespace Decoy;
+interface Countable {}
 class Rows implements Countable { public function count(): int { return 0; } }
 `,
     };
     await withBatch3Fixture("cg-external-countable-rename-", sources, async ({ root }) => {
       const snapshot = await coldSnapshot(root);
-      for (const [file, base] of [
-        ["global.php", "Countable"],
-        ["alias.php", "SizeContract"],
-      ] as const) {
+      for (const file of ["global.php", "alias.php"]) {
         const preview = await previewMember(snapshot, file, "count");
         expect(preview.safe).toBe(false);
-        expect(outsideReason(preview)?.provenance.reason).toContain(base);
+        expect(outsideReason(preview)?.provenance.reason).toContain("Countable");
       }
       expect((await previewMember(snapshot, "decoy.php", "count")).safe).toBe(true);
     });
   });
+
+  it("protects nonprivate PHP members up through external bases and composed traits", async () => {
+    const files = {
+      "Rows.php": `<?php
+trait Bridge { use \\Vendor\\Source; }
+class ParentRows extends \\Vendor\\Base {
+  protected function setUp(): void {}
+}
+class Rows extends ParentRows {
+  public const LIMIT = 1;
+  protected int $size = 0;
+  private const HIDDEN = 0;
+}
+class Builtin implements \\JsonSerializable {
+  public function jsonSerialize(): mixed { return null; }
+  public function unrelated(): void {}
+}
+class ViaTrait { use Bridge; public function traitSlot() {} }
+`,
+    };
+    await withBatch3Fixture("cg-rename-php-outside-", files, async ({ root }) => {
+      const snapshot = await coldSnapshot(root);
+      for (const [name, base] of [
+        ["setUp", "Vendor\\Base"],
+        ["LIMIT", "Vendor\\Base"],
+        ["$size", "Vendor\\Base"],
+        ["jsonSerialize", "JsonSerializable"],
+        ["traitSlot", "Vendor\\Source"],
+      ] as const) {
+        const preview = await previewMember(snapshot, "Rows.php", name);
+        expect(preview.safe).toBe(false);
+        expect(preview.edits).toMatchObject([{ file: "Rows.php", oldText: name }]);
+        expect(outsideReason(preview)?.provenance.reason).toContain(base);
+      }
+      expectProvenRename(await previewMember(snapshot, "Rows.php", "HIDDEN"));
+      expectProvenRename(await previewMember(snapshot, "Rows.php", "unrelated"));
+    });
+  });
+
+  it.each(["\\PHPUnit\\Framework\\TestCase", "\\Vendor\\WebTestCase"])(
+    "keeps PHP tests below %s renamable",
+    async (base) => {
+      const isKnown = base.includes("PHPUnit");
+      const files = {
+        "RowTest.php": `<?php
+class RowTest extends ${base} {
+  protected \$backupGlobals = false;
+  protected function setUp(): void {}
+  protected function client() {}
+  public function testRow(): void {}
+}
+`,
+      };
+      await withBatch3Fixture("cg-rename-phpunit-", files, async ({ root }) => {
+        const snapshot = await coldSnapshot(root);
+        const isSafe = async (name: string, newName: string) => {
+          const symbol = snapshot.index.byFile
+            .values()
+            .next()
+            .value!.locals.find(({ localName }) => localName === name)!;
+          const { line, column } = symbol.range.start;
+          return (await previewRenameInSnapshot(snapshot, { root, handle: `RowTest.php:${line}:${column}`, newName }))
+            .safe;
+        };
+        expect(await isSafe("testRow", "testOther")).toBe(true);
+        expect(await isSafe("setUp", "prepare")).toBe(false);
+        expect(await isSafe("$backupGlobals", "$other")).toBe(false);
+        // Only PHPUnit's own base is known well enough to leave its helpers alone.
+        expect(await isSafe("client", "browser")).toBe(isKnown);
+      });
+    },
+  );
 
   it("recomputes rename safety when heritage changes in warm and reopened indexes", async () => {
     await withBatch3Fixture(
@@ -3487,9 +3601,13 @@ describe("rename preview", () => {
           expect(target, `${kind} ${prefix}`).toBeDefined();
           const renamed = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "in-set" });
           expect(renamed.safe, `${kind} ${prefix}`).toBe(false);
+          // A prefixed capture is reported at the use; an ordinary one at the nearer declaration.
+          const captureLine = prefix
+            ? 5
+            : byStylesheetEngine("a Sass callable rename blocked by a nearer binding", 5, 4);
           expect(
             renamed.conflicts.map(({ file, reason, location }) => [file, reason, location?.range.start.line]),
-          ).toEqual([["main.scss", "shadowing", 5]]);
+          ).toEqual([["main.scss", "shadowing", captureLine]]);
           expect(
             renamed.edits.filter((edit) => edit.file === "main.scss").map((edit) => edit.range.start.line),
           ).toEqual([5, 6, 8, 9]);
@@ -4165,7 +4283,8 @@ describe("rename preview", () => {
       for (const name of ["begin", "end"]) {
         const preview = await previewMember(snapshot, "main.cpp", name);
         expect(preview.safe, name).toBe(false);
-        expect(preview.unsafeSites.some((site) => site.provenance.reason?.includes("range-based for"))).toBe(true);
+        const reason = byEngine("the place of a doubt", "range-based for", "may look up this name");
+        expect(preview.unsafeSites.some((site) => site.provenance.reason?.includes(reason))).toBe(true);
       }
       expectProvenRename(await previewMember(snapshot, "main.cpp", "first"));
       expectProvenRename(await previewMember(snapshot, "control.c", "begin"));
@@ -4495,6 +4614,7 @@ describe("rename preview", () => {
   async function withPhpRenameSessions(
     files: Readonly<Record<string, string>>,
     run: (session: ReturnType<typeof createAgentSession>, root: string) => Promise<void>,
+    policy: "check" | "auto" = "check",
   ): Promise<void> {
     const temporary = await mkTmpDir("cg-rename-php-");
     const root = path.join(temporary, "project");
@@ -4505,7 +4625,7 @@ describe("rename preview", () => {
         if (cache === "disk") closeDiskCacheDatabase(root, diskOptions);
         const session = createAgentSession({
           root,
-          freshness: { policy: "check" },
+          freshness: { policy },
           buildOptions: { ...diskOptions, cache, threads: 1 },
         });
         try {
@@ -4542,6 +4662,91 @@ describe("rename preview", () => {
       reasons: preview.unsafeSites.map((site) => site.provenance.reason ?? ""),
     };
   }
+
+  it("requires a PHP autoload file rename without losing edits or reference coverage", async () => {
+    const file = "src/Row.php";
+    const files = {
+      [file]: "<?php\nnamespace App;\nclass Row {}\nclass Companion {}\n",
+      "main.php": "<?php\nuse App\\Row;\nnew Row();\n",
+      "composer.json": JSON.stringify({ autoload: { "psr-4": { "App\\": "src/" } } }),
+    };
+    await withPhpRenameSessions(
+      files,
+      async (session, root) => {
+        const manifest = path.join(root, "composer.json");
+        const at = await requestAt(root, { file, line: 3, token: "Row" });
+        const preview = () => previewRenameWithSession(session, { root, handle: `${file}:3:7`, newName: "Fresh" });
+        try {
+          const covered = await preview();
+          expect(covered.safe).toBe(false);
+          expect(covered.unsafeSites).toMatchObject([
+            {
+              location: { file, range: { start: { line: 3, column: 7 } } },
+              reason: "unsupported_syntax",
+              provenance: { reason: expect.stringContaining('Rename the file to "src/Fresh.php" too.') },
+            },
+          ]);
+          expect(covered.edits.map(({ file, range }) => `${file}:${range.start.line}`)).toEqual([
+            "main.php:2",
+            "main.php:3",
+            "src/Row.php:3",
+          ]);
+          const { index } = await session.loadProject();
+          const refs = await findReferences(index, at);
+          expect(refs).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
+          expect(refs.status === "ok" && refs.references.map(({ range }) => range.start.line).sort()).toEqual([
+            2, 3, 3,
+          ]);
+          const companion = await phpRename(session, root, "Companion", { file, line: 4 }, "Neighbor");
+          expect(companion).toMatchObject({ safe: true, edits: ["src/Row.php:4"], unsafe: [] });
+
+          await fsp.writeFile(manifest, JSON.stringify({ autoload: { classmap: ["src/"] } }));
+          session.markChanged?.();
+          const classmapped = await preview();
+          expect(classmapped).toMatchObject({ safe: true, freshness: { state: "refreshed" }, unsafeSites: [] });
+          expect(classmapped.edits).toEqual(covered.edits);
+          await fsp.rm(manifest);
+          session.markChanged?.();
+          expectProvenRename(await preview());
+        } finally {
+          await fsp.writeFile(manifest, files["composer.json"]);
+        }
+      },
+      "auto",
+    );
+  });
+
+  it("requires matching PHP autoload paths for interfaces, traits, and enums", async () => {
+    const files = {
+      "composer.json": JSON.stringify({
+        autoload: { files: ["src/Eager.php"], "psr-4": { "App\\": "src/" } },
+        "autoload-dev": { "psr-0": { "Trial\\": "legacy/" }, "psr-4": { "Trial\\": ["unused/", "dev/"] } },
+      }),
+      "legacy/Trial/Contract.php": "<?php namespace Trial; interface Contract {}\n",
+      "dev/Actions.php": "<?php namespace Trial; trait Actions {}\n",
+      "src/Status.php": "<?php namespace App; enum Status { case Ready; }\n",
+      "src/Eager.php": "<?php namespace Other; class Eager {}\n",
+      "src/other/Unmapped.php": "<?php namespace App; class Unmapped {}\n",
+      "src/casefold.php": "<?php namespace App; class CaseFold {}\n",
+      "src/Unrelated.php": "<?php namespace App; class OtherName {}\n",
+    };
+    await withPhpRenameSessions(files, async (session, root) => {
+      for (const [file, name, destination] of [
+        ["legacy/Trial/Contract.php", "Contract", "legacy/Trial/Fresh.php"],
+        ["dev/Actions.php", "Actions", "dev/Fresh.php"],
+        ["src/Status.php", "Status", "src/Fresh.php"],
+        ["src/Eager.php", "Eager", undefined],
+        ["src/other/Unmapped.php", "Unmapped", undefined],
+        ["src/casefold.php", "CaseFold", undefined],
+        ["src/Unrelated.php", "OtherName", undefined],
+      ] as const) {
+        const preview = await phpRename(session, root, name, { file, line: 1 }, "Fresh");
+        expect(preview).toMatchObject({ safe: !destination, edits: [`${file}:1`] });
+        expect(preview.unsafe).toEqual(destination ? [`${file}:1:unsupported_syntax`] : []);
+        if (destination) expect(preview.reasons).toEqual([expect.stringContaining(`"${destination}"`)]);
+      }
+    });
+  });
 
   it("keeps a PHP property rename unsafe, writing `$` only where the old token has it", async () => {
     const files = {
@@ -5184,6 +5389,7 @@ describe("rename preview", () => {
     { declaration: "~Widget() {}", definition: "" },
     { declaration: "Widget();", definition: "inline toolkit::Widget::Widget() {}\n" },
   ])("keeps C++ class rename unsafe with $declaration", async ({ declaration, definition }) => {
+    useTypeScriptEngine("a C or C++ list that needs no doubt");
     const sources = {
       "types.hpp": [
         `namespace toolkit { struct Widget { ${declaration} }; }`,
@@ -5258,6 +5464,7 @@ describe("rename preview", () => {
       ],
     },
   ])("edits only the proven C++ rename sites for $form", async ({ sources, target, proven, safe }) => {
+    useTypeScriptEngine("a C or C++ list that needs no doubt", /a nested type/);
     await withBatch3Fixture("cg-cpp-qualifier-gap-rename-", sources, async (fixture) => {
       const snapshot = await coldSnapshot(fixture.root);
       const hit = await navigationModule.goToDefinition(snapshot.index, {
@@ -5285,7 +5492,7 @@ describe("rename preview", () => {
     const sources = namespaceHeaderCallableSources;
     for (const [target, name] of [
       [sites.definition, "impl::make"],
-      [sites.prototype, "api::make"],
+      [sites.prototype, byEngine("the name of a C or C++ declaration", "api::make", "impl::make")],
     ] as const) {
       const result = await renameInFixture(
         sources,
@@ -5303,6 +5510,7 @@ describe("rename preview", () => {
   });
 
   it("keeps rename unsafe across a C-parsed header included by C++", async () => {
+    useTypeScriptEngine("a C or C++ function that several files declare");
     const { sources, prototype, definition } = headerCallableFixture("cpp", "h");
     for (const [target, expectedReason] of [
       [definition, "unresolved_reference"],
@@ -5594,6 +5802,7 @@ describe("names that are not plain identifiers", () => {
       ],
     },
   ])("keeps a $form rename unsafe at its declaration", async ({ form, file, name, uses = [], line, lines }) => {
+    useTypeScriptEngine("the place of a doubt", /'C\+\+/);
     const answer = preview({ [file]: lines.join("\n") }, { file, name, line }, "other");
     if (form === "TypeScript quoted module") {
       // The address of a module is no name, so there is no declaration to rename.
@@ -5607,6 +5816,7 @@ describe("names that are not plain identifiers", () => {
   });
 
   it("names the place and why in the unsafe site", async () => {
+    useTypeScriptEngine("the place of a doubt");
     const result = await renameDefinition(
       { "v.cpp": "struct V { ~V() {} };\n" },
       { file: "v.cpp", name: "~V" },

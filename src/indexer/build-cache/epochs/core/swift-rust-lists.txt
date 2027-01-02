@@ -1,0 +1,1 @@
+Account for Swift labels, generated names, and shared parameter roles in reference lists and renames.

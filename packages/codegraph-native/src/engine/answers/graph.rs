@@ -7,11 +7,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use super::definition::data_behind;
 use super::{is_type, name_in, named_by, qualifier, Declared, Through};
 use crate::engine::facts::{
-    BaseKind, Builder, Decl, DeclId, DeclKind, FileFacts, Flags, Manner, Place, ScopeId, ScopeKind, Term, Typing, Unnamed,
+    BaseKind, Builder, Decl, DeclId, DeclKind, FileFacts, Flags, Manner, Meaning, Place, ScopeId, ScopeKind, Term, Typing, Unnamed,
     Usage, UseId, EXPORTS_PATH,
 };
 use crate::engine::generation::Generation;
-use crate::engine::name::HashedSet;
+use crate::engine::name::{HashedMap, HashedSet};
 use crate::engine::parallel;
 use crate::engine::resolve::{FileResults, Resolution};
 use crate::engine::rules::{DeclRole, MemberEdges, Sharing};
@@ -62,6 +62,8 @@ pub(crate) struct OuterCall {
 pub(crate) struct Graph {
     pub edges: Vec<Edge>,
     pub outer_calls: Vec<OuterCall>,
+    /// Declarations that only announce something, each with the one that stands for it.
+    pub joined: Vec<(Declared, Declared)>,
 }
 
 /// Which edges a caller wants.
@@ -76,7 +78,7 @@ pub(crate) enum Extent {
 /// pass over the finished graph, which also sees the files of other engines.
 pub(crate) fn graph(generation: &Generation, files: &[FileId], extent: Extent, threads: usize) -> Graph {
     let parts = in_turn(generation, files, threads, |generation, file| {
-        let mut part = FileGraph { generation, file, extent, graph: Graph::default(), seen: HashedSet::default() };
+        let mut part = FileGraph { generation, file, extent, graph: Graph::default(), seen: HashedSet::default(), made_of: HashedMap::default() };
         part.collect();
         part.graph
     });
@@ -84,6 +86,7 @@ pub(crate) fn graph(generation: &Generation, files: &[FileId], extent: Extent, t
     for part in parts {
         whole.edges.extend(part.edges);
         whole.outer_calls.extend(part.outer_calls);
+        whole.joined.extend(part.joined);
     }
     whole
 }
@@ -121,6 +124,8 @@ struct FileGraph<'g> {
     graph: Graph,
     /// Relations that are recorded once per pair, wherever and how often they are written.
     seen: HashedSet<(Declared, Declared, EdgeLabel)>,
+    /// The names in the types of what stands outside of every function, each with what has the type.
+    made_of: HashedMap<UseId, DeclId>,
 }
 
 impl<'g> FileGraph<'g> {
@@ -129,6 +134,11 @@ impl<'g> FileGraph<'g> {
         let Some(results) = self.generation.results(self.file) else { return };
         self.memberships(facts, results);
         self.bases(facts, results);
+        if facts.rules().member_edges == MemberEdges::Every {
+            self.types(facts);
+        }
+        let announcements = facts.rules().announcements;
+        self.graph.joined = announcements.map_or(Vec::new(), |announcements| announcements(self.generation, self.file));
         for (id, each) in facts.uses.iter() {
             // What looks like a call in a place that nobody read hardly is anything else.
             if each.manner == Manner::Tentative && !matches!(each.usage, Usage::Call(_)) { continue; }
@@ -138,7 +148,8 @@ impl<'g> FileGraph<'g> {
                 Resolution::Target(symbol) => symbol.file == self.file,
                 _ => false,
             };
-            let targets = || Declared::all(self.generation, self.file, results, id);
+            let one = self.standing(facts, results, id);
+            let targets = || one.into_iter().chain(Declared::all(self.generation, self.file, results, id).filter(|_| one.is_none()));
             // An alias stands for something else, mostly from another file.
             let is_alias = |target: Declared| {
                 if target.file != self.file { return false; }
@@ -148,7 +159,7 @@ impl<'g> FileGraph<'g> {
             let policy = facts.rules().member_edges;
             let attribute = matches!(policy, MemberEdges::Accesses | MemberEdges::InlineUnits | MemberEdges::Every)
                 && matches!(each.usage, Usage::Read | Usage::Write)
-                && matches!(each.place, Place::Member(_));
+                && (matches!(each.place, Place::Member(_)) || policy == MemberEdges::Every && matches!(each.place, Place::Key(_)));
             let chained = attribute
                 && matches!(each.place, Place::Member(receiver)
                 if matches!(facts.terms[receiver], Term::Name(base) if matches!(facts.uses[base].place, Place::Member(_))));
@@ -156,7 +167,18 @@ impl<'g> FileGraph<'g> {
             let is_call = matches!(each.usage, Usage::Call(_) | Usage::Construct(_) | Usage::Literal | Usage::Decorator);
             let is_type_here = policy == MemberEdges::InlineUnits && each.usage == Usage::Type;
             let is_every = policy == MemberEdges::Every;
-            let is_shown = is_every && matches!(resolved, Resolution::Target(_)) && !matches!(each.place, Place::Declaration(_) | Place::Hint(_));
+            // A macro can have the name of what looks like a declaration.
+            let is_own = |decl| targets().next() == Some(Declared { file: self.file, decl });
+            let is_shown = is_every
+                && match resolved {
+                    // A struct inside of a function has fields as well.
+                    Resolution::Local(decl) => facts.decls[decl].flags.has(Flags::MEMBER),
+                    _ => matches!(resolved, Resolution::Target(_)),
+                }
+                && match each.place {
+                    Place::Declaration(decl) => !is_own(decl),
+                    _ => true,
+                };
             // A word such as `method(:size)` names the function and does not run it.
             let is_named = each.usage == Usage::Named;
             if is_from_here && !is_named && !is_type_here && !is_shown && !chained && !is_call && !targets().next().is_some_and(is_alias) {
@@ -175,6 +197,33 @@ impl<'g> FileGraph<'g> {
             let data = is_wanted.then(|| data_behind(self.generation, self.file, facts, id)).flatten();
             if let Some((data, caller)) = data.and_then(|data| Some((data, self.caller(facts, each.scope, true)?))) {
                 self.push(caller, data, EdgeLabel::Uses, None, false);
+            }
+        }
+    }
+
+    /// The declaration that stands for a thing with several. Its others have no node.
+    fn standing(&self, facts: &FileFacts, results: &FileResults, id: UseId) -> Option<Declared> {
+        facts.rules().announcements?;
+        results.set(id).filter(|set| set.is_one)?;
+        Declared::all(self.generation, self.file, results, id).next()
+    }
+
+    fn types(&mut self, facts: &FileFacts) {
+        for (id, decl) in facts.decls.iter().filter(|(_, decl)| !decl.flags.has(Flags::LOCAL)) {
+            let results = decl.signature.map(|signature| facts.list(facts.signatures[signature].results));
+            let mut open = results.unwrap_or_default().to_vec();
+            open.extend(if let Typing::Written(term) = decl.typing { Some(term) } else { None });
+            while let Some(term) = open.pop() {
+                match facts.terms[term] {
+                    Term::Name(name) if self.made_of.contains_key(&name) => {}
+                    Term::Name(name) => {
+                        self.made_of.insert(name, id);
+                        open.extend(if let Place::Member(of) = facts.uses[name].place { Some(of) } else { None });
+                    }
+                    Term::Applied { base, args } => open.extend(facts.list(args).iter().copied().chain([base])),
+                    Term::Pointer(of) | Term::Sequence(of) => open.push(of),
+                    _ => {}
+                }
             }
         }
     }
@@ -208,7 +257,9 @@ impl<'g> FileGraph<'g> {
             // A member also belongs to the other parts of its type. A receiver method can have a separate owner.
             let of = around.map_or(Some(id).filter(|_| !is_type(decl.kind)), |around| Some(around.decl));
             for owner in of.into_iter().flat_map(owners) {
-                if let Some(owner) = Declared::of_symbol(self.generation, owner) {
+                // `int kit::size() {}` is a function of a namespace.
+                let is_type = |owner: &Declared| owner.get(self.generation).is_none_or(|decl| decl.kind != DeclKind::Namespace);
+                if let Some(owner) = Declared::of_symbol(self.generation, owner).filter(is_type) {
                     self.push(from, owner, EdgeLabel::MemberOf, None, callable);
                 }
             }
@@ -244,6 +295,11 @@ impl<'g> FileGraph<'g> {
             let Some(&(owner, decl)) = parts.get(before.saturating_sub(1)) else { continue };
             let Some(name) = name_in(facts, base.term) else { continue };
             let target = Declared::all(self.generation, self.file, results, name).next();
+            // `class Row : KIT_BASE {}`, where the macro stands for the type.
+            let can_be = |target: &Declared| {
+                facts.rules().type_names.is_none() || target.get(self.generation).is_some_and(|decl| decl.meaning.overlaps(Meaning::TYPE))
+            };
+            let target = target.filter(can_be);
             // What a block declares for the first time is all that its own name leads to.
             let is_itself = |target: &Declared| target.file == self.file && facts.decls[target.decl].path == decl.path;
             let Some(target) = target.filter(|target| !is_itself(target)) else { continue };
@@ -325,7 +381,8 @@ impl<'g> FileGraph<'g> {
             && (decl.kind == DeclKind::Function
                 || decl.flags.has(Flags::CALLABLE)
                 || decl.flags.has(Flags::CHECK_CALLABLE)
-                    && self.generation.field_is_callable(target.file, target.decl));
+                    && self.generation.field_is_callable(target.file, target.decl)
+                || is_type(decl.kind) && facts.rules().member_edges == MemberEdges::Every);
         let label = match each.usage {
             // What is called by the name of a type only converts to it, and no function runs, unless a member says what does.
             Usage::Call(_) if is_type(decl.kind) && !callable => facts.rules().constructor.map(|_| EdgeLabel::Instantiates),
@@ -376,11 +433,16 @@ impl<'g> FileGraph<'g> {
         let is_shared = facts.rules().sharing == Sharing::Program && shared && !is_unrun(facts, each.scope);
         let is_wanted = is_behind_module || (is_alias || is_shared) && self.extent == Extent::All;
         let is_every = facts.rules().member_edges == MemberEdges::Every && label.is_none() && self.extent == Extent::All;
-        if let Some(caller) = self.caller(facts, each.scope, true).filter(|caller| *caller != target) {
+        // The type of a field is something that the class around it needs.
+        let class = || self.enclosing_type(facts, each.scope).filter(|_| is_every);
+        let typed = || self.made_of.get(&id).filter(|_| is_every).map(|decl| Declared { file: self.file, decl: *decl });
+        if let Some(caller) = self.caller(facts, each.scope, true).or_else(class).or_else(typed).filter(|caller| *caller != target) {
             let unit = |scope| facts.scopes_from(scope).find(|(_, s)| s.kind == ScopeKind::Namespace).map(|(id, _)| id);
             let crosses = target.file == self.file && matches!(each.usage, Usage::Type | Usage::Qualifier)
                 && facts.rules().member_edges == MemberEdges::InlineUnits && unit(each.scope) != unit(decl.scope);
-            if member_access && named.flags.has(Flags::MEMBER) {
+            // `row->apply(3)` runs what a field holds.
+            let is_held = is_every && decl.kind == DeclKind::Variable && matches!(each.place, Place::Member(_)) && matches!(each.usage, Usage::Call(_));
+            if (member_access || is_held) && named.flags.has(Flags::MEMBER) {
                 self.push(caller, target, EdgeLabel::Uses, Some(at), false);
             } else if crosses || is_wanted && !method_call && target.file != self.file || is_every {
                 self.push(caller, target, EdgeLabel::Uses, None, false);

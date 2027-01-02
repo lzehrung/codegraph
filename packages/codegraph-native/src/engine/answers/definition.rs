@@ -1,5 +1,5 @@
 use super::{qualifier, Declared, How, ModuleName, Through};
-use crate::engine::facts::{DeclId, ExportTarget, FileFacts, Flags, ImportKind, Lexical, Manner, Place, UseId};
+use crate::engine::facts::{DeclId, ExportTarget, FileFacts, Flags, ImportKind, Lexical, Manner, Opening, Place, UseId};
 use crate::engine::generation::{Generation, Outcome};
 use crate::engine::resolve::{self, FileResults, ImportTarget, Module, Reason, Resolution, Target};
 use crate::engine::rules::{DeclRole, Sharing};
@@ -14,10 +14,14 @@ pub(crate) enum Answer<'g> {
     Data(FileId),
     Directory,
     External,
+    /// A local name given by the language with no declaration to open.
+    Implicit,
     /// There is no identifier, or one that never names anything.
     Nothing,
     /// The declaration that it most likely means, which nobody can prove.
     Likely(Declared, How),
+    /// A module that a search root outside the source text could select.
+    LikelyModule(FileId),
     Open(Reason),
     /// Only another build reads the place. See [`Generation::elsewhere`].
     LeftOut,
@@ -110,7 +114,10 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
         Resolution::External | Resolution::Module(_) => {
             data_behind(generation, file, facts, id).map_or(Answer::External, |data| Answer::Data(data.file))
         }
-        Resolution::NotAReference => Answer::Nothing,
+        Resolution::NotAReference => {
+            let implicit = |(_, opening)| matches!(opening, Opening::Implicit(name) if name == facts.uses[id].name);
+            if facts.openings(id).any(implicit) { Answer::Implicit } else { Answer::Nothing }
+        }
         _ if facts.uses[id].is_unplaced_use() => {
             if facts.rules().symbols.is_some() { Answer::LeftOut } else { Answer::Open(Reason::Unsupported) }
         }
@@ -120,6 +127,7 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
             let roles = facts.uses_at(facts.uses[id].span.start);
             let mut led = roles.filter(|role| !matches!(facts.uses[*role].place, Place::Declaration(_)));
             let found = led.find_map(|role| generation.likely(file, role));
+            if let Some(Resolution::Module(Module::File(to))) = found { return Answer::LikelyModule(to); }
             let target = found.and_then(|found| Declared::one(generation, file, found));
             target.map_or(Answer::Open(reason), |target| Answer::Likely(target, How::of(generation, file, id, target)))
         }
@@ -166,6 +174,9 @@ pub(crate) fn declared_at(generation: &Generation, file: FileId, line: u32, colu
     use Resolution::{Local, Module, Several, Target};
     let (facts, results) = generation.facts(file).zip(generation.results(file))?;
     let meant = role_at(facts, results, line, column)?;
+    if let (Place::Declaration(decl), Target(to)) = (facts.uses[meant].place, results.of(meant)) {
+        if to.file != file && facts.can_rebind(decl) { return None; }
+    }
     let is_led = matches!(results.of(meant), Local(_) | Target(_) | Several(_) | Module(_));
     let uses = facts.uses_at(facts.lines.offset(line, column)?);
     let named = |id| if let Place::Declaration(decl) = facts.uses[id].place { Some((id, decl)) } else { None };

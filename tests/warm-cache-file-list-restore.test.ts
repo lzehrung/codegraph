@@ -538,6 +538,7 @@ describe("a forwarding barrel with a neighboring path import", () => {
 });
 
 it.each(CACHE_MODES)("does not probe omitted C headers on a one-file hit (%s)", async (mode) => {
+  useTypeScriptEngine("resolver reads");
   const fixture = await createFixture(
     {
       "main.c": '#include "used.h"\nint main(void) { return value(); }\n',
@@ -1219,6 +1220,7 @@ describe("a whole-project build after file-list builds that deleted the target",
 
 describe("declaration languages", () => {
   it.each(CACHE_MODES)("keeps a deleted declarer's row for an omitted live C++ header (%s)", async (mode) => {
+    useTypeScriptEngine("a C++ module that two files declare");
     const files = {
       "alpha.cpp": "export module shared;\nexport class Gadget {};\n",
       "beta.cpp": "export module shared;\nexport class Gadget {};\n",
@@ -1280,6 +1282,7 @@ describe("declaration languages", () => {
   it.each(MATRIX)(
     "rechecks the named import of an unmapped C++ header on an incremental restore ($mode cache, Git $git)",
     async ({ mode, git }) => {
+      useTypeScriptEngine("a C++ module that two files declare");
       const files = {
         "alpha.cpp": "export module shared;\nexport int area() { return 1; }\n",
         "beta.cpp": "export module shared;\nexport int area() { return 2; }\n",
@@ -1350,6 +1353,7 @@ describe("declaration languages", () => {
   it.each([false, true].flatMap((git) => ["restored", "added"].map((appearance) => ({ git, appearance }))))(
     "binds an unmapped C++ header when the first module declarer is $appearance (disk reopened, Git $git)",
     async ({ git, appearance }) => {
+      useTypeScriptEngine("a C or C++ list that needs no doubt");
       const alpha = { file: "alpha.cpp", line: 2, token: "area" };
       const alphaSource = "export module shared;\nexport int area() { return 1; }\n";
       const files = {

@@ -92,6 +92,14 @@ export async function prepareViewScore(data, probe, check, options = {}) {
     files: data.files,
     sites: data.sites,
     definition(site, actual) {
+      if (site.tentative) {
+        if (!actual) return "refusesUnknown";
+        const key = positionKey(actual);
+        if (includes(site.targets, key) || includes(site.alternates, key)) {
+          return actual.isLikely ? "right" : "certainByLuck";
+        }
+        return "claimsUnknown";
+      }
       if (!actual) {
         if (!site.targets.length) return site.unknown ? "refusesUnknown" : "refusesCorrectly";
         if (site.refusalOk) return "refusesCorrectly";
@@ -190,6 +198,7 @@ export async function prepareViewScore(data, probe, check, options = {}) {
       claimsNonProject: 0,
       refusesUnknown: 0,
       claimsUnknown: 0,
+      ...(data.sites.some((site) => site.tentative) ? { certainByLuck: 0 } : {}),
     },
     { exact: 0, equivalent: 0, refused: 0, unavailable: 0, unknown: 0, falseSafe: 0, failed: 0 },
   );

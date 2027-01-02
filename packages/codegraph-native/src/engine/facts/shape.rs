@@ -318,6 +318,7 @@ impl<'f> Printer<'f> {
                 self.term(other);
             }
             Term::Cast(inner)
+            | Term::Optional(inner)
             | Term::Address(inner)
             | Term::Dereference(inner)
             | Term::Await(inner)

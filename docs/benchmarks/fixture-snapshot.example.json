@@ -1,7 +1,7 @@
 {
   "schemaVersion": 3,
   "source": "tests/languages/*.test.ts via vitest",
-  "numTotalTests": 1909,
+  "numTotalTests": 1913,
   "numFailedTests": 0,
   "languages": [
     {
@@ -53,8 +53,8 @@
       "files": [
         "tests/languages/cpp.test.ts"
       ],
-      "tests": 157,
-      "passed": 157,
+      "tests": 159,
+      "passed": 159,
       "failed": 0,
       "skipped": 0,
       "status": "passing"
@@ -229,8 +229,8 @@
       "files": [
         "tests/languages/scss.test.ts"
       ],
-      "tests": 149,
-      "passed": 149,
+      "tests": 151,
+      "passed": 151,
       "failed": 0,
       "skipped": 0,
       "status": "passing"

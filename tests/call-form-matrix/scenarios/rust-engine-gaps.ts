@@ -8,6 +8,20 @@ import { SCENARIO_GAPS } from "./gaps.js";
 
 /** The cells of the call-form matrix that state an answer of the TypeScript engine on which the engines differ on purpose. */
 export const RUST_ENGINE_CELLS: Readonly<Record<string, Parameters<typeof useTypeScriptEngine>[0]>> = {
+  "c/header-declaration-name": "a C or C++ function that several files declare",
+  "cpp/bare-call": "a C or C++ function that several files declare",
+  "cpp/class-type-alias-qualified-call": "a C or C++ function that several files declare",
+  "cpp/implicit-this-field-receiver": "a C or C++ function that several files declare",
+  "cpp/overload-arity": "a C or C++ function that several files declare",
+  "cpp/qualified-inherited-member": "a C or C++ function that several files declare",
+  "cpp/conditional-same-signature": "a C or C++ name that each build has for itself",
+  "cpp/inherited-member-static-hides": "a likely definition",
+  "swift/untyped-shadow": "a Swift receiver with a known result",
+  "swift/named-argument-label": "a Swift call with a shared argument label",
+  "swift/construction": "a Swift construction",
+  "swift/nested-construction": "a Swift construction",
+  "swift/miscounted-lone-member": "a rejected Swift call",
+  "swift/pattern-bound-local-beside-property-and-method": "the place of a doubt",
   "java/constructor-property": "a member of a known Java or Kotlin value",
   "java/untyped-shadow": "a member of a known Java or Kotlin value",
   "java/enclosing-field-inner": "a member of a known Java or Kotlin value",
@@ -66,7 +80,51 @@ export function cellsOf(cells: readonly MatrixCell[], isRust: boolean): readonly
   });
 }
 
+const LIKELY_BUILD: ScenarioGap = {
+  frequency: "rare",
+  reason:
+    "The usual build has the second function, so that one is shown as likely. The harness asks for a certain answer.",
+  failures: ["wrong: definition u: opens posix"],
+};
+
+const LIKELY_HEADER: ScenarioGap = {
+  frequency: "rare",
+  reason:
+    "`<math.h>` is the header of the system. The one of the project has a function of the name, which is shown as likely and keeps its list and its rename open.",
+  failures: [
+    "wrong: definition u: opens local",
+    "cautious: references local: says partial",
+    "cautious: rename local to root: says unsafe",
+  ],
+};
+
 export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
+  "c/build-variants": LIKELY_BUILD,
+  "cpp/build-variants": LIKELY_BUILD,
+  "c/neighbour-import": LIKELY_HEADER,
+  "cpp/neighbour-import": LIKELY_HEADER,
+  "swift/neighbour-import": {
+    frequency: "rare",
+    reason: "The hidden type still has a possible use in the adjoining module.",
+    failures: ["cautious: references hidden: says partial"],
+  },
+  "swift/two-meanings": SCENARIO_GAPS["swift/two-meanings"]!,
+  "swift/two-spellings": {
+    frequency: "rare",
+    reason: "The rename cannot preserve the quoted spelling.",
+    failures: ["cautious: rename fn to read: says unsafe"],
+  },
+  "swift/static-and-mixin": {
+    frequency: "everyday",
+    reason: "The metatype returned by type(of:) is not known, and a new member name may already be taken.",
+    failures: [
+      "cautious: definition u2: not found",
+      "cautious: graph u2: no call edge",
+      "cautious: references st: misses u2",
+      "cautious: rename ext to write: says unsafe",
+      "cautious: rename st to name: says unsafe",
+    ],
+  },
   "zig/unread-text": {
     frequency: "rare",
     reason: "A field read by name through @field is not an editable selector, so the list stays partial.",
@@ -301,6 +359,11 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
     reason: "The edits put a keyword or a name that starts with a digit between backticks, which Kotlin accepts.",
     failures: ["wrong: rename fn to when: says safe", "wrong: rename fn to 2load: says safe"],
   },
+  "cpp/redeclared-member": {
+    frequency: "rare",
+    reason: "The qualified base call and its references are found, but renaming either member is still refused.",
+    failures: ["cautious: rename field to count: says unsafe", "cautious: rename base to length: says unsafe"],
+  },
   "rust/unread-text": {
     frequency: "rare",
     reason: "A macro may have replaced the receiver, so the references of the old method stay partial.",
@@ -353,7 +416,7 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
 
 /** The gaps of the engines that answer: those of the TypeScript engine, except where the Rust engine owns the language. */
 export function scenarioGaps(isRust: boolean): Readonly<Record<string, ScenarioGap>> {
-  const owned = isRust ? /^(?:go|java|js|kotlin|python|ruby|rust|ts|tsx|zig)\//u : /^(?:go|js|python|ts|tsx)\//u;
+  const owned = isRust ? /^(?:c|cpp|go|java|js|kotlin|python|ruby|rust|ts|tsx|zig)\//u : /^(?:go|js|python|ts|tsx)\//u;
   const own = Object.entries(RUST_ENGINE_GAPS).filter(([id]) => owned.test(id));
   const others = Object.entries(SCENARIO_GAPS).filter(([id]) => !owned.test(id));
   return Object.fromEntries([...others, ...own]);

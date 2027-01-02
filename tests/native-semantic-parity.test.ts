@@ -1376,6 +1376,7 @@ nativeDescribe("native semantic coverage", () => {
     "keeps $language member selector answers cold-equivalent after edits, renames, deletes, and restores",
     async (fixture) => {
       useTypeScriptEngine("a Ruby call on a known value", /'?ruby'?/);
+      useTypeScriptEngine("a member of a known C or C++ value", /keeps 'c' member s/u);
       await expectMemberSelectorCacheTransitions(fixture);
     },
   );
@@ -1418,6 +1419,7 @@ nativeDescribe("native semantic coverage", () => {
     "preserves $language member selector native consumers across cache reloads",
     async (fixture) => {
       useTypeScriptEngine("a Ruby call on a known value", /'?ruby'?/);
+      useTypeScriptEngine("a member of a known C or C++ value", /preserves 'c' member s/u);
       await withMemberSelectorFixture(fixture, async (index, file) => {
         await expectMemberSelectorGoto(index, fixture, file);
         await expectMemberSelectorReferences(index, fixture, file);
@@ -3034,6 +3036,7 @@ nativeDescribe("native semantic coverage", () => {
   });
 
   it("keeps C++ callable redeclarations connected across files", async () => {
+    useTypeScriptEngine("a C or C++ function that several files declare");
     const fixture = await createCppCallableRedeclarationCase();
     const index = await expectNativeSemantics(fixture);
     const consumerFile = normalizeFile(fixture.files[2]!);
@@ -3105,6 +3108,7 @@ nativeDescribe("native semantic coverage", () => {
   it.each(headerCallableCases)(
     "keeps $language header callable references and rename edits together on $phase",
     async ({ language, header, cache }) => {
+      useTypeScriptEngine("a C or C++ function that several files declare");
       const { sources, prototype, definition, call, control, controlUse, decoy, decoyUse, otherCallables } =
         headerCallableFixture(language, header);
       await withBatch3Fixture("cg-native-header-callable-", sources, async (fixture) => {
@@ -3158,6 +3162,35 @@ nativeDescribe("native semantic coverage", () => {
     },
   );
 
+  it("keeps bare C++ macro uses and constructors after reopening the native index", async () => {
+    const sources = {
+      "config.hpp": "#pragma once\n#define META_OBJECT\n",
+      "widget.hpp": [
+        "int META_OBJECT = 0;",
+        '#include "config.hpp"',
+        "struct Widget {",
+        "  META_OBJECT",
+        "public:",
+        "  Widget(int value) : value_(value) {}",
+        "  int area() const { return value_; }",
+        "  int value_;",
+        "};",
+      ].join("\n"),
+      "use.cpp": '#include "widget.hpp"\nint read(Widget& w) { return w.area(); }',
+    };
+    await withBatch3Fixture("cg-native-cpp-macro-statement-", sources, async (fixture) => {
+      const declaration = { file: "config.hpp", token: "META_OBJECT" };
+      const bare = { file: "widget.hpp", line: 4, token: "META_OBJECT" };
+      const constructor = { file: "widget.hpp", line: 6, token: "Widget" };
+      await eachIndexMode(fixture, async (index) => {
+        await expectGoto(fixture, index, bare, declaration);
+        await expectReferences(fixture, index, declaration, [declaration, bare], "complete");
+        await expectGoto(fixture, index, constructor, constructor);
+        await expectGoto(fixture, index, { file: "use.cpp", token: "area" }, { file: "widget.hpp", token: "area" });
+      });
+    });
+  });
+
   it("finds only the visible C++ base's members after reopening a namespace", async () => {
     const sources = {
       "base.hpp": [
@@ -3181,6 +3214,7 @@ nativeDescribe("native semantic coverage", () => {
   it.each(cFamilyHeaders)(
     "keeps $language elaborated tags out of value rename edits in both orders",
     async ({ language, extension }) => {
+      useTypeScriptEngine("a C or C++ function that several files declare", /keeps 'cpp' elaborat/u);
       const { sources, sites } = elaboratedTagFixture(language, extension);
       await withBatch3Fixture("cg-native-tag-rename-", sources, async ({ root }) => {
         const session = createAgentSession({ root, buildOptions: { cache: "off", threads: 1 } });
@@ -3208,6 +3242,7 @@ nativeDescribe("native semantic coverage", () => {
       condition: ["#ifndef WIN", "#define CJSON_CDECL", "#else", "#define CJSON_CDECL __cdecl", "#endif"],
     },
   ])("does not pick a conditional CJSON_CDECL macro at a recovered callback ($order)", async ({ condition }) => {
+    useTypeScriptEngine("a C or C++ name that each build has for itself");
     const file = "hooks.h";
     const token = "CJSON_CDECL";
     const sources = {
@@ -3376,6 +3411,7 @@ nativeDescribe("native semantic coverage", () => {
   it.each(["off", "memory", "disk"] as const)(
     "keeps C++ nested qualifiers partial and names the namespace type outside a local class's function (%s)",
     async (cache) => {
+      useTypeScriptEngine("a C or C++ list that needs no doubt");
       const sources = {
         "types.hpp": [
           "#pragma once",
@@ -3468,6 +3504,7 @@ nativeDescribe("native semantic coverage", () => {
   it.each(uncertainHeaderCallables)(
     "reports partial C++ header callable references for $name without merging decoys",
     async ({ sources, definition, affectedHeader }) => {
+      useTypeScriptEngine("a C or C++ function that several files declare");
       await withBatch3Fixture("cg-native-uncertain-header-callable-", sources, async (fixture) => {
         const session = createAgentSession({ root: fixture.root, buildOptions: { cache: "off", threads: 1 } });
         try {
@@ -3500,6 +3537,7 @@ nativeDescribe("native semantic coverage", () => {
   it.each(["redecl-nested", "odr-nested"] as const)(
     "keeps C++ header callable rename unsafe from each declaration in %s",
     async (scenario) => {
+      useTypeScriptEngine("a C or C++ function that several files declare");
       const redeclaringHeader = scenario === "redecl-nested";
       const header = { file: "api.hpp", line: 1, token: "area" };
       const definition = { file: "api.cpp", line: 2, token: "area" };

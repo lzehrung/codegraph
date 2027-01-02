@@ -54,13 +54,13 @@ const fixtures = [
     language: "c",
     extension: "c",
     source: "/** documented */\nint documented(void) { return 1; }\nint undocumented(void) { return 2; }\n",
-    captures: false,
+    captures: byEngine("the documentation of a C or C++ name", false, true),
   },
   {
     language: "cpp",
     extension: "cpp",
     source: "/** documented */\nint documented() { return 1; }\nint undocumented() { return 2; }\n",
-    captures: false,
+    captures: byEngine("the documentation of a C or C++ name", false, true),
   },
   {
     language: "csharp",

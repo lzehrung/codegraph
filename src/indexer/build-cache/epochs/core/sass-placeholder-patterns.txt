@@ -1,0 +1,1 @@
+Keep the fixed prefix of a Sass placeholder and skip invalid selector calls outside interpolation.

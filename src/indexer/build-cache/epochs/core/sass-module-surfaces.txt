@@ -1,0 +1,1 @@
+Distinguish a missing member of a known Sass namespace from a member of another stylesheet.

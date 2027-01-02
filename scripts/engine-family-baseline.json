@@ -15,13 +15,10 @@
     "cpp": {
       "symbols": "`#ifdef DEBUG` leaves out what a build does not have.",
       "ordered": "`#ifdef` and `#else` each declare the function that one build has.",
-      "in_build": "Code under `#ifdef DEBUG` calls the function that the same build has.",
-      "is_decided": "Only a flag says whether `#ifdef TRACE` holds.",
-      "globs": "`using enum Color;` imports the enumerators of Color, not every name in the header.",
-      "exported_as": "`Kit::Box` is the name by which others know a class in a namespace."
+      "in_build": "Code under `#ifdef DEBUG` calls the function that the same build has."
     },
     "nobody yet": {
-      "takes_text": "`#include` puts the text of a file in its place, and no other language does that so far."
+      "announcements": "A header says that there is a function `size`, and another file has its body."
     }
   },
   "sites": []

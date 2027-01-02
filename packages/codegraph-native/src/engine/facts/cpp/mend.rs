@@ -165,8 +165,9 @@ impl Mender<'_> {
 
     /// Takes out the tokens from one to another.
     fn blank(&mut self, from: usize, to: usize) {
-        let taken = &self.tokens[from..=to];
-        self.names.extend(taken.iter().filter(|each| matches!(each.token, Loud | Quiet)).map(|each| each.range.clone()));
+        let taken = (from..=to).filter(|at| matches!(self.tokens[*at].token, Loud | Quiet) && !self.is_text(*at));
+        let names: Vec<_> = taken.map(|at| self.tokens[at].range.clone()).collect();
+        self.names.extend(names);
         let range = self.tokens[from].range.start..self.tokens[to].range.end;
         self.mended[range].iter_mut().filter(|each| !each.is_ascii_control()).for_each(|each| *each = b' ');
         (self.skipped, self.is_changed) = (to + 1, true);
@@ -177,8 +178,10 @@ impl Mender<'_> {
         let close = self.closing(at + 1).filter(|_| self.tokens[at + 1].token == Sign(b'('));
         let last = close.unwrap_or(at);
         let before = self.before[1];
-        if self.is_alone(at, last) {
-            self.mended[self.tokens[last].range.end] = b';';
+        let end = self.tokens[last].range.end;
+        // At the end of the text there is no place for the `;`.
+        if end < self.mended.len() && self.is_alone(at, last) {
+            self.mended[end] = b';';
             self.is_changed = true;
             if close.is_some_and(|close| self.is_pragma(at + 2, close)) {
                 self.blank(at + 2, last - 1);
@@ -237,10 +240,15 @@ impl Mender<'_> {
         is_first && can_follow && behind.line > own.line && own.next > own.range.end
     }
 
+    /// Whether a word is what a text says: `KIT_TRACE(row, "ok")`.
+    fn is_text(&self, at: usize) -> bool {
+        [at - 1, at + 1].iter().all(|beside| self.tokens[*beside].token == Sign(b'"'))
+    }
+
     /// Whether these are no arguments that code can have: `KIT_PRAGMA(diagnostic ignored "-Wall")`.
     fn is_pragma(&self, from: usize, to: usize) -> bool {
         let is_odd = |at: usize| match self.tokens[at].token {
-            Quiet => self.tokens[at + 1].token == Sign(b'"'),
+            Quiet => self.tokens[at + 1].token == Sign(b'"') && !self.is_text(at),
             Sign(b':') => self.text_of(at) == ":",
             _ => false,
         };

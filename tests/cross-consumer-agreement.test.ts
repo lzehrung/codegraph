@@ -1502,6 +1502,7 @@ for (const row of rows) {
 
 suite("cross-consumer agreement", () => {
   it("keeps C header callable consumers in agreement without a declaration-only impact edge", async () => {
+    useTypeScriptEngine("a C or C++ function that several files declare");
     const { sources, prototype, definition, call, decoy, decoyUse } = headerCallableFixture("c", "h");
     await withBatch3Fixture("cg-c-header-impact-", sources, async (fixture) => {
       const { root } = fixture;
@@ -1576,6 +1577,18 @@ suite("cross-consumer agreement", () => {
     const languageRows = rows.filter((row) => row.language === language);
     describe(language, () => {
       it.each(languageRows.filter((row) => !row.fails))("$id $role", async (row) => {
+        useTypeScriptEngine(
+          "a member of a known C or C++ value",
+          / agreement > C\+\+ > 'C\+\+ member call on a typed local' 'use'/u,
+        );
+        useTypeScriptEngine(
+          "a likely definition",
+          / agreement > C\+\+ > 'C\+\+ call that fits several overloads' 'use'/u,
+        );
+        useTypeScriptEngine(
+          "a C or C++ function that several files declare",
+          / agreement > C > 'C header prototype and definition' 'use'/u,
+        );
         useTypeScriptEngine("a Java or Kotlin call among overloads", /'Kotlin explicit import beside a same-…' 'use'/);
         useTypeScriptEngine("a Ruby class that several files open", /Ruby Widget/);
         await runAgreementRow(row);

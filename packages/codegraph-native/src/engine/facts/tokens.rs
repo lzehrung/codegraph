@@ -213,8 +213,8 @@ struct Level<'t> {
     before: Option<Run>,
     /// The comments read last among its children, until another named child follows.
     run: Option<Run>,
-    /// The row where its last child ended.
-    row: Option<usize>,
+    /// The child that the walk was at last.
+    last: Option<Node<'t>>,
 }
 
 /// The walk keeps the nodes around the current one, because asking a node for its parent searches the tree from the
@@ -255,7 +255,7 @@ impl<'t> Walk<'_, 't> {
                 let block = if self.is_below(Kind::BLOCK) { Kind::BLOCK } else { Kind::default() };
                 lists += usize::from(self.goes_on(node, kind));
                 let run = before.filter(|_| kind.has(Kind::BODY));
-                self.around.push(Level { node, kind: Kind(kind.0 | block.0), before, run, row: None });
+                self.around.push(Level { node, kind: Kind(kind.0 | block.0), before, run, last: None });
                 if self.around.len() - lists > MAX_DEPTH {
                     return Err(LowerError::TooDeep);
                 }
@@ -294,17 +294,21 @@ impl<'t> Walk<'_, 't> {
     }
 
     /// Takes note of the next child of the innermost node, and returns the comments directly before it.
-    fn comments_before(&mut self, child: Node, kind: Kind) -> Option<Run> {
+    fn comments_before(&mut self, child: Node<'t>, kind: Kind) -> Option<Run> {
         let level = self.around.last_mut()?;
-        let mut before = None;
+        let (last, mut before) = (level.last.replace(child), None);
         // A grammar can split a doc comment into nested comment tokens.
         // Only the outer text belongs to the run before a declaration.
         if kind.has(Kind::COMMENT) && !level.kind.has(Kind::COMMENT) {
-            level.run = Some(self.found.docs.extend(level.run, child, level.row));
+            // A line of the preprocessor ends where the next one starts.
+            let row = |last: Node| {
+                let end = last.end_position();
+                end.row - usize::from(end.column == 0 && end.row > last.start_position().row)
+            };
+            level.run = Some(self.found.docs.extend(level.run, child, last.map(row)));
         } else if child.is_named() {
             before = level.run.take();
         }
-        level.row = Some(child.end_position().row);
         before
     }
 

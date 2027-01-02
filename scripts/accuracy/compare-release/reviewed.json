@@ -1,136 +1,566 @@
 [
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "rename",
+    "cause": "unsafe -> safe",
+    "digest": "af9099d7a2e4ecd6a0597028b31217c409e301d1ee68c45e43fce796cb00c7eb",
+    "reason": "The list is complete now and the preview edits every place of it. The checker applied these renames in the small projects."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites lost while list claims complete",
+    "digest": "f55dc4d8ccf0dea62961a0fbb1b242e57a760e64488d1619dd44ce7f13ac8e12",
+    "reason": "All 20 are parameters. The old list also held the parameter of the same name in other prototypes."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "definition moved",
+    "digest": "1d690ce1d6368e4945c08fb03dfca510fce1ac0827d09058459108a16d84e277",
+    "reason": "A call opens the body instead of a prototype, a macro parameter opens itself, and a parameter no longer opens the same word in another prototype."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "graph.node",
+    "cause": "answer no longer returned",
+    "digest": "0fa9b31998880c1435b28bfe97bd34317aab442292935d5ea165f2a7ccafdb6c",
+    "reason": "An #include no longer makes one import entry for every name of the header, and a prototype shares the entry of its body."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "graph.edge.import",
+    "cause": "answer no longer returned",
+    "digest": "b786293ddf74fef8205970417e6cbec54dafbaa23a940fef807a385d214a8d9e",
+    "reason": "An #include no longer makes one import entry for every name of the header. The dependency between the files stays."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "outline",
+    "cause": "answer no longer returned",
+    "digest": "f5fa6f63ec7fc4f059aff4aab8ec2b55f599f0ea220a6a95dbef6030c87e6821",
+    "reason": "The outline shows a limited number of names. Others come first now that macros and types are listed; the declarations are in the index."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "symbols",
+    "cause": "answer no longer returned",
+    "digest": "4384d79ef9c1398bf02fc39dd415bc3a5cd31dff27bc2fabdbd861e98449b371",
+    "reason": "The same symbol is listed with its new kind or place."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "answer no longer returned",
+    "digest": "63c598dd56e91972834ff637370c34c878380a6c9e046e898dd931a197b929a1",
+    "reason": "CJSON_CDECL, UNITY_FLOAT, void and struct record are uses or words of C at these places. They were taken for declarations."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites lost",
+    "digest": "3be0ca59361ba5ef208b67859a5b922917950d87f0e94d87bf722cd6afd1fd5a",
+    "reason": "A name with a definition for each build keeps its list partial and leaves out the uses that belong to the other definition."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "symbolList",
+    "cause": "answer no longer returned",
+    "digest": "c080a699a11adebaa86575b4c4e07a75f22780b4e8dab0350642907afd9a2b86",
+    "reason": "The same symbol is listed with its new kind or place."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "graph.edge.uses",
+    "cause": "answer no longer returned",
+    "digest": "e8ad8fc9625779ffcc7bb55fd188958564238eeec518c1042b88bcbf38003856",
+    "reason": "The edges start at the body instead of the prototype, and a macro that is called has a calls edge."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "apisurface.export",
+    "cause": "answer no longer returned",
+    "digest": "943548d4b809687526d8ca3538d2a076e0b9d11f682324cb4d2dd1c5d223efc4",
+    "reason": "CJSON_CDECL and tags without a body are no exports of these files."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto no longer resolves: No name to resolve at position",
+    "digest": "34fe134cc05cdcac85b1f9239e990e89c7034f65e15929662cc1859dac3bd2ae",
+    "reason": "void and unsigned are words of C. They were taken for a function and a variable."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "graph.edge.calls",
+    "cause": "answer no longer returned",
+    "digest": "ebcd9cb713325236af7b1a2f597a90a2a539a7ca0210816ed61c072b604eabb4",
+    "reason": "isnan and isinf are macros here only if math.h has none. Such a call is likely and gets no edge."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "unresolved",
+    "cause": "answer no longer returned",
+    "digest": "7663503014f60c63d18c598b76796dc387c627ba04eed9fe282c415e76432309",
+    "reason": "The one unity.h and unity_internals.h of the project are found through the folder of the file that includes them."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto no longer resolves: Declared outside the project",
+    "digest": "f1e4bb495a98459c6e58a1f024044428863d7ed8131b912781ba4a4e90c3fd91",
+    "reason": "struct lconv comes from locale.h. The old answer was the use itself."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference coverage partial -> complete",
+    "digest": "9245593135387c6319aaf676cb368f641707cd7066d2d73561b5503ae33655ea",
+    "reason": "Each written use is accounted for now. Clang finds no use that such a list lacks."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "definition name or kind changed",
+    "digest": "eba560690018eb379e33883f1e110ab84e2a5f12bc4ff0622b66f52253f7670c",
+    "reason": "A macro with parameters is a function and a type name is a type. The place is the same."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "symbolList",
+    "cause": "declaration kind changed",
+    "digest": "0057e5f2af7883cecb4e354b684021d9bfd6ff032b583f95b982f15ddc9ff445",
+    "reason": "The kind follows the definition above: a macro with parameters is a function, a typedef is a type."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "apisurface.export",
+    "cause": "answer changed",
+    "digest": "4fbfd56dee63da2efa0d4e2a0f088799f5412c66a3b4ad6adf850da074f453c8",
+    "reason": "C macros, prototypes and bodies, and parameters now have the meaning that Clang gives them; the C answers in tests/accuracy/cpp judge cJSON with no wrong certain definition."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "graph.node",
+    "cause": "declaration kind changed",
+    "digest": "7937b4545725bc88c4ef69484f6ca05ce186e7bc902ee7586a9e5014dff269a2",
+    "reason": "The kind follows the definition above: a macro with parameters is a function, a typedef is a type."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto miss explanation changed",
+    "digest": "4b44422ba4dd2c403a128161b4a5a3c9be879ea20efe71c69e4a23f5281839ea",
+    "reason": "Names of the C library are declared outside the project, and words such as void are no names."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "graph.edge.calls",
+    "cause": "answer changed",
+    "digest": "6571035193cf09b5a7067e115723cbddd0cd31c6c4603589ab085bbecff909d4",
+    "reason": "The call leads to the body of the function or to the macro, where it led to a prototype."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "graph.edge.uses",
+    "cause": "answer changed",
+    "digest": "f86f7fae4263f07a9a7521d255b701b02701fb1fd24a71a4711ac245167a0e5b",
+    "reason": "Follows the definitions above: the use starts at the body and leads to the type or macro that it means."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto confidence changed",
+    "digest": "ac08fc6680386b6e55d3c864996e7d0d60b3f910db7721cd4e9365df6796ca0a",
+    "reason": "81 answers are certain now. 215 macros that the build or a system header can define in another way are only likely."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites added",
+    "digest": "e1bb5b715404aefc7734cb27c2b6cee791080b02fbca906b80b8ab50b37867ca",
+    "reason": "Uses in macro bodies, conditions and other files are found. The checker confirms them."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "outline",
+    "cause": "declaration kind changed",
+    "digest": "2d48b55edf12db440a81447e8063c796d5b9e6b1a819c6efddc46ecad2c31fae",
+    "reason": "The kind follows the definition above: a macro with parameters is a function, a typedef is a type."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "declaration kind changed",
+    "digest": "030f6138cdab7fb6f12a076ec6b434d49714fc70a99e0e23c0664db75606310d",
+    "reason": "The kind follows the definition above: a macro with parameters is a function, a typedef is a type."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "symbolList",
+    "cause": "answer changed",
+    "digest": "3af9a4a04193f57bab2aab22cf8e5cf56565358b5abcf1fb35160ea6d68f980b",
+    "reason": "C macros, prototypes and bodies, and parameters now have the meaning that Clang gives them; the C answers in tests/accuracy/cpp judge cJSON with no wrong certain definition."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "graph.node",
+    "cause": "answer changed",
+    "digest": "0aa948e3038adf1fb5e2afee0318e7e5cc5415d621a07f066b19f6bfc37297c7",
+    "reason": "C macros, prototypes and bodies, and parameters now have the meaning that Clang gives them; the C answers in tests/accuracy/cpp judge cJSON with no wrong certain definition."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "answer changed",
+    "digest": "77b2e0be8dc2125aa9058c92cfb0ace58e1f7d6c9229763dd9f081f0ac959ab2",
+    "reason": "The places are equal. The list names the open use as its reason instead of a parse error."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "symbols",
+    "cause": "declaration kind changed",
+    "digest": "4e38e554db1439b2d9d7a99bade8539b14cdcb6d4c149ebd78f7b0913b574e9c",
+    "reason": "The kind follows the definition above: a macro with parameters is a function, a typedef is a type."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference coverage complete -> partial",
+    "digest": "82bb2368a3a752a71c2ea462a48ee74608e749e3306992601a8081eaf7dd1a83",
+    "reason": "More than one file or a macro can give these names their meaning, so the list no longer claims to be complete."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "agreement",
+    "surface": "goto/refs",
+    "cause": "likely goto but complete list",
+    "digest": "9ddfb6607375d846b54d422c7cdc2bbf13ae21162450c0faebae5d3f93bc7e00",
+    "reason": "A macro with a definition for each build: which one counts is open, and the list and the rename hold all of them."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "callees",
+    "cause": "declaration kind changed",
+    "digest": "0cc8571240b5107b055fbe3727e27490fcbebc917d879065c22f6366ed86878c",
+    "reason": "The kind follows the definition above: a macro with parameters is a function, a typedef is a type."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "callees",
+    "cause": "answer changed",
+    "digest": "ee7f32816595c34423a84b0d3a8ae35a257cc6387529a007ead44dc2b78d6f7b",
+    "reason": "C macros, prototypes and bodies, and parameters now have the meaning that Clang gives them; the C answers in tests/accuracy/cpp judge cJSON with no wrong certain definition."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "callers",
+    "cause": "declaration kind changed",
+    "digest": "6b77e4eb0475e9678dc56b9720c586f0773fe64e5cef62fd6fc7b1debb5d4d12",
+    "reason": "The kind follows the definition above: a macro with parameters is a function, a typedef is a type."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "implementations",
+    "cause": "declaration kind changed",
+    "digest": "fb96ab57e6e234eb8ce3ca04478dd9ba21be1221a0790514e8e541d1fd0ea6ab",
+    "reason": "The kind follows the definition above: a macro with parameters is a function, a typedef is a type."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "rename",
+    "cause": "declaration kind changed",
+    "digest": "afaca1a96492aac8f0e051339b4c035f0d812cb43aefd53935479bd98830b378",
+    "reason": "The kind follows the definition above: a macro with parameters is a function, a typedef is a type."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "rename",
+    "cause": "answer changed",
+    "digest": "7269f06894d6c0934ce08ff1cecb6aabed77cfd10e2f1cc2a98b9e262dfe17e4",
+    "reason": "C macros, prototypes and bodies, and parameters now have the meaning that Clang gives them; the C answers in tests/accuracy/cpp judge cJSON with no wrong certain definition."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "callers",
+    "cause": "answer changed",
+    "digest": "9acba76e964a3b4d6e271630a0c18bf3eeff437e237e00b815354d109beeea91",
+    "reason": "C macros, prototypes and bodies, and parameters now have the meaning that Clang gives them; the C answers in tests/accuracy/cpp judge cJSON with no wrong certain definition."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "impact",
+    "cause": "answer changed",
+    "digest": "5a320f2c44f2b00c292b317bb11084c5ed54359df074b46351b7f965b31df25a",
+    "reason": "C macros, prototypes and bodies, and parameters now have the meaning that Clang gives them; the C answers in tests/accuracy/cpp judge cJSON with no wrong certain definition."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "review",
+    "cause": "answer changed",
+    "digest": "ca104b3eb9dd02f6c79e97bb2cd0c886452cdbfec755b5ba95c14d0a91d2ed24",
+    "reason": "C macros, prototypes and bodies, and parameters now have the meaning that Clang gives them; the C answers in tests/accuracy/cpp judge cJSON with no wrong certain definition."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "cjson",
+    "phase": "before",
+    "surface": "symbols.report",
+    "cause": "answer changed",
+    "digest": "73837a97d247b39f1f13380af309168e1dc2c861c4bea9de65c9ed4646760977",
+    "reason": "C macros, prototypes and bodies, and parameters now have the meaning that Clang gives them; the C answers in tests/accuracy/cpp judge cJSON with no wrong certain definition."
+  },
+  {
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
     "surface": "rename",
     "cause": "unsafe -> safe",
-    "digest": "e6d1a8e0cedff2dd2d379dddac86a2ddb9b327814d38e0a1af109688c6acd4c3",
+    "digest": "7c3bc97cd8e792fcf1611f57286ebd6d169440c88cb5d3cb65f4aec8ce9f18b1",
     "reason": "All 43 previews rename variables. The local scope excludes unrelated parse errors; the import constant std and the loop variable lloc now include all their written uses."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
     "surface": "refs",
     "cause": "reference sites lost while list claims complete",
-    "digest": "4ab38e559df2711c665da0b3e066a0cd01e48ab5bf6ab05075333f4af51627fb",
+    "digest": "dcfdf76568a4ad2f4d829fb19cdc71c76b2d755561185a2d913cc378c0b2c8d6",
     "reason": "Of the 441 omitted sites, the checker puts 266 on another binding, 67 outside the project and 44 on declarations. It cannot decide 64 selectors. None is a verified use of the queried declaration."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
     "surface": "goto",
     "cause": "definition moved",
-    "digest": "1d646ba83c2f4fc57761d2c7f06b9828c919c251135fb47f358ab81da09dff03",
+    "digest": "a409a185f25ea27a003886cf04e5e7bc59087e9801445cc15e537276a5fd5169",
     "reason": "The new destination is the written binding at 213 declarations and an accepted checker target at 2254 uses, including import aliases and assignments. The array use in ast.zig has an anytype receiver and remains undecided by the checker."
   },
   {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "refs",
-    "cause": "answer no longer returned",
-    "digest": "1cdd0183353f3ecc9a399879a4162c7bca543e6eb6641d6c12b73e795bec4d04",
-    "reason": "Discards and ordinary assignments do not introduce variables. Quoted declarations now use the unquoted name, so the old declaration keys no longer have lists."
-  },
-  {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
     "surface": "outline",
     "cause": "answer no longer returned",
-    "digest": "5442f92526bf48f1014a654a741d4340b78a526d7d9c964e7458a0d73764dc6e",
+    "digest": "738c0b884a259a990bc32a8bf86bb24fdb609ebcfe1eb204cb40626ed57657f2",
     "reason": "The bounded outline includes fields and payload bindings, so later entries can fall beyond its limit. Discards, assignment targets and the old quoted spellings also disappear."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
     "surface": "goto",
     "cause": "goto no longer resolves: The type of the receiver is not known",
-    "digest": "4e718acbeda4f8e2331597e3f18db07748450e11956d4807501b5d6a7724da6f",
+    "digest": "a3bb3108ac6ef82b4db0b05d1710942d9e39902c831425be34bf95962f8903d2",
     "reason": "A selector or initializer key cannot open a same-named local without a known owner. None of these former destinations is confirmed by the checker."
   },
   {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.node",
-    "cause": "answer no longer returned",
-    "digest": "b531d51d3df9ee58a644763e41c0e2058555df35720c0dd6e7085c8d327f0fce",
-    "reason": "Assignments and discards are not separate variables. Quoted symbols use their actual names. Imports introduce the declared constant rather than a second symbol for the same file."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "symbolList",
-    "cause": "answer no longer returned",
-    "digest": "269ec3fc4224ef231f257cf6d27b3a5c3a439e1de60a878656806249d5d88179",
-    "reason": "Assignments and discards are not separate variables. Quoted symbols use their actual names. Imports introduce the declared constant rather than a second symbol for the same file."
-  },
-  {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
     "surface": "graph.edge.calls",
     "cause": "answer no longer returned",
-    "digest": "6350499e7f883a011934e7a1a3017166f95afdcc282b0b6e6e605c0afabb749c",
+    "digest": "c1de442bf97714c0994979f5231c70addad58b925332082b1b39160cda7dfc11",
     "reason": "433 calls still have both endpoints but move to the selector. Two calls to locToRange now have a different caller. The call to self.uncheckedAt in segmented_list.zig has no proven receiver."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "answer no longer returned",
+    "digest": "e4bd21c2e05824d46731b0084765253549d4cd1eb091ba0ee891cfdf47543c8f",
+    "reason": "Discards and ordinary assignments do not introduce variables. Quoted declarations now use the unquoted name, so the old declaration keys no longer have lists."
+  },
+  {
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
     "surface": "refs",
     "cause": "reference sites lost",
-    "digest": "6b98b8434397169c679ad03b691a59906220c2c1d865c28d91a5121a1274a1b2",
+    "digest": "be55e52c9db1702c6f9c81e4426ccacb5cac84b5f7831505dbc2f8ba27bfc879",
     "reason": "These lists are partial. Selectors and aliases no longer attach to a nearby variable by spelling. Eleven removed sites are accepted by the checker: imported originals behind a local alias or a call through an unknown receiver."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
-    "surface": "goto",
-    "cause": "goto no longer resolves: No name to resolve at position",
-    "digest": "666b0ff0e6a878858d8a7029ad595e44838fd4860e125f74c08d4c6bb2f901c8",
-    "reason": "Each of these 103 underscores discards a value and binds no name."
+    "surface": "graph.node",
+    "cause": "answer no longer returned",
+    "digest": "9c5e1be27987d43f50517cf5cb5aeb9da395681354fe51a9f1d1f2e89e4250c6",
+    "reason": "Assignments and discards are not separate variables. Quoted symbols use their actual names. Imports introduce the declared constant rather than a second symbol for the same file."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
-    "surface": "goto",
-    "cause": "goto no longer resolves: The type has no such member",
-    "digest": "23422516918b0e7f7697ba8ce7d3ad66de9a4eac021b92aa8f4910de0b8cb1bd",
-    "reason": "An implicit selector such as .init or .unresolved does not refer to a same-named lexical declaration. Only a known owner can establish its target."
+    "surface": "symbolList",
+    "cause": "answer no longer returned",
+    "digest": "7a945a20e22d90d429470dd599c84f28fa0e60a9de2cc04fdd8430f585be2b0f",
+    "reason": "Assignments and discards are not separate variables. Quoted symbols use their actual names. Imports introduce the declared constant rather than a second symbol for the same file."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
     "surface": "graph.edge.uses",
     "cause": "answer no longer returned",
-    "digest": "0ed639805817466e44b844d44c985252fbec0a673dce93531191af834a28fb17",
+    "digest": "7ccb0163e14bacd82e52e7cb1fca7a18c782b613e7d4ac2f91ce52688083b6e6",
     "reason": "Uses of an imported type follow its declaration. A module alias does not name an arbitrary export, and std.Uri does not name the private Uri constant in the project."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto no longer resolves: The type has no such member",
+    "digest": "c5f543ad688f74d05cc89a5851bf877182d78ba492b73065838ff134a7429dd4",
+    "reason": "An implicit selector such as .init or .unresolved does not refer to a same-named lexical declaration. Only a known owner can establish its target."
+  },
+  {
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
@@ -140,7 +570,7 @@
     "reason": "A quoted identifier is indexed by the name inside its quotes. New fields and captures also change which names appear in bounded search results."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
@@ -150,7 +580,7 @@
     "reason": "A member of a standard library or external receiver cannot refer to a local variable just because their names agree."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
@@ -160,7 +590,7 @@
     "reason": "Quoted public functions remain exported under the names between the quotes."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
@@ -170,147 +600,117 @@
     "reason": "The label info and the candidate captures have no single supported binding. Do not select a different local by spelling."
   },
   {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "callees",
-    "cause": "answer no longer returned",
-    "digest": "25e91159f0e901fa3e5ad231ef8de8e443936c759abed2a4c53aba1728888ec1",
-    "reason": "Seven sampled assignments or discards are not declarations. The other two names, a quoted array name and a quoted method name, are listed without the quotes."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "callers",
-    "cause": "answer no longer returned",
-    "digest": "eab103f572a5290b79361e555c3caab40e9a88afa714902bdcda1451f156d573",
-    "reason": "Seven sampled assignments or discards are not declarations. The other two names, a quoted array name and a quoted method name, are listed without the quotes."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "implementations",
-    "cause": "answer no longer returned",
-    "digest": "0c3ed19bc3982a8856ac2cb397794443ce3c6fcb6c04da6f5c8a6210e1fb227f",
-    "reason": "Seven sampled assignments or discards are not declarations. The other two names, a quoted array name and a quoted method name, are listed without the quotes."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "rename",
-    "cause": "answer no longer returned",
-    "digest": "bda0019991f1d78ad5e278fd5bb2f5bdb479efc7be3a55824c5843d914420571",
-    "reason": "Seven sampled assignments or discards are not declarations. The other two names, a quoted array name and a quoted method name, are listed without the quotes."
-  },
-  {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
     "surface": "graph.callerContext",
     "cause": "answer no longer returned",
-    "digest": "4c42f92cf2a31dad2a031842547d0741fe9e48a97e933f6a5f24c361e62b151a",
+    "digest": "f6b781c0d6c6130f664089eaa58b52b648a56bc17dfefba94f6eb3949cc3dd16",
     "reason": "Calls in file field declarations now have field owners rather than the old file-level context."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
-    "surface": "graph.edge.import",
+    "surface": "callees",
     "cause": "answer no longer returned",
-    "digest": "2f4337220b195d53fbd37a85194d254d6943a076f53ca8f0da965396eef55a1d",
-    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
+    "digest": "0cc588c24a531a7addef468675b39ca23e11c689e9ea880d14024030b80c227e",
+    "reason": "Seven sampled assignments or discards are not declarations. The other two names, a quoted array name and a quoted method name, are listed without the quotes."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "callers",
+    "cause": "answer no longer returned",
+    "digest": "0cc588c24a531a7addef468675b39ca23e11c689e9ea880d14024030b80c227e",
+    "reason": "Seven sampled assignments or discards are not declarations. The other two names, a quoted array name and a quoted method name, are listed without the quotes."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "implementations",
+    "cause": "answer no longer returned",
+    "digest": "3635bb5c973aa90fafc4c4a0367e9fe0a1d46c7dc608c40c981cd6cfc417572e",
+    "reason": "Seven sampled assignments or discards are not declarations. The other two names, a quoted array name and a quoted method name, are listed without the quotes."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "rename",
+    "cause": "answer no longer returned",
+    "digest": "f94cd33070e5c2171c6760a3c79e7c84b1132de9817256644ae3fb08eeac6908",
+    "reason": "Seven sampled assignments or discards are not declarations. The other two names, a quoted array name and a quoted method name, are listed without the quotes."
+  },
+  {
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
     "surface": "goto",
     "cause": "goto miss explanation changed",
-    "digest": "97237bdf71d625e834e1fcfdf52a99a3837eb04d7cde2f0660109a91e98c1f4d",
+    "digest": "dfdc16b13d005077aa6e8b383945bc35e8183b84a28271f949282a2ef0feeba6",
     "reason": "Both readers decline these names. The reason distinguishes external modules and unproven receivers from syntax with no binding, such as names in an error set."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
     "surface": "refs",
     "cause": "reference coverage partial -> complete",
-    "digest": "163b7c3d0c652e06f5965033c9ce15c1bf2098699306757b954406b505b884b5",
+    "digest": "1f912af44e8d850a10db56c5aaa04c9612311907b8df26151235aa9102fd90ac",
     "reason": "The reader can account for assignments, field names, scoped payloads and file aliases separately from unrelated same-spelled words."
   },
   {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "goto",
-    "cause": "definition name or kind changed",
-    "digest": "aa23dfb1cf391f6307bcc15d2abe9804478a831fa83d3af6aad995fbcdf33893",
-    "reason": "The definition stays in place. Container constants are types and quoted identifiers display their names without syntax."
-  },
-  {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
     "surface": "goto",
     "cause": "goto confidence changed",
-    "digest": "9045703db50a61e9dd2f2e31ccd653163694cac2d74d84bd8876b6ebfbfe37a8",
+    "digest": "510cda0f6907c1b73f39fdb2fe13071cbd7b3afb9f2dcb2fb0327e8565c44964",
     "reason": "The destination is unchanged. Lookup now distinguishes a proven selector from a lexical name or a file import."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "definition name or kind changed",
+    "digest": "126f23867fdbac212c26449bd98c45269b6f29228e6750823938643deb9e6124",
+    "reason": "The definition stays in place. Container constants are types and quoted identifiers display their names without syntax."
+  },
+  {
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
     "surface": "refs",
     "cause": "answer changed",
-    "digest": "8654e7f066471b18fe44b448c203581a5b1e9bc28fe1498ed5345d620723fc44",
+    "digest": "f7d7ce4ebb3d7c937a0ca296087fdc8732f0155b930e7b1ff4a40b64df09cd1d",
     "reason": "The evidence for a partial list now identifies uncertain selectors and untracked reads separately from resolved occurrences."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
     "surface": "refs",
     "cause": "reference sites added",
-    "digest": "fb62b71bcf174b3b1710cfc3a8c8acf8a15bdf33139b4dbfbf0a6db14928b974",
+    "digest": "e4fdb8fd8a045595e5228326c242dd6f1d5f145edbb090466932f321ab688213",
     "reason": "New sites include assignment targets, uses of captured values, typed selectors and reads of the local file alias."
   },
   {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "refs",
-    "cause": "reference coverage complete -> partial",
-    "digest": "30677483d2fcd65440f0293e0639b9008acbb03af17855a8184fafb8e314a681",
-    "reason": "An unknown receiver, a computed field or declaration, or a missing import can still hide uses. The reader no longer promises these lists are complete."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "graph.edge.uses",
-    "cause": "answer changed",
-    "digest": "26b9feff475498d7d598c19ccc62894440737e773f27af02ce1d2c99884cbb6a",
-    "reason": "Use edges follow imported type aliases, including a type re-exported by a file, and resolved fields. A module reference does not stand for one of its exports."
-  },
-  {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
@@ -320,7 +720,27 @@
     "reason": "The graph supplies a member arity for 53 functions and drops the implicit receiver from the count for 230 more. Explicit calls through the type still pass that argument."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "graph.edge.uses",
+    "cause": "answer changed",
+    "digest": "4627a3e1ed3826c823144ab31710780e2d43971063b36eb89d4b19d22b34e41a",
+    "reason": "Use edges follow imported type aliases, including a type re-exported by a file, and resolved fields. A module reference does not stand for one of its exports."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference coverage complete -> partial",
+    "digest": "d39deb61b9dfd8dc1907cb0ac871674a8f7e7a8bc466e81e6d7a2c14964c1f44",
+    "reason": "An unknown receiver, a computed field or declaration, or a missing import can still hide uses. The reader no longer promises these lists are complete."
+  },
+  {
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
@@ -330,17 +750,7 @@
     "reason": "Call and construction edges use the name without the Zig quoting syntax and locate a member at its selector."
   },
   {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "rename",
-    "cause": "answer changed",
-    "digest": "5670b3b2f4dcc99bb901077a0be98f3b5a8ea2a64eae8a59bb864d65c03dc3cb",
-    "reason": "The local start is distinct from a block label, and content_name has another use. The getImportsDecls list has an unchecked occurrence. Other changed previews still refuse the rename."
-  },
-  {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
@@ -350,7 +760,17 @@
     "reason": "Methods belong to their immediate nested container instead of the enclosing type."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "rename",
+    "cause": "answer changed",
+    "digest": "ebbe145851597a78dc3cf7c7d2dbc067b02dc33c087bed09286b5a967960f4eb",
+    "reason": "The local start is distinct from a block label, and content_name has another use. The getImportsDecls list has an unchecked occurrence. Other changed previews still refuse the rename."
+  },
+  {
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
@@ -360,7 +780,7 @@
     "reason": "An explicit type value such as the array Trigram is a type. A variable annotated with an anonymous type is still a variable."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
@@ -370,17 +790,7 @@
     "reason": "An explicit type value such as the array Trigram is a type. A variable annotated with an anonymous type is still a variable."
   },
   {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "callers",
-    "cause": "answer changed",
-    "digest": "df7cfc5375ea6787caf8d99747cbbd19fd10d3d73556045d8efe6502bf8c955b",
-    "reason": "Callers now include calls through local import aliases and written receivers, including calls to methods in the same container."
-  },
-  {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
@@ -390,37 +800,17 @@
     "reason": "An explicit type value such as the array Trigram is a type. A variable annotated with an anonymous type is still a variable."
   },
   {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "callees",
-    "cause": "answer changed",
-    "digest": "2b7aaeeaa7541b0455939ef510cbd64b353178ac2a306770e071c8a8e29ab572",
-    "reason": "Callees now include calls through local import aliases and written receivers, including calls to methods in the same container."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "zls",
-    "phase": "before",
-    "surface": "implementations",
-    "cause": "answer changed",
-    "digest": "01579033d8920722bf5c79b776f1ecbef05dc05a4aac23909531c275a81d0c43",
-    "reason": "The three methods unwrap, fromSlice and parseEnum have an owner now. They have no implementing declarations, so lookup returns an empty list rather than rejecting the request."
-  },
-  {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
     "surface": "refs",
     "cause": "declaration kind changed",
-    "digest": "94d6dee4e36417ed04542987da4455354812baaac6ec9745997b3a973995da2c",
+    "digest": "c9f9ef918fe895527cc99f6cd8e3e18622077a8fc21759589376875c45ce61f5",
     "reason": "An explicit type value such as the array Trigram is a type. A variable annotated with an anonymous type is still a variable."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
@@ -430,7 +820,17 @@
     "reason": "An explicit type value such as the array Trigram is a type. A variable annotated with an anonymous type is still a variable."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "zls",
+    "phase": "before",
+    "surface": "callees",
+    "cause": "answer changed",
+    "digest": "a6fa5833375f73b929c6984b567ee8851c53990c75b316d600b4d07e26579f73",
+    "reason": "Callees now include calls through local import aliases and written receivers, including calls to methods in the same container."
+  },
+  {
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
@@ -440,17 +840,17 @@
     "reason": "Call and construction edges use the name without the Zig quoting syntax and locate a member at its selector."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
     "surface": "impact",
     "cause": "answer changed",
-    "digest": "8c58ccce26b90dea7978225eb41f0a4d3da16400feb698a8f99037ea04e36f55",
+    "digest": "8c9d16eda313c1dbfd18aae18268e5a9426d44d12a9974a75e502438fe7a80ee",
     "reason": "The analysis now uses the Zig declarations and graph from the Rust engine, including field and payload symbols and corrected call sites."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
@@ -460,7 +860,7 @@
     "reason": "log_file_path names both a new variable and a separate payload capture on the same line."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
@@ -470,7 +870,7 @@
     "reason": "The analysis now uses the Zig declarations and graph from the Rust engine, including field and payload symbols and corrected call sites."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
@@ -480,593 +880,43 @@
     "reason": "An explicit type value such as the array Trigram is a type. A variable annotated with an anonymous type is still a variable."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
     "project": "zls",
     "phase": "before",
     "surface": "symbols.report",
     "cause": "answer changed",
-    "digest": "1e7037dc704a0b8ce98ed6227607fac67aad2ade56e88cb66a2cf132e90e16c5",
+    "digest": "e0b969a6b3bdd4bc957deb3b9e2cd77c748794f207fa389a978c7382233ae5fe",
     "reason": "The symbol report counts newly indexed fields and local captures, not assignments or discards as separate declarations."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
-    "project": "mixed",
+    "project": "guzzle",
     "phase": "before",
     "surface": "rename",
     "cause": "answer changed",
-    "digest": "764e94c351edf541c56783d4cd5f70412ef868e9863a6cd4d129ab3f06814d8d",
-    "reason": "The edits stay the same. The preview refuses to call an SCSS selector rename safe and explains where to look for unchecked uses."
+    "digest": "5898f26a1c5d727fa285951845562453551ffcbc80cddf39c4e2152f90a5043e",
+    "reason": "The same edits are listed for DigestAuth and MessageFormatterInterface, but Composer also needs their source files renamed."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
-    "project": "mixed",
-    "phase": "after",
-    "surface": "rename",
-    "cause": "answer changed",
-    "digest": "9deaf2753a9157a50bfa63f1fb64d5c18264f79f371db14c06375f8fc4275d5e",
-    "reason": "The edits stay the same. The preview refuses to call an SCSS selector rename safe and explains where to look for unchecked uses."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "mixed",
+    "project": "guzzle",
     "phase": "before",
     "surface": "refs",
     "cause": "reference coverage complete -> partial",
-    "digest": "fb3148fff7ea811b258f82363cf9c137b020590026d359521bf3d82e4c4c6c39",
-    "reason": "The sites stay the same. SCSS selector references are partial because HTML, templates, and scripts can use the names in ways the reference list does not check."
+    "digest": "a2206e96b627e53a2199c584d868d381f2fe5f13ae2a44c7905322da7009d2c8",
+    "reason": "The reference sites are unchanged from 3.19.0. As in 3.19.1, these lists account for an indirect callable or other same-name strings by reporting partial coverage."
   },
   {
-    "oldVersion": "3.19.0",
+    "oldVersion": "3.19.1",
     "newVersion": "next",
-    "project": "mixed",
-    "phase": "after",
-    "surface": "refs",
-    "cause": "reference coverage complete -> partial",
-    "digest": "0ebc0ddde115fb585e82863cf7a62c8cf6d8c936721547dffbbfbe0274e8bbc1",
-    "reason": "The sites stay the same. SCSS selector references are partial because HTML, templates, and scripts can use the names in ways the reference list does not check."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "mixed",
-    "phase": "before",
-    "surface": "refs",
-    "cause": "answer changed",
-    "digest": "7cc068cb9fb70c12b0d5a22fc56e39f67eb715bbd288415d94622685c761d0ec",
-    "reason": "The sites stay the same. The partial list adds a reason for unchecked selector uses and retains its previous reason for the unresolved import binding."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "mixed",
-    "phase": "after",
-    "surface": "refs",
-    "cause": "answer changed",
-    "digest": "ba878965a715ab7b2e467b67518f1565aa49023634fad1a3b76ad656fc689bd7",
-    "reason": "The sites stay the same. The partial list adds a reason for unchecked selector uses and retains its previous reason for the unresolved import binding."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "kingfisher",
-    "phase": "before",
-    "surface": "goto",
-    "cause": "goto no longer resolves: A selector or argument label does not name a lexical value",
-    "digest": "3678dc3936b9c68611887c417a96f9233b8f544784d6cdb4296d109cb1efca3a",
-    "reason": "Eight initializer or enum payload labels no longer open same-named properties. The labels do not read those properties."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "kingfisher",
-    "phase": "before",
-    "surface": "refs",
-    "cause": "reference sites lost",
-    "digest": "57cb5911692d930af2e096f525e61abea355242105e85ebf96f67df509bf6011",
-    "reason": "Six property lists no longer include declaration labels. The typealias list no longer includes the call of KF.ImageResource, which names the nested struct rather than the deprecated unqualified alias."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "kingfisher",
-    "phase": "before",
-    "surface": "goto",
-    "cause": "goto miss explanation changed",
-    "digest": "90d8db640671f6988f2c7c4f2b1cb4a0dcf5d4e3a05c8b93d1959e4b6ed3ceaa",
-    "reason": "The positions remain unresolved; the new explanation identifies declaration labels instead of reporting an ordinary missing local, import, or member."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "rename",
-    "cause": "unsafe -> safe",
-    "digest": "9bd04e61baebea54cca5b6417dd5114bd4493268738cd9d4fd1d416bc9e0395b",
-    "reason": "These ten methods and nine locals had 18 unresolved-reference warnings and one unaccounted occurrence. The previews now include the resolved calls and local uses, including all five edits to default_configuration."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "refs",
-    "cause": "reference sites lost while list claims complete",
-    "digest": "f105e664a9d28b4cb674d21209f0a0f9581c26668521319ee3cf62419d96b6bd",
-    "reason": "Two setter ranges now stop before the equals sign. A parameter no longer includes the setter name. Calls to calculate_node and evaluate_branch_nodes belong to the prepended module, not the class."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "goto",
-    "cause": "definition moved",
-    "digest": "5ff7a503504641a1b1132abc55c8581a70a48de925842c49b4853c37f09009c2",
-    "reason": "Of 1033 moves, 615 shift one column to the right, because an attribute now starts after the colon. Ruby confirms 762 targets and contradicts none. It cannot decide 8, such as the verbose reader in RakeTask, and 263 stand in files outside the check."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "graph.edge.calls",
-    "cause": "answer no longer returned",
-    "digest": "828ea24bd93bf4d0a84927b0380f27cd8011811cee2d9d1367907bd8843bc023",
-    "reason": "At 693 of 700 sites a low-confidence suggestion no longer creates a call edge. This loses real calls such as autocorrect inside a block. Three String conversions and validate_token! now miss; three super calls no longer link to BaseFormatter.initialize."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "graph.node",
-    "cause": "answer no longer returned",
-    "digest": "1fcb32f3c55bd70fee79d8f23cf9f8d655d4248c91997191694773b1f6930ad0",
-    "reason": "The graph loses 406 import or namespace nodes when require stops creating an alias for every export. The other 232 are attribute methods, now positioned after the colon or sharing their name with a reader."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "refs",
-    "cause": "reference sites lost",
-    "digest": "e9709b78b1c5dd83b050b7991577d16411e1ad5e68394079beb8c6adb6f87483",
-    "reason": "These partial lists can miss real callers. In particular the reader no longer treats a low-confidence suggestion for ignored_literal? or autocorrect_to_comparison as a proven reference."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "symbolList",
-    "cause": "answer no longer returned",
-    "digest": "0eec3a4c6fddedcd0f2a17ca9581f72d080d12d2f319a97f788ee745c25e4f33",
-    "reason": "Of 233 old keys, 213 attribute names move past the colon. Nineteen writers share a token with the reader. The config parameter of RSpec.configure is not a file symbol."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "refs",
-    "cause": "answer no longer returned",
-    "digest": "cfe5d369cc0e7e1637b18e2705f7c371f215535f29a8d7a7c6a568b9a2cc8a6f",
-    "reason": "Attribute lookup positions move off the colon. Of the 232 old method keys, 213 have a new position. The other 19 are writers that share a token with the reader."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "graph.edge.member_of",
-    "cause": "answer no longer returned",
-    "digest": "5913659cd762c0ea277e51b24528681399fc39bf84722c52bd00a698201dd646",
-    "reason": "The 213 generated attribute methods start after the colon. Their member_of edges move with them."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "unresolved",
-    "cause": "answer no longer returned",
-    "digest": "b6ed5208c779d796675a7b1071e6024735ef6e709d4f7466b522a742c1166569",
-    "reason": "Local require paths such as rubocop/cop/correctors/alignment_corrector resolve. Pieces of interpolated paths such as rubocop/ and /version are not two separate missing files."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "outline",
-    "cause": "answer no longer returned",
-    "digest": "2818f27a7bfe05057986e8d8a0a202a62a789b5163822fec8966b5049e3ec0e3",
-    "reason": "The outline lists reader and writer pairs once and omits the block parameter in RSpec.configure. Extra declarations earlier in long files can push later entries such as lockfile_path outside the result."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "graph.callerContext",
-    "cause": "answer no longer returned",
-    "digest": "7c3008c1b82663733bbf54cfab1c0ef9837fc30ecc5121ce269dc831c87276ab",
-    "reason": "These include class-body DSL calls such as define_predicate and handle. Without a proven method call the graph no longer presents an enclosing caller for them."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "symbols",
-    "cause": "answer no longer returned",
-    "digest": "176c10b6cb3e71756096e54e387d956dec620db758c177704fdb4d0eda0dd648",
-    "reason": "The first 500 workspace results come from 20808 candidates instead of 19088. Later names, including load_rules, move outside the page."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "graph.edge.implements_member",
-    "cause": "answer no longer returned",
-    "digest": "e02ff8296f6a2726c36d1d9fd12bc82752b104aad98b26ea439e577266eac05e",
-    "reason": "Including a mixin is not evidence that a same-named method implements a contract. The old graph treated include Alignment and similar statements as such evidence."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
+    "project": "zls",
     "phase": "before",
     "surface": "graph.edge.import",
     "cause": "answer no longer returned",
-    "digest": "a4ae4b3073f3e1069ce26d9d0c52822be245f329b16effbab50f84895bf943f7",
-    "reason": "The four line and column methods still have member_of edges to Offense. Multiple owners make each bare name ambiguous. The other three methods belong to RSpec.shared_context blocks, not to the file requiring them."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "graph.edge.instantiates",
-    "cause": "answer no longer returned",
-    "digest": "ff5c6c09558ffa5243061fb38a99194f227744e25fa4e3543e27dd5e77f975eb",
-    "reason": "Calls to new on cop_class, plugin_class and two klass variables cannot prove which class is instantiated. The old edges pointed at the variables themselves."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "goto",
-    "cause": "goto no longer resolves: Declared outside the project",
-    "digest": "a49973df8bcad9875a09bce41524da229a503cd18a0562ea687f04fd07de8c45",
-    "reason": "String converts a value; it does not name the local reopening of String. InvestigationResult.new is not Team.new. The source_buffer call can reach an external implementation."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "goto",
-    "cause": "goto no longer resolves: An outside type could have a nearer member of this name",
-    "digest": "3159975bac07c06588192e3899697d49aa8a8f54b3c8b2694a1f239ef32b3684",
-    "reason": "Two String conversions are not references to the class reopening. A possible external method also hides a real validate_token! call in ServerCommand::Base; the result is a miss, not a different target."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "graph.edge.uses",
-    "cause": "answer no longer returned",
-    "digest": "19da835788be27f75834b5a2d828c1e36fbc97386a168c11aa9f532d06326cf2",
-    "reason": "The old edges treated find_file_upwards, pwd and four autocorrection helpers as ordinary imported names. Their receivers or mixins matter; the graph can now miss these dependencies."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "callees",
-    "cause": "answer no longer returned",
-    "digest": "ac86633f54ab1c935f7ba8272d0b82288cae1ec891d6a29c973eff5bf0ebd821",
-    "reason": "The origin= writer and files reader came from attribute declarations. The new reader uses the letters after the colon and does not list a second writer at a shared token. The old sample keys therefore disappear."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "callers",
-    "cause": "answer no longer returned",
-    "digest": "65082cfb6ac433974e92c8164deb00ac4a30b3edb9d8ca247d940c5fcc16d60f",
-    "reason": "The origin= writer and files reader came from attribute declarations. The new reader uses the letters after the colon and does not list a second writer at a shared token. The old sample keys therefore disappear."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "implementations",
-    "cause": "answer no longer returned",
-    "digest": "d8c273a9452d5036b88ef8ac009fe9d9da5f6ab7b51715b52c9784ec9aa2b3d5",
-    "reason": "The origin= writer and files reader came from attribute declarations. The new reader uses the letters after the colon and does not list a second writer at a shared token. The old sample keys therefore disappear."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "rename",
-    "cause": "answer no longer returned",
-    "digest": "4b4bc8467dde20efd701ac0c4f79fa0d79129cb15fa66514f72aec39208a1427",
-    "reason": "The origin= writer and files reader came from attribute declarations. The new reader uses the letters after the colon and does not list a second writer at a shared token. The old sample keys therefore disappear."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "goto",
-    "cause": "goto miss explanation changed",
-    "digest": "47f63641a839e4e8935f1e404c6c8bf2c4df5ba56009d955d14f5ce95fe7f3df",
-    "reason": "Both answers are misses. The new explanation distinguishes external names such as require from unresolved receivers and unsupported syntax."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "graph.node",
-    "cause": "answer changed",
-    "digest": "ce9632843f561fcea30b318ff518799cf2ca5c4cd15cc807ebe89ccc95c7c66a",
-    "reason": "Method nodes now carry member arity. Other differences are documentation and three complexity values; these are still the same declarations."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "refs",
-    "cause": "reference coverage partial -> complete",
-    "digest": "537fc728c324dff30c384c0870af07860f05274583104a8b74140d06483677e1",
-    "reason": "Local bindings and explicit receivers account for uses that used to leave lists open. Ruby can still make a complete list unsafe to rename, for example a constant read by name."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "refs",
-    "cause": "reference sites added",
-    "digest": "d89f44af86c0cfcf7fef991ee64b84b2f01ec60dfafb4c893dacfaeb06f915b1",
-    "reason": "The lists now include additional uses of the resolved local, constant or method, including uses across reopened classes."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "graph.edge.import",
-    "cause": "answer changed",
-    "digest": "100559b64156468203847422bc955d586df1728e834e4b7ef7f1ba57fc4a9673",
-    "reason": "A require now links through the root constant. For example RuboCop::import still points to NodeTypeGroup. Where a bare method name has several owners, member_of links version to TargetRuby, length to Correction and offenses to Base."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "goto",
-    "cause": "goto confidence changed",
-    "digest": "92f8d5821b4657d5a0f667a941920296b2844cff8eaa2b459da7c1aa3802da53",
-    "reason": "The destination stays fixed. There are 888 promotions from medium to high and 805 demotions to low where the receiver or method order is not proved."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "refs",
-    "cause": "answer changed",
-    "digest": "f5e853873f3df3a87adf3cb6bda5bb90044d5d08f468a11b322240a62a695bf8",
-    "reason": "The sites and coverage agree; the explanation for a partial list now identifies an unaccounted occurrence or an unavailable strategy."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "symbolList",
-    "cause": "answer changed",
-    "digest": "3074b748ee854598186ba8bab201b6adcd0d3729ec8d95d9f48611ebd3cd3052",
-    "reason": "Documentation changes on 1235 declarations. The four setter names still end in =, but the identifier range stops before it."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "refs",
-    "cause": "reference coverage complete -> partial",
-    "digest": "33630a7c441b19f65dd56de01c2cdd4b06905d52433265b2ad004521dbf3874d",
-    "reason": "An occurrence that might dispatch to the method keeps the list partial. The old complete result did not prove the receiver at every such site."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "graph.edge.calls",
-    "cause": "answer changed",
-    "digest": "9eb44e674c32b74a21931ad2d2214dab7588dcbbaeaf52558498bc17b2430d99",
-    "reason": "Call targets follow the Ruby method, including attribute readers such as processed_source and output whose identifiers now start after the colon."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "graph.edge.member_of",
-    "cause": "answer changed",
-    "digest": "141e34134032b4c0a84722f91da40895c82778f887e926e1c3b6695bd625d2a2",
-    "reason": "A class can be reopened. Methods now link to the other declarations of the same owner, for example the CLI definitions in command files."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "rename",
-    "cause": "answer changed",
-    "digest": "607063f4eccaaa0deeba4a3e29553c38948f8f13381a6cb8027e37a89b39d8d3",
-    "reason": "The 126 already refused previews have different warnings. Fourteen previously allowed constants or class names are now refused because Ruby can look them up by name."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "callees",
-    "cause": "answer changed",
-    "digest": "ef4003939cfbc05335549e41d2874ac35105021ea5f85b023f3728fcacb82448",
-    "reason": "The sampled methods now report calls from the resolved Ruby method graph, including reader calls. A low-confidence suggestion does not count as an outgoing call."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "graph.edge.uses",
-    "cause": "answer changed",
-    "digest": "76e692fbff595e5c8c2a68a23000c9fc2a0708493be40efb1ffb32f5e6b2837d",
-    "reason": "A constant use can reach multiple declarations of a reopened module, for example RuboCop in the LSP command. Calls to helpers such as find_last_file_upwards are no longer treated as imports of the method."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "graph.callerContext",
-    "cause": "answer changed",
-    "digest": "955d70d1ef5feee25c4f3e548ae395c0fdcdc88465fe66d0c43a2fab84605d60",
-    "reason": "Only the origin changes. An anonymous lambda keeps its source range without the old enclosing class ID."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "callers",
-    "cause": "answer changed",
-    "digest": "7aa3fedfe88bf38ba190bfca9138a10fd0bd63813754930e62b0fd97b044acc5",
-    "reason": "The incoming call entries and anonymous caller contexts reflect the same receiver proof and lambda origins as the graph."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "apisurface.export",
-    "cause": "answer changed",
-    "digest": "cddcc671a5088f9259d2741e29debdc983fc7c910fd1dba5fd2181bb9963588c",
-    "reason": "The file export map no longer chooses among same-named methods such as length and source_line on different owners. NOT_GIVEN is now a module, not a variable."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "goto",
-    "cause": "definition name or kind changed",
-    "digest": "2424cd1a0c9f24001141b6c8ba3239617d0f83fb69752b448fcb18e04c0bd6ff",
-    "reason": "NOT_GIVEN = Module.new creates a module. The index shows it as a class instead of a variable, at the same position."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "implementations",
-    "cause": "answer changed",
-    "digest": "6c1e124ef6e8b4f5690bc2184ae0afd6c4d9fdd6da06689c52f3a2484a5f65c6",
-    "reason": "Both lookups still refuse an implementation. The new reason recognizes a member and asks for a proven override rather than a type."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "graph.edge.instantiates",
-    "cause": "answer changed",
-    "digest": "909965d0861f2ccc629cd40da003aafba0555dc28fa1dea2e8487b16d631c01b",
-    "reason": "CLI.new now links to the other declarations that reopen the CLI class, not only the one in cli.rb."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "graph.node",
-    "cause": "declaration kind changed",
-    "digest": "40b9a850bb5f3adc3caf31b7164d11c5a53ca02135cfe9399fab22efa2bad8ab",
-    "reason": "NOT_GIVEN = Module.new creates a module. The index shows it as a class instead of a variable, at the same position."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "impact",
-    "cause": "answer changed",
-    "digest": "45af372b8405311dba76f2213b2c254fa1c5b3e86d20dc27f30bd58dd153d758",
-    "reason": "The edit still touches before_us. Resolved requires change the transitive dependents, cycles and impact ranking for rubocop.rb."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "outline",
-    "cause": "declaration kind changed",
-    "digest": "6ec34f4c992531cb14307aa4e968bd9f64a8f3483a2296bb1ac6a9d725a833b2",
-    "reason": "NOT_GIVEN = Module.new creates a module. The index shows it as a class instead of a variable, at the same position."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "refs",
-    "cause": "declaration kind changed",
-    "digest": "58320603a8830aeffa0192a80a90b0d4eac21bd78c1102a5cc25427595661fca",
-    "reason": "NOT_GIVEN = Module.new creates a module. The index shows it as a class instead of a variable, at the same position."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "symbolList",
-    "cause": "declaration kind changed",
-    "digest": "05154ee7604184db9a59df907c6d53fe45b3bd0e04ee0c5ca906283f382fead1",
-    "reason": "NOT_GIVEN = Module.new creates a module. The index shows it as a class instead of a variable, at the same position."
-  },
-  {
-    "oldVersion": "3.19.0",
-    "newVersion": "next",
-    "project": "rubocop",
-    "phase": "before",
-    "surface": "symbols.report",
-    "cause": "answer changed",
-    "digest": "7c483289bd5be9825b0b3eefbbcedc06155f8ad9bffe6584dd03222d0dbc1dd7",
-    "reason": "The workspace search still returns 500 entries. It now reports 20808 candidates, so the omitted count rises by 1720."
+    "digest": "2f4337220b195d53fbd37a85194d254d6943a076f53ca8f0da965396eef55a1d",
+    "reason": "A Zig file import binds a local constant. Selecting an export is a separate use rather than a named import edge from that constant."
   }
 ]

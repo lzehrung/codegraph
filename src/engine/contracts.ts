@@ -44,7 +44,7 @@ export type EngineDeclarationColumns = {
 /** What the scopes of one file bind, and where a bare name means it (`ScopeColumns` in the binding). */
 export type EngineScopeColumns = Record<"scopes" | "decls" | "loaded" | "uses", Uint32Array>;
 
-export type EngineGraphColumns = { edges: Uint32Array; calls: Uint32Array };
+export type EngineGraphColumns = { edges: Uint32Array; calls: Uint32Array; joined: Uint32Array };
 
 export type EngineDefinition = {
   kind: number;

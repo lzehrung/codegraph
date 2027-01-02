@@ -1,0 +1,1 @@
+Follow Sass assignments across shared scopes and distinguish CSS imports from legacy Sass loads.

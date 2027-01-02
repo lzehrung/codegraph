@@ -23,6 +23,7 @@ import {
   resolveCppCallableBindings,
   resolveCppCollidingBinding,
   resolveCppEnclosingEnumerator,
+  resolveCppMacroStatement,
   resolveCppTypeName,
   resolveCppVisibleExportedType,
   resolveCppUsingDirectiveName,
@@ -279,6 +280,11 @@ function fromCppUsingDeclaration({ use, closestBinding }: NameLookupState): GoTo
 export const cppLookupPolicy: NameLookupPolicy = {
   namedImports: cppNamedImportStage,
   beforeLexical(use) {
+    if (use.node.parent?.type === "macro_statement") {
+      const def = resolveCppMacroStatement(use);
+      if (def) return okGoToResult(use.index, def, { resolution: "exact", confidence: "high" });
+      return { status: "not_found", reason: "No unique visible C++ macro definition" };
+    }
     const qualified = resolveCppQualifiedName(use);
     if (qualified !== undefined) return qualified;
     if (cppBaseNameMayExpand(use)) return { status: "not_found", reason: "Unexpanded C++ base macro" };

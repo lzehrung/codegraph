@@ -7,6 +7,7 @@ impl Cpp<'_, '_> {
     /// Reads a node that declares something. False for any other one.
     pub(super) fn declaration(&mut self, node: Node) -> bool {
         match node.kind() {
+            "declaration" if self.is_torn(node) => self.torn(node),
             kind @ ("declaration" | "field_declaration") => match body_apart(node, self.b.source) {
                 Some(body) => self.function(node, Some(body)),
                 None if kind == "declaration" && self.is_inside_code() && self.is_bare_call(node) => {}
@@ -40,14 +41,34 @@ impl Cpp<'_, '_> {
         true
     }
 
+    /// Whether an `#endif` stands in front of an `else`, which the grammar then takes for a type.
+    fn is_torn(&self, node: Node) -> bool {
+        part(node, "type").is_some_and(|ty| ty.kind() == "type_identifier" && self.b.text(ty) == "else")
+    }
+
+    /// `else if (*by == 3) return 1;` and `else return *by;`. Only what stands in brackets is read as it is meant.
+    fn torn(&mut self, node: Node) {
+        for part in parts(node).skip(1) {
+            match part.kind() {
+                "init_declarator" => parts(part).filter(|part| part.kind() == "argument_list").for_each(|list| self.children(list)),
+                _ => self.opaque(part),
+            }
+        }
+    }
+
     /// What the words in front of a declaration say about it.
     fn front(&mut self, node: Node) -> Properties {
         let mut flags = self.marks();
-        let is_member = self.owner.is_some();
+        let is_member = self.owner.is_some() && !self.is_inside_code();
+        if has_word(node, "virtual") {
+            flags |= Flags::OVERRIDABLE;
+        }
+        let has_body = node.kind() == "function_definition" || body_apart(node, self.b.source).is_some();
         for part in parts(node).filter(|part| matches!(part.kind(), "storage_class_specifier" | "type_qualifier")) {
             match self.b.text(part) {
                 "const" => flags |= marks::FIXED,
                 // In a class it says that the name belongs to the class, and nothing about who sees it.
+                "static" if is_member && has_body => flags |= Flags::STATIC,
                 "static" if is_member => flags |= Properties::from(marks::BODILESS) | Flags::STATIC,
                 "static" => flags |= marks::INTERNAL,
                 "extern" => flags |= marks::BODILESS,
@@ -105,6 +126,24 @@ impl Cpp<'_, '_> {
             bits.child_by_field_name("argument").and_then(|name| self.declarator(name, front));
             return;
         }
+        // `unsigned : kWidth;`, which the grammar takes for a field of that name.
+        let is_colon = |part: Node| part.is_error() && self.b.text(part) == ":";
+        if let Some(width) = part(node, "declarator").filter(|_| node.kind() == "field_declaration" && parts(node).any(is_colon)) {
+            let list = part(width, "parameters");
+            let name = function_name(width).filter(|_| list.is_some()).unwrap_or(width);
+            self.path(name, None, if list.is_some() { Usage::Call(None) } else { Usage::Read });
+            list.into_iter().for_each(|list| self.arguments(list));
+            return;
+        }
+        // `__label__ done;`: each block can have its own, and nobody here keeps them apart.
+        if part(node, "type").is_some_and(|ty| self.b.text(ty) == "__label__") {
+            self.labels.extend(parts(node).skip(1).map(|name| self.b.text(name)));
+            parts(node).skip(1).for_each(|name| self.b.add_name(Some(name), Place::Hint(None), Usage::Read));
+            return;
+        }
+        if self.is_broken_enum(node) {
+            return;
+        }
         if self.is_behind_macro(node, form) {
             return;
         }
@@ -119,6 +158,10 @@ impl Cpp<'_, '_> {
         let mut flags = self.front(node);
         if flags.has(Flags::STATIC) || marks::bodiless(flags) {
             flags |= Flags::VARIANT;
+        }
+        // It can be a class, and then another declaration of that takes its name along.
+        if part(node, "type").zip(part(node, "declarator")).is_some_and(|(ty, inner)| self.announced(ty, inner).is_some()) {
+            flags |= marks::PICKY;
         }
         let is_alone = node.child_by_field_name("declarator").is_none();
         let is_typed = self.is_typed(node);
@@ -136,11 +179,52 @@ impl Cpp<'_, '_> {
         self.leave_head(around);
     }
 
-    /// Reads two forms in which the grammar takes a macro for the type: `class KIT_API Row {};`, and
+    /// `enum more { ALL(ENTRY) LAST, NEXT };`, which the grammar of C++ ends at the bracket.
+    fn is_broken_enum(&mut self, node: Node) -> bool {
+        let Some(ty) = part(node, "type").filter(|ty| ty.kind() == "enum_specifier") else { return false };
+        let last = part(ty, "body").and_then(|body| body.child(body.child_count().checked_sub(1)? as u32));
+        if !last.is_some_and(|last| last.is_missing()) {
+            return false;
+        }
+        self.ty(ty);
+        for each in parts(node).filter(|each| *each != ty) {
+            let name = part(each, "declarator").or(Some(each).filter(|_| each.kind() == "identifier")).or_else(|| parts(each).last());
+            match name.filter(|name| name.kind() == "identifier" && each.kind() != "parenthesized_declarator" && !has_word(ty, "class")) {
+                Some(name) => {
+                    let flags = self.marks() | self.membership() | Flags::STATIC;
+                    self.b.declare_in(name, DeclKind::Variable, flags, self.outside_of_heads(), of_values(self.b.container()));
+                    self.field(each, "value");
+                }
+                None => self.opaque(each),
+            }
+        }
+        true
+    }
+
+    /// Whether `class KIT_API Row;` announces the class `Row`. Nothing in the text says it of `struct KIT_API Row;` if the
+    /// macro is defined elsewhere, because a tag can be written like one.
+    fn announced(&self, ty: Node, inner: Node) -> Option<bool> {
+        let name = part(ty, "name").filter(|name| !self.is_c && has_members(ty) && is_loud(self.b.text(*name)))?;
+        if part(ty, "body").is_some() || !inner.kind().ends_with("identifier") || self.is_inside_code() {
+            return None;
+        }
+        let own = Name::new(self.b.text(name));
+        let is_tag = [ROOT_PATH, of_values(self.b.container())].iter().any(|around| self.b.has_declared(path_of(*around, own)));
+        let is_macro = self.defined.contains_key(&own) || ty.kind() == "class_specifier";
+        (!is_tag || is_macro).then_some(is_macro)
+    }
+
+    /// Reads the forms in which the grammar takes a macro for the type: `class KIT_API Row;`, `class KIT_API Row {};`, and
     /// `typedef KIT_PLAIN(Row) Plain;` with the name in what it could not read. False for any other one.
     fn is_behind_macro(&mut self, node: Node, form: Form) -> bool {
         let [ty, inner] = ["type", "declarator"].map(|field| node.child_by_field_name(field));
         let (Some(ty), Some(inner)) = (ty, inner) else { return false };
+        if let (Some(true), Some(name)) = (self.announced(ty, inner), part(ty, "name")) {
+            self.path(name, None, Usage::Read);
+            let flags = self.marks() | Flags::VARIANT | self.membership() | marks::BODILESS;
+            self.declare_type(inner, DeclKind::Class, flags, (self.outside_of_heads(), of_values(self.b.container())));
+            return true;
+        }
         let is_empty = |value: Node| value.kind() == "initializer_list" && value.named_child_count() == 0;
         if ty.kind() == "class_specifier" && ty.child_by_field_name("body").is_none() && inner.child_by_field_name("value").is_some_and(is_empty) {
             let [Some(name), Some(own)] = [ty.child_by_field_name("name"), inner.child_by_field_name("declarator")] else { return false };
@@ -183,6 +267,15 @@ impl Cpp<'_, '_> {
         true
     }
 
+    /// Reads a part of the head of a function that stands before its name, and belongs to the function all the same.
+    pub(super) fn in_head<T>(&mut self, part: Node, read: impl FnOnce(&mut Self) -> T) -> T {
+        let head = self.b.enter(ScopeKind::Head, self.b.span(part));
+        let read = read(self);
+        self.b.leave();
+        self.heads.push(head);
+        read
+    }
+
     /// Reads a function with a body, which can stand apart from its head.
     fn function(&mut self, node: Node, body: Option<Node>) {
         // `Box() : size_(0) {}` outside of any class: the parser has lost the one around it, and what follows is in there too.
@@ -206,10 +299,12 @@ impl Cpp<'_, '_> {
         let is_loud = |head: Node| function_name(head).is_some_and(|name| is_loud(self.b.text(name)));
         let passed = passed.filter(|head| head.kind() == "function_declarator" && part(node, "declarator").is_some_and(is_loud));
         let around = (self.this, std::mem::take(&mut self.entered));
+        self.heads.clear();
         let mut ty = Builder::unknown();
         for (field, part) in fields(node) {
             match (field, part.kind()) {
-                ("type", _) => ty = self.ty(part),
+                ("type", _) if has_members(part) => ty = self.ty(part),
+                ("type", _) => ty = self.in_head(part, |cpp| cpp.ty(part)),
                 ("declarator", _) if passed.is_some() => self.macro_behind(part),
                 ("declarator", _) => {
                     self.declarator(part, Front { ty, flags, form: Form::Body, from: None, is_typed });
@@ -223,11 +318,11 @@ impl Cpp<'_, '_> {
                 (_, "field_initializer_list") => self.children(part),
                 // Its names stand beside the parameters.
                 ("body", "compound_statement") => self.children(part),
-                // `int add(first, second) int first; int second; {}` writes each name once more in the brackets.
+                // `int add(first, second) int first; int second; {}` writes each name in the brackets first.
                 (_, "declaration") => {
-                    let first = self.b.facts.decls.len();
+                    let (first, start) = (self.b.facts.decls.len(), self.b.span(node).start);
                     self.node(part);
-                    self.b.facts.decls.as_mut_slice()[first..].iter_mut().for_each(|own| own.flags |= Flags::OPEN_USES);
+                    self.b.facts.decls.as_mut_slice()[first..].iter_mut().for_each(|own| own.visible_from = start);
                 }
                 _ => drop(self.node(part)),
             }
@@ -311,17 +406,34 @@ impl Cpp<'_, '_> {
 
     fn template(&mut self, node: Node) {
         self.b.enter(ScopeKind::Head, self.b.span(node));
-        let is_function = parts(node).last().is_some_and(|part| matches!(part.kind(), "declaration" | "function_definition"));
-        for (field, part) in fields(node) {
+        let function = parts(node).last().filter(|part| matches!(part.kind(), "declaration" | "function_definition"));
+        for (field, each) in fields(node) {
             if field == "parameters" {
-                parts(part).for_each(|parameter| self.template_parameter(parameter));
-                let asked: String = self.b.text(part).split_whitespace().collect();
-                self.asked = if is_function && ["enable_if", "void_t<", "requires"].iter().any(|word| asked.to_lowercase().contains(word)) { asked } else { String::new() };
+                parts(each).for_each(|parameter| self.template_parameter(parameter));
+                let asked: String = self.b.text(each).split_whitespace().collect();
+                let is_asked = ["enable_if", "void_t<", "requires"].iter().any(|word| asked.to_lowercase().contains(word));
+                // `template <Row T> void fill(T by);` with a concept in place of `class`.
+                let named = parts(each).filter(|own| own.kind() == "parameter_declaration").filter_map(|own| part(own, "declarator"));
+                let named: Vec<_> = named.map(|name| self.b.text(name)).collect();
+                // Between `<` and `>` it can be a number as well.
+                let mut open: Vec<_> = function.and_then(|function| part(function, "declarator")).filter(|_| !named.is_empty()).into_iter().collect();
+                let mut is_concept = false;
+                while let Some(next) = open.pop() {
+                    is_concept |= next.kind() == "type_identifier" && named.contains(&self.b.text(next));
+                    open.extend(parts(next).filter(|inner| inner.kind() != "template_argument_list"));
+                }
+                self.is_concept = is_concept;
+                self.asked = if function.is_some() && (is_asked || is_concept) { asked } else { String::new() };
+            } else if each.kind() == "requires_clause" && function.is_some() {
+                self.asked.push_str(self.b.text(each));
+                self.is_concept = true;
+                self.node(each);
             } else {
-                self.node(part);
+                self.node(each);
             }
         }
         self.asked.clear();
+        self.is_concept = false;
         self.b.leave();
     }
 
@@ -359,23 +471,26 @@ impl Cpp<'_, '_> {
 
     /// A friend belongs to the namespace around the class, and a class only mentions it.
     fn friend(&mut self, node: Node) {
-        let around = (self.owner.take(), self.b.scope());
+        let around = self.owner.take();
         for part in parts(node) {
             match part.kind() {
                 "declaration" | "function_definition" => {
-                    let scopes = self.b.facts.scopes_from(around.1);
-                    let outside = scopes.filter(|(_, scope)| matches!(scope.kind, ScopeKind::Module | ScopeKind::Namespace));
-                    let outside = outside.map(|(id, scope)| (id, scope.container)).next();
-                    let (scope, container) = outside.unwrap_or((Builder::module_scope(), ROOT_PATH));
                     // It sees the names of the class, and other code finds it beside the class.
-                    self.friend_of = Some((scope, of_values(container)));
+                    self.friend_of = Some(self.space_around());
                     self.node(part);
                     self.friend_of = None;
                 }
                 _ => drop(self.ty(part)),
             }
         }
-        self.owner = around.0;
+        self.owner = around;
+    }
+
+    /// The namespace around the current place, and what it is known by.
+    pub(super) fn space_around(&self) -> (ScopeId, TypePath) {
+        let mut scopes = self.b.facts.scopes_from(self.b.scope());
+        let outside = scopes.find(|(_, scope)| matches!(scope.kind, ScopeKind::Module | ScopeKind::Namespace));
+        outside.map_or((Builder::module_scope(), ROOT_PATH), |(id, scope)| (id, of_values(scope.container)))
     }
 
     /// Reads a statement with names of its own. False for any other node.
@@ -404,7 +519,11 @@ impl Cpp<'_, '_> {
                     }
                 }
             }
-            "goto_statement" => self.b.add_name(node.child_by_field_name("label"), Place::Label, Usage::Read),
+            "goto_statement" => {
+                let label = node.child_by_field_name("label");
+                let is_own = label.is_some_and(|label| self.labels.contains(self.b.text(label)));
+                self.b.add_name(label, if is_own { Place::Hint(None) } else { Place::Label }, Usage::Read);
+            }
             _ => return false,
         }
         true

@@ -17,7 +17,7 @@ use crate::engine::generation::Generation;
 use crate::engine::mentions::{renames, About};
 use crate::engine::name::{HashedMap, HashedSet, Name};
 use crate::engine::resolve::{self, FileResults, ImportTarget, Module, Reason, Resolution, Set};
-use crate::engine::rules::{At, DeclRole, Reach, Sharing};
+use crate::engine::rules::{At, DeclRole, Reach, Sharing, Spellings};
 use crate::engine::tables::{FileId, Given, Modules, ThingKey, UnitId};
 use crate::engine::text::Span;
 use crate::engine::work::{count, Work};
@@ -87,6 +87,8 @@ pub(crate) enum DoubtKind {
     Observed,
     /// A jump and its block share a namespace separate from values.
     Label,
+    /// A selector also matches names outside the indexed source files.
+    Selector,
 }
 
 impl DoubtKind {
@@ -128,6 +130,7 @@ impl DoubtKind {
             Self::Kept => 23,
             Self::Observed => 24,
             Self::Label => 25,
+            Self::Selector => 26,
             Self::OpenUse(reason) => 32 + reason as u32,
         }
     }
@@ -282,7 +285,7 @@ fn find(
     let new_name = new_name.filter(|proposed| Name::new(proposed) != name);
     let family = facts.language.family();
     let mut fixed = Vec::new();
-    let (mut targets, decls, one_file, known_as, public, way, ways) = {
+    let (mut targets, decls, one_file, known_as, public, imported_by, way, ways) = {
         let mut one = same(generation, target);
         let way = if purpose == Purpose::Read { keep_way(generation, target, &mut one.members) } else { None };
         // Whoever asks for one of them asks for all: `constructor(private store: Store)` is a parameter and a field.
@@ -292,7 +295,9 @@ fn find(
             let kind = DoubtKind::OpenUse(Reason::Unsupported);
             found.doubts.push(Doubt { kind, file: target.file, at: facts.declaring_use(target.decl) });
         }
-        found.doubts.extend(facts.rules().unlisted.and_then(|unlisted| unlisted(generation, target)));
+        let mut visible = Spellings { names: HashedSet::from_iter([name]), imported_by: None };
+        found.doubts.extend(facts.rules().unlisted.and_then(|unlisted| unlisted(generation, target, &mut visible)));
+        let Spellings { names: mut public, imported_by } = visible;
         if purpose == Purpose::Rename {
             let others = together(generation, &targets, new_name.map(Name::new), threads);
             found.twins.extend(&others.members);
@@ -301,7 +306,8 @@ fn find(
             found.obstacles.extend(others.obstacles);
         }
         // The uses of `import { box as near }` lead to `box` by themselves, unlike those of `using Near = Kit.Box;`.
-        let has_others = purpose == Purpose::Read && !facts.rules().renames_imports;
+        let aliases = facts.rules().renames_imports || imported_by.is_some_and(|other| other.rules().renames_imports);
+        let has_others = purpose == Purpose::Read && !aliases;
         let others = if has_others { other_names(generation, &targets) } else { Vec::new() };
         let decls = named(generation, &targets, name);
         let one_file = decls.iter().all(|decl| facts.rules().confines(decl));
@@ -317,8 +323,7 @@ fn find(
             let kind = if at.is_some() { several } else { DoubtKind::UnresolvedImport };
             Doubt { kind, file: target.file, at }
         }));
-        let mut known_as = HashedSet::from_iter([name]);
-        let mut public = known_as.clone();
+        let mut known_as = public.clone();
         // A call can name a parameter in another way than its function does: `func send(to port: Int)`.
         let own = facts.tags.iter().filter(|(_, tag)| tag.parameter == Some(target.decl));
         known_as.extend(own.filter_map(|(_, tag)| tag.label).map(|label| facts.name(label)));
@@ -334,7 +339,7 @@ fn find(
                 fixed.push((source.language, source.name(view.name), view.spelling));
             }
         }
-        if facts.rules().renames_imports && !one_file {
+        if aliases && !one_file {
             let modules = targets.iter().map(|each| each.file).collect();
             spellings(generation, name, modules, &mut known_as, &mut public);
             let is_exported = decls.iter().any(|decl| decl.flags.has(Flags::EXPORTED));
@@ -344,7 +349,7 @@ fn find(
         }
         let whole = facts.rules().taken_whole.filter(|_| !one_file);
         found.doubts.extend(whole.and_then(|whole| whole(generation, target)));
-        (targets, decls, one_file, known_as, public, way, Ways)
+        (targets, decls, one_file, known_as, public, imported_by, way, Ways)
     };
     if purpose == Purpose::Rename {
         found.obstacles.extend(obstacles(generation, &targets, threads));
@@ -354,9 +359,16 @@ fn find(
     } else {
         let names = known_as.iter().copied().chain(fixed.iter().map(|&(_, word, _)| word));
         let mut files = generation.mentions().of(names.map(About::Name));
-        files.retain(|file| generation.facts(*file).is_some_and(|other| other.language.family() == family));
-        // The index leaves out what a file keeps to itself, also a parameter that a call elsewhere can name.
-        if !files.contains(&target.file) {
+        files.retain(|file| generation.facts(*file).is_some_and(|other| {
+            let author = other.language.family();
+            author == family || Some(author) == imported_by
+        }));
+        // The index leaves out local uses of a parameter, even when it
+        // shares a label with a declaration in another file.
+        if targets.len() > 1 && decls.iter().any(|decl| is_inner(decl)) {
+            files.extend(targets.iter().map(|at| at.file));
+            generation.mentions().sort(&mut files);
+        } else if !files.contains(&target.file) {
             files.insert(0, target.file);
         }
         files
@@ -370,13 +382,13 @@ fn find(
         targets.extend(fields);
     }
     let is_global = !facts.is_module && !one_file;
-    let unlike = unlike(named(generation, &targets, name));
+    let unlike = unlike(generation, &targets, name);
     let targets: HashSet<_> = targets.into_iter().collect();
     let form_of = |each: &Declared| form(generation.facts(each.file)?, each.get(generation)?);
     // Where a key can mean anything that a file shows, it is none of a literal.
     let is_any = facts.rules().lists(At::Key, Reach::Shown);
     let is_in_literal = !is_any && targets.iter().all(|each| form_of(each) == Some(Form::Object));
-    let is_member = |decl: &&Decl| decl.flags.has(Flags::MEMBER) && decl.container != EXPORTS_PATH;
+    let is_member = |(_, decl): &(FileId, &Decl)| decl.flags.has(Flags::MEMBER) && decl.container != EXPORTS_PATH;
     let is_in_type = facts.rules().sharing == Sharing::Scripts && unlike.iter().any(is_member);
     let search = Search {
         generation,
@@ -626,13 +638,16 @@ pub(super) fn spellings(
 }
 
 /// Leaves out declarations that every place treats like one of the others: a generated file can merge thousands.
-fn unlike(mut decls: Vec<&Decl>) -> Vec<&Decl> {
+fn unlike<'g>(g: &'g Generation, targets: &[Declared], name: Name) -> Vec<(FileId, &'g Decl)> {
     let mut known = HashSet::new();
-    decls.retain(|decl| {
-        let kinds = [Flags::MEMBER, Flags::EXPORTED, Flags::LOCAL].map(|flag| decl.flags.has(flag));
-        known.insert((kinds, decl.meaning, is_inner(decl).then_some(decl.scope)))
-    });
-    decls
+    targets.iter().filter_map(|at| {
+        let decl = at.get(g)?;
+        if g.facts(at.file)?.name(decl.name) != name { return None; }
+        let kinds = [Flags::MEMBER, Flags::EXPORTED, Flags::LOCAL, Flags::PARAMETER].map(|flag| decl.flags.has(flag));
+        // The scopes of parameters linked across files are local to their respective files.
+        let scope = is_inner(decl).then_some((at.file, decl.scope));
+        known.insert((kinds, decl.meaning, scope)).then_some((at.file, decl))
+    }).collect()
 }
 
 /// One walk over the uses of the files that could mean a declaration.
@@ -642,7 +657,7 @@ struct Search<'g> {
     /// The declaration and everything that belongs to the same name.
     targets: HashSet<Declared>,
     /// Some of them, one for each way in which a place can rule them out.
-    unlike: Vec<&'g Decl>,
+    unlike: Vec<(FileId, &'g Decl)>,
     name: Name,
     known_as: HashedSet<Name>,
     /// A use from another language can be bound but not editable, even if
@@ -780,13 +795,13 @@ impl Search<'_> {
             return found.doubts.extend(first);
         }
         // A documented name of another file can only be one that this file can name.
-        let is_parameter = self.unlike.iter().any(|decl| decl.flags.has(Flags::PARAMETER));
+        let is_parameter = self.unlike.iter().any(|(_, decl)| decl.flags.has(Flags::PARAMETER));
         let mut documented = facts.documented.iter().filter(|(_, of_parameter)| is_parameter || !of_parameter);
         let is_documented =
             self.purpose == Purpose::Rename && documented.any(|(name, _)| facts.name(*name) == self.name);
         let documented = Doubt { kind: DoubtKind::Documented, file, at: None };
         found.obstacles.extend(is_documented.then_some(documented));
-        let is_of_type = self.unlike.iter().any(|decl| decl.flags.has(Flags::MEMBER));
+        let is_of_type = self.unlike.iter().any(|(_, decl)| decl.flags.has(Flags::MEMBER));
         if self.purpose == Purpose::Rename && is_of_type {
             let own = facts.quotes.iter().filter(|(name, _)| facts.name(*name) == self.name);
             found.obstacles.extend(own.map(|(_, at)| Doubt { kind: DoubtKind::Quoted(*at), file, at: None }));
@@ -824,7 +839,9 @@ impl Search<'_> {
             }
             // The parser guessed what stands here, so whatever a rule made of it is a guess as well.
             let is_broken = facts.is_broken(each.span);
-            let is_near = |decl: &&Decl| !facts.rules().confines(decl) || self.is_in_scope(decl, file, facts, each);
+            let is_near = |&(owner, decl): &(FileId, &Decl)| {
+                !facts.rules().confines(decl) || owner == file && Self::is_in_scope(decl, facts, each)
+            };
             if is_broken && self.unlike.iter().any(is_near) {
                 found.doubts.push(doubt(DoubtKind::SyntaxError));
             }
@@ -858,7 +875,8 @@ impl Search<'_> {
                 }
                 let is_renamed = !is_rename || self.takes_new_name(facts, results, id);
                 let Some(reached) = meant.filter(|_| is_renamed) else { continue };
-                if !matches!(each.place, Place::Declaration(_)) {
+                let defines = matches!(each.place, Place::Declaration(decl) if file == reached.file || !facts.can_rebind(decl));
+                if !defines {
                     let how = How::of(self.generation, file, id, reached);
                     let site = Site { file, at: id, how, through: Through::of(facts, results, id) };
                     // `size += 1` runs both methods that one word makes.
@@ -870,10 +888,13 @@ impl Search<'_> {
                 // One of several bindings can keep the old name, or belong to an alias. Where a build decides, only what
                 // some build means is left.
                 let is_one = matches!(each.lexical, Lexical::Among(_)) && facts.rules().ordered.is_none();
+                // Whichever a build means, the list has it.
+                let is_any = !is_shared && results.set(id).is_some_and(|set| set.is_one);
                 let is_more = is_one || results.set(id).is_some_and(|set| set.rest.is_some());
                 if open == Some(Reason::MayBeHidden) {
                     found.doubts.push(doubt(DoubtKind::OpenUse(Reason::MayBeHidden)));
-                } else if facts.rules().is_decided.is_some()
+                } else if !is_any
+                    && facts.rules().is_decided.is_some()
                     && resolve::is_undecided(file, facts, self.generation.reader(), results, id)
                 {
                     found.doubts.push(doubt(DoubtKind::OpenUse(Reason::BuildVariants)));
@@ -908,7 +929,7 @@ impl Search<'_> {
             }
             // A bare name can be a member after all, if an enum has parts in several files.
             let is_part = each.place == Place::Bare && results.candidates(id).is_some();
-            if is_broken || !is_part && self.unlike.iter().all(|decl| self.is_ruled_out(decl, file, facts, each)) {
+            if is_broken || !is_part && self.unlike.iter().all(|&decl| self.is_ruled_out(decl, file, facts, each)) {
                 continue;
             }
             found.doubts.push(doubt(DoubtKind::of(reason)));
@@ -921,6 +942,7 @@ impl Search<'_> {
         let name = facts.name(each.name);
         self.fixed.iter().any(|&(from, word, _)| from != facts.language && word == name)
             || name != self.name && facts.use_names.iter().any(|(word, _)| *word == each.name)
+                && !self.is_spelled_alike(facts, each)
     }
 
     /// Whether a use changes with the name of the declaration. One that goes through an alias keeps its spelling, also
@@ -940,7 +962,9 @@ impl Search<'_> {
             }
             _ => false,
         };
-        !is_alias && (facts.name(each.name) == self.name || self.is_spelled_alike(facts, each))
+        let name = facts.name(each.name);
+        let is_public = !facts.rules().renames_imports && self.public.contains(&name);
+        !is_alias && (name == self.name || is_public || self.is_spelled_alike(facts, each))
     }
 
     /// Whether a use under another name that leads to the target is written like it: every table of SQL is a type as well.
@@ -948,6 +972,12 @@ impl Search<'_> {
         let own = self.generation.facts(self.target.file).zip(self.target.get(self.generation));
         let rules = facts.rules();
         let is_own = |(home, decl): (&FileFacts, &Decl)| {
+            if home.has_decl_role(decl, DeclRole::DerivedNames) {
+                let word = facts.name(each.name);
+                if home.also.iter().any(|&(id, name)| id == self.target.decl && home.name(name) == word) {
+                    return true;
+                }
+            }
             rules.spelled(home.text(decl.name).into()) == rules.spelled(facts.text(each.name).into())
         };
         self.known_as.contains(&facts.name(each.name)) && own.is_some_and(is_own)
@@ -966,7 +996,7 @@ impl Search<'_> {
 
     /// Whether the place of a name without a target proves that the declaration is not meant. Only proof keeps the name
     /// from being a doubt.
-    fn is_ruled_out(&self, decl: &Decl, file: FileId, facts: &FileFacts, each: &Use) -> bool {
+    fn is_ruled_out(&self, (owner, decl): (FileId, &Decl), file: FileId, facts: &FileFacts, each: &Use) -> bool {
         let (rules, has_no_role) = (facts.rules(), each.is_unplaced());
         if is_inner(decl) {
             // An unresolved call may invoke its local binding or a same-name
@@ -987,7 +1017,7 @@ impl Search<'_> {
             let is_key = matches!(each.place, Place::Key(_)) && rules.lists(At::Key, Reach::Parameter);
             let is_label = each.can_declare() || is_key || matches!(each.place, Place::Argument(_));
             let is_confined = !is_label || rules.confines(decl) || self.is_other_call(facts, each);
-            return is_confined && (!is_open || !self.is_in_scope(decl, file, facts, each));
+            return is_confined && (!is_open || owner != file || !Self::is_in_scope(decl, facts, each));
         }
         if has_no_role {
             return false;
@@ -1080,12 +1110,11 @@ impl Search<'_> {
         }
     }
 
-    fn is_in_scope(&self, decl: &Decl, file: FileId, facts: &FileFacts, each: &Use) -> bool {
+    fn is_in_scope(decl: &Decl, facts: &FileFacts, each: &Use) -> bool {
         // The span of a scope does not hold an arm of an `#if` that stands behind it.
         let mut around = std::iter::successors(Some(each.scope), |scope| facts.scopes[*scope].parent);
-        file == self.target.file
-            && (facts.scopes[decl.scope].span.contains(each.span)
-                || each.usage == Usage::Perhaps && around.any(|scope| scope == decl.scope))
+        facts.scopes[decl.scope].span.contains(each.span)
+            || each.usage == Usage::Perhaps && around.any(|scope| scope == decl.scope)
     }
 
     /// `{ name }` is one token with two meanings, and a preview can spell out both. An embedded field always has the name

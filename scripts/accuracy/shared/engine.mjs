@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { engineMode, recentlyPorted, requireEngineReport, verifyCheckout } from "../../conform/engine-evidence.mjs";
+import { engineMode, portedFamilies, requireEngineReport, verifyCheckout } from "../../conform/engine-evidence.mjs";
 import { copyInput, withTempTree } from "./projects.mjs";
 import { positionKey } from "./scorer.mjs";
 
@@ -28,7 +28,7 @@ export async function openEngine(dist, { released } = {}) {
       isOnlyInRust?.(id),
     );
     if (onlyInRust.includes("java")) onlyInRust.push("jvm");
-    return { ...addon, onlyInRust, trials: await recentlyPorted(dist) };
+    return { ...addon, onlyInRust, ported: await portedFamilies(dist) };
   }
   const [api, parsed, preview, analysis, addon, languages, known] = await Promise.all([
     load("index.js"),

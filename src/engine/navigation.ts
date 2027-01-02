@@ -17,6 +17,8 @@ import {
 import { readQuerySourceForIndexSync } from "../indexer/parsed-cache.js";
 import { findUnreadScriptUse, unreadScriptCoverage } from "../indexer/unread-script.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
+import { unreadStyles } from "../languages/scss/hosts.js";
+import { SCSS_LANGUAGE_ID } from "../languages/scss/syntax.js";
 import type { Range } from "../types.js";
 import { fileIdentityKey } from "../util/paths.js";
 import type { EngineDefinition, EngineReferences } from "./contracts.js";
@@ -50,6 +52,7 @@ const NOT_FOUND: Readonly<Record<number, string>> = {
   3: "No name to resolve at position",
   6: "The name stands for a file without code",
   7: "The name stands for a namespace package with no declaration file",
+  9: "The language gives this name",
 };
 
 /** By the number of a `Reason` in `engine/resolve`. */
@@ -71,12 +74,13 @@ const OPEN_REASONS: readonly string[] = [
 const LINKED = 3;
 
 /** The kinds of a doubt below 32; from 32 on it is an open use with a reason. */
-const DOUBT_REASONS: readonly ReferenceCoverageReason[] = [
-  "parser_degraded",
-  "parse_error",
-  "unresolved_import",
-  "strategy_unavailable",
-];
+const DOUBT_REASONS: Readonly<Record<number, ReferenceCoverageReason>> = {
+  0: "parser_degraded",
+  1: "parse_error",
+  2: "unresolved_import",
+  3: "strategy_unavailable",
+  26: "untracked_selector_uses",
+};
 
 /** Something that can depend on the name of a declaration without being a use of it. */
 export type RenameObstacle = {
@@ -130,7 +134,7 @@ const OBSTACLES: Readonly<Record<number, Omit<RenameObstacle, "file" | "range">>
   19: { reason: "dynamic_access", message: "A framework or serializer may look up this name." },
   20: {
     reason: "dynamic_access",
-    message: "A tool may generate accessors. A field and its getter are not renamed together.",
+    message: "Code that is made from this name, such as an accessor or the result of a macro, is not renamed with it.",
   },
   21: { reason: "unsupported_syntax", message: "The public type must have the same name as its source file." },
   23: {
@@ -318,6 +322,23 @@ type EngineReferencesOptions = NewNameOptions & {
 };
 
 /** The engine's reference list with its coverage, or undefined when another engine must answer. */
+/** The other declarations of the same thing, such as the prototype in a header. Nothing for a file of the TypeScript engine. */
+export function engineCounterparts(index: ProjectIndex, def: SymbolDef): SymbolDef[] | undefined {
+  const target = requestedTarget(index, { def });
+  if (!target) return undefined;
+  const { view } = target.owned;
+  return target.isModule ? [] : twinsOf(view, view.generation.references(target.file, target.decl));
+}
+
+function twinsOf(view: EngineView, found: EngineReferences): SymbolDef[] {
+  const twins: SymbolDef[] = [];
+  for (let at = 0; at < found.twins.length; at += 2) {
+    const twin = declarationAt(view, found.twins[at]!, found.twins[at + 1]!);
+    if (twin) twins.push(twin);
+  }
+  return twins;
+}
+
 export function engineReferences(
   index: ProjectIndex,
   request: EngineReferencesRequest,
@@ -333,11 +354,7 @@ export function engineReferences(
     ? view.generation.moduleReferences(target.file, target.decl)
     : view.generation.references(target.file, target.decl, nextName);
   const uses = readSites(view, found, target.definition, mode);
-  const twins: SymbolDef[] = [];
-  for (let at = 0; at < found.twins.length; at += 2) {
-    const twin = declarationAt(view, found.twins[at]!, found.twins[at + 1]!);
-    if (twin) twins.push(twin);
-  }
+  const twins = twinsOf(view, found);
   if (mode === "rename") {
     const origin = "def" in request ? request.def : target.definition;
     for (const twin of twins) includeCounterpart?.(twin, origin);
@@ -439,6 +456,14 @@ function completeCoverage(
   const canHide = !definition.isMember && ![SymbolKind.Module, SymbolKind.TypeAlias].includes(definition.kind);
   const isHidden = canHide && !!exports.length && !isExported;
   const isParameter = owned.view.declarationsOf(file).is(decl, FLAG.parameter);
+  if (
+    !isParameter &&
+    !definition.functionScoped &&
+    supportForFileWithoutHeaderSample(definition.file, index.languageExtensions)?.id === SCSS_LANGUAGE_ID
+  ) {
+    const styles = unreadStyles(index, owned.view, definition.file);
+    if (styles) return styles;
+  }
   const unread = findUnreadScriptUse(index, definition, { isRename: mode === "rename", isHidden, isParameter });
   return unread ? unreadScriptCoverage(unread) : { scope: "indexed_candidates", state: "complete" };
 }
@@ -455,7 +480,8 @@ function readCoverage(
     const { file } = view.files.get(doubts[at + 1]!)!.module;
     const kind = doubts[at]!;
     reasons.add(DOUBT_REASONS[kind] ?? "unaccounted_occurrence");
-    affected.set(fileIdentityKey(file), file);
+    // A selector may be used in markup we cannot see. The sheet itself is not a missing reader.
+    if (DOUBT_REASONS[kind] !== "untracked_selector_uses") affected.set(fileIdentityKey(file), file);
     const range = readRange(doubts, at + 2);
     // A declaration that may belong to this one is no occurrence to look at. Every other doubt is about one.
     // Nobody shows a place in a file that can hold secrets.

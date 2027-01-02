@@ -6,11 +6,13 @@ import { pathToFileURL } from "node:url";
 const RECEIPT = ".engine-build.json";
 /** The language families that the Rust engine reads, each with one of its languages. */
 const PORTED = {
+  cfamily: "c",
   csharp: "csharp",
   go: "go",
   js: "js",
   jvm: "java",
   python: "python",
+  ruby: "ruby",
   rust: "rust",
   terraform: "terraform",
   zig: "zig",
@@ -25,6 +27,12 @@ const JS_INPUTS = [
   "scripts/generate-cache-epochs.mjs",
   "scripts/cache-epochs-lib.mjs",
 ];
+
+/** Those of them that a build reads with the Rust engine. An older release has fewer. */
+export async function portedFamilies(dist) {
+  const { supportById } = await import(pathToFileURL(path.resolve(dist, "languages.js")).href);
+  return Object.keys(PORTED).filter((family) => !supportById || supportById(PORTED[family])?.rustEngineManifests);
+}
 
 function filesUnder(root, entries) {
   const files = [];
@@ -91,12 +99,6 @@ function requireAddon(addon, digest, context) {
   }
 }
 
-/** The families that this build reads in Rust, and that a release can still leave to its older rules. */
-export async function recentlyPorted(dist) {
-  const { supportById } = await import(pathToFileURL(path.resolve(dist, "languages.js")).href);
-  return ["ruby"].filter((family) => supportById?.(family)?.rustEngineManifests);
-}
-
 /**
  * Verify both built artifacts, and return what to require of each completed build: the addon, the families only it reads, and
  * those that it reads on trial in this process.
@@ -119,8 +121,8 @@ export async function verifyCheckout(dist) {
   const onlyInRust = Object.keys(PORTED).filter((family) => isOnlyInRust?.(PORTED[family]));
   const choice = path.join(dist, "engine/choice.js");
   const { engineChoice } = fs.existsSync(choice) ? await import(pathToFileURL(choice).href) : {};
-  const trials = [...(engineChoice?.().trials ?? []), ...(await recentlyPorted(dist))];
-  return { ...addon, onlyInRust, trials };
+  const ported = await portedFamilies(dist);
+  return { ...addon, onlyInRust, ported, trials: [...(engineChoice?.().trials ?? [])] };
 }
 
 /**
@@ -140,7 +142,7 @@ export function requireEngineReport(report, addon, mode, context, families = [])
     if (!Object.hasOwn(evidence.families, family)) throw new Error(`ENGINE_ROUTE ${context}: missing ${family} route`);
   }
   for (const [family, { engine, files, fallback }] of Object.entries(evidence.families)) {
-    const isRead = Object.hasOwn(PORTED, family) || addon.trials?.includes(family);
+    const isRead = (addon.ported ?? Object.keys(PORTED)).includes(family) || addon.trials?.includes(family);
     const isPorted = mode === "rust" ? isRead : addon.onlyInRust.includes(family);
     const isUnported = mode === "rust" && !isPorted;
     const isExplained = isUnported ? fallback?.reason === "unported-family" && fallback.files === files : !fallback;

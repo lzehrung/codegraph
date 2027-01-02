@@ -56,11 +56,11 @@ import {
   type ConsumerAgreementFixture,
   type ConsumerAgreementSite,
 } from "../helpers/consumer-agreement.js";
-import { PREFERS_RUST, useTypeScriptEngine } from "../helpers/engine.js";
+import { PREFERS_RUST, SWIFT_TRIAL, useTypeScriptEngine } from "../helpers/engine.js";
 import { mkTmpDir } from "../helpers/filesystem.js";
 import { elsewhereDecoyFiles } from "./decoys.js";
 import { scenarioCells, type PlacedScenario } from "./scenarios/cells.js";
-import { cellsOf, RUST_ENGINE_CELLS, scenarioGaps } from "./scenarios/rust-engine-gaps.js";
+import { cellsOf, RUST_ENGINE_CELLS, RUST_ENGINE_GAPS, scenarioGaps } from "./scenarios/rust-engine-gaps.js";
 import type {
   Language,
   LanguageScenarios,
@@ -756,6 +756,14 @@ export function registerMatrixSuite(cells: readonly MatrixCell[]): void {
         if (difference) useTypeScriptEngine(difference);
         return runCellCore(cell);
       };
+      // The other checks follow the edges of the cell, which lead to another declaration if the body stands elsewhere.
+      const isElsewhere = difference === "a C or C++ function that several files declare";
+      const ask =
+        (check: () => Promise<void>): (() => Promise<void>) =>
+        () => {
+          if (isElsewhere) useTypeScriptEngine(difference);
+          return check();
+        };
       const gap = cell.knownGap;
       if (gap) {
         it.fails(
@@ -765,17 +773,24 @@ export function registerMatrixSuite(cells: readonly MatrixCell[]): void {
         return;
       }
       it(`${cell.id}: resolves and agrees across goto, references, and the detailed graph`, checkCell);
-      it(`${cell.id}: an unrelated same-named decoy elsewhere does not change the answer`, () => {
-        // The only method of a name is a likely answer, and with a second one there is none.
-        if (difference === "a Ruby call that stays open") useTypeScriptEngine(difference);
-        return runUnrelatedDecoyMetamorphic(cell);
-      });
-      it(`${cell.id}: a warm disk-cache build matches a cold build across a mutation sequence`, () =>
-        runWarmColdMetamorphic(cell));
+      it(
+        `${cell.id}: an unrelated same-named decoy elsewhere does not change the answer`,
+        ask(() => {
+          // The only method of a name is a likely answer, and with a second one there is none.
+          if (difference === "a Ruby call that stays open") useTypeScriptEngine(difference);
+          return runUnrelatedDecoyMetamorphic(cell);
+        }),
+      );
+      it(
+        `${cell.id}: a warm disk-cache build matches a cold build across a mutation sequence`,
+        ask(() => runWarmColdMetamorphic(cell)),
+      );
       const moved = cell.moved;
       if (moved) {
-        it(`${cell.id}: moving the declaration keeps the answer on the moved declaration`, () =>
-          runMovedVariant(cell, moved));
+        it(
+          `${cell.id}: moving the declaration keeps the answer on the moved declaration`,
+          ask(() => runMovedVariant(cell, moved)),
+        );
       }
     });
   }
@@ -1144,7 +1159,7 @@ export async function evaluateScenario(
 
 /** Registers one test per scenario cell of a language under the enclosing `describe`. */
 export function registerScenarioSuite(language: Language, scenarios: LanguageScenarios): void {
-  const gaps = scenarioGaps(PREFERS_RUST);
+  const gaps = language === "swift" && SWIFT_TRIAL ? RUST_ENGINE_GAPS : scenarioGaps(PREFERS_RUST);
   for (const cell of scenarioCells(language, scenarios)) {
     const gap = gaps[cell.id];
     it(`${cell.id}: answers match the language, apart from its listed gaps`, async () => {

@@ -16,8 +16,10 @@ mod go;
 pub(crate) mod jvm;
 mod python;
 mod ruby;
+mod scss;
 mod rust;
 mod sql;
+mod swift;
 mod terraform;
 mod zig;
 
@@ -55,7 +57,9 @@ impl Family {
             Self::Ruby => &ruby::RULES,
             Self::Terraform => &terraform::RULES,
             Self::Sql => &sql::RULES,
+            Self::Swift => &swift::RULES,
             Self::Zig => &zig::RULES,
+            Self::Scss => &scss::RULES,
         }
     }
 }
@@ -90,7 +94,7 @@ pub(crate) enum MemberEdges {
     Accesses,
     /// Member accesses and type references across namespace units of a file.
     InlineUnits,
-    /// Whatever a function names that is not its own, also in its own file.
+    /// Whatever a function names that is not its own, also in its own file. `Row(1)` is a call of the type `Row`.
     Every,
 }
 
@@ -156,6 +160,8 @@ pub(crate) struct Memory {
     pub rust: resolve::rust::Memory,
     pub jvm: resolve::jvm_members::Memory,
     pub ruby: resolve::ruby::Memory,
+    pub scss: resolve::scss::Memory,
+    pub swift: resolve::swift::Memory,
 }
 
 /// What a name is that nobody has.
@@ -173,6 +179,12 @@ impl Undeclared {
     };
 }
 
+/// The names that other files can use, and another family whose imports can take them.
+pub(crate) struct Spellings {
+    pub names: HashedSet<Name>,
+    pub imported_by: Option<Family>,
+}
+
 type NewNameObstacle = fn(&Generation, Declared, &HashSet<Declared>, &[Site], &str) -> Option<Doubt>;
 type GlobImports = for<'g> fn(&'g Generation, FileId, &'g FileFacts, &mut dyn FnMut(&'g str, Declared));
 
@@ -186,6 +198,8 @@ pub(crate) enum DeclRole {
     Rebinds,
     /// Calling an immutable alias runs its initializer's target. Reading and renaming it still use its own name.
     CallAlias,
+    /// Additional spellings in `also` are generated from this declaration, not independent names.
+    DerivedNames,
 }
 
 /// A declaration's listing can differ from how its name is resolved.
@@ -309,11 +323,14 @@ pub(crate) struct Rules {
     pub reach: &'static [(At, &'static [Reach])],
     /// Which other declarations are one thing with this one, if the files of both do not say it by themselves?
     pub parts: Option<fn(&Generation, Declared) -> Related>,
+    /// Which declarations only say that there is something which this file has? Each with what it is. The graph has one
+    /// node for both.
+    pub announcements: Option<fn(&Generation, FileId) -> Vec<(Declared, Declared)>>,
     /// Which members of other types take a new name together with these, because the declarations of the types say so? And
     /// what stands against a new name for all of them?
     pub related: Option<fn(&Generation, &[Declared], Option<Name>, usize) -> Related>,
-    /// What says that a declaration has uses that no list can show? Nothing if every one spells its name.
-    pub unlisted: Option<fn(&Generation, Declared) -> Option<Doubt>>,
+    /// Which other spellings take a new name too, and what uses have no spelling that a list could show?
+    pub unlisted: Option<fn(&Generation, Declared, &mut Spellings) -> Option<Doubt>>,
     /// Why does nothing prove that the uses are all that depends on the name of a declaration? Nothing if something does.
     pub unproven: fn(&Generation, &FileFacts, &Decl) -> Option<DoubtKind>,
     /// Is the proposed spelling one that a use cannot have, or that hides the declaration from a use?
@@ -410,6 +427,7 @@ impl Rules {
         renames_imports: false,
         reach: &[],
         parts: None,
+        announcements: None,
         related: None,
         unlisted: None,
         unproven: |_, _, _| Some(DoubtKind::OpenUse(Reason::Unsupported)),

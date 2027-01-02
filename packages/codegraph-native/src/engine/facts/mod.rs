@@ -19,11 +19,13 @@ mod lower;
 mod lowering;
 pub(crate) mod python;
 pub(crate) mod ruby;
+pub(crate) mod scss;
 pub(crate) mod rust;
 mod shape;
 mod spelling;
 mod stored;
 pub(crate) mod sql;
+pub(crate) mod swift;
 pub(crate) mod terraform;
 mod tokens;
 pub(crate) mod zig;
@@ -319,6 +321,8 @@ pub(crate) struct Scope {
 pub(crate) enum Opening {
     /// Members of whatever type the term has are visible: a Kotlin lambda with receiver, C++ `using namespace`.
     MembersOf(TermId),
+    /// A local value supplied by the language, with no declaration in the text.
+    Implicit(NameId),
     /// One of the wildcard imports in this scope. They compete as a group.
     Globs(ImportId),
     /// The receiver of the parameter that this lambda is passed to, as the callee declares it.
@@ -802,6 +806,8 @@ pub(crate) enum Term {
         value: TermId,
         target: TermId,
     },
+    /// Optionality affects a signature even where member lookup sees the wrapped type.
+    Optional(TermId),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1028,6 +1034,16 @@ impl Condition {
     }
 }
 
+/// One public surface passed on with a prefix and a list of names to keep or hide.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Forward {
+    pub import: ImportId,
+    pub from: Box<str>,
+    pub prefix: Box<str>,
+    pub only: bool,
+    pub names: Vec<Box<str>>,
+}
+
 /// A written public-name list, independently of the facts used for name lookup and rename.
 #[derive(Clone, Debug, Default)]
 pub(crate) enum PublicApi {
@@ -1035,6 +1051,7 @@ pub(crate) enum PublicApi {
     Implicit,
     Unchecked,
     Listed(Vec<NameId>),
+    Forwards(Vec<Arc<Forward>>),
 }
 
 /// What one text says. Here is what places the file among others and what an index shows of its imports.
@@ -1278,7 +1295,7 @@ impl FileFacts {
     /// what other files see.
     pub(crate) fn is_confined(&self, each: &Use) -> bool {
         let is_inside = match (each.place, each.lexical) {
-            (Place::Declaration(decl), _) => is_inner(&self.decls[decl]),
+            (Place::Declaration(decl), _) => is_inner(&self.decls[decl]) && !self.can_rebind(decl),
             // An export clause passes on everything that has the name.
             (Place::Bare, Lexical::Local(decl)) => {
                 // Overload selection can prefer a member to a local of the same name, as in `int f = f()`.
@@ -1357,6 +1374,12 @@ impl FileFacts {
 
     pub(crate) fn has_decl_role(&self, decl: &Decl, role: DeclRole) -> bool {
         (self.rules().declaration)(decl.flags, role)
+    }
+
+    /// A possible declaration that instead writes to a variable brought into scope.
+    pub(crate) fn can_rebind(&self, decl: DeclId) -> bool {
+        let item = &self.decls[decl];
+        item.kind == DeclKind::Variable && self.has_decl_role(item, DeclRole::Rebinds)
     }
 
     /// The named function around a scope. A computed key is evaluated before the method runs.

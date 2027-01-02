@@ -9,6 +9,7 @@
  * agreement also holds for forms that were already correct.
  */
 import { describe, expect, it } from "vitest";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
 import {
   assertConsumerAgreement,
@@ -408,6 +409,7 @@ describe("Cross-consumer agreement on forms that already worked", () => {
   });
 
   it("C: quoted-include prototype resolves a cross-file call", async () => {
+    useTypeScriptEngine("a C or C++ function that several files declare");
     const fixture = await buildConsumerAgreementFixture("cg-spread-c-", {
       "util.h": "#ifndef UTIL_H\n#define UTIL_H\nint compute(void);\n#endif\n",
       "util.c": '#include "util.h"\nint compute(void) {\n  return 1;\n}\n',
@@ -427,6 +429,7 @@ describe("Cross-consumer agreement on forms that already worked", () => {
   });
 
   it("C++: method call through a proven parameter receiver, cross-file", async () => {
+    useTypeScriptEngine("a C or C++ function that several files declare");
     const fixture = await buildConsumerAgreementFixture("cg-spread-cpp-", {
       "box.hpp": "class Box {\npublic:\n  int run();\n};\n",
       "box.cpp": '#include "box.hpp"\nint Box::run() {\n  return 1;\n}\n',

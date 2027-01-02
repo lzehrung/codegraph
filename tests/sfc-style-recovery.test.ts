@@ -13,7 +13,7 @@ import * as jsonCandidateCache from "../src/indexer/build-cache/json-candidates.
 import * as parseContext from "../src/indexer/parse-context.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
-import { cacheFolder } from "./helpers/engine.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 
 const modes = (["memory", "disk"] as const).flatMap((cache) =>
@@ -27,6 +27,7 @@ describe("component stylesheet imports survive candidate record recovery", () =>
   it.each(cases)(
     "keeps the stylesheet binding of a same-stem $sibling file ($framework, $cache, $api)",
     async ({ framework, sibling, cache, api }) => {
+      useTypeScriptEngine("snapshot files");
       const root = await mkTmpDir("cg-sfc-style-recovery-");
       const options = { cache, threads: 1, useNativeWorkers: false, logLevel: "silent" as const };
       const component = path.join(root, `component.${framework}`);

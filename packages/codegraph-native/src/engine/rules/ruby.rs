@@ -38,7 +38,7 @@ pub(super) static RULES: Rules = Rules {
     outside: |resolver, at, id, _, _| resolver.ruby_outside(at, id),
     undeclared: Undeclared { alone: Resolution::External, behind_dot: Resolution::External },
     reach: &[(At::Bare, &[Reach::Shown, Reach::Hidden, Reach::Global, Reach::Member]), (At::Key, &[Reach::Parameter]), (At::Label, &[Reach::Parameter])],
-    unlisted: Some(answers::ruby::unlisted),
+    unlisted: Some(|g, target, _| answers::ruby::unlisted(g, target)),
     unproven: |_, _, _| None,
     new_name_obstacle: answers::ruby::new_name_obstacle,
     key: |resolver, _, name, of| resolver.ruby_label(name, of),

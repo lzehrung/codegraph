@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { useTypeScriptEngine } from "../helpers/engine.js";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -164,6 +165,7 @@ describe("call compatibility fallback budget", () => {
   });
 
   it("gates verified C++ callsite scans without sampling headers", async () => {
+    useTypeScriptEngine("parsed files");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "dg-call-compat-cpp-header-"));
     const headerFile = path.join(root, "api.h");
     const callerFile = path.join(root, "main.cpp");

@@ -3274,9 +3274,11 @@ describe("PHP imports that neither a composer.json nor a require proves", () => 
         sites: ["src/App.php:13", "src/App.php:5", "src/Model/Widget.php:3"],
       });
       expect(await phpRenameAnswer(root, { file: "src/Model/Widget.php", line: 3, name: "Widget" }, "Part")).toEqual({
-        safe: true,
+        safe: false,
         edits: ["src/App.php:13", "src/App.php:5", "src/Model/Widget.php:3"],
-        unsafe: [],
+        unsafe: [
+          'unsupported_syntax: The public type must have the same name as its source file. Rename the file to "src/Model/Part.php" too.',
+        ],
       });
     });
   });
@@ -3404,7 +3406,12 @@ describe("PHP unbound imports of every role, kind, and `use` form", () => {
         const answer = await phpRenameAnswer(root, { file, line, name }, `${name}Renamed`);
         expect({ safe: answer.safe, unsafe: answer.unsafe }, `${file} ${name}`).toEqual({
           safe: false,
-          unsafe: [`unaccounted_occurrence:${importWitnesses[name]}`],
+          unsafe: [
+            `unaccounted_occurrence:${importWitnesses[name]}`,
+            ...(file.endsWith(`/${name}.php`)
+              ? [expect.stringContaining(`Rename the file to "src/Model/${name}Renamed.php" too.`)]
+              : []),
+          ],
         });
         expect(
           answer.edits.some((edit) => edit.startsWith("src/Consumer.php:")),
@@ -3480,9 +3487,11 @@ describe("PHP composer.json above the project root", () => {
     },
     edges: ["instantiates shared/Thing.php#Thing", "uses shared/Thing.php#Thing"],
     rename: {
-      safe: true,
+      safe: false,
       edits: ["pkg/src/User.php:3", "pkg/src/User.php:4", "shared/Thing.php:3"],
-      unsafe: [],
+      unsafe: [
+        'unsupported_syntax: The public type must have the same name as its source file. Rename the file to "shared/Piece.php" too.',
+      ],
     },
   };
   /** The answers of the cold, first disk, and reopened disk builds of `files`, and the project's root. */

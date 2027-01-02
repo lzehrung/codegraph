@@ -96,6 +96,7 @@ pub(super) static RULES: Rules = Rules {
         (At::Label, &[]),
     ],
     parts: None,
+    announcements: None,
     related: Some(edits::related),
     unlisted: None,
     unproven: edits::unproven,
