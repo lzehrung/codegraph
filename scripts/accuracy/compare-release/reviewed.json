@@ -892,26 +892,6 @@
   {
     "oldVersion": "3.19.1",
     "newVersion": "next",
-    "project": "guzzle",
-    "phase": "before",
-    "surface": "rename",
-    "cause": "answer changed",
-    "digest": "5898f26a1c5d727fa285951845562453551ffcbc80cddf39c4e2152f90a5043e",
-    "reason": "The same edits are listed for DigestAuth and MessageFormatterInterface, but Composer also needs their source files renamed."
-  },
-  {
-    "oldVersion": "3.19.1",
-    "newVersion": "next",
-    "project": "guzzle",
-    "phase": "before",
-    "surface": "refs",
-    "cause": "reference coverage complete -> partial",
-    "digest": "a2206e96b627e53a2199c584d868d381f2fe5f13ae2a44c7905322da7009d2c8",
-    "reason": "The reference sites are unchanged from 3.19.0. As in 3.19.1, these lists account for an indirect callable or other same-name strings by reporting partial coverage."
-  },
-  {
-    "oldVersion": "3.19.1",
-    "newVersion": "next",
     "project": "zls",
     "phase": "before",
     "surface": "graph.edge.import",
@@ -1408,5 +1388,245 @@
     "cause": "answer changed",
     "digest": "7c483289bd5be9825b0b3eefbbcedc06155f8ad9bffe6584dd03222d0dbc1dd7",
     "reason": "The workspace search still returns 500 entries. It now reports 20808 candidates, so the omitted count rises by 1720."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites lost while list claims complete",
+    "digest": "9937d8086dd978d730fa32030ed957cc8e950ee66a8e841aba137c2392657c26",
+    "reason": "Two lists had uses of a property that are uses of a local variable of the same name (EasyHandle $headers, StreamHandler $resource). The others had a read of the property $this->sessionCache as a call of the method, a variable that is only read inside its own first assignment, and the start of Handler\\HostValidator, where the site is now the last word. PHP itself confirms that the six new lists are complete."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "definition moved",
+    "digest": "697a848bb9c38bbdd0a445f729457e21d9fa52d17ebf6ee126ccd23ad10052f9",
+    "reason": "All 1324 are variables. A later assignment opened itself or the nearest assignment; now each use opens the parameter or the first assignment of the variable in its function."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "answer no longer returned",
+    "digest": "4d4c3ce381b84893bf068bead7a09f1ccda56c8c84db09e9dc014a7a141da88f",
+    "reason": "These were lists for a later assignment of a variable, which was counted as a declaration of its own. The list of the first one has all of them. The other four took the default value \\SEEK_SET for a declaration."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "symbols",
+    "cause": "answer no longer returned",
+    "digest": "6c8ba9f3a904ea6a75c62aaa05e78d9101eea6a3a305dbe6078373f3e896f786",
+    "reason": "The query still returns 500 entries. Variables of functions are found now, so they take places that members had. Each name is still found by its own query."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "unresolved",
+    "cause": "answer no longer returned",
+    "digest": "c8440fc2468824b32430375b679c99f97df3b2609ac4c640247081f57dc77b6c",
+    "reason": "The names are written in full now: GuzzleHttp\\Psr7\\Utils in place of Psr7\\Utils, and RuntimeException in place of \\RuntimeException. A clause for a namespace, such as use GuzzleHttp\\Psr7, is no class that could be missing."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "outline",
+    "cause": "answer no longer returned",
+    "digest": "6156832bdabbd1bd5e9437bba1d43b9737f4a25f9ff20dcc8f8c58a632cb6f58",
+    "reason": "The outline of a file has a fixed length. Local variables and caught exceptions are listed now, so some later functions of large files do not fit any more. Parameters stay out."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "apisurface.export",
+    "cause": "answer no longer returned",
+    "digest": "c003363087313894f5f455ac58bf1f34aa62f47612e2f4c581bf9347ab0027cb",
+    "reason": "All 83 are private constants, which nobody outside the class can name."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto no longer resolves: No name to resolve at position",
+    "digest": "6a19a03d90acb0da2419d5c1ac0faaf75f1a10c4c879b71eef9d73579aa4a2c9",
+    "reason": "The keyword new in new self() is no name, and self still opens the class. Client in \\Psr\\Http\\Client\\ClientInterface opened an unrelated class, and \\SEEK_SET is a constant of PHP."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites lost",
+    "digest": "95e1ce46ca0f66bebd9c74307f8dbf4ba471efb2663701edf1c150ba0f41eb10",
+    "reason": "Values that only a local assignment gives are likely and not listed, and the lists stay partial. $request in CurlFactory line 362 is a likely read, and $name and $headers are read inside their own assignment."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "cycles",
+    "cause": "answer no longer returned",
+    "digest": "621670b29e38aaabcfdfaf01fa090a05dba24ce8396e73bbd36363c5774602f5",
+    "reason": "The cycle of StreamHandler and Utils is now part of a larger one with ten files, because a class of the same namespace is a dependency without a use clause."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto miss explanation changed",
+    "digest": "3f4d1a414ce8a88c3fea9ee3f93e45f7ecc1d90f4576e2a8cb5a62bafde1ea6f",
+    "reason": "Each name had no definition in the project before and has none now. The words of a namespace, $this and names of PHP give other reasons."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "goto",
+    "cause": "goto confidence changed",
+    "digest": "93045c2df7e053c3c7c8b01d6f09d50d83d6697e52a70ad673e3b2aa481a6025",
+    "reason": "2405 answers that came from a class name or a written type went from medium to high. Ten are likely: a property of a value that only a local assignment gives, and a variable that is read inside its own first assignment."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "graph.node",
+    "cause": "answer changed",
+    "digest": "62869fcffe4387c7248c48c39d9676754d1d70fe22306a414e608c0940fccf12",
+    "reason": "The comment above a declaration is its documentation now. Fourteen methods of interfaces are marked as targets of an implementation as well."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "symbolList",
+    "cause": "answer changed",
+    "digest": "5a3c27a2cdf94d041ca4e2f93c6637f215b9389d10773873738b940ab672b0ee",
+    "reason": "The comment above a declaration is its documentation now. Nothing else of the 625 entries differs."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference coverage partial -> complete",
+    "digest": "f2732dcbe7c35d5840b652969c3c7ae57862200a1b5d5e898846f2e2b1497180",
+    "reason": "The type of every receiver with this name is written, so no use is open any more. PHP itself finds no use that a complete list of Guzzle misses."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites added",
+    "digest": "f9058832cb96845c5dad26dd226b090d900008f7abf86aa6fbd69664d507a334",
+    "reason": "The uses were missed before: self and static, names with other case, captured variables, and calls behind written types."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "answer changed",
+    "digest": "453786e5459dbbb16e918e573c92ed0edbeed66e907f8fc16aefc4d635b6c594",
+    "reason": "The sites and the partial state are equal. The reason is now a place in the text that stays open instead of a missing strategy."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "graph.edge.uses",
+    "cause": "answer changed",
+    "digest": "260e2ea174ac36db8120a43875e3e4119e524a687c9ffec05f9b1cf4965c9152",
+    "reason": "No target is lost in any of the 85 groups. Each has more, because the types of parameters, results and properties count."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference coverage complete -> partial",
+    "digest": "cf5fe819fb1e32f153cdeb4d49844773696c264e8ef237b57e966fc712e2a26b",
+    "reason": "PHP calls these methods by itself (__invoke, __destruct, __unserialize, __clone), or a text or an open receiver has the name."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "symbols",
+    "cause": "answer changed",
+    "digest": "dad968f2355dfbc82cb060adcd121e90b01a7c636ea35f79f40786fbe6fb6734",
+    "reason": "All ten are private constants, which are not exported."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "rename",
+    "cause": "answer changed",
+    "digest": "6c659dc1d6b31a3e9b0cb1fde15f6c6eeaddaad194eef3ca169ab894017ee600",
+    "reason": "The edits are equal. DigestAuth also needs its source file renamed, because Composer finds the class by it. The other three previews were unsafe before and name other reasons."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "impact",
+    "cause": "answer changed",
+    "digest": "eaad30965cfb18b203291ae8cc30d6e2004969e469256fffa116853d27bfee61",
+    "reason": "DigestAuth has 43 references in its file instead of one, because self:: counts, and files that depend on it through a class of the same namespace are part of the graph."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "review",
+    "cause": "answer changed",
+    "digest": "1d1fee4418ace3b65da55d56aebffe743dca8e41a361eeefc8651c5121afa02b",
+    "reason": "The call sites start with those in DigestAuth itself, because self:: counts. Classes of the same namespace are dependencies, and outside names are written in full."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "symbols.report",
+    "cause": "answer changed",
+    "digest": "b17f2e0340a683319525fb9cc391aaa5bf881cb793f2458c641a28afeb318415",
+    "reason": "The query still returns 500 entries. It reports 2144 candidates instead of 1087, because variables of functions are found as well."
   }
 ]

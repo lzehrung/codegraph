@@ -502,10 +502,7 @@ const definition: LanguageTestDefinition = {
         },
         {
           file: "src/Support/support_helper.php",
-          symbols: [
-            { name: "support_helper", kind: "function" },
-            ...byEngine("a PHP variable", [], [{ name: "$name", kind: "variable" }]),
-          ],
+          symbols: [{ name: "support_helper", kind: "function" }],
         },
         { file: "src/Support/DEFAULT_NAME.php", symbols: [{ name: "DEFAULT_NAME", kind: "variable" }] },
         { file: "src/Collision/Thing.php", symbols: [{ name: "Thing", kind: "class" }] },

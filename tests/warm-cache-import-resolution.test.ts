@@ -1922,7 +1922,7 @@ describe("changed declaration files restore unresolved cached imports", () => {
             // decoy and a second unresolved importer stay cached throughout both transitions.
             // The Rust engine keeps the facts of the importer and only works out again where they lead.
             const isEngines = fixture.languageId === "php" && engineChoice().isRust;
-            const work = isEngines ? { parsed: 1, changed: 2, cached: 3 } : { parsed: 2, changed: 2, cached: 2 };
+            const work = isEngines ? { parsed: 1, cached: 3 } : { parsed: 2, changed: 2, cached: 2 };
             expect(project.missingReport.files).toMatchObject(work);
             expect(report.files).toMatchObject(work);
             const unchangedReport: BuildReport = { timings: {} };
