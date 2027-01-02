@@ -1,4 +1,5 @@
 import {
+  findLocalSymbolAt,
   findLocalSymbolDefinitions,
   getApiSurface,
   getUndocumentedApiSurface,
@@ -132,9 +133,11 @@ async function handleDepsCommand(context: GraphQueryCommandContext): Promise<voi
         context.exit(1);
       }
     } else if (symbolHandle) {
-      const definition = findLocalSymbolDefinitions(index, resolvedFile.file, symbolHandle.name).find(
-        (candidate) =>
-          candidate.range.start.line === symbolHandle.line && candidate.range.start.column === symbolHandle.column,
+      const definition = findLocalSymbolAt(
+        index,
+        resolvedFile.file,
+        symbolHandle.name,
+        ({ range }) => range.start.line === symbolHandle.line && range.start.column === symbolHandle.column,
       );
       if (!definition) {
         const reason = `Symbol handle is stale or missing. Run codegraph symbols "${symbolHandle.file}::${symbolHandle.name}" to resolve it again.`;

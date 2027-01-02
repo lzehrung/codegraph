@@ -1,4 +1,4 @@
-import { hasOwnSymbolPath, localAt, visitLocals } from "../engine/modules.js";
+import { hasOwnSymbolPath, localAt, unlistedLocal, visitLocals } from "../engine/modules.js";
 import { engineAnnouncements } from "../engine/graph.js";
 import { engineFileOf } from "../engine/view.js";
 import type {
@@ -46,6 +46,17 @@ export function findLocalSymbolDefinitions(index: ProjectIndex, file: string, na
   const definitions: SymbolDef[] = [];
   if (mod) collectNamedLocals(mod, name, definitions);
   return definitions;
+}
+
+/** The local definition that a handle means, also one that {@link findLocalSymbolDefinitions} leaves out. */
+export function findLocalSymbolAt(
+  index: ProjectIndex,
+  file: string,
+  name: string,
+  isMeant: (def: SymbolDef) => boolean,
+): SymbolDef | undefined {
+  const mod = index.byFile.get(fileIdentityKey(file));
+  return findLocalSymbolDefinitions(index, file, name).findLast(isMeant) ?? (mod && unlistedLocal(mod, name, isMeant));
 }
 
 function collectNamedLocals(mod: ModuleIndex, name: string, definitions: SymbolDef[]): void {
@@ -129,9 +140,11 @@ function resolveExactSymbolHandle(index: ProjectIndex, input: string): ResolvedS
   if (!file) return null;
   const name = parts[1] ?? "";
   const startIndex = Number(parts[2]);
-  const definition = index.byFile
-    .get(fileIdentityKey(file))
-    ?.locals.find((candidate) => candidate.localName === name && (candidate.range.start.index ?? 0) === startIndex);
+  const module = index.byFile.get(fileIdentityKey(file));
+  const isMeant = ({ range }: SymbolDef): boolean => (range.start.index ?? 0) === startIndex;
+  const definition =
+    module?.locals.find((candidate) => candidate.localName === name && isMeant(candidate)) ??
+    (module && unlistedLocal(module, name, isMeant));
   if (!definition) return null;
   return { handle: symbolId(definition), definition };
 }
@@ -166,7 +179,9 @@ export function defFromSymbolId(index: ProjectIndex, id: SymbolHandle): SymbolDe
   const startIndex = Number(startStr);
   const mod = index.byFile.get(fileIdentityKey(file));
   if (!mod) return null;
-  const exact = mod.locals.find((def) => def.localName === localName && (def.range?.start?.index ?? 0) === startIndex);
+  const isMeant = (def: SymbolDef): boolean => (def.range?.start?.index ?? 0) === startIndex;
+  const exact =
+    mod.locals.find((def) => def.localName === localName && isMeant(def)) ?? unlistedLocal(mod, localName, isMeant);
   if (exact) return exact;
   const byName = mod.locals.find((def) => def.localName === localName);
   return byName ?? null;

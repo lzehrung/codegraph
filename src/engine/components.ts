@@ -139,23 +139,31 @@ export function scriptsOf(
   });
 }
 
-/** The edges that an earlier build stored for a file with the same text, and whether nothing else has changed since either. */
-export type StoredEdges = { edges: readonly Edge[]; isCurrent: boolean };
+/**
+ * The edges that an earlier build stored for a file with the same text, whether nothing else has changed since either, and
+ * whether the project has files that it had not.
+ */
+export type StoredEdges = { edges: readonly Edge[]; isCurrent: boolean; hasNewFiles: boolean };
+
+/** What a project lists as soon as it is there, unlike an image. */
+const LISTED_ASSET = /\.(?:css|scss|less)$/i;
 
 /**
  * Those of them that still hold for what a stylesheet names, such as `url("./icon.svg")`. No other file comes before the
- * one at the written path, so a single look tells whether it is still there. The rest has to be looked for again.
+ * one at the written path, so a single look tells whether it is still there. A missing stylesheet can only be a new file
+ * of the project. The rest has to be looked for again.
  */
 async function edgesThatHold(
   file: string,
   specifiers: ReadonlySet<string>,
-  { edges, isCurrent }: StoredEdges,
+  { edges, isCurrent, hasNewFiles }: StoredEdges,
 ): Promise<Edge[]> {
   const own = edges.filter(({ raw }) => specifiers.has(raw));
   if (isCurrent) return own;
   const open = new Set<string>();
   await Promise.all(
     own.map(async ({ raw, to }) => {
+      if (to.type === "external" && !hasNewFiles && LISTED_ASSET.test(raw)) return;
       const written = normalizePath(path.resolve(path.dirname(file), stripSpecifierFragmentAndQuery(raw)));
       const isThere = to.type === "file" && written === to.path && (await probeKind(written)) === "file";
       if (!isThere) open.add(raw);

@@ -223,6 +223,7 @@ type DifferenceAfterEdit =
   | "the diagnostic file for a Sass defaulted variable"
   | "a private Sass configuration key"
   | "a Sass variable that importers declare differently"
+  | "a Sass rule that reads what its importer loads later"
   | "a Sass block variable rename blocked by a same-scope binding"
   | "a Sass callable rename blocked by a nearer binding";
 

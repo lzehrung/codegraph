@@ -1634,9 +1634,35 @@ describe("SCSS module navigation: review follow-ups", () => {
         expect(await scssGoto(project, "_buttons.scss", "pad")).toBe("_vars.scss:2");
         expect(await scssGoto(project, "_buttons.scss", "dbl")).toBe("_vars.scss:3");
         expect(await scssGoto(project, "_buttons.scss", "%card", 0, 1)).toBe("_vars.scss:4");
-        const refs = await scssRefs(project, "_vars.scss", "$primary");
-        expect(refs.sites).toEqual(["_buttons.scss:1", "_vars.scss:1"]);
-        expect(refs.coverage?.state).toBe("complete");
+        for (const [name, line] of [
+          ["$primary", 1],
+          ["pad", 2],
+          ["dbl", 3],
+        ] as const) {
+          const refs = await scssRefs(project, "_vars.scss", name);
+          expect(refs.sites).toEqual(["_buttons.scss:1", `_vars.scss:${line}`]);
+          expect(refs.coverage?.state).toBe("complete");
+        }
+      },
+    );
+    // Another entry gives the same partial a mixin and a function of its own.
+    await withScssProject(
+      {
+        "_vars.scss": "@mixin pad { padding: 1px; }\n@function dbl($n) { @return $n * 2; }\n",
+        "_buttons.scss": ".btn { @include pad; width: dbl(2px); }\n",
+        "main.scss": '@import "vars";\n@import "buttons";\n',
+        "other.scss": '@mixin pad { padding: 2px; }\n@function dbl($n) { @return $n; }\n@import "buttons";\n',
+      },
+      async (project) => {
+        for (const [name, line] of [
+          ["pad", 1],
+          ["dbl", 2],
+        ] as const) {
+          const refs = await scssRefs(project, "_vars.scss", name);
+          expect(refs.sites).toEqual([`_vars.scss:${line}`]);
+          expect(refs.coverage?.state).toBe("partial");
+          expect(refs.coverage?.affectedFiles?.map(project.relative)).toEqual(["_buttons.scss"]);
+        }
       },
     );
     await withScssProject(
@@ -1650,6 +1676,56 @@ describe("SCSS module navigation: review follow-ups", () => {
         expect((await scssRefs(project, "_vars.scss", "$primary")).sites).toEqual(["_buttons.scss:1", "_vars.scss:1"]);
       },
     );
+  });
+
+  it.runIf(native)("reads a later @import in a default value and a body, and not in a rule", async () => {
+    // dart-sass runs a body after all loads of the entry, and the rule before `_vars.scss` is there.
+    await withScssProject(
+      {
+        "main.scss": '@import "hover";\n@import "vars";\n',
+        "_hover.scss":
+          "@function twice($n: $gap) { @return $n * 2; }\n@mixin pad { margin: $gap; }\n.x { top: $gap; }\n",
+        "_vars.scss": "$gap: 1px;\n",
+      },
+      async (project) => {
+        const difference = "a Sass rule that reads what its importer loads later";
+        expect(await scssGoto(project, "_hover.scss", "$gap", 0)).toBe("_vars.scss:1");
+        expect(await scssGoto(project, "_hover.scss", "$gap", 1)).toBe("_vars.scss:1");
+        expect(await scssGoto(project, "_hover.scss", "$gap", 2)).toBe(
+          byEngine(difference, "_vars.scss:1", "not_found"),
+        );
+        const refs = await scssRefs(project, "_vars.scss", "$gap");
+        const bodies = ["_hover.scss:1", "_hover.scss:2"];
+        expect(refs.sites).toEqual([...bodies, ...byEngine(difference, ["_hover.scss:3"], []), "_vars.scss:1"]);
+        expect(refs.coverage?.state).toBe(byEngine(difference, "complete", "partial"));
+      },
+    );
+  });
+
+  it
+    .runIf(native)
+    .each(['$i: url("a.png");', "$i: if($tone == red, 1px, 2px);", '@import url("https://test.example/a.css");'])(
+    "opens and lists a variable behind `%s` at the top of a file",
+    async (line) => {
+      const source = `$tone: red;\n${line}\n$after: blue;\n.x { color: $after; }\n.y { color: $after; }\n`;
+      await withScssProject({ "main.scss": source }, async (project) => {
+        expect(await scssGoto(project, "main.scss", "$after", 1)).toBe("main.scss:3");
+        const refs = await scssRefs(project, "main.scss", "$after");
+        expect(refs.sites).toEqual(["main.scss:3", "main.scss:4", "main.scss:5"]);
+        expect(refs.coverage?.state).toBe("complete");
+      });
+    },
+  );
+
+  it.runIf(native)("keeps a variable and its later reads beside a package that was not found", async () => {
+    const source = '@import "~bootstrap/scss/functions";\n$gap: 4px;\n$gap-lg: $gap * 2;\n.x { margin: $gap; }\n';
+    await withScssProject({ "main.scss": source }, async (project) => {
+      expect(await scssGoto(project, "main.scss", "$gap")).toBe("main.scss:2");
+      const refs = await scssRefs(project, "main.scss", "$gap");
+      expect(refs.sites).toEqual(["main.scss:2", "main.scss:3", "main.scss:4"]);
+      expect(refs.coverage?.state).toBe("partial");
+      expect((await previewScssRename(project, "$gap", "main.scss", "$space")).safe).toBe(false);
+    });
   });
 
   it.runIf(native)("keeps the inherited scope to @import, and to what the importers prove", async () => {

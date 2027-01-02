@@ -521,6 +521,23 @@ export function localAt(module: ModuleIndex, place: number): SymbolDef {
   return unreadDeclarations(module)?.make(place) ?? module.locals[place]!;
 }
 
+/**
+ * The declaration with a handle that no list, outline or search has, such as the namespace of a Sass `@use`.
+ * Go-to-definition opens it, so its handle has to work.
+ */
+export function unlistedLocal(
+  module: ModuleIndex,
+  name: string,
+  isMeant: (local: SymbolDef) => boolean,
+): SymbolDef | undefined {
+  const all = listsOf.get(module)?.(module);
+  for (let place = 0; place < (all?.length ?? 0); place += 1) {
+    const isHidden = all!.has(place, FLAG.unlisted) && all!.has(place, FLAG.outlineHidden);
+    if (isHidden && all!.nameAt(place) === name && isMeant(all!.look(place))) return all!.make(place);
+  }
+  return undefined;
+}
+
 /** Exported places in {@link visitLocals} when both lists still come from the engine's columns. */
 export function localExportPlaces(module: ModuleIndex): ReadonlySet<number> | undefined {
   if (Object.getOwnPropertyDescriptor(module, "exports")?.get !== LISTS.exports.get) return undefined;

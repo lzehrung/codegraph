@@ -72,6 +72,8 @@ export type EngineBuildInput = {
   hasGraph?: boolean;
   /** The edges that the build before this one found for a file, if its text is still the same. */
   storedEdges?: (file: string) => readonly Edge[] | undefined;
+  /** Whether that build did not have all of `files`. */
+  hasNewFiles?: boolean;
   onRead?: () => void;
 };
 
@@ -302,7 +304,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   const storedFor = ({ module: { file } }: EngineModule): StoredEdges | undefined => {
     // Whoever keeps the probes of a build compares all of them with those of the next one.
     const edges = probes ? undefined : input.storedEdges?.(file);
-    return edges && { edges, isCurrent: !!input.hasGraph };
+    return edges && { edges, isCurrent: !!input.hasGraph, hasNewFiles: !!input.hasNewFiles };
   };
   await withResolutionProbes(probes, () =>
     mapLimit([...view.files.values()], READ_CONCURRENCY, (row) =>

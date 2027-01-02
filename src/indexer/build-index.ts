@@ -3047,6 +3047,8 @@ async function buildIndexFromFileListInProbeCache(
           if (!canReuseEdges || !entry?.engine || !signature) return undefined;
           return manifestFileSignatureMatches(entry, signature, opts?.cacheStrict) ? entry.edges : undefined;
         },
+        // path-identity: spelling -- See above.
+        hasNewFiles: normalizedFiles.some((file) => !manifestFiles[file]),
         ...engineReads(projectRoot, confinedRoot),
         opts,
         history:
