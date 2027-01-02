@@ -118,6 +118,9 @@ describe("the files that stylesheets lead to", () => {
       const first = sheetEdges(root, await buildProjectIndexIncremental(root, disk));
       expect(first.filter((edge) => edge.endsWith("icon.svg"))).toHaveLength(3 * size);
       const isAsset = (target: unknown): boolean => /\.(?:svg|png)$|theme\.css$/.test(String(target));
+      // Whatever else stands, or could stand, in the folder of a sheet. The listed files themselves have to be looked at.
+      const isBeside = (target: unknown): boolean =>
+        /[\\/]src[\\/](?:c\d|shared)[\\/]/.test(String(target)) && !/Card\.module\.\w+$/.test(String(target));
       const spies = (["stat", "lstat", "realpath", "access"] as const).map((name) => vi.spyOn(fsp, name));
       const asked: number[] = [];
       for (const change of ["nothing", "nothing", "script"]) {
@@ -125,7 +128,8 @@ describe("the files that stylesheets lead to", () => {
         clearMemoryCache();
         for (const spy of spies) spy.mockClear();
         expect(sheetEdges(root, await buildProjectIndexIncremental(root, disk))).toEqual(first);
-        asked.push(spies.flatMap(({ mock }) => mock.calls).filter(([target]) => isAsset(target)).length);
+        const isCounted = change === "script" ? isAsset : isBeside;
+        asked.push(spies.flatMap(({ mock }) => mock.calls).filter(([target]) => isCounted(target)).length);
       }
       vi.restoreAllMocks();
       return { root, asked };

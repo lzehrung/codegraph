@@ -11,15 +11,18 @@ use std::borrow::Cow;
 #[derive(Default)]
 struct Inherited {
     callers: Vec<FileId>,
-    /// What they load before the partial, and after it. Only a body can read the latter.
+    /// What they load before the partial.
     before: Vec<FileId>,
-    after: Vec<FileId>,
+    /// At which of its loads each caller takes the partial.
+    turns: Vec<(FileId, usize)>,
     is_uncertain: bool,
 }
 
 #[derive(Default)]
 pub(crate) struct Memory {
     inherited: OnceCell<Inherited>,
+    /// What the callers load after the partial. Only a body can read that, and few ask.
+    after: OnceCell<Vec<FileId>>,
     unread: OnceCell<HashSet<(ScopeId, Name)>>,
     unknown_slot: OnceCell<Option<u32>>,
     paths: RefCell<HashedMap<(FileId, Name, bool), ImportTarget>>,
@@ -146,7 +149,7 @@ impl<'g> Resolver<'g> {
             self.reached.borrow_mut().push(file);
             return Lead { is_dependency_only: true, ..Lead::only(relative) };
         }
-        if relative == ImportTarget::Missing && !from.starts_with('~') {
+        if relative == ImportTarget::Missing && !from.is_empty() && !from.starts_with('~') {
             self.sought.borrow_mut().extend(tried.into_iter().map(|path| (path.into(), "".into(), 0)));
         }
         if relative != ImportTarget::Missing || !self.reader.is_trusting || from.starts_with(['.', '/']) {
@@ -247,12 +250,32 @@ impl<'g> Resolver<'g> {
         found
     }
 
+    fn loads(&self, file: FileId, skipped: usize) -> impl Iterator<Item = FileId> + use<'_, 'g> {
+        let old = self.reader.imports(file).filter(|i| i.file_scope && i.kind == ImportKind::Whole);
+        old.skip(skipped).filter_map(move |import| match self.sheet(file, &import.from, true) {
+            ImportTarget::File(other) => Some(other),
+            _ => None,
+        })
+    }
+
+    // A previously imported file can in turn import other partials. Expand that
+    // frontier once per reader, not once for each use in the following file.
+    fn all_loads(&self, mut open: Vec<FileId>, mut known: HashSet<FileId>) -> Vec<FileId> {
+        let mut found = Vec::new();
+        while let Some(file) = open.pop() {
+            if !known.insert(file) { continue; }
+            found.push(file);
+            open.extend(self.loads(file, 0));
+        }
+        found
+    }
+
     // An old-style partial executes in its caller's scope. What runs at once sees only the earlier loads.
     // A configured load path is evidence only for a likely answer.
     fn inherited_sheets(&self) -> &Inherited {
         self.memory.scss.inherited.get_or_init(|| {
             let mut all = Inherited::default();
-            let (mut prior, mut later) = (Vec::new(), Vec::new());
+            let mut prior = Vec::new();
             let mut visited = HashSet::new();
             let mut pending = vec![self.file];
             while let Some(child) = pending.pop() {
@@ -273,11 +296,10 @@ impl<'g> Resolver<'g> {
                         all.is_uncertain |= loaded == ImportTarget::Missing;
                         pending.push(parent);
                         all.callers.push(parent);
-                        let mut is_past = false;
-                        for other in self.reader.imports(parent).filter(|i| i.file_scope && i.kind == ImportKind::Whole) {
-                            is_past |= other.from == import.from;
-                            let ImportTarget::File(sheet) = self.sheet(parent, &other.from, true) else { continue };
-                            if is_past { later.push(sheet); } else { prior.push(sheet); }
+                        let old = self.reader.imports(parent).filter(|i| i.file_scope && i.kind == ImportKind::Whole);
+                        for (turn, earlier) in old.enumerate() {
+                            if earlier.from == import.from { all.turns.push((parent, turn)); break; }
+                            if let ImportTarget::File(other) = self.sheet(parent, &earlier.from, true) { prior.push(other); }
                         }
                     }
                 };
@@ -289,28 +311,25 @@ impl<'g> Resolver<'g> {
                     if let Some((up, folder)) = directory.rsplit_once('/') { look(up, folder); }
                 }
             }
-            // A previously imported file can in turn import other partials. Expand that
-            // frontier once per reader, not once for each use in the following file.
-            let mut unique = HashSet::from([self.file]);
-            for (found, open) in [(&mut all.before, &mut prior), (&mut all.after, &mut later)] {
-                while let Some(file) = open.pop() {
-                    if !unique.insert(file) { continue; }
-                    found.push(file);
-                    for import in self.reader.imports(file).filter(|i| i.file_scope && i.kind == ImportKind::Whole) {
-                        if let ImportTarget::File(other) = self.sheet(file, &import.from, true) { open.push(other); }
-                    }
-                }
-            }
+            all.before = self.all_loads(prior, HashSet::from([self.file]));
             let mut unique = HashSet::from([self.file]);
             all.callers.retain(|file| unique.insert(*file));
             all
         })
     }
 
+    fn later_sheets(&self) -> &[FileId] {
+        self.memory.scss.after.get_or_init(|| {
+            let Inherited { before, turns, .. } = self.inherited_sheets();
+            let open = turns.iter().flat_map(|&(file, turn)| self.loads(file, turn + 1)).collect();
+            self.all_loads(open, before.iter().copied().chain([self.file]).collect())
+        })
+    }
+
     // A body runs once everything is loaded. By then a variable still has its first slot, and a later function or mixin
     // can have taken the place of the first.
     fn from_importers(&self, text: &str, assigning: bool, is_body: bool) -> Said {
-        let Inherited { callers, before, after, is_uncertain } = self.inherited_sheets();
+        let Inherited { callers, before, is_uncertain, .. } = self.inherited_sheets();
         let name = Name::new(text);
         let has = |file: &FileId, late: Option<bool>| {
             let mut known = self.reader.names(UnitId::file(*file), Meaning::VALUE, name);
@@ -323,7 +342,7 @@ impl<'g> Resolver<'g> {
         let mut said = self.equals(early.take(most));
         if is_body && (matches!(said, Said::No) || !text.starts_with('$')) {
             let late = callers.iter().filter_map(|file| has(file, Some(true)));
-            let late = late.chain(after.iter().filter_map(|file| has(file, None)));
+            let late = late.chain(self.later_sheets().iter().filter_map(|file| has(file, None)));
             said = self.equals(std::iter::once(said).chain(late.take(most)));
         }
         match said {
