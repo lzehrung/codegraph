@@ -646,8 +646,10 @@ function modulesOf(
     });
   };
   decode(numbers.values(), base?.generation);
-  // Where the blocks of a component lead also follows from other files, so its module is a new one each time.
-  decode([...numbers.values()].filter((number) => !news.has(number) && base!.files.get(number)!.note));
+  // Where the blocks of a component lead also follows from other files, so its module is a new one each time. And what a
+  // build left out that had the file graph already is missing for the next one that has to make it.
+  const isStale = ({ note, lacksEdges }: EngineModule): boolean => !!note || (hasEdges && !!lacksEdges);
+  decode([...numbers.values()].filter((number) => !news.has(number) && isStale(base!.files.get(number)!)));
   for (const number of numbers.values()) rows.set(number, news.get(number) ?? base!.files.get(number)!);
   return rows;
 }

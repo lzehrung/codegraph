@@ -213,6 +213,20 @@ describe("agent explain", () => {
     expect(explanation.summary.join(" ")).not.toContain("current schema");
   });
 
+  it("explains the SQL table of a name that a column has as well", async () => {
+    const root = await mkTmpDir("cg-agent-explain-sql-column-");
+    const schema = "CREATE TABLE currency (code text);\nCREATE TABLE product (currency text);\n";
+    await fs.writeFile(path.join(root, "schema.sql"), schema);
+    await fs.writeFile(path.join(root, "view.sql"), "CREATE VIEW currencies AS SELECT code FROM currency;\n");
+
+    const explanation = await explainCodegraphTarget({ root, target: "currency" });
+
+    expect(explanation.target).toMatchObject({ kind: "sql_object", file: "schema.sql" });
+    expect(explanation.relatedSqlObjects).toContainEqual(
+      expect.objectContaining({ name: "currencies", relation: "incoming:reads_from" }),
+    );
+  });
+
   it("does not infer SQL relations from ambiguous unqualified object names", async () => {
     const root = await mkTmpDir("cg-agent-explain-sql-ambiguous-");
     await fs.writeFile(path.join(root, "public.sql"), "CREATE TABLE public.users (id int primary key);\n");

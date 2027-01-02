@@ -68,6 +68,33 @@ async function coverage(all: Project, file: string, quote: string): Promise<stri
 }
 
 describe.runIf(PREFERS_RUST)("SQL in the Rust engine", () => {
+  it("shares no name with the Go, Python and Ruby files beside it", async () => {
+    const all = await project({
+      "schema.sql": "create table users (id int);\n",
+      "query.sql": "select id from users;\n",
+      "go.mod": "module example.com/app\n",
+      "main.go": "package main\n\nfunc users() int { return 1 }\n\nfunc main() { users() }\n",
+      "app.py": "def users():\n    return 1\n\nusers()\n",
+      "app.rb": "def users = 1\nputs users\n",
+    });
+    for (const [file, quote, found] of [
+      ["query.sql", "from |users", "schema.sql:1 users"],
+      ["main.go", "{ |users()", "main.go:3 users"],
+      ["app.py", "\n|users()", "app.py:1 users"],
+      ["app.rb", "puts |users", "app.rb:1 users"],
+    ] as const) {
+      expect(await definition(all, file, quote), file).toBe(found);
+      const uses = await findReferences(all.index, place(all, file, quote));
+      if (uses.status !== "ok") throw new Error(uses.reason);
+      const files = new Set(uses.references.map((use) => path.basename(use.file)));
+      expect([...files].sort(), file).toEqual(file === "query.sql" ? ["query.sql", "schema.sql"] : [file]);
+    }
+    const edges = all.index.graph.edges.filter(({ to }) => to.type === "file");
+    expect(edges.map(({ from, to }) => [from, to.type === "file" && to.path])).toEqual([
+      [at(all.root, "query.sql"), at(all.root, "schema.sql")],
+    ]);
+  });
+
   /** What a rename of the declaration at a place would do. */
   async function renamed(all: Project, file: string, quote: string, newName: string) {
     const found = await goToDefinition(all.index, place(all, file, quote));
@@ -610,6 +637,9 @@ describe.runIf(PREFERS_RUST)("SQL that the grammar of PostgreSQL cannot read", (
       const read = async (index: ProjectIndex): Promise<unknown> => [
         [...index.byFile.values()].map(({ file, locals }) => [file, locals.map(({ localName }) => localName)]),
         await definition({ ...all, index }, "report.sql", "call |CloseOrder"),
+        await definition({ ...all, index }, "report.sql", "from |orders"),
+        await coverage({ ...all, index }, "report.sql", "from |orders"),
+        index.graph.edges.map(({ from, to }) => [from, to]).sort(),
       ];
       await buildProjectIndexIncremental(all.root, options);
       const steps: [string, string | null][] = [

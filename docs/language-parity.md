@@ -1080,7 +1080,8 @@ On the Zig Language Server (ZLS) project, indexing was three times as fast and b
 ### Other dialects
 
 - Codegraph reads SQL with the grammar of PostgreSQL, which also fits most of SQLite and much of MySQL. In a statement that it does not fit, such as `CREATE TABLE [dbo].[orders]` in T-SQL, a simpler reader finds tables, views, indexes, and routines and their uses.
-- Nothing is certain in such a statement: go-to-definition has confidence `low`, references are `partial`, and no rename is `safe`. A column there opens its table.
+- Nothing that the simpler reader finds is certain: go-to-definition has confidence `low`, references are `partial`, and no rename is `safe`. A column there opens its table.
+- If only a part of a statement does not fit, such as `ENGINE=InnoDB` behind a `CREATE TABLE`, the table and its columns are certain. Their references are still `partial`, and no rename is `safe`.
 - In a dbt file, `{{ ref('orders') }}` and all other template code is blanked out before parsing. Codegraph reads the SQL around it, and the reference itself leads nowhere.
 
 ### SQL facts

@@ -15,6 +15,8 @@ export type EngineModule = {
   /** What the names of packages of several files open, by the numbers of the imports. */
   packages: SymbolDef[];
   edges: Edge[];
+  /** Whether `edges` leaves out dependencies because nobody had asked for the file graph. */
+  lacksEdges?: boolean;
   /** The written script specifiers, only requested by the single-text API. */
   specifiers?: ReadonlyArray<{ spec: string; typeOnly: boolean; byRequire: boolean; binding: ImportBinding | null }>;
   /** The Python imports that stand inside of another statement. */
@@ -208,6 +210,7 @@ export function decodeModules(
     const isProgram = (marks & 32) !== 0;
     const isRust = (marks & 64) !== 0;
     const takesText = (marks & 128) !== 0;
+    const lacksEdges = (marks & 512) !== 0;
     // Only a module without export clauses publishes its imported aliases again.
     const isPython = !isProgram && !isEcma && aliases;
     const hasAngular = isEcma && (marks & 2) !== 0;
@@ -335,6 +338,7 @@ export function decodeModules(
       imports,
       packages,
       edges,
+      ...(lacksEdges ? { lacksEdges } : {}),
       hasAngular,
       isPython,
       ...(hasGlobs ? { hasGlobs } : {}),
