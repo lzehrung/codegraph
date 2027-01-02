@@ -85,15 +85,6 @@ function modifierTokens(texts: readonly string[]): string[] {
   return tokens;
 }
 
-function enclosingAncestor(node: SyntaxNodeLike, types: ReadonlySet<string>): SyntaxNodeLike | null {
-  let current: SyntaxNodeLike | null = node.parent;
-  while (current) {
-    if (types.has(current.type)) return current;
-    current = current.parent;
-  }
-  return null;
-}
-
 function findVisibilityDeclaration(node: SyntaxNodeLike, row: DeclarationVisibilityRow): SyntaxNodeLike | null {
   let current: SyntaxNodeLike | null = node;
   while (current) {

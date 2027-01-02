@@ -31,7 +31,7 @@ export const ALL_CELLS: readonly MatrixCell[] = [
   ...goCells,
   ...javaCells,
   ...cCells,
-  ...cppCellsForEngine(true),
+  ...cppCellsForEngine(),
   ...csharpCells,
   ...kotlinCells,
   ...rubyCells,

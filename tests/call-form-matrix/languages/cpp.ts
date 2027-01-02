@@ -32,8 +32,7 @@ const fixedGaps = new Set([
 ]);
 
 /** Keep the fixture programs importable by the compiler judge without loading Vitest. */
-export function cppCellsForEngine(rust: boolean): readonly MatrixCell[] {
-  if (!rust) return cppCells;
+export function cppCellsForEngine(): readonly MatrixCell[] {
   return cppCells.map((cell) => {
     if (fixedGaps.has(cell.id)) {
       const { knownGap: _gap, ...proved } = cell;

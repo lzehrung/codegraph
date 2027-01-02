@@ -1,11 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { buildProjectIndex, findReferences } from "../src/index.js";
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
-import { __querySyntaxCacheStatsForTests } from "../src/indexer/parsed-cache.js";
 import { UNDOUBTED, coverageAt, doubtedBy, renameAt } from "./helpers/cpp-ambiguous-module.js";
-import { PREFERS_RUST } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
-import { coldSnapshot, requestAt, writeFiles, type Site } from "./helpers/warm-builds.js";
+import { coldSnapshot, writeFiles } from "./helpers/warm-builds.js";
 
 const roots = createTempRootRegistry();
 
@@ -128,42 +125,5 @@ describe("an Objective-C++ `@import` in a file whose extension maps to C++", () 
       expect(await coverageAt(root, snapshot, site), site.file).toEqual(UNDOUBTED);
       expect(await renameAt(root, snapshot, site), site.file).toEqual({ safe: true, reasons: [] });
     }
-  });
-});
-
-/** How many files the first `findReferences` of `site` reads into the query syntax cache of a freshly built index. */
-async function filesReadByFirstQuery(root: string, site: Site): Promise<number> {
-  const index = await buildProjectIndex(root, { cache: "off", threads: 1, logLevel: "silent" });
-  const before = __querySyntaxCacheStatsForTests(index).sourceIdentityEntries;
-  const result = await findReferences(index, await requestAt(root, site));
-  if (result.status !== "ok") throw new Error(`${site.file}: ${result.reason}`);
-  return __querySyntaxCacheStatsForTests(index).sourceIdentityEntries - before;
-}
-
-describe("what the first references query of a twice-declared C++ module reads", () => {
-  const importers = (module: string) =>
-    Object.fromEntries(
-      Array.from({ length: 8 }, (_, index) => [
-        `use${index}.cpp`,
-        `import ${module};\nint use${index}() { return greet(); }\n`,
-      ]),
-    );
-
-  // The surrounding tests ask both readers for public importer coverage; only the older reader reparses at query time.
-  it.runIf(!PREFERS_RUST)("attributes ambiguous importers without reading them for the occurrence proof", async () => {
-    const ambiguous = await roots.create("cg-cpp-module-reads-ambiguous-");
-    await writeFiles(ambiguous, { ...DECLARERS, ...importers("shared") });
-    const control = await roots.create("cg-cpp-module-reads-control-");
-    // The same importers of a module with one declarer: no importer links the queried declaration either way.
-    await writeFiles(control, { ...DECLARERS, ...importers("other") });
-    const controlReads = await filesReadByFirstQuery(control, ALPHA);
-    const ambiguousReads = await filesReadByFirstQuery(ambiguous, ALPHA);
-    // The single-declarer control has no earlier guard, so the proof must read the same-name tokens.
-    expect(ambiguousReads).toBeLessThan(8);
-    expect(controlReads).toBeGreaterThan(ambiguousReads);
-    // The importers are still all named.
-    expect(await coverageAt(ambiguous, await coldSnapshot(ambiguous), ALPHA)).toEqual(
-      doubtedBy(...Array.from({ length: 8 }, (_, index) => `use${index}.cpp`)),
-    );
   });
 });

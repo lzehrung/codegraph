@@ -4,7 +4,6 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAgentSession, type AgentProjectSnapshot } from "../src/agent/session.js";
-import { engineChoice } from "../src/engine/choice.js";
 import {
   buildGraphDelta,
   buildProjectIndexFromFiles,
@@ -63,7 +62,7 @@ afterEach(async () => {
 });
 
 const SETTINGS = { threads: 1, logLevel: "silent" } as const;
-const scopedJvm = (language: string): boolean => engineChoice().isRust && /^(?:java|kotlin)$/i.test(language);
+const scopedJvm = (language: string): boolean => /^(?:java|kotlin)$/i.test(language);
 
 /** What an agent session does on a start: it plans the file list from the manifest, then updates from it. */
 const SESSION_UPDATE: WarmBuild = {
