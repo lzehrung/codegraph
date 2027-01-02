@@ -11,6 +11,15 @@ const PHP_LINE = /^#![^\n]*\bphp[\d.]*(?:\s|$)/;
 /** What the first line said when a listing or a build last looked at it. */
 const known = new Map<string, boolean>();
 
+/** What shows that a project has PHP: a file with an ending of PHP, or the manifest of a package. */
+const PHP_SOURCE = /(?:\.(?:php\d?|phtml)|(?:^|[\\/])composer\.json)$/i;
+
+/** Whether files without an ending are worth a look. Most projects have some, such as `LICENSE`, and no PHP. */
+export function showsPhp(files: Iterable<string>): boolean {
+  for (const file of files) if (PHP_SOURCE.test(file)) return true;
+  return false;
+}
+
 /** Whether only the text can tell the language. The older rules never read such a file. */
 export function mayBePhpScript(file: string): boolean {
   return !path.basename(file).includes(".") && path.isAbsolute(file) && engineChoice().isRust;
@@ -18,7 +27,7 @@ export function mayBePhpScript(file: string): boolean {
 
 /**
  * Reads the first line again. Each listing of a project and each build of a list of files does so once for a file, so that
- * an edit of the line counts from then on.
+ * an edit of the line counts from then on. Nobody may ask for a file before it is known to stand inside of the project.
  */
 export function readPhpScript(file: string): boolean {
   if (!mayBePhpScript(file)) return false;
@@ -35,6 +44,8 @@ export function isPhpScript(file: string): boolean {
 function startsWithPhpLine(file: string): boolean {
   let handle: number | undefined;
   try {
+    // A pipe or a device would wait for somebody who writes.
+    if (!fs.statSync(file).isFile()) return false;
     handle = fs.openSync(file, "r");
     const head = Buffer.alloc(HEAD_BYTES);
     return PHP_LINE.test(head.toString("latin1", 0, fs.readSync(handle, head)));

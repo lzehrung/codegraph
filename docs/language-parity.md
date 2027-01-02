@@ -467,7 +467,7 @@ The members of a class with a base from outside the project, such as `class AppE
 
 ## PHP
 
-- Codegraph reads `.php`, `.phtml` and the older endings, and a file without an ending if its first line runs PHP (`#!/usr/bin/env php`). Code between HTML is read like any other code.
+- Codegraph reads `.php`, `.phtml` and the older endings, and a file without an ending if its first line runs PHP (`#!/usr/bin/env php`). It looks for such files only in a project that has a file with one of these endings or a `composer.json`, so a project of nothing but such scripts is not read. Code between HTML is read like any other code.
 - Class, function, method and namespace names match in any case. Variables, properties, enum cases and constants have a case.
 - A function has one variable for each spelling, and go-to-definition opens the first place that gives it a value. Closures have the variables that `use` names, and `fn` has those around it. Symbol search finds variables, and the outline of a file leaves out the parameters.
 - A name means what PHP says: `use` clauses count for their own namespace block, a function or constant that the namespace does not have is the global one, and `\Name` reads no clause. The last part of `Alias\Name` is the use of the declaration. `use Row as Line` declares `Line`. If the class is not in the project, go-to-definition opens the clause. A clause that only gives a namespace a name (`use App\Kit as K;`) leads to no file, and each class behind it does.

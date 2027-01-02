@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { mayBePhpScript, phpScriptPatterns, readPhpScript } from "../languages/php-scripts.js";
+import { mayBePhpScript, phpScriptPatterns, readPhpScript, showsPhp } from "../languages/php-scripts.js";
 import { isIgnoredTerraformFile } from "../languages/terraform/files.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -39,6 +39,7 @@ import {
 import { trimToNull } from "./project-files/parsers.js";
 import { mapLimitSemaphore } from "./concurrency.js";
 import { CODEGRAPH_CONFIG_FILE } from "../config.js";
+import { engineChoice } from "../engine/choice.js";
 import {
   createGitDiscoveryCache,
   getGitRepositoryRoot,
@@ -201,6 +202,8 @@ type InternalProjectFileDiscoveryOptions = ProjectFileDiscoveryOptions &
     discoveryContext?: ProjectDiscoveryContext;
     /** File links the caller already identified with lstat. */
     knownFileLinks?: ReadonlySet<string>;
+    /** Whether the project has PHP, for a caller that hands over only some of its files. */
+    holdsPhp?: () => boolean;
   };
 
 type ProjectMetadataPublicOptions = Pick<
@@ -1572,6 +1575,8 @@ async function listProjectFilesInternal(
     const candidatePaths = [...files, ...includedOverrideFiles, ...linkedFiles, ...linkedOverrideFiles];
     const seen = new Set<string>();
     const indexableCandidates: string[] = [];
+    // Files that only their first line can make a source. Nothing reads it before the path is known to be safe.
+    const scriptCandidates: string[] = [];
     for (const candidatePath of candidatePaths) {
       const filePath = normalizePath(candidatePath);
       if (seen.has(filePath)) continue;
@@ -1591,12 +1596,13 @@ async function listProjectFilesInternal(
       // Explicit include globs are a deliberate request to re-open default-ignored trees.
       if (!includeMatchers.length && defaultIgnoreMatchers.some((matcher) => matcher(rootRelative))) continue;
       if (isIgnoredByGitignore(toGitPath?.(filePath) ?? filePath, gitignoreIndex)) continue;
-      if (!isNamed && !readPhpScript(filePath)) continue;
-      indexableCandidates.push(filePath);
+      (isNamed ? indexableCandidates : scriptCandidates).push(filePath);
     }
     const rootSafeFiles = await filterRealPathsWithinRootEntries(indexableCandidates, realRoot, reportSourcePathChecks);
+    const holdsPhp = options?.holdsPhp ?? (() => showsPhp(rootSafeFiles.map((entry) => entry.path)));
+    const scripts = scriptCandidates.length && holdsPhp() ? await findPhpScripts(scriptCandidates, realRoot) : [];
     const reachedThroughLinks: RootSafePath[] = [];
-    const notIgnored = rootSafeFiles.filter((entry) => {
+    const notIgnored = [...rootSafeFiles, ...scripts].filter((entry) => {
       const { path: filePath, realPath } = entry;
       // The real path only differs when the entry was reached through a symlink, so
       // testing it again for every ordinary file doubled the matcher work for nothing.
@@ -1652,6 +1658,8 @@ async function listProjectFilesInternal(
  * rules. Does not evaluate `.gitignore`; callers sourcing candidates from Git already
  * get gitignore-aware filtering for free and should not reuse this for arbitrary,
  * non-Git-sourced candidate paths without also checking gitignore separately.
+ *
+ * It reads nothing, so a file without an ending belongs there as far as its path can tell: its first line decides.
  */
 export function createDiscoveredFileMatcher(
   root: string,
@@ -1659,6 +1667,17 @@ export function createDiscoveredFileMatcher(
   patterns: readonly string[],
   options?: ProjectFileDiscoveryOptions,
 ): (absolutePath: string) => boolean {
+  const kindOf = createDiscoveredFileClassifier(root, globRoot, patterns, options);
+  return (absolutePath) => kindOf(absolutePath) !== undefined;
+}
+
+/** What a path says about a file: a source by its name, or a script if its first line says so. */
+function createDiscoveredFileClassifier(
+  root: string,
+  globRoot: string,
+  patterns: readonly string[],
+  options: ProjectFileDiscoveryOptions | undefined,
+): (absolutePath: string) => "named" | "script" | undefined {
   const patternMatchers = patterns.map((pattern) => picomatch(normalizeGlobPattern(pattern), { dot: true }));
   const defaultIgnoreMatchers = DEFAULT_PROJECT_FILE_IGNORES.map((pattern) =>
     picomatch(normalizeGlobPattern(pattern), { dot: true }),
@@ -1674,23 +1693,50 @@ export function createDiscoveredFileMatcher(
 
   const listsSources = listsAllSources(patterns);
 
-  return (absolutePath: string): boolean => {
+  return (absolutePath) => {
     const rootRelative = path.relative(root, absolutePath);
-    if (!isRelativePathInside(rootRelative)) return false;
+    if (!isRelativePathInside(rootRelative)) return undefined;
     const normalizedRootRelative = normalizePath(rootRelative);
     const isNamed = patternMatchers.some((matcher) => matcher(normalizedRootRelative));
-    if (!isNamed && !(listsSources && mayBePhpScript(absolutePath))) return false;
-    if (isIgnoredTerraformFile(normalizedRootRelative)) return false;
+    if (!isNamed && !(listsSources && mayBePhpScript(absolutePath))) return undefined;
+    if (isIgnoredTerraformFile(normalizedRootRelative)) return undefined;
     const matchesInclude =
       !includeMatchers.length ||
       includeMatchers.some((matcher) => matchesDiscoveryGlob(absolutePath, globRoot, matcher));
-    if (!matchesInclude) return false;
+    if (!matchesInclude) return undefined;
     if (defaultIgnoreMatchers.some((matcher) => matcher(normalizedRootRelative))) {
-      if (!(includeMatchers.length > 0 && matchesInclude)) return false;
+      if (!(includeMatchers.length > 0 && matchesInclude)) return undefined;
     }
-    if (userIgnoreMatchers.some((matcher) => matchesDiscoveryGlob(absolutePath, globRoot, matcher))) return false;
-    return isNamed || readPhpScript(absolutePath);
+    if (userIgnoreMatchers.some((matcher) => matchesDiscoveryGlob(absolutePath, globRoot, matcher))) return undefined;
+    return isNamed ? "named" : "script";
   };
+}
+
+/** The files without an ending that PHP runs. Only what stands inside of the project is read. */
+async function findPhpScripts(candidates: string[], realRoot: string): Promise<RootSafePath[]> {
+  const entries = await filterRealPathsWithinRootEntries(candidates, realRoot);
+  return entries.filter((entry) => readPhpScript(entry.path));
+}
+
+/**
+ * Whether only a whole listing can tell which files without an ending a project has after an update. They count as soon
+ * as the project has PHP, and no longer once it has none. A script of `before` is none any more if its first line
+ * changed.
+ */
+export function mayListOtherScripts(
+  root: string,
+  before: readonly string[],
+  after: readonly string[],
+  changed: readonly string[],
+): boolean {
+  if (!engineChoice().isRust) return false;
+  if (showsPhp(before) !== showsPhp(after)) return true;
+  const scripts = changed.filter(mayBePhpScript);
+  if (!scripts.length) return false;
+  const known = new Set(before.map(fileIdentityKey));
+  const kindOf = createDiscoveredFileClassifier(root, root, DEFAULT_PROJECT_PATTERNS, undefined);
+  const wasScript = (file: string): boolean => known.has(fileIdentityKey(file)) && kindOf(file) === "script";
+  return scripts.some((file) => wasScript(file) && !readPhpScript(file));
 }
 
 /** Apply discovery rules to an existing candidate list, including logical and physical Git ignores. */
@@ -1703,8 +1749,17 @@ export async function filterDiscoveredProjectFileCandidates(
   if (!candidatePaths.length) return [];
   const root = await ensureDirectoryReadable(projectRoot, "Project root");
   const globRoot = options?.globRoot ? await ensureDirectoryReadable(options.globRoot, "Glob root") : root;
-  const matchesDiscovery = createDiscoveredFileMatcher(root, globRoot, patterns, options);
-  const matchingCandidates = candidatePaths.filter(matchesDiscovery);
+  const kindOf = createDiscoveredFileClassifier(root, globRoot, patterns, options);
+  const scripts = new Set<string>();
+  const holdsPhp = (): boolean => options?.holdsPhp?.() ?? true;
+  let areScriptsListed: boolean | undefined;
+  const matchingCandidates = candidatePaths.filter((file) => {
+    const kind = kindOf(file);
+    if (kind !== "script") return !!kind;
+    if (!(areScriptsListed ??= holdsPhp())) return false;
+    scripts.add(file);
+    return true;
+  });
   if (!matchingCandidates.length) return [];
   const discovery = options?.discoveryContext ?? createProjectDiscoveryContext(root);
   const realRoot = await discovery.paths.physical(root);
@@ -1735,9 +1790,11 @@ export async function filterDiscoveredProjectFileCandidates(
     return !isIgnoredByGitignore(realPath, gitignoreIndex);
   });
   const directoryLinks = await directoryEntries(reachedThroughLinks);
-  return (directoryLinks.size ? notIgnored.filter((entry) => !directoryLinks.has(entry)) : notIgnored).map(
+  const admitted = (directoryLinks.size ? notIgnored.filter((entry) => !directoryLinks.has(entry)) : notIgnored).map(
     ({ path: filePath }) => filePath,
   );
+  // path-identity: spelling -- Each path is the candidate itself.
+  return scripts.size ? admitted.filter((file) => !scripts.has(file) || readPhpScript(file)) : admitted;
 }
 
 type SymlinkCandidateKind = "outside" | "missing" | "unreadable" | "not-a-link" | "directory" | "link";

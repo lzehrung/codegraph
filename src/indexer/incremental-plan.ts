@@ -27,6 +27,7 @@ import {
 import { errorMessage, isMissingPathError } from "../util/errors.js";
 import { IMPORT_RESOLUTION_ROWS, type ExternalSpecifierSeparator } from "./import-resolution-tables.js";
 import { fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath, pathExists } from "../util/paths.js";
+import { showsPhp } from "../languages/php-scripts.js";
 import { mapLimit } from "../util/concurrency.js";
 import {
   DEFAULT_RESOLUTION_EXTENSIONS,
@@ -43,6 +44,7 @@ import {
   findJunctionsAbove,
   findSharedConfigHash,
   listProjectFilesWithGitCandidates,
+  mayListOtherScripts,
   DEFAULT_PROJECT_PATTERNS,
   type ProjectFileDiscoveryOptions,
   type ProjectDiscoveryContext,
@@ -486,10 +488,12 @@ async function discoveredCandidates(
   candidates: readonly string[],
   opts: BuildOptions | undefined,
   discoveryContext: ProjectDiscoveryContext | undefined,
+  holdsPhp?: () => boolean,
 ): Promise<Set<string>> {
   return new Set(
     await filterDiscoveredProjectFileCandidates(projectRoot, candidates, discoveryPatterns(opts?.languageExtensions), {
       ...opts?.discovery,
+      ...(holdsPhp ? { holdsPhp } : {}),
       ...(opts?.logLevel ? { logLevel: opts.logLevel } : {}),
       ...(discoveryContext ? { discoveryContext } : {}),
     }),
@@ -523,7 +527,8 @@ export async function filterIncrementalDiscoveryCandidates(
 ): Promise<string[]> {
   const staysWithoutDiscovery = provenMembership(trackedEntries, listedOnly);
   const newCandidates = Array.from(new Set(files.filter((file) => !staysWithoutDiscovery(file))));
-  const discoveredFiles = await discoveredCandidates(projectRoot, newCandidates, opts, discoveryContext);
+  const holdsPhp = (): boolean => showsPhp(Object.keys(trackedEntries));
+  const discoveredFiles = await discoveredCandidates(projectRoot, newCandidates, opts, discoveryContext, holdsPhp);
   return files.filter((file) => staysWithoutDiscovery(file) || discoveredFiles.has(file));
 }
 
@@ -625,6 +630,7 @@ export async function listUntrackedProjectFiles(
   languageExtensions?: LanguageExtensionMap,
   isProven?: (file: string) => boolean,
   concurrency = PATH_EXISTS_PROBE_CONCURRENCY,
+  holdsPhp?: () => boolean,
 ): Promise<UntrackedProjectListing> {
   if (!gitAvailable) return { files: [] };
   const context = discoveryContext ?? createProjectDiscoveryContext(projectRoot);
@@ -634,7 +640,7 @@ export async function listUntrackedProjectFiles(
     discoveryCache: context.git,
   });
   const patterns = discoveryPatterns(languageExtensions);
-  const screening = { ...discovery, discoveryContext: context };
+  const screening = { ...discovery, discoveryContext: context, ...(holdsPhp ? { holdsPhp } : {}) };
   const proven = findProvenMappedFiles(projectRoot, discovery, untracked, languageExtensions, isProven);
   if (!proven.size) {
     return { files: await filterDiscoveredProjectFileCandidates(projectRoot, untracked, patterns, screening) };
@@ -910,6 +916,7 @@ export async function reconcileLinkedFiles(args: {
       ...args.opts?.discovery,
       ...(args.opts?.logLevel ? { logLevel: args.opts.logLevel } : {}),
       discoveryContext: args.context,
+      holdsPhp: () => showsPhp(entries),
       linkedOnly: candidates
         ? {
             candidates: candidates.paths,
@@ -1489,6 +1496,7 @@ export async function resolveIncrementalFilePlan(
   let worktreeDiff: Promise<void> | undefined;
   try {
     const trackedEntries = sanitizeManifestEntriesForRoot(projectRoot, manifest.files);
+    const indexedFiles = Object.keys(trackedEntries);
     const manifestTransient = new Set(
       sanitizeManifestTransientFilesForRoot(projectRoot, projectRoot, manifest.transientFiles),
     );
@@ -1523,6 +1531,8 @@ export async function resolveIncrementalFilePlan(
         context,
         opts?.languageExtensions,
         provenMembership(trackedEntries, manifestTransient),
+        undefined,
+        () => showsPhp(indexedFiles),
       ),
       collectGitManifestChangeCandidates(projectRoot, trackedEntries, context, manifest),
       listGitWorktreeSignals(projectRoot, opts?.discovery, context),
@@ -1605,8 +1615,10 @@ export async function resolveIncrementalFilePlan(
     for (const file of diffFiles) if (exists(file)) files.add(file);
     for (const file of acceptedUntracked) if (exists(file)) files.add(file);
     for (const file of linked.files) files.add(file);
+    const listed = Array.from(files).sort();
+    if (mayListOtherScripts(projectRoot, indexedFiles, listed, [...diffFiles, ...acceptedUntracked])) return null;
     return {
-      files: Array.from(files).sort(),
+      files: listed,
       manifestUpdatedAt: manifest.updatedAt,
       configHash: configHash?.hash,
       workingTreeDiffFiles: diffFiles,

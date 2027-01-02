@@ -9,7 +9,7 @@ import {
   supportForFileWithoutHeaderSample,
   type LanguageSupport,
 } from "../languages.js";
-import { readPhpScript } from "../languages/php-scripts.js";
+import { readPhpScript, showsPhp } from "../languages/php-scripts.js";
 import { isUnmappedCHeader } from "../languages/extension-mapping.js";
 import {
   DECLARATION_RESOLVED_IMPORT_LANGUAGES,
@@ -23,6 +23,7 @@ import {
   discoverProjectFilesWithGitCandidates,
   getSharedGitCandidates,
   listProjectFilesWithGitCandidates,
+  mayListOtherScripts,
   type GitCandidateSet,
   type ProjectDiscoveryContext,
   type ProjectFileInfo,
@@ -4522,6 +4523,7 @@ async function buildProjectIndexIncrementalInProbeCache(
             opts.languageExtensions,
             provenMembership(trackedEntries, previousTransientFileSet),
             conc,
+            () => showsPhp(trackedEntryKeys),
           ),
         );
         untrackedFiles = untracked.files;
@@ -4659,7 +4661,7 @@ async function buildProjectIndexIncrementalInProbeCache(
       );
       filesNoLongerListed = !!missing.length;
     }
-    if (filesNoLongerListed) {
+    const rebuildFromListing = async (): Promise<ProjectIndex> => {
       if (manifestReport) {
         manifestReport.reason = "gitListingChanged";
         manifestReport.reused = false;
@@ -4678,7 +4680,8 @@ async function buildProjectIndexIncrementalInProbeCache(
           configHash: currentConfigHashResult,
         },
       );
-    }
+    };
+    if (filesNoLongerListed) return await rebuildFromListing();
     const retireTrackedFile = (file: string): void => {
       if (!trackedFiles.delete(file)) return;
       deletedTrackedFiles.add(file);
@@ -4799,6 +4802,10 @@ async function buildProjectIndexIncrementalInProbeCache(
           ...untrackedFiles.filter(existsInCandidateSnapshot),
           ...linkedPlan.files,
         ]);
+    const changedByGit = [...manifestDiffFiles, ...gitFiles];
+    if (!listedFiles && mayListOtherScripts(projectRoot, trackedEntryKeys, files, changedByGit)) {
+      return await rebuildFromListing();
+    }
     // path-identity: spelling -- Reconciliation already selected one spelling per file.
     const allFiles = new Set(files);
     // A changed file is listed once as an entry of the manifest and once as a change.

@@ -1,5 +1,6 @@
 /** Turns the engine's module columns into the ordinary objects of a project index. */
 import type { ImportBinding } from "../indexer/import-types.js";
+import { unexpandedModule } from "../indexer/expand-star-imports.js";
 import { SymbolKind, type ExportEntry, type ModuleIndex, type SymbolDef } from "../indexer/types.js";
 import type { CallableIdentity } from "../languages/callable-arity.js";
 import type { NativeFallbackReason } from "../native/contracts.js";
@@ -491,7 +492,8 @@ export class EngineDeclarations {
 
 /** Whether the Rust engine reads the file. Nothing in it answers a question about a language that it does not read. */
 export function isEngineModule(module: ModuleIndex): boolean {
-  return listsOf.has(module);
+  // The names that an import of everything brings are added to a copy, which has no lists of its own.
+  return listsOf.has(unexpandedModule(module));
 }
 
 /**

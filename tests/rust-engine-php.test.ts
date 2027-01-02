@@ -1,4 +1,6 @@
 /** PHP projects as a user of the library sees them. PHP itself ran each program and said which declaration answers. */
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,14 +8,31 @@ import {
   buildProjectIndex,
   buildProjectIndexFromFiles,
   buildProjectIndexIncremental,
+  buildSymbolGraphDetailed,
+  chunkFile,
   findReferences,
   goToDefinition,
+  LANG_CONFIGS,
   listSymbols,
   type BuildOptions,
   type ProjectIndex,
 } from "../src/index.js";
+import {
+  __resetNativeTreeSitterBindingForTests,
+  __setNativeTreeSitterBindingForTests,
+  loadBinding,
+} from "../src/native/runtime.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
-import { createTempProjectRoot } from "./helpers/filesystem.js";
+import { createTempProjectRoot, tryCreateDirectorySymlink, tryCreateFileSymlink } from "./helpers/filesystem.js";
+import { runGit } from "./helpers/git.js";
+import {
+  coldSnapshot,
+  probeAnswers,
+  REOPENED,
+  snapshotOf,
+  writeFiles,
+  type ProbeSites,
+} from "./helpers/warm-builds.js";
 
 const BUILD: BuildOptions = { cache: "off", threads: 2, useNativeWorkers: false, logLevel: "silent" };
 const FILES = {
@@ -36,6 +55,8 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  __resetNativeTreeSitterBindingForTests();
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
 
@@ -49,6 +70,16 @@ async function targetOf(index: ProjectIndex, file: string, line: number, name: s
   const found = await goToDefinition(index, { file: at(file), line, column });
   if (found.status !== "ok") return found.status;
   return `${normalizePath(path.relative(root, found.definition.file))}:${found.definition.range.start.line}`;
+}
+
+/** The names of the files without an ending that somebody has opened since. */
+function watchScripts(): () => string[] {
+  const open = vi.spyOn(fs, "openSync");
+  return () => {
+    const names = open.mock.calls.map(([file]) => path.basename(String(file))).filter((name) => !name.includes("."));
+    open.mockClear();
+    return names.sort();
+  };
 }
 
 describe("PHP in the Rust engine", () => {
@@ -101,5 +132,146 @@ describe("PHP in the Rust engine", () => {
     const entries = listSymbols(index, { file: at("src/three.php"), includeImports: true });
     const ids = entries.filter(({ name, kind }) => name === "Same" && kind === "import").map(({ id }) => id);
     expect(ids.map((id) => id.slice(id.lastIndexOf(":") + 1)).sort()).toEqual(["class", "const", "function"]);
+  });
+
+  it.each(["listed by Git", "without Git"])(
+    "neither reads nor lists a script outside of the project (%s)",
+    async (how) => {
+      const outside = await createTempProjectRoot("cg-rust-php-outside-", [
+        { path: "far", contents: "#!/usr/bin/env php\n<?php\nfunction far() {}\n" },
+      ]);
+      const isFolder = await tryCreateDirectorySymlink(outside, at("linked"));
+      const isFile = await tryCreateFileSymlink(path.join(outside, "far"), at("bin/far"));
+      if (!isFolder && !isFile) return;
+      if (how === "listed by Git") {
+        runGit(root, ["init"]);
+        runGit(root, ["add", "."]);
+      }
+      const opened = watchScripts();
+      for (const build of [buildProjectIndex, buildProjectIndexIncremental]) {
+        const index = await build(root, { ...BUILD, cache: "disk" });
+        const names = [...index.byFile.values()].map(({ file }) => path.basename(file));
+        expect(names.sort()).toEqual(["Row.php", "composer.json", "go.php", "tool"]);
+        expect(opened()).not.toContain("far");
+      }
+    },
+  );
+
+  it("does not wait for a pipe", async (context) => {
+    try {
+      execFileSync("mkfifo", [at("bin/pipe")], { windowsHide: true, stdio: "ignore" });
+    } catch {
+      return context.skip();
+    }
+    const index = await buildProjectIndex(root, BUILD);
+    expect([has(index, "bin/tool"), has(index, "bin/pipe")]).toEqual([true, false]);
+  });
+
+  it.each(["listed by Git", "without Git"])("looks for scripts only beside other PHP (%s)", async (how) => {
+    for (const file of ["composer.json", "src/Row.php", "src/go.php"]) await fsp.rm(at(file));
+    await writeFiles(root, { "main.ts": "export const main = 1;\n", LICENSE: "Free.\n" });
+    if (how === "listed by Git") {
+      runGit(root, ["init"]);
+      runGit(root, ["add", "."]);
+      runGit(root, ["commit", "-m", "start"]);
+    }
+    const opened = watchScripts();
+    /** Whether an update and a new index list the script, and what they open to find out. */
+    const look = async (): Promise<[boolean, string[]]> => {
+      const index = await buildProjectIndexIncremental(root, { ...BUILD, cache: "disk" });
+      expect(has(index, "bin/tool")).toBe(has(await buildProjectIndex(root, BUILD), "bin/tool"));
+      return [has(index, "bin/tool"), [...new Set(opened())]];
+    };
+    expect(await look()).toEqual([false, []]);
+    expect(await look()).toEqual([false, []]);
+    await writeFiles(root, { "src/Row.php": FILES["src/Row.php"] });
+    expect(await look()).toEqual([true, ["LICENSE", "other", "tool"]]);
+    await fsp.rm(at("src/Row.php"));
+    expect(await look()).toEqual([false, []]);
+    expect(await look()).toEqual([false, []]);
+  });
+
+  it.each([
+    [
+      "PHP",
+      {
+        "kit.php": "<?php\nfunction run() {}\n",
+        "app.php": "<?php\nrequire_once 'kit.php';\nfunction go() { run(); }\n",
+      },
+    ],
+    ["Ruby", { "kit.rb": "def run\nend\n", "app.rb": "require_relative 'kit'\ndef go\n  run\nend\n" }],
+  ])("makes the graph without the older parser beside an include in %s", async (_language, files) => {
+    await fsp.rm(at("src"), { recursive: true });
+    await fsp.rm(at("bin"), { recursive: true });
+    await writeFiles(root, files);
+    const index = await buildProjectIndex(root, BUILD);
+    const state = loadBinding();
+    if (!state.loaded) throw new Error("The addon is not built");
+    const parsed = vi.fn(state.binding.parseSyntaxTree!);
+    __setNativeTreeSitterBindingForTests({ ...state, binding: { ...state.binding, parseSyntaxTree: parsed } });
+    const { nodes, edges } = await buildSymbolGraphDetailed(index);
+    const calls = edges.filter(({ label }) => label === "calls");
+    expect(calls.map(({ from, to }) => [nodes.get(from)?.name, nodes.get(to)?.name])).toEqual([["go", "run"]]);
+    expect(parsed).not.toHaveBeenCalled();
+  });
+
+  /** Each list with its coverage and whether a new name is safe, in a new index and in one that was opened again. */
+  const listsOf = async (files: Record<string, string>, declarations: ProbeSites["declarations"]) => {
+    await writeFiles(root, files);
+    const probe = { uses: [], declarations, rename: true };
+    const cold = await probeAnswers(root, await coldSnapshot(root), probe);
+    await REOPENED.build(root, { timings: {} });
+    const reopened = await snapshotOf(root, await REOPENED.build(root, { timings: {} }));
+    expect(await probeAnswers(root, reopened, probe)).toEqual(cold);
+    return cold.references.map((list, at) => {
+      const rename = cold.renames[at]!;
+      if (typeof list === "string" || typeof rename === "string") return String(list);
+      return [list.coverage, rename.safe ? "safe" : "unsafe", ...list.sites].join(" ");
+    });
+  };
+
+  it("leaves a parameter open that the keys of an array can name", async () => {
+    const take = "<?php\nfunction take($size) { return $size; }\n";
+    const size = [{ file: "kit.php", line: 2, token: "$size" }];
+    const named = "$all = ['size' => 1];\ntake(...$all);\n";
+    expect(await listsOf({ "kit.php": take + named }, size)).toEqual(["partial unsafe kit.php:2:15 kit.php:2:31"]);
+    expect(await listsOf({ "kit.php": `${take}take(1);\n` }, size)).toEqual([
+      "complete safe kit.php:2:15 kit.php:2:31",
+    ]);
+  });
+
+  it("leaves the variables of a function open that includes a view", async () => {
+    const pages = [
+      "<?php",
+      "function show($title) { include 'view.php'; return $title; }",
+      "function other($title) { return $title; }",
+      "",
+    ].join("\n");
+    const lists = await listsOf({ "pages.php": pages, "view.php": "<h1><?= $title ?></h1>\n" }, [
+      { file: "pages.php", line: 2, token: "$title" },
+      { file: "pages.php", line: 3, token: "$title" },
+    ]);
+    expect(lists).toEqual([
+      "partial unsafe pages.php:2:15 pages.php:2:52",
+      "complete safe pages.php:3:16 pages.php:3:33",
+    ]);
+  });
+
+  it("lists the variables of a function in the outline, and not its parameters", async () => {
+    await writeFiles(root, { "src/kit.php": "<?php\nfunction take($size) { $width = $size; return $width; }\n" });
+    const index = await buildProjectIndex(root, BUILD);
+    expect(listSymbols(index, { file: at("src/kit.php") }).map(({ name }) => name)).toEqual(["take", "$width"]);
+  });
+
+  it.each([
+    ["src/kit.php", ""],
+    ["bin/kit", "#!/usr/bin/env php\n"],
+  ])("names the chunks of %s", (filePath, head) => {
+    const source = `${head}<?php\nfunction take($size) { return $size; }\n\nclass Row { public function read() {} }\n`;
+    const chunks = chunkFile({ language: LANG_CONFIGS.php!, source, filePath, minTokens: 1 });
+    expect(chunks.filter(({ name }) => name).map(({ kind, name }) => `${kind} ${name}`)).toEqual([
+      "function take",
+      "class Row",
+    ]);
   });
 });
