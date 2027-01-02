@@ -42,6 +42,7 @@ const WITHOUT_ENGINE = [
 // A language that moves to the Rust engine keeps its older rules for a while. They change no more, so its own suites and those that
 // many languages share are enough: definitions, references, renames, calls, imports, and updates of a cache and a session.
 const GUARD = [
+  "call-form-matrix.ruby",
   "complete-by-proof",
   "cross-consumer-agreement",
   "declared-return-receivers",
@@ -50,6 +51,7 @@ const GUARD = [
   "goto",
   "graph-navigation-parity",
   "languages/callable-consumer-matrix",
+  "languages/ruby",
   "loop-catch-shadow",
   "module-alias-shadowing",
   "monorepo-navigation",
@@ -59,6 +61,15 @@ const GUARD = [
   "references",
   "rename-preview",
   "resolution",
+  "ruby-default-values",
+  "ruby-local-operand-references",
+  "ruby-method-symbol-references",
+  "ruby-owner-and-capture-references",
+  "ruby-php-navigation",
+  "ruby-reader-operands",
+  "ruby-receiver-and-reopen",
+  "ruby-reference-safety",
+  "ruby-singleton-and-redefinition",
   "shared-wrong-claims",
   "type-hierarchy-language-parity",
   "written-receivers",
@@ -86,6 +97,7 @@ try {
     "route.ts": "export function typed(): number { return 1; }\n",
     "route.js": "export function plain() { return 1; }\n",
     "route.py": "def script(): return 1\n",
+    "route.rb": "def route = 1\n",
     "route.rs": "pub fn route() -> i32 { 1 }\n",
     "route.tf": 'variable "route" {}\n',
     "route.zig": "pub fn route() i32 { return 1; }\n",
@@ -94,7 +106,7 @@ try {
   const files = Object.keys(sources).map((name) => path.join(probe, name));
   const index = await api.buildProjectIndexFromFiles(probe, files, { cache: "off", threads: 1, logLevel: "silent" });
   api.checkEngine(index, files, "test-engine positive control");
-  for (const family of ["cfamily", "js", "go", "python", "csharp", "jvm", "rust", "terraform", "zig"]) {
+  for (const family of ["cfamily", "js", "go", "python", "csharp", "jvm", "ruby", "rust", "terraform", "zig"]) {
     if (index.buildReport.engine.families[family].fallback) {
       throw new Error(`ENGINE_ROUTE test-engine positive control fell back for ${family}`);
     }

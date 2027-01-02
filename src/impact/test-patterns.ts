@@ -1,5 +1,6 @@
 import path from "node:path";
 import { type ProjectIndex } from "../indexer/types.js";
+import { RUBY_TEMPLATE_EXTENSIONS } from "../languages/definitions/ruby-template.js";
 import type { FileId } from "../types.js";
 import { normalizePath, toProjectRelativePath } from "../util/paths.js";
 
@@ -27,9 +28,12 @@ export function compileTestPatterns(
   return out;
 }
 
+/** A template in a folder of tests is what a test reads, and none itself unless the project says so. */
 export function isTestFilePath(file: FileId, patterns: RegExp[]): boolean {
   const normalized = file.replace(/\\/g, "/");
-  return patterns.some((pattern) => pattern.test(normalized));
+  const isTemplate = RUBY_TEMPLATE_EXTENSIONS.includes(path.posix.extname(normalized).toLowerCase());
+  const own = isTemplate ? patterns.filter((pattern) => !DEFAULT_TEST_PATTERNS.includes(pattern)) : patterns;
+  return own.some((pattern) => pattern.test(normalized));
 }
 
 function inferCommonProjectRoot(files: readonly FileId[]): string | null {

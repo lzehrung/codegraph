@@ -4,7 +4,7 @@ import { nearestMemberContainer } from "../graphs/symbol-graph-detailed/receiver
 import { getCompilationUnitPeers } from "../indexer/compilation-units.js";
 import { getCachedScope, visitNamedNodeSpellings } from "../indexer/navigation-references.js";
 import { resolveExport } from "../indexer/navigation-resolve.js";
-import { ensureParsedContextForIndex } from "../indexer/parsed-cache.js";
+import { ensureParsedContextForIndex, readQuerySourceForIndexSync } from "../indexer/parsed-cache.js";
 import { isMemberDefinition } from "../indexer/reference-context.js";
 import { exportEdgeIndex } from "../indexer/reference-query-index.js";
 import { findClosestScopeBinding } from "../indexer/scope-lookup.js";
@@ -164,6 +164,12 @@ function starExportersOf(index: ProjectIndex, target: SymbolDef): ReadonlySet<Mo
   return found;
 }
 
+/** Whether a dot, a colon or a quote stands directly before a name, as in `self.size`, `:size` and `"size"`. */
+function followsMark(index: ProjectIndex, file: string, { start }: Range): boolean {
+  const before = readQuerySourceForIndexSync(index, file)?.[start.index! - 1];
+  return !!before && /[.:"']/.test(before);
+}
+
 /**
  * Why the program would not mean the same with `newName` at the edited places. `isVariable` says that a member gets the
  * name together with a variable.
@@ -182,6 +188,14 @@ export async function* newNameConflicts(
     const file = normalizeAgentFilePath(root, target.file);
     const refused = targetSupport && wordConflict(targetSupport, file, target, newName, dot);
     if (refused) yield refused;
+    const { hasBareCalls, reservedNames } = targetSupport?.identifierValidation ?? {};
+    if (refused || !hasBareCalls || !reservedNames?.test(newName)) return;
+    const bare = edits.find(
+      (edit) => edit.kind === "reference" && !followsMark(index, path.join(root, edit.file), edit.range),
+    );
+    if (!bare) return;
+    const message = `The language reads "${newName}" as a word of its own where nothing stands in front of it.`;
+    yield { file: bare.file, location: bare, reason: "invalid_identifier" as const, message };
     return;
   }
   const peers = getCompilationUnitPeers(index, target.file).files;

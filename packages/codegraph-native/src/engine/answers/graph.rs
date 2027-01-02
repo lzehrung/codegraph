@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use super::definition::data_behind;
 use super::{is_type, name_in, named_by, qualifier, Declared, Through};
 use crate::engine::facts::{
-    BaseKind, Builder, Decl, DeclId, DeclKind, FileFacts, Flags, Meaning, Place, ScopeId, ScopeKind, Term, Typing, Unnamed,
+    BaseKind, Builder, Decl, DeclId, DeclKind, FileFacts, Flags, Manner, Meaning, Place, ScopeId, ScopeKind, Term, Typing, Unnamed,
     Usage, UseId, EXPORTS_PATH,
 };
 use crate::engine::generation::Generation;
@@ -108,7 +108,7 @@ pub(super) fn in_turn<T: Send>(
         let part = ask(&generation, file);
         // Nobody waits for the others. A view that has opened much goes with the last file that still reads it.
         let mut latest = latest();
-        if let Some(next) = generation.settled().filter(|_| Arc::ptr_eq(&latest, &generation)) {
+        if let Some(next) = generation.settled_after(file).filter(|_| Arc::ptr_eq(&latest, &generation)) {
             *latest = Arc::new(next);
         }
         (place, part)
@@ -141,7 +141,7 @@ impl<'g> FileGraph<'g> {
         self.graph.joined = announcements.map_or(Vec::new(), |announcements| announcements(self.generation, self.file));
         for (id, each) in facts.uses.iter() {
             // What looks like a call in a place that nobody read hardly is anything else.
-            if each.tentative && !matches!(each.usage, Usage::Call(_)) { continue; }
+            if each.manner == Manner::Tentative && !matches!(each.usage, Usage::Call(_)) { continue; }
             let resolved = results.of(id);
             let is_from_here = match resolved {
                 Resolution::Local(_) => true,
@@ -179,7 +179,9 @@ impl<'g> FileGraph<'g> {
                     Place::Declaration(decl) => !is_own(decl),
                     _ => true,
                 };
-            if is_from_here && !is_type_here && !is_shown && !chained && !is_call && !targets().next().is_some_and(is_alias) {
+            // A word such as `method(:size)` names the function and does not run it.
+            let is_named = each.usage == Usage::Named;
+            if is_from_here && !is_named && !is_type_here && !is_shown && !chained && !is_call && !targets().next().is_some_and(is_alias) {
                 continue;
             }
             // A pattern names a case of a type like a type: `Kind::Pair { id }`.
@@ -188,7 +190,7 @@ impl<'g> FileGraph<'g> {
             };
             for target in targets() {
                 let is_read = attribute && (each.usage == Usage::Read || is_every) || is_case(&target);
-                let member_access = chained || is_read && (target.file != self.file || is_every);
+                let member_access = chained || is_named || is_read && (target.file != self.file || is_every);
                 self.usage(facts, results, id, target, member_access);
             }
             let is_wanted = self.extent == Extent::All && each.place == Place::Bare;
@@ -229,7 +231,10 @@ impl<'g> FileGraph<'g> {
     fn push(&mut self, from: Declared, to: Declared, label: EdgeLabel, site: Option<Span>, field_is_callable: bool) {
         if site.is_some() || self.seen.insert((from, to, label)) {
             let is_overridable = from.get(self.generation).is_some_and(|decl| decl.flags.has(Flags::OVERRIDABLE));
-            self.graph.edges.push(Edge { from, to, label, site, is_overridable, field_is_callable });
+            let edge = Edge { from, to, label, site, is_overridable, field_is_callable };
+            if self.graph.edges.last() != Some(&edge) {
+                self.graph.edges.push(edge);
+            }
         }
     }
 

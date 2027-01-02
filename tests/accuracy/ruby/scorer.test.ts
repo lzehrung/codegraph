@@ -66,6 +66,15 @@ describe("Ruby answers", () => {
     expect(optional).toContainEqual(site("keywords.rb", "def add", "count").at);
   });
 
+  it("let the word that delegates a method be a use of the method behind it", () => {
+    const optional = (id: string) =>
+      data.declarations.find((each) => positionKey(each.at) === positionKey(at(id)))?.optional;
+    expect(optional("wallet_tier")).toEqual([at("member_tier")]);
+    expect(optional("wallet_owner")).toEqual([at("member_owner")]);
+    expect(optional("wallet_plan")).toEqual([at("guest_plan")]);
+    expect(optional("member_wallet")).toBeUndefined();
+  });
+
   it("keep a variable undecided if a block that nobody can place can write it", () => {
     // The only write is in such a block, so the project may have the variable, or nobody has.
     expect(site("undecided.rb", "def length", "@length")).toMatchObject({ unknown: true, targets: [] });

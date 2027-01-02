@@ -62,6 +62,15 @@ impl Docs {
         self.texts.entry((run.first, row)).or_insert_with(read).clone()
     }
 
+    /// Takes away the first comments that tell the language how to read the file.
+    pub(super) fn leave_out(&mut self, source: &str, is_order: impl Fn(&str) -> bool) {
+        for comment in self.comments.iter_mut().take_while(|comment| comment.rows.0 < 4) {
+            if is_order(&source[comment.range.clone()]) {
+                comment.range.end = comment.range.start;
+            }
+        }
+    }
+
     /// The comment directly before a byte, with only blanks between them.
     pub(super) fn before<'s>(&self, start: usize, source: &'s str) -> Option<&'s str> {
         let at = self.comments.partition_point(|comment| comment.range.end <= start);

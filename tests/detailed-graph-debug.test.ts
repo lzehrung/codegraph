@@ -6,6 +6,7 @@ import { takeDetailedGraphDebugRecords, type DetailedGraphBuildRecord } from "..
 import type { DetailedSymbolGraph } from "../src/graphs/symbol-graph-detailed.js";
 import { exportCutObserver } from "../src/indexer/export-cut-observer.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const FLAGS = ["CODEGRAPH_DEBUG_DETAILED_GRAPH_TIMINGS", "CODEGRAPH_DEBUG_EXPORT_CUTS"] as const;
 
@@ -63,6 +64,7 @@ describe("detailed graph debug measurements", () => {
   });
 
   it("attributes the export cycle cut to the base graph and measures the Ruby file passes", async () => {
+    useTypeScriptEngine("detailed graph units");
     const root = await fixtureRoot();
     const plain = serialized(await buildGraph(root));
     for (const flag of FLAGS) process.env[flag] = "1";

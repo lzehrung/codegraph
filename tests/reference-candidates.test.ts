@@ -219,7 +219,7 @@ describe("reference candidate selection", () => {
           const nameSets = [exported.length || def.isMember ? exported : [def.localName]];
           if (def.isMember) nameSets.push([def.localName]);
           for (const names of nameSets) {
-            const expected = referenceCandidatesByFullScan(coldClone(index), def, names, languageId);
+            const expected = referenceCandidatesByFullScan(coldClone(index), def, names);
             const actual = getCachedReferenceCandidateFiles(coldClone(index), def, names, false, languageId);
             compared += 1;
             if (JSON.stringify(actual) !== JSON.stringify(expected)) {

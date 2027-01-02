@@ -20,6 +20,7 @@ import { collectImportsForFile, collectLocalsAndExportsFromSource, parseFile } f
 import { findRenameReferences } from "../../src/indexer/navigation.js";
 import * as navigationResolve from "../../src/indexer/navigation-resolve.js";
 import { buildScopeIndexFromSource } from "../../src/indexer.js";
+import { byEngine } from "../helpers/engine.js";
 import { exportedNameOf } from "../helpers/narrow.js";
 import { expectReferenceDoubt, referenceDoubtSite } from "../helpers/coverage-witness.js";
 import { createTestIndexFromFiles } from "../test-utils.js";
@@ -28,6 +29,7 @@ import { QUALIFIED_BASE_FIXTURES, expectQualifiedBases } from "../helpers/qualif
 import { writeFixtureFiles } from "./callable-consumer-fixtures.js";
 import { RUBY_MEMBER_SOURCES } from "../helpers/ruby-member-names-fixture.js";
 import { RUBY_SCOPE_SOURCES, expectRubyScopeCalls } from "../helpers/ruby-generated-scope-fixture.js";
+import { useTypeScriptEngine } from "../helpers/engine.js";
 
 const sampleRoot = path.resolve(process.cwd(), "tests", "samples", "ruby");
 
@@ -77,6 +79,11 @@ const definition: LanguageTestDefinition = {
           file: ".regressions/struct_point.rb",
           symbols: [
             { name: "Point", kind: "class" },
+            ...byEngine(
+              "the members of a Ruby struct",
+              [],
+              ["x", "y"].map((name) => ({ name, kind: "function" as const })),
+            ),
             { name: "point", kind: "variable" },
           ],
         },
@@ -311,6 +318,7 @@ describe("Ruby receiver navigation and calls", () => {
   });
 
   it("keeps Ruby class instance methods out of require_relative imports and references", async () => {
+    useTypeScriptEngine("a Ruby class that several files open");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-require-methods-"));
     const shapes = path.join(root, "shapes.rb");
     const derived = path.join(root, "derived.rb");
@@ -460,6 +468,7 @@ describe("Ruby bare require targets", () => {
 });
 describe("Ruby require_relative lookup", () => {
   it("resolves the sibling before a root decoy while bare require keeps root precedence", async () => {
+    useTypeScriptEngine("what a Ruby file requires");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-relative-root-"));
     try {
       const nested = path.join(root, "lib", "a");
@@ -531,6 +540,7 @@ describe("Ruby require_relative lookup", () => {
 
 describe("Ruby qualified scope reopenings", () => {
   it("renames a reopened module without resolving unrelated exports of every opening", async () => {
+    useTypeScriptEngine("a Ruby class that several files open");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-reopened-exports-"));
     try {
       const files = await writeFixtureFiles(root, {
@@ -556,6 +566,7 @@ describe("Ruby qualified scope reopenings", () => {
   });
 
   it("counts a malformed file only for the constants it could spell", async () => {
+    useTypeScriptEngine("a Ruby class that several files open");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-candidates-"));
     try {
       const files = await writeFixtureFiles(root, {
@@ -581,6 +592,7 @@ describe("Ruby qualified scope reopenings", () => {
   });
 
   it("finds the leaf of a compact opening without replacing its whole qualifier on rename", async () => {
+    useTypeScriptEngine("a Ruby class that several files open");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-compact-"));
     try {
       const files = await writeFixtureFiles(root, {
@@ -604,6 +616,7 @@ describe("Ruby qualified scope reopenings", () => {
   });
 
   it("follows the proven lexical or top-level root across consumers", async () => {
+    useTypeScriptEngine("a Ruby class that several files open");
     const fixture = QUALIFIED_BASE_FIXTURES.find((candidate) => candidate.language === "Ruby");
     if (!fixture) throw new Error("Missing Ruby qualified base fixture");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-qualified-reopenings-"));
@@ -707,6 +720,7 @@ describe("Ruby method names, generated accessors, and writer calls", () => {
   }
 
   it("resolves suffix names, generated accessors, and writer calls apart from same-named decoys", async () => {
+    useTypeScriptEngine("a Ruby name that a word makes");
     const root = await fixture();
     try {
       const index = await buildProjectIndex(root, { cache: "off" });
@@ -799,6 +813,7 @@ describe("Ruby method names, generated accessors, and writer calls", () => {
   });
 
   it("previews a reader rename as unsafe while a compound assignment calls the writer", async () => {
+    useTypeScriptEngine("a Ruby name that a word makes");
     const root = await fixture();
     try {
       const session = createAgentSession({ root, freshness: { policy: "check" } });
@@ -974,6 +989,7 @@ describe("Ruby generated methods across cache states", () => {
   }
 
   it("answers calls to generated methods, typed locals, and decoys from the detailed graph", async () => {
+    useTypeScriptEngine("a Ruby call on a known value");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-scope-graph-"));
     try {
       const paths = await writeFixtureFiles(root, RUBY_SCOPE_SOURCES);
@@ -1018,6 +1034,7 @@ describe("Ruby generated methods across cache states", () => {
   });
 
   it("keeps cold, memory, disk, and reopened builds equal while an attr line names another attribute or becomes a def", async () => {
+    useTypeScriptEngine("a Ruby call on a known value");
     await replayAcrossCacheStates(sourcesOf("attrLines"), async ({ edit, answersAt, restoredAt }) => {
       const baseline = await answersAt("cold");
       expect(baseline).toContain(
@@ -1105,6 +1122,7 @@ describe("Ruby generated methods across cache states", () => {
   });
 
   it("keeps conservative lambda shadowing equal across cold, memory, disk, and reopened builds", async () => {
+    useTypeScriptEngine("a Ruby variable");
     const source = ["total = 1", "def total; 42; end", "puts ->(total) { total }.call(7)", "puts total", ""].join("\n");
     await replayAcrossCacheStates({ "lambda.rb": source }, async ({ edit, answersAt, restoredAt }) => {
       const baseline = await answersAt("lambda shadows local");
@@ -1118,6 +1136,7 @@ describe("Ruby generated methods across cache states", () => {
   });
 
   it("keeps cold, memory, disk, and reopened builds equal while a visibility call and a scope gate change", async () => {
+    useTypeScriptEngine("the class level of Ruby");
     await replayAcrossCacheStates(sourcesOf("gates"), async ({ edit, answersAt, restoredAt }) => {
       const baseline = await answersAt("cold");
       expect(baseline).toContain(
@@ -1321,6 +1340,7 @@ describe("Ruby locals sharing method names", () => {
 
 describe("Ruby block and lambda parameter shadowing", () => {
   it("keeps shadowing binders out of an outer local's references and marks incomplete renames unsafe", async () => {
+    useTypeScriptEngine("a Ruby variable");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-lambda-shadow-"));
     const file = path.join(root, "shadowing.rb");
     // Ruby 3.3 prints 7, 8, 9, 10, 11, 1, 1, 1, 12, 99, 13, 3, 42, 14, 1, 42, 42, 15, 42, 42.
@@ -1490,6 +1510,7 @@ describe("Ruby block and lambda parameter shadowing", () => {
   });
 
   it("keeps unmodeled lambda parameters apart from outer and nearer block locals", async () => {
+    useTypeScriptEngine("a Ruby variable");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-unmodeled-lambda-"));
     const file = path.join(root, "locals.rb");
     // Ruby 3.3 prints 22, 21, 32, 31, 43, 41, 51, 61.
@@ -1573,6 +1594,7 @@ describe("Ruby block and lambda parameter shadowing", () => {
   });
 
   it("does not bind a singleton-method receiver through a shadowed lambda parameter", async () => {
+    useTypeScriptEngine("a Ruby variable");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-singleton-lambda-"));
     const file = path.join(root, "singleton.rb");
     // Ruby 3.3 prints false and 7: the singleton method is installed on `other`, not `target`.
@@ -1632,6 +1654,7 @@ describe("Ruby block and lambda parameter shadowing", () => {
       member: false,
     },
   ])("keeps $label receiver coverage partial", async ({ owner, line, call, item, member = true }) => {
+    useTypeScriptEngine("a Ruby call that stays open");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-untyped-receiver-"));
     const declarationFile = path.join(root, "owner.rb");
     const useFile = path.join(root, "use.rb");
@@ -1768,6 +1791,7 @@ describe("Ruby block and lambda parameter shadowing", () => {
   });
 
   it("marks unresolved explicit self calls to top-level Object methods partial and unsafe", async () => {
+    useTypeScriptEngine("a Ruby call that stays open");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-object-method-"));
     const file = path.join(root, "object.rb");
     try {
@@ -1844,6 +1868,7 @@ describe("Ruby block and lambda parameter shadowing", () => {
 });
 
 it("preserves an earlier singleton method's module-body references beside a later instance method", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-singleton-order-"));
   const file = path.join(root, "order.rb");
   const source = [

@@ -69,7 +69,6 @@ export function referenceCandidatesByFullScan(
   index: ProjectIndex,
   def: SymbolDef,
   exportedNames: readonly string[],
-  languageId: string,
 ): string[] {
   const definitionKey = fileIdentityKey(def.file);
   const candidates = new Map<string, string>();
@@ -77,7 +76,7 @@ export function referenceCandidatesByFullScan(
   for (const unitPeer of getCompilationUnitPeers(index, def.file).files) {
     if (fileIdentityKey(unitPeer) !== definitionKey) candidates.set(fileIdentityKey(unitPeer), unitPeer);
   }
-  const exportingFileIds = exportingFilesByFullScan(index, def, exportedNames, languageId);
+  const exportingFileIds = exportingFilesByFullScan(index, def, exportedNames);
   const exportingFiles = new Set(exportingFileIds.map((file) => fileIdentityKey(file)));
   for (const fileId of exportingFileIds) {
     if (fileIdentityKey(fileId) !== definitionKey) candidates.set(fileIdentityKey(fileId), fileId);

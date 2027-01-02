@@ -220,6 +220,7 @@ export const IMPORT_RESOLUTION_ROWS: Record<string, ImportResolutionRow> = {
     implicitCompilationUnit: "module",
     externalSpecifierResolutionOmittedReason: READ_BY_THE_RUST_ENGINE,
   },
+  "ruby-template": { omittedReason: "Templates such as ERB; nothing parses the Ruby in them." },
   "terraform-values": { omittedReason: "Terraform variable values; nothing parses them." },
   swift: {
     resolvesImportsFromDeclarationsOmittedReason:

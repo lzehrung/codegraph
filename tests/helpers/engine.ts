@@ -23,6 +23,7 @@ export const RUST_LANGUAGES: Readonly<Record<string, { hasOlderRules: boolean }>
   js: { hasOlderRules: false },
   kotlin: { hasOlderRules: false },
   python: { hasOlderRules: false },
+  ruby: { hasOlderRules: true },
   rust: { hasOlderRules: false },
   svelte: { hasOlderRules: false },
   terraform: { hasOlderRules: false },
@@ -145,6 +146,8 @@ type DifferenceAfterEdit =
   | "the place of a doubt"
   /** Declarations stand in the order of the text. */
   | "the order of declarations"
+  /** Kotlin outlines list enums as types and leave type parameters in the declaration that introduces them. */
+  | "a Kotlin outline"
   /** The list for a rename holds every edit, also the one in the export clause of another file. */
   | "the list of a rename"
   /** The scripts of a project share their names, also those of the other language. */
@@ -181,6 +184,12 @@ type DifferenceAfterEdit =
   | "a Python file with old line ends"
   /** The engine keeps the documentation of a Python name, so a name without one can be reported. */
   | "the documentation of a Python name"
+  /** The same for Ruby. A comment for the interpreter, such as `# frozen_string_literal: true`, documents nothing. */
+  | "the documentation of a Ruby name"
+  /** The imports of a Ruby file are the files that it requires, and not the classes that come with them. */
+  | "what a Ruby file requires"
+  /** `Point = Struct.new(:x)` makes a method `x`, which an outline lists. */
+  | "the members of a Ruby struct"
   /** A listing names a declaration with what is around it, whatever a `using` makes of the name elsewhere. */
   | "the name of a C or C++ declaration"
   /** An include does not introduce a named alias for every declaration in a C or C++ header. */
@@ -194,6 +203,11 @@ type DifferenceAfterEdit =
   | "a C++ class declaration with an empty macro"
   /** A call is one relation, and no use besides. What has a name itself, as a local or a parameter of a macro, uses none of it. */
   | "what a C or C++ function uses";
+
+/** What a test expects of the engine that answers in this run, for a language that both engines read. */
+export function byEngine<T, R = T>(_difference: EngineDifference | DifferenceAfterEdit, typescript: T, rust: R): T | R {
+  return PREFERS_RUST ? rust : typescript;
+}
 
 /** Public stylesheet decisions not represented by the definition/list/rename-safety table. */
 type StylesheetDecision =

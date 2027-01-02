@@ -1332,7 +1332,7 @@ Commands that scan a project read `codegraph.config.json` from `--root` when pre
 
 The CLI requires `@lzehrung/codegraph-native` for source parsing; there is no reduced mode. The `--native` flag is removed. If the addon cannot load, the command fails.
 
-The addon also holds the Rust engine, which reads C, C++, Go, Python, C#, Java, Kotlin, Rust, Terraform, Zig, JavaScript, and TypeScript ([Engines](./language-parity.md#engines)). An addon without a matching Rust engine is an error for these languages. `CODEGRAPH_ENGINE=typescript` once brought back older rules for some of them. It no longer changes an answer, and Codegraph says so once. Unset and `rust` mean the default, and any other value is an error. Stop a running [shared server](#mcp) after you change it.
+The addon also holds the Rust engine, which reads C, C++, Go, Python, C#, Java, Kotlin, Ruby, Rust, Terraform, Zig, JavaScript, and TypeScript ([Engines](./language-parity.md#engines)). An addon without a matching Rust engine is an error for these languages, except for Ruby, which still has older rules. `CODEGRAPH_ENGINE=typescript` brings those back for Ruby. For the other languages it no longer changes an answer, and Codegraph says so once. Unset and `rust` mean the default, and any other value is an error. Stop a running [shared server](#mcp) after you change it.
 
 Oversized source files appear as `sourceTooLarge` in backend reports (`backend.native.byLanguage`), and failed native queries appear as `queryFailure` with no regex fallback. Graph-only document and stylesheet formats keep their supported extractors.
 

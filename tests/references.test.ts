@@ -7,7 +7,7 @@ import {
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
 import { TERRAFORM_DEPENDENCY } from "./helpers/terraform-dependency-fixture.js";
-import { byStylesheetEngine } from "./helpers/engine.js";
+import { byStylesheetEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { expectRustSuperReferences, RUST_PARENT_PATHS, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
 import { RUST_BLOCK_PARENT_GLOB_SOURCES, RUST_INLINE_IMPORT_SOURCES } from "./helpers/rust-inline-module-fixture.js";
 import { BATCH3_CASES } from "./helpers/header-parameter-fixture.js";
@@ -10236,6 +10236,7 @@ describe("Swift and Java reference coverage", () => {
 
 describe("Ruby member names, generated accessors, and writer calls", () => {
   it("lists the exact sites of ? and ! names, attr_* accessors, and writers beside same-named decoys", async () => {
+    useTypeScriptEngine("a Ruby name that a word makes");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-members-references-"));
     try {
       const paths = await writeFixtureFiles(root, RUBY_MEMBER_SOURCES);
@@ -10249,6 +10250,7 @@ describe("Ruby member names, generated accessors, and writer calls", () => {
 
 describe("Ruby generated methods outside their own class", () => {
   it("lists only the sites inside the owner, wrapped attr macros and nested calls included, and reports the coverage a same-shaped def does", async () => {
+    useTypeScriptEngine("a Ruby call on a known value");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-scope-references-"));
     try {
       const paths = await writeFixtureFiles(root, RUBY_SCOPE_SOURCES);
@@ -10262,6 +10264,7 @@ describe("Ruby generated methods outside their own class", () => {
 
 describe("Ruby suffixed names used from a file that does not require the declaring file", () => {
   it("includes ?, !, and = calls but not the plain name", async () => {
+    useTypeScriptEngine("a Ruby name that a word makes");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-suffix-references-"));
     try {
       const paths = await writeFixtureFiles(root, RUBY_SUFFIX_SOURCES);

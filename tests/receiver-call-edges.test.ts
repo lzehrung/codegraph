@@ -21,7 +21,7 @@ import * as filePrep from "../src/languages/file-prep.js";
 import { ProjectedSyntaxTree } from "../src/native/projected-tree.js";
 import { getNativeSyntaxTreeExecution, isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { isInRust } from "./helpers/engine.js";
+import { isInRust, useTypeScriptEngine } from "./helpers/engine.js";
 import { cppCells } from "./call-form-matrix/languages/cpp.js";
 import { goCells } from "./call-form-matrix/languages/go.js";
 import { phpCells } from "./call-form-matrix/languages/php.js";
@@ -1398,6 +1398,7 @@ nativeDescribe("receiver method call edge language parity", () => {
   });
 
   it("records a Ruby super call on the proven superclass, not a mixin of the same name", async () => {
+    useTypeScriptEngine("a Ruby method above or below");
     const files: Record<string, string> = {
       "same.rb": [
         "module RbGreets",

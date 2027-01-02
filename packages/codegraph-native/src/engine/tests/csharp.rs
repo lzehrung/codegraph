@@ -591,7 +591,7 @@ class User { Box box; Near near; Lid lid; Half half; Plain plain; void Go() { bo
     project.edit("app/near.cs", Some("namespace App.Core; class Far { }"));
     project.edit("app/other.cs", Some("namespace App; class Near { }"));
     let (now, user) = (project.now(), file_id(&project.now(), "app/user.cs"));
-    dependencies(&before, &[user], 1);
+    dependencies(&before, &[user], true, 1);
     assert_eq!(now.news_since(&before, [user].into_iter()), [user]);
     assert!(depends(&project, "app/user.cs").contains(&"app/other.cs App".to_string()));
 }

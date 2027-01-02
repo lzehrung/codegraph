@@ -18,6 +18,7 @@ pub(super) static RULES: Rules = Rules {
     roles: sql::roles,
     // Every file works on the same database.
     sharing: Sharing::Program,
+    depends_silently: true,
     relation: |_, _, _| Relation::Together,
     parts: Some(answers::sql::parts),
     // Most names ask a table or a place for what has them, which can be anything.

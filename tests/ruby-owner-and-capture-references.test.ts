@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 import { buildProjectIndex, buildSymbolGraphDetailed, findReferences, goToDefinition } from "../src/index.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const options = { cache: "off" as const, threads: 1, useNativeWorkers: false };
 
@@ -13,6 +14,7 @@ function site(file: string, source: string, line: number, token: string) {
 }
 
 it("keeps another constant's constructor out of module singleton references", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-singleton-owner-"));
   const file = path.join(root, "fixture.rb");
   const source = [
@@ -162,6 +164,7 @@ it.each([
 });
 
 it("keeps alias and undef operands in the instance-method namespace", async () => {
+  useTypeScriptEngine("a Ruby name that a word makes");
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-body-method-operands-"));
   const file = path.join(root, "fixture.rb");
   const source =

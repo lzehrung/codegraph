@@ -77,7 +77,7 @@ impl Rust<'_, '_> {
             decl.flags |= Flags::UNLISTED | Flags::OPEN_USES;
         }
         for each in &mut self.b.facts.uses.as_mut_slice()[start..] {
-            each.tentative = true;
+            each.manner = Manner::Tentative;
             if matches!(each.place, Place::Key(_)) {
                 each.place = Place::Unplaced;
                 each.usage = Usage::Perhaps;

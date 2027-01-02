@@ -64,6 +64,16 @@ impl<'g> Resolver<'g> {
                 return self.ruby_variable(of, callee.spelling(name));
             }
             Term::Unknown => return self.ruby_choice(at.list(args).map(|way| self.ruby_seen(way, by)).collect()),
+            // `delegate :size, to: :box` calls `box`.
+            Term::Element { of, part: Part::Key } => {
+                let Term::BuiltIn(name) = callee.at(of).term() else { return Ty::Unknown };
+                let Some(receiver) = at.list(args).next().map(|of| self.ruby_seen(of, by)) else { return Ty::Unknown };
+                let ask = Ask { file: at.file(), id: None, name: callee.spelling(name), usage: Usage::Call(Some(0)), scope: None };
+                let (methods, rest) = self.ruby_methods(self.ruby_run_by(&ask, &receiver));
+                let results = methods.iter().map(|method| self.ruby_result(method, &receiver));
+                let is_open = methods.is_empty() || rest.is_some();
+                return self.ruby_choice(results.chain(is_open.then_some(Ty::Unknown)).collect());
+            }
             Term::Element { of, part: Part::Nth(place) } => return self.ruby_handed(callee.at(of), place, by),
             Term::Element { of, part } => return self.ruby_part(&self.ruby_seen(callee.at(of), by), part),
             Term::Cast(class) => {
@@ -171,9 +181,10 @@ impl<'g> Resolver<'g> {
         let set = self.type_key(self.file, read_from(name));
         let mut is_open = set.is_some_and(|set| !self.bases(set).is_empty());
         if let Some(of) = below {
-            let below = self.ruby_below(of);
-            is_open = below.is_cut || below.before.len() + below.after.len() > MAX_WRITERS;
-            modules.extend(below.before.iter().chain(&below.after).filter(|_| !is_open));
+            let below = self.ruby_below_within(of, MAX_WRITERS);
+            let below = below.filter(|below| !below.heirs.is_cut && below.before.len() + below.after.len() <= MAX_WRITERS);
+            is_open |= below.is_none();
+            modules.extend(below.iter().flat_map(|below| below.before.iter().chain(&below.after)).filter(|_| !is_open));
         }
         let writes = modules.into_iter().flat_map(|module| self.reader.members(module, Meaning::VALUE, name).found);
         let found: (Rc<[Symbol]>, bool) = (writes.map(|each| each.symbol).collect(), is_open);

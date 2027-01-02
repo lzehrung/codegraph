@@ -1,15 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
-import {
-  answersAt,
-  doubtedBy,
-  unaccountedAt,
-  type Answers,
-  type DeclarationAnswer,
-  type Probe,
-} from "./helpers/jvm-ambiguous-package.js";
-import { coldSnapshot, writeFiles } from "./helpers/warm-builds.js";
+import { answersAt, type Answers, type DeclarationAnswer, type Probe } from "./helpers/jvm-ambiguous-package.js";
+import { coldSnapshot, snapshotOf, WARM_BUILDS, warmMatchingCold, writeFiles } from "./helpers/warm-builds.js";
 
 const roots = createTempRootRegistry();
 
@@ -17,25 +10,6 @@ afterEach(async () => {
   clearMemoryCache();
   await roots.cleanup();
 });
-
-type Step = {
-  name: string;
-  change: (root: string) => Promise<void>;
-  /** The labels of `probe.declarations` that exist after the change. */
-  declarations: readonly string[];
-  /** The labels of `probe.uses` whose token exists after the change; every use when omitted. */
-  uses?: readonly string[];
-  expected: Answers;
-};
-
-type Suite = {
-  files: Record<string, string>;
-  probe: Probe;
-  steps: readonly Step[];
-};
-
-/** Each step must answer as `expected`, and as a cold build of the same files. */
-function declareWarmSteps(): void {}
 
 /**
  * `worker` is an extension of `Module` in one file and of `Scope` in another, as Koin declares `Module.worker` and
@@ -92,55 +66,33 @@ describe("a Kotlin name that two files of one package declare as extensions of t
       "calls lib/WorkerOf.kt:build -> lib/ModuleExt.kt:worker @lib/WorkerOf.kt:2:39",
     ],
   };
-  /** `lib/WorkerOf.kt` also calls `worker` where no receiver is in scope, which binds neither declaration. */
-  const WITH_FREE_CALL = "package lib\nfun Module.build(): Int = worker(1)\nfun free(): Int = worker(2)\n";
-  const FREE_CALL: Answers = {
-    gotos: { ...BOUND.gotos, moduleCall: "lib/ModuleExt.kt:4:12" },
-    declarations: {
-      module: {
-        coverage: doubtedBy("lib/WorkerOf.kt"),
-        sites: ["lib/ModuleExt.kt:4:12", "lib/WorkerOf.kt:2:27"],
-        safe: false,
-      },
-      scope: {
-        coverage: doubtedBy("lib/WorkerOf.kt"),
-        sites: ["lib/ScopeExt.kt:2:11", "lib/ScopeWorkerOf.kt:2:25"],
-        safe: false,
-      },
-      decoy: { ...DECOY, ...unaccountedAt("lib/WorkerOf.kt:3:19") },
-    },
-    edges: [
-      "calls app/Control.kt:control -> other/Decoy.kt:worker @app/Control.kt:4:30",
-      "calls lib/ScopeWorkerOf.kt:make -> lib/ScopeExt.kt:worker @lib/ScopeWorkerOf.kt:2:25",
-      "calls lib/WorkerOf.kt:build -> lib/ModuleExt.kt:worker @lib/WorkerOf.kt:2:27",
-    ],
-  };
-  const STEPS: readonly Step[] = [
-    {
-      name: "peers call by receiver",
-      change: async () => undefined,
-      declarations: ["module", "scope", "decoy"],
-      expected: BOUND,
-    },
-    {
-      name: "a peer calls it without a receiver",
-      change: async (root) => await writeFiles(root, { "lib/WorkerOf.kt": WITH_FREE_CALL }),
-      declarations: ["module", "scope", "decoy"],
-      expected: FREE_CALL,
-    },
-    {
-      name: "the peer calls it by receiver again",
-      change: async (root) => await writeFiles(root, { "lib/WorkerOf.kt": FILES["lib/WorkerOf.kt"]! }),
-      declarations: ["module", "scope", "decoy"],
-      expected: BOUND,
-    },
-  ];
-
   it("keeps both declarations complete and safe while every peer call binds by its receiver", async () => {
     const root = await roots.create("cg-kotlin-receiver-peers-");
     await writeFiles(root, FILES);
     expect(await answersAt(root, await coldSnapshot(root), PROBE)).toEqual(BOUND);
   });
 
-  declareWarmSteps({ files: FILES, probe: PROBE, steps: STEPS });
+  it.each(WARM_BUILDS)(
+    "answers like a cold build as a peer stops and starts calling by receiver ($name)",
+    async (warm) => {
+      const root = await roots.create("cg-kotlin-receiver-peers-warm-");
+      await writeFiles(root, FILES);
+      const answers = async (): Promise<Answers> => {
+        const { index } = await warmMatchingCold(warm, root);
+        const found = await answersAt(root, await snapshotOf(root, index), PROBE);
+        expect(found).toEqual(await answersAt(root, await coldSnapshot(root), PROBE));
+        return found;
+      };
+      expect(await answers()).toEqual(BOUND);
+      // No receiver is in scope in `free`, so the second call runs neither of them.
+      const free = "package lib\nfun Module.build(): Int = worker(1)\nfun free(): Int = worker(2)\n";
+      await writeFiles(root, { "lib/WorkerOf.kt": free });
+      const { gotos, declarations, edges } = await answers();
+      expect(gotos).toEqual(BOUND.gotos);
+      expect(declarations.module?.sites).toEqual(["lib/ModuleExt.kt:4:12", "lib/WorkerOf.kt:2:27"]);
+      expect(edges).toEqual(BOUND.edges?.filter((edge) => !edge.endsWith("WorkerOf.kt:2:39")));
+      await writeFiles(root, { "lib/WorkerOf.kt": FILES["lib/WorkerOf.kt"]! });
+      expect(await answers()).toEqual(BOUND);
+    },
+  );
 });

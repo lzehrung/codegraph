@@ -8,7 +8,7 @@ import { buildProjectIndex, buildProjectIndexIncremental, findReferences, goToDe
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { referenceDoubtSite } from "./helpers/coverage-witness.js";
-import { isInRust } from "./helpers/engine.js";
+import { isInRust, useTypeScriptEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { coldSnapshot, snapshotOf, writeFiles } from "./helpers/warm-builds.js";
 
@@ -325,6 +325,7 @@ func run(_ things: [Thing]) {
 ];
 
 it.each(CONTAINERS)("resolves members only through a proven container: $name", async (row) => {
+  useTypeScriptEngine("a Ruby call on a known value", /Ruby/);
   const scratch = await mkTmpDir("cg-receiver-container-");
   const root = path.join(scratch, "project");
   const disk = { cache: "disk", cacheDir: path.join(scratch, "cache"), threads: 1, logLevel: "silent" } as const;

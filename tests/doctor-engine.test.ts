@@ -14,7 +14,7 @@ const FILES = {
   "main.go": "package main\n",
   "api.ts": "export const one = 1;\n",
   "page.js": "const two = 2;\n",
-  "notes.rb": "one = 1\n",
+  "notes.swift": "let one = 1\n",
   "README.md": "# Notes\n",
 };
 
@@ -43,20 +43,20 @@ afterEach(() => {
 
 describe("the engine in codegraph doctor", () => {
   it.each<[string, string, Record<string, string>, string[]]>([
-    ["by default", "", {}, ["Rust: go, js", "TypeScript (not in the Rust engine): ruby"]],
+    ["by default", "", {}, ["Rust: go, js", "TypeScript (not in the Rust engine): swift"]],
     [
       "beside a component",
       "",
       { "App.vue": "<script>\nconst three = 3;\n</script>\n" },
-      ["Rust: go, js", "TypeScript (not in the Rust engine): ruby"],
+      ["Rust: go, js", "TypeScript (not in the Rust engine): swift"],
     ],
     [
       "with options that lead imports elsewhere",
       "",
       { "codegraph.config.json": '{ "graph": { "resolutionHints": ["src"] } }' },
-      ["Rust: go, js", "TypeScript (not in the Rust engine): ruby"],
+      ["Rust: go, js", "TypeScript (not in the Rust engine): swift"],
     ],
-    ["on the way back", "typescript", {}, ["Rust: go, js", "TypeScript (CODEGRAPH_ENGINE asks for it): ruby"]],
+    ["on the way back", "typescript", {}, ["Rust: go, js", "TypeScript (CODEGRAPH_ENGINE asks for it): swift"]],
   ])("is named with a reason %s", async (_, engine, files, expected) => {
     const root = await project({ ...FILES, ...files });
     vi.stubEnv("CODEGRAPH_ENGINE", engine);
@@ -64,8 +64,7 @@ describe("the engine in codegraph doctor", () => {
   });
 
   it("is an error beside an older addon, except for a language with older rules", async () => {
-    const [mixed, ruby] = [await project(FILES), await project({ "notes.rb": FILES["notes.rb"] })];
-    vi.stubEnv("CODEGRAPH_RUST_RUBY", "1");
+    const [mixed, ruby] = [await project(FILES), await project({ "notes.rb": "class Notes\nend\n" })];
     loadOtherAddon();
     for (const engine of ["", "rust", "typescript"]) {
       vi.stubEnv("CODEGRAPH_ENGINE", engine);
@@ -90,7 +89,7 @@ describe("the engine in codegraph doctor", () => {
       families: {
         js: { engine: "rust", files: 2 },
         go: { engine: "rust", files: 1 },
-        ruby: { engine: "typescript", files: 1, reason: "unported-family" },
+        swift: { engine: "typescript", files: 1, reason: "unported-family" },
       },
     });
   });

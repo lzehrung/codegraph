@@ -24,12 +24,11 @@ import {
 import type { BuildOptions, ProjectIndex } from "../src/indexer/types.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
-import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
+import { cacheFolder, isInRust, useTypeScriptEngine } from "./helpers/engine.js";
 import { detailedEdges, probeAnswers, snapshotOf, writeFiles, type ProbeSites } from "./helpers/warm-builds.js";
 import { isSymlinkUnavailable, mkTmpDir, tryCreateFileSymlink } from "./helpers/filesystem.js";
 import { csharpInheritedAliasCase } from "./helpers/csharp-inherited-alias-fixture.js";
 import { runGit as git } from "./helpers/git.js";
-import { isInRust } from "./helpers/engine.js";
 import {
   DUPLICATE_DECLARATION_FIXTURES,
   expectDuplicateRemovalMatchesColdBuilds,

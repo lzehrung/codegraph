@@ -182,7 +182,7 @@ impl Ruby<'_, '_, '_> {
             self.b.add_use(node, Place::Bare, Usage::Write);
             // A parameter is in no outline, and what the code writes into it is.
             let again = variable.filter(|_| is_new);
-            again.into_iter().for_each(|variable| self.b.write_again(variable, node, Flags::LOCAL.into()));
+            again.into_iter().for_each(|variable| self.b.write_again(variable, node, Flags::LOCAL.into(), self.written_by(node)));
             return variable;
         }
         Some(self.b.declare(node, DeclKind::Variable, Flags::LOCAL))
@@ -211,7 +211,7 @@ impl Ruby<'_, '_, '_> {
             let place = of.map_or(Place::Bare, |of| Place::Member(self.b.term(of)));
             self.b.name_term(node, place, Usage::Write);
             if is_new {
-                self.b.write_again(known, node, self.b.facts.decls[known].flags);
+                self.b.write_again(known, node, self.b.facts.decls[known].flags, self.written_by(node));
             }
             return Some(known);
         }
@@ -310,5 +310,15 @@ impl Ruby<'_, '_, '_> {
                 self.node(node);
             }
         }
+    }
+
+    /// Where a written variable has its value: `first, second = second, first` reads both before it writes either.
+    fn written_by(&self, node: Node) -> u32 {
+        let is_list = |around: &Node| {
+            matches!(around.kind(), "left_assignment_list" | "destructured_left_assignment" | "rest_assignment")
+        };
+        let target = std::iter::successors(Some(node), |part| part.parent().filter(is_list)).last().unwrap_or(node);
+        let assignment = target.parent().filter(|parent| parent.child_by_field_name("left") == Some(target));
+        assignment.map_or(self.b.span(node).start, |assignment| self.b.span(assignment).end)
     }
 }

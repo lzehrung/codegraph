@@ -67,6 +67,8 @@ export type EngineBuildInput = {
   opts: BuildOptions | undefined;
   history: EngineHistory | undefined;
   workspaceConfig: WorkspaceConfig | undefined;
+  /** Whether the caller has the file graph already, so that nobody has to work out its edges. */
+  hasGraph?: boolean;
   onRead?: () => void;
 };
 
@@ -290,7 +292,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
     const parts = { "engine-commit-facts": factsUs, "engine-commit-tables": tablesUs };
     (opts.report.timings.steps ??= []).push(...Object.entries(parts).map(([name, us]) => ({ name, ms: us / 1000 })));
   }
-  const view = createView(engine, generation, listed, base, guessesImports);
+  const view = createView(engine, generation, listed, base, guessesImports, !input.hasGraph);
   const collecting = { ...opts, ...graphOptions };
   await withResolutionProbes(probes, () =>
     mapLimit([...view.files.values()], READ_CONCURRENCY, (row) => addBlocks(row, projectRoot, workspace, collecting)),
@@ -496,7 +498,7 @@ class Redirects {
   /** Looks for what this state does not find and none before it has asked for. */
   async follow(generation: EngineGeneration): Promise<void> {
     const wanted: { directory: string; specifier: string; form: object; file: string; language: string }[] = [];
-    const columns = generation.modules(generation.files(), ANGULAR_JS_GLOBAL);
+    const columns = generation.modules(generation.files(), ANGULAR_JS_GLOBAL, false);
     decodeModules(
       columns,
       (number) => generation.path(number),
@@ -572,6 +574,7 @@ function createView(
   listed: readonly ListedFile[],
   base: EngineView | undefined,
   guessesImports: boolean,
+  hasEdges: boolean,
 ): EngineView {
   const files = new Map<number, EngineModule>();
   const numbers = new Map<string, number>();
@@ -601,7 +604,7 @@ function createView(
     return decoded.get(number)!;
   };
   const lists = ({ file }: ModuleIndex): EngineDeclarations => declarationsOf(numbers.get(fileIdentityKey(file))!);
-  for (const [number, row] of modulesOf(generation, numbers, pathOf, base)) {
+  for (const [number, row] of modulesOf(generation, numbers, pathOf, base, hasEdges)) {
     readListsFrom(row.module, lists);
     files.set(number, row);
   }
@@ -617,11 +620,12 @@ function modulesOf(
   numbers: ReadonlyMap<string, number>,
   pathOf: (number: number) => string,
   base: EngineView | undefined,
+  hasEdges: boolean,
 ): Map<number, EngineModule> {
   const rows = new Map<number, EngineModule>();
   const news = new Map<number, EngineModule>();
   const decode = (files: Iterable<number>, before?: EngineGeneration): void => {
-    const columns = generation.modules(Uint32Array.from(files), ANGULAR_JS_GLOBAL, before);
+    const columns = generation.modules(Uint32Array.from(files), ANGULAR_JS_GLOBAL, hasEdges, before);
     decodeModules(columns, pathOf, (number, module) => news.set(number, module));
   };
   decode(numbers.values(), base?.generation);

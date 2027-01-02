@@ -1,3 +1,4 @@
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -83,6 +84,7 @@ describe("star-import precedence", () => {
   });
 
   it("treats two Ruby classes loaded by a third file as one reopened constant", async () => {
+    useTypeScriptEngine("the confidence of a proof");
     const pkgA = "class Base\nend\n";
     const pkgB = "class Base\nend\n";
     const worker = 'require_relative "pkg_a/base"\nrequire_relative "pkg_b/base"\n\nclass Worker < Base\nend\n';
@@ -138,6 +140,7 @@ describe("star-import precedence", () => {
   });
 
   it("resolves a Ruby class reopened across a require to the opening declaration and lists both parts", async () => {
+    useTypeScriptEngine("the confidence of a proof");
     const origin = "class Base\nend\n";
     const reopen = 'require_relative "origin"\nclass Base\n  def extra\n  end\nend\n';
     const worker = 'require_relative "reopen"\nrequire_relative "origin"\n\nclass Worker < Base\nend\n';

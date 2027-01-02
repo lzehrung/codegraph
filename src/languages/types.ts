@@ -81,6 +81,8 @@ export type IdentifierValidation = Readonly<{
   callablePattern?: RegExp;
   /** Words that cannot name a declaration. A member is tested as `.name`, which some languages allow for any word. */
   reservedNames?: RegExp;
+  /** Whether a member can be called with nothing in front of it, where such a word stands for itself (Ruby `nil`). */
+  hasBareCalls?: true;
   /** Words that cannot name a type. */
   reservedTypeNames?: RegExp;
   /** Names the language calls or reads itself (`main`, `__add__`): a rename to or from one changes the program. */

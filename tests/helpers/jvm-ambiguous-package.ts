@@ -76,12 +76,3 @@ export async function answersAt(root: string, snapshot: AgentProjectSnapshot, pr
   }
   return { gotos, declarations, ...(probe.edges ? { edges: edgesOf(root, snapshot) } : {}) };
 }
-
-/** The coverage of a declaration whose name an import cannot bind: partial, naming each importing file. */
-export function doubtedBy(...files: string[]): string {
-  return `partial unresolved_import: ${files.join(" ")}`;
-}
-
-export function unaccountedAt(site: string): Pick<DeclarationAnswer, "coverage" | "safe"> {
-  return { coverage: `partial unaccounted_occurrence: ${site}`, safe: false };
-}

@@ -89,6 +89,7 @@ pub(super) static RULES: Rules = Rules {
     new_name_obstacle: |generation, target, _, sites, name| answers::go::hidden(generation, target, sites, name),
     parted: Some(answers::go_structs::parted),
     depends: super::is_no_namespace,
+    depends_silently: false,
     overloads: None,
     // The engine finds packages among the files that it has, and never asks for another one.
     files_behind: |_, _, _| Vec::new(),

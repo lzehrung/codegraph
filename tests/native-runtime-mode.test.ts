@@ -131,7 +131,7 @@ describe("required native runtime", () => {
   it("counts a failed native extraction once per file", async () => {
     const root = await mkTmpDir("cg-native-failure-count-");
     await fsp.writeFile(path.join(root, "a.php"), "<?php function a() {}\n");
-    await fsp.writeFile(path.join(root, "b.rb"), "def b\nend\n");
+    await fsp.writeFile(path.join(root, "b.swift"), "func b() {}\n");
     const state = loadBinding();
     if (!state.loaded) throw new Error("Native addon required for extraction failure test");
     __setNativeTreeSitterBindingForTests({
@@ -148,6 +148,9 @@ describe("required native runtime", () => {
 
     expect(report.backend?.native.filesFellBack).toBe(2);
     expect(report.backend?.native.fallbackReasons.queryFailure).toBe(2);
-    expect(report.backend?.native.errors.map((error) => path.basename(error.file)).sort()).toEqual(["a.php", "b.rb"]);
+    expect(report.backend?.native.errors.map((error) => path.basename(error.file)).sort()).toEqual([
+      "a.php",
+      "b.swift",
+    ]);
   });
 });

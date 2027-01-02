@@ -53,6 +53,6 @@ fn hands_on(facts: &FileFacts, id: UseId) -> bool {
             let import = &facts.imports[import];
             matches!(import.kind, ImportKind::Named(name) if import.local != Some(name))
         }
-        _ => !matches!(each.usage, Usage::Call(_) | Usage::Type | Usage::Listed | Usage::Write),
+        _ => !matches!(each.usage, Usage::Call(_) | Usage::Named | Usage::Type | Usage::Listed | Usage::Write),
     }
 }

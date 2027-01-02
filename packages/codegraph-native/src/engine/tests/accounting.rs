@@ -10,7 +10,7 @@ use tree_sitter::Node;
 use super::support::{ask, describe, file_id, language_of, on_deep_stack, place, uses_of, Fixture};
 use crate::engine::answers::{is_type, module_references, references, Declared, ModuleName, Purpose, References};
 use crate::engine::facts::testing::{parts, read_arms, with_defect, with_rules, with_table, Defect};
-use crate::engine::facts::{lower, Decl, Family, FileFacts, Language, Place, Roles, LANGUAGES};
+use crate::engine::facts::{lower, Decl, Family, FileFacts, Language, Place, Roles, Term, Usage, LANGUAGES};
 use crate::engine::generation::Generation;
 use crate::engine::rules::{At, Rules};
 use crate::engine::tables::FileId;
@@ -136,6 +136,8 @@ fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
         Family::Ecma if leaf.kind() == "undefined" => leaf.parent().is_some_and(|up| up.kind() == "literal_type"),
         Family::Ecma => !is_name && RESERVED.contains(&word),
         Family::Rust => !is_name && !matches!(leaf.kind(), "self" | "crate" | "super"),
+        // It calls the method with the name of the one around it.
+        Family::Ruby if leaf.kind() == "super" => false,
         Family::Python | Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby | Family::Terraform | Family::Sql | Family::Zig | Family::Scss | Family::Swift => {
             // The parser skipped what stands directly in an error, or in the file itself.
             let is_skipped = leaf.child_count() > 0 && (leaf.is_error() || leaf.parent().is_none());
@@ -539,7 +541,8 @@ impl Whole {
                 // The path of an `#include` is a plain string, so nobody knows then that a class stands in another file.
                 let is_hidden = is_hidden || what == "preproc_include" && purpose == Purpose::Rename && now.is_empty();
                 let is_same = used == now || is_hidden || of_module && hides_values && used.is_subset(now);
-                is_same && (*was_claimed || purpose == Purpose::Rename)
+                // A text is no name to the parser, so only the rule for it knows that it can be the one of a constant.
+                is_same && (*was_claimed || purpose == Purpose::Rename || what == "string")
             };
             for (decl, (used, _)) in lists(broken, purpose).into_iter().filter(|(_, (_, is_claimed))| *is_claimed) {
                 let all = all.get(&decl);
@@ -699,6 +702,11 @@ fn wrong_when_forgotten(project: &Whole) -> Vec<String> {
             // around it, and nobody knows of `Kit`.
             let is_behind = text.get(..start as usize).is_some_and(|before| before.ends_with("::"));
             if language == Language::Ruby && is_behind && matches!(each.place, Place::Declaration(_)) {
+                continue;
+            }
+            // The same for a text that can be the name of a constant: `class_name: "Row"`.
+            let is_text = language == Language::Ruby && each.usage == Usage::Type;
+            if is_text && matches!(each.place, Place::Member(of) if facts.terms[of] == Term::Unknown) {
                 continue;
             }
             let defect = Defect::Forgets { source: source.clone(), start, role };

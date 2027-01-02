@@ -9,6 +9,7 @@ import {
   type ProjectIndex,
   type SymbolDef,
 } from "../src/index.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { requestAt, snapshotOf, warmBuildsWith, writeFiles, type Site } from "./helpers/warm-builds.js";
@@ -219,6 +220,7 @@ describe("a new name that the language keeps or another declaration takes", () =
   ])(
     "keeps %s declaration renames on the same side of test discovery",
     async (_runner, file, ordinary, template, old, inside, local, localTemplate?: string) => {
+      useTypeScriptEngine("an override in Ruby", /Minitest/);
       const lineOf = (marker: string, text = template) =>
         text.split("\n").findIndex((line) => line.includes(marker)) + 1;
       const source = template
@@ -558,6 +560,7 @@ describe("a label that can name a parameter", () => {
   ])(
     "leaves a %s parameter partial at its label only in a call of its function",
     async (language, file, source, site) => {
+      useTypeScriptEngine("a Ruby keyword", /Ruby/);
       const { root, index } = await project({ [file]: source });
       const answer = await referencesAt(root, index, { file, ...site });
       const { state, unaccountedOccurrence } = answer.referenceCoverage;
@@ -605,7 +608,8 @@ describe("a label that can name a parameter", () => {
       "box.rb": "class Box\n  def initialize(width:)\n    @size = width\n  end\nend\n",
       "use.rb": "require_relative 'box'\nputs Box.new(width: 3)\n",
     };
-    expect(await coverageOf(ruby, { file: "box.rb", line: 2, token: "width" })).toBe("partial");
+    const width = byEngine("a Ruby keyword", "partial", "complete");
+    expect(await coverageOf(ruby, { file: "box.rb", line: 2, token: "width" })).toBe(width);
   });
 });
 

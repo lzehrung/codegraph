@@ -12,8 +12,8 @@ use std::collections::HashSet;
 
 use super::references::roles;
 use super::{is_type, Declared, Doubt, DoubtKind, Site};
-use crate::engine::facts::ruby::ANY_KEY;
-use crate::engine::facts::{flags::ruby as marks, Decl, DeclId, FileFacts, Flags, Meaning, Place, ScopeId, Usage, UseId, ROOT_PATH};
+use crate::engine::facts::ruby::{sent_to, ANY_KEY};
+use crate::engine::facts::{flags::ruby as marks, is_own_file, Decl, DeclId, FileFacts, Flags, Manner, Meaning, Place, ScopeId, Usage, UseId, ROOT_PATH};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
@@ -21,13 +21,35 @@ use crate::engine::resolve::ruby::{is_filled, Kin};
 use crate::engine::resolve::{ImportTarget, Reason, Resolution};
 use crate::engine::tables::{FileId, Symbol};
 
-/// Methods that Ruby, its library or a test library calls by their names.
-const CALLED_BY_OTHERS: &str = "append_features autorun call change class clone coerce const_added const_missing deconstruct \
-    deconstruct_keys down dup each encode_with eql? exception extend_object extended freeze \
-    hash included inherited init_with initialize initialize_clone initialize_copy initialize_dup inspect marshal_dump \
-    marshal_load method method_added method_missing method_removed new perform prepend_features prepended respond_to_missing? run send \
-    setup singleton_method_added succ teardown to_a to_ary to_c to_h to_hash to_i to_int to_io to_json to_open to_path \
-    to_proc to_r to_regexp to_s to_str to_sym up write backtrace";
+/// Methods that Ruby, its library or a test library calls by their names, by what they are for.
+const CALLED_BY_OTHERS: [&str; 10] = [
+    // Every object has these, and whoever has an object of any class calls them.
+    "display enum_for extend freeze frozen? inspect instance_of? instance_variable_get instance_variable_set instance_variables is_a? \
+        itself kind_of? method methods nil? object_id public_send send singleton_class tap then to_enum",
+    // An object is made, copied, compared, or has no such method.
+    "allocate clone coerce dup eql? equal? hash initialize initialize_clone initialize_copy initialize_dup method_missing new \
+        respond_to? respond_to_missing? succ",
+    // A class or a module changes.
+    "append_features const_added const_missing extend_object extended included inherited method_added method_removed \
+        method_undefined prepend_features prepended singleton_method_added singleton_method_removed singleton_method_undefined",
+    // One value stands for another: `"#{row}"`, `[*row]`, `go(&row)`, `File.open(row)`.
+    "as_json to_a to_ary to_c to_d to_f to_h to_hash to_i to_int to_io to_json to_key to_model to_open to_param to_partial_path \
+        to_path to_proc to_r to_regexp to_s to_set to_str to_sym to_yaml",
+    // `row.(1)`, `{ row: row }.dig(:row, :size)`, `case row in {size:}`, `list[row]`
+    "begin call deconstruct deconstruct_keys dig each end exclude_end? yield",
+    // A mistake is raised and shown.
+    "backtrace backtrace_locations cause detailed_message exception full_message message set_backtrace",
+    // Something is printed or stored.
+    "_dump _load encode_with init_with inspect json_creatable? json_create marshal_dump marshal_load pretty_print \
+        pretty_print_cycle pretty_print_inspect pretty_print_instance_variables yaml_tag",
+    // An object stands for a file.
+    "binmode close closed? each_byte each_char each_line eof eof? external_encoding fileno flush getbyte getc gets isatty pos read \
+        read_nonblock readline readlines readpartial rewind seek tty? ungetbyte ungetc write write_nonblock",
+    // A test library runs it.
+    "autorun does_not_match? failure_message failure_message_when_negated matches? setup supports_block_expectations? teardown",
+    // A framework runs it.
+    "change down perform send up",
+];
 /// Those are methods of libraries by the start of their names.
 const STARTS: [&str; 3] = ["test_", "before_", "after_"];
 /// Classes and modules that Ruby has itself.
@@ -35,7 +57,8 @@ const OF_RUBY: &str = "Array BasicObject Binding Class Comparable Complex Data D
     FalseClass Fiber File Float Hash IO Integer Kernel Marshal MatchData Math Method Module NilClass Numeric Object ObjectSpace Proc \
     Process Queue Random Range Rational Regexp Set StandardError String Struct Symbol Thread Time TrueClass";
 /// Calls by which code finds variables by their names, or hands all of them on.
-const LOOKING: [&str; 5] = ["binding", "eval", "instance_eval", "local_variable_get", "local_variable_set"];
+const LOOKING: [&str; 7] =
+    ["binding", "eval", "instance_eval", "local_variable_defined?", "local_variable_get", "local_variable_set", "local_variables"];
 
 fn at(generation: &Generation, kind: DoubtKind, at: Declared) -> Option<Doubt> {
     let own = generation.facts(at.file)?.declaring_use(at.decl);
@@ -66,6 +89,10 @@ pub(crate) fn unlisted(generation: &Generation, target: Declared) -> Option<Doub
     if is_filled(target.file, facts, generation.reader(), decl) {
         return at(generation, DoubtKind::Outside, target);
     }
+    // `/(?<size>\d+)/ =~ text` writes it, and no token spells that.
+    if marks::captured(decl.flags) {
+        return at(generation, DoubtKind::OpenUse(Reason::Unsupported), target);
+    }
     if decl.flags.has(Flags::PARAMETER) {
         let method = &facts.decls[facts.scopes[decl.scope].decl?];
         let file = handing_keys(generation, facts.text(method.name))?;
@@ -74,7 +101,16 @@ pub(crate) fn unlisted(generation: &Generation, target: Declared) -> Option<Doub
     if !decl.flags.has(Flags::MEMBER) || decl.meaning == Meaning::TYPE {
         return None;
     }
-    let kin = Kin::of(target.file, facts, generation.reader(), decl)?;
+    // `run("size")` beside `public_send(action)`
+    let sends = |facts: &FileFacts| facts.bases.iter().any(|base| base.of == sent_to());
+    if let Some(text) = Some(()).filter(|_| decl.flags.has(Flags::METHOD)).and_then(|_| quoted(generation, facts.name(decl.name), sends)) {
+        return Some(text);
+    }
+    let Some(kin) = Kin::of(target.file, facts, generation.reader(), decl) else {
+        // `def row.size`: nobody knows who else has the object. A group of tests has its methods for itself.
+        let is_of_object = decl.flags.has(Flags::METHOD) && is_own_file(decl.container) && facts.scopes[decl.scope].container != decl.container;
+        return at(generation, DoubtKind::Outside, target).filter(|_| is_of_object);
+    };
     if kin.is_for_others() {
         return at(generation, DoubtKind::Outside, target);
     }
@@ -87,6 +123,9 @@ pub(crate) fn unlisted(generation: &Generation, target: Declared) -> Option<Doub
 pub(crate) fn exported_as(facts: &FileFacts, id: DeclId) -> Option<String> {
     let decl = Some(&facts.decls[id]).filter(|decl| is_type(decl.kind) || decl.meaning == Meaning::TYPE)?;
     let around = facts.scopes_from(decl.scope).filter_map(|(_, scope)| scope.decl.filter(|around| is_type(facts.decls[*around].kind)));
+    let mut around: Vec<_> = around.collect();
+    // `class << self` is a scope of the same class.
+    around.dedup();
     let mut names: Vec<_> = std::iter::once(id).chain(around).map(|each| written(facts, each)).collect();
     names.reverse();
     Some(names.concat().join("::"))
@@ -176,6 +215,9 @@ fn hiding(generation: &Generation, target: Declared, sites: &[Site], name: Name)
     }
     let is_hidden = |site: &&Site| {
         let Some(facts) = generation.facts(site.file) else { return true };
+        if facts.uses[site.at].manner != Manner::Alone {
+            return false;
+        }
         let mut variables = facts.decls.iter().filter(|(_, other)| other.flags.has(Flags::LOCAL) && facts.name(other.name) == name);
         variables.any(|(_, other)| is_in(facts, other.scope, site.at))
     };
@@ -321,7 +363,7 @@ fn method(
 ) -> Option<Doubt> {
     let (text, name) = (facts.text(decl.name), facts.name(decl.name));
     let refused = |kind| at(generation, kind, target);
-    let is_known = CALLED_BY_OTHERS.split_whitespace().any(|known| known == text) || STARTS.iter().any(|start| text.starts_with(start));
+    let is_known = CALLED_BY_OTHERS.iter().flat_map(|names| names.split_whitespace()).any(|known| known == text) || STARTS.iter().any(|start| text.starts_with(start));
     // The name of `def size=(value)` is `size=`, and an operator has no other.
     // `Box.name` is the name of the class.
     let is_known = is_known || text == "name" && decl.flags.has(Flags::STATIC);
@@ -343,6 +385,9 @@ fn method(
     };
     if let Some(other) = kin.at_top(name) {
         return linked(generation, other);
+    }
+    if kin.gets_computed_calls() {
+        return refused(DoubtKind::Exposed);
     }
     if let Some(other) = kin.beside(Meaning::VALUE, name).into_iter().chain(kin.own(Meaning::VALUE, name)).find(|item| {
         !Declared::of_symbol(generation, item.symbol).is_some_and(|other| targets.contains(&other))

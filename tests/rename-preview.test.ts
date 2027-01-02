@@ -21,7 +21,7 @@ import * as navigationModule from "../src/indexer/navigation.js";
 import { buildProjectIndexFromFiles } from "../src/indexer/build-index.js";
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
 import { expectRenameDoubt } from "./helpers/coverage-witness.js";
-import { byStylesheetEngine, isInRust } from "./helpers/engine.js";
+import { byEngine, byStylesheetEngine, isInRust, useTypeScriptEngine } from "./helpers/engine.js";
 import { isSymlinkUnavailable, mkTmpDir } from "./helpers/filesystem.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { setAfterConfinedPathVerifiedForTests } from "../src/util/confined-file.js";
@@ -251,8 +251,10 @@ async function previewMember(snapshot: AgentProjectSnapshot, file: string, name:
 const outsideReason = (preview: RenamePreviewResponse) =>
   preview.unsafeSites.find((site) => site.provenance.reason?.includes("the outside supertype"));
 
-/** Python, and C++, Java and Kotlin in the Rust engine, say that an outside type can have the member, and not which one. */
-const isBaseUnnamed = (extension: string): boolean => ["cpp", "java", "kt", "py"].includes(extension);
+/** Python, C++, Java and Kotlin, and Ruby in the Rust engine, say that an outside type can have the member, and not which one. */
+const isBaseUnnamed = (extension: string): boolean =>
+  ["cpp", "java", "kt", "py"].includes(extension) ||
+  (extension === "rb" && byEngine("an override in Ruby", false, true));
 
 function expectOutsideMember(preview: RenamePreviewResponse, extension: string, external: string) {
   if (isBaseUnnamed(extension)) {
@@ -850,6 +852,7 @@ describe("outside supertype member rename safety", () => {
   });
 
   it.each(RUBY_PROJECT_SUPERTYPE_ROWS)("follows the indexed $form base to its outside parent", async (row) => {
+    useTypeScriptEngine("an override in Ruby");
     await withBatch3Fixture(
       "cg-ruby-ancestor-",
       { ...row.sources, "decoy.rb": "class Base; end\n" },
@@ -5337,6 +5340,7 @@ describe("names that are not plain identifiers", () => {
   });
 
   it("refuses a Ruby rename when a listed template call also dispatches to a sibling", async () => {
+    useTypeScriptEngine("a Ruby method above or below");
     const sources = {
       "shared.rb":
         "class Shared\n  def show; render; end\nend\n" +
@@ -5389,6 +5393,7 @@ describe("names that are not plain identifiers", () => {
     ["boot.rb", 'autoload :Something, "elsewhere"\n', false],
     ["Gemfile", 'gem "rack"\n', true],
   ])("checks Ruby file-name renames with %s evidence (%s)", async (file, source, safe) => {
+    useTypeScriptEngine("a Ruby class that several files open");
     const sources = {
       [file]: source,
       "http_invoice.rb": "class HTTPInvoice; end\nmodule Decoy; end\n",
@@ -5413,6 +5418,7 @@ describe("names that are not plain identifiers", () => {
   });
 
   it("does not inherit rename doubt from an unread mixin of a Ruby subclass", async () => {
+    useTypeScriptEngine("an override in Ruby");
     const sources = { "types.rb": "class Base; def alone; end; end\nclass Child < Base; include Outside; end\n" };
     await withBatch3Fixture("cg-ruby-unread-child-", sources, async ({ root }) => {
       expectProvenRename(await previewMember(await coldSnapshot(root), "types.rb", "alone"));
@@ -5420,6 +5426,7 @@ describe("names that are not plain identifiers", () => {
   });
 
   it("keeps Ruby constant visibility symbols unedited and unsafe", async () => {
+    useTypeScriptEngine("a Ruby name that a word makes");
     const sources = {
       "a.rb": "class Box\n  Limit = 1\n  Spare = 2\n  private_constant :Spare, :Limit\n  Public = 3\nend\n",
       "decoy.rb": "class Other\n  Limit = 2\n  def display; Limit; end\nend\n",
@@ -5488,6 +5495,7 @@ describe("names that are not plain identifiers", () => {
   });
 
   it("refuses to rename a Ruby local apart from an unlisted destructuring binding", async () => {
+    useTypeScriptEngine("a Ruby variable");
     const file = "item.rb";
     const sources = { [file]: "def render\n  x, z = [3, 4]\n  y = 2\n  x = x + 1\n  x + y + z\nend\n" };
     await withBatch3Fixture("cg-ruby-destructured-local-", sources, async ({ root }) => {
@@ -5504,6 +5512,7 @@ describe("names that are not plain identifiers", () => {
   });
 
   it("keeps a Ruby writer rename unsafe", async () => {
+    useTypeScriptEngine("a Ruby name that a word makes");
     const sources = { "a.rb": "class W\n  def label=(v)\n    @label = v\n  end\n  def label; end\nend\n" };
     const target = { file: "a.rb", name: "label=" };
     expect(await preview(sources, target, "other")).toMatchObject({

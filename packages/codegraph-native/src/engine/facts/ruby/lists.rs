@@ -118,7 +118,7 @@ impl Ruby<'_, '_, '_> {
     /// What a `scope` gives: a list of values of the class that is asked for it, which can stand below the one around it.
     pub(super) fn own_list(&mut self) -> TermId {
         let class = self.around.class;
-        let class = if self.around.is_for_includers { of_values(path_of(class, Name::new(CLASS_METHODS))) } else { class };
+        let class = if self.around.is_for_includers { self.gives_class_methods() } else { class };
         let asked = self.b.term(Term::This { class, instance: false });
         let one = self.kind_of(asked);
         self.list_of("Relation", &[one])

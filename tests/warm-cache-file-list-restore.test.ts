@@ -1,3 +1,4 @@
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -497,6 +498,7 @@ describe("a forwarding barrel with a neighboring path import", () => {
   ]);
 
   it.each(workCases)("collects edges and probes paths once on a $step list ($mode)", async ({ mode, changed }) => {
+    useTypeScriptEngine("file edge collector");
     async function measure(barrel: string) {
       const fixture = await createFixture({ ...rubyFiles, "barrel.rb": barrel }, { mode, git: false });
       const listed = Object.keys(rubyFiles);
@@ -536,6 +538,7 @@ describe("a forwarding barrel with a neighboring path import", () => {
 });
 
 it.each(CACHE_MODES)("retires a deleted target without listing cache rows again (%s)", async (mode) => {
+  useTypeScriptEngine("module rows");
   const fixture = await createFixture(
     {
       "main.rb": "require_relative 'target'\nGreet.new\n",
@@ -1007,6 +1010,7 @@ describe("a deletion that no cached module imported", () => {
   const ABSENT: ProbeSites = { ...PRESENT, declarations: [DECOY] };
 
   it.each(CACHE_MODES)("rebinds a late importer when the restored file is already a cache hit (%s)", async (mode) => {
+    useTypeScriptEngine("module rows");
     const target = "pkg/greeting.rb";
     const importer = "src/main.rb";
     const greeting = "class Greeting\nend\n";

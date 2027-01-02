@@ -8,7 +8,7 @@ import {
   withMemberSelectorFixture,
 } from "./helpers/member-selector-fixture.js";
 import { TERRAFORM_DEPENDENCY } from "./helpers/terraform-dependency-fixture.js";
-import { byStylesheetEngine } from "./helpers/engine.js";
+import { byStylesheetEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { expectRustSuperGoto, RUST_PARENT_PATHS, rustSuperSources } from "./helpers/rust-super-import-fixture.js";
 import {
   RUST_BLOCK_PARENT_GLOB_SOURCES,
@@ -7661,6 +7661,7 @@ describe("Swift contextual navigation", () => {
 
 describe("Ruby member names, generated accessors, and writer calls", () => {
   it("resolves ? and ! names, attr_* accessors, and writer calls without choosing a same-named decoy", async () => {
+    useTypeScriptEngine("a Ruby name that a word makes");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-members-goto-"));
     try {
       const paths = await writeFixtureFiles(root, RUBY_MEMBER_SOURCES);
@@ -7674,6 +7675,7 @@ describe("Ruby member names, generated accessors, and writer calls", () => {
 
 describe("Ruby generated methods outside their own class", () => {
   it("names a generated method only inside its owner's instance methods, reads wrapped attr macros and nested calls, and keeps decoy classes and scope gates apart", async () => {
+    useTypeScriptEngine("a Ruby call on a known value");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-scope-goto-"));
     try {
       const paths = await writeFixtureFiles(root, RUBY_SCOPE_SOURCES);
