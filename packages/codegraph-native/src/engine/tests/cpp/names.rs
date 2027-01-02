@@ -76,13 +76,77 @@ int fourth = TWICE(LIMIT) + TWICE;
         ("main.c", "first = |ROW(1)", "#define |ROW(a) (a)\n"),
         ("main.c", "second = |ROW(2)", "#define |ROW(a) (a + 1)"),
         ("main.c", "inside = |SIZE", "#define |SIZE 4"),
-        ("main.c", "third = |SIZE", "~#define |SIZE 4"),
+        // Each build has one of them, and the usual one has the last.
+        ("main.c", "third = |SIZE", "#define |SIZE 4"),
         ("main.c", "|TWICE(LIMIT)", "#define |TWICE(a)"),
         // Without brackets it is the variable, and nobody here includes the other file.
         ("main.c", "+ |TWICE;", "extern int |TWICE"),
         ("main.c", "TWICE(|LIMIT)", ", |LIMIT = 3"),
         ("main.c", "#undef |ROW", "#define |ROW(a) (a)\n"),
     ]);
+}
+
+/// Definitions of which each build reads one are one macro. Two that a build can read one after the other are not.
+#[test]
+fn a_macro_can_have_a_definition_for_each_build() {
+    let kit = "#ifdef KIT_T
+#undef KIT_T
+#endif
+#if defined KIT_WIDE
+#define KIT_T(by) L##by
+#else
+#define KIT_T(by) by
+#endif
+#if KIT_LARGE
+#define KIT_SIZE 8
+#elif KIT_SMALL
+#define KIT_SIZE 2
+#endif
+#ifndef KIT_ROWS
+#define KIT_ROWS 1
+#endif
+#ifndef KIT_ROWS
+#define KIT_ROWS 2
+#endif
+#if KIT_LARGE
+#define KIT_TWICE 8
+#endif
+#if KIT_SMALL
+#define KIT_TWICE 2
+#endif
+#if KIT_LARGE
+#define KIT_GONE 8
+#else
+#define KIT_GONE 2
+#endif
+int gone = KIT_GONE;
+#undef KIT_GONE
+#define KIT_GONE 3
+#if defined(_WIN32) || __GNUC__ < 5
+#define KIT_TOLD 1
+#else
+#define KIT_TOLD 2
+#endif
+";
+    let main = "#include \"kit.h\"\nint use(void) { return KIT_T(1) + KIT_SIZE + KIT_ROWS + KIT_TWICE + KIT_GONE + KIT_TOLD; }\n";
+    check(&[("kit.h", kit), ("main.c", main)], &[
+        ("main.c", "+ |KIT_TOLD", "#define |KIT_TOLD 2"),
+        ("main.c", "|KIT_T(1)", "KIT_T(by) L##by\n#else\n#define |KIT_T"),
+        ("kit.h", "#ifdef |KIT_T", "KIT_T(by) L##by\n#else\n#define |KIT_T"),
+        // No text says which of the two the usual build has.
+        ("main.c", "+ |KIT_SIZE", "#define |KIT_SIZE 8"),
+        ("main.c", "+ |KIT_ROWS", "#define |KIT_ROWS 1"),
+        ("main.c", "+ |KIT_TWICE", "~#define |KIT_TWICE 8"),
+        ("kit.h", "gone = |KIT_GONE", "#define |KIT_GONE 8"),
+        ("main.c", "+ |KIT_GONE", "#define |KIT_GONE 3"),
+    ]);
+    // A reader learns where a setting or a header from outside can say that it is another one.
+    let now = Fixture::new(&[("kit.h", kit), ("main.c", main)]).now();
+    let file = super::super::support::file_id(&now, "main.c");
+    let column = |name| main.lines().nth(1).unwrap().find(name).unwrap() as u32 + 1;
+    let is_open = |name| crate::engine::answers::is_undecided(&now, file, 2, column(name));
+    let asked = ["KIT_T", "KIT_SIZE", "KIT_ROWS", "KIT_GONE", "KIT_TOLD"];
+    assert_eq!(asked.map(is_open), [true, true, false, false, false]);
 }
 
 #[test]
@@ -208,8 +272,9 @@ template <typename Out, int N, typename Base = Traits<Out, N>> class Shelf : pub
   Out last[N];
 };
 using Bytes = Buffer<char>;
+using Letter = unsigned char;
 void fill() {
-  auto bytes = Bytes();
+  auto bytes = Bytes(); auto letter = Letter(2);
   int wide = Box(1, 2).size;
   Map::open = 1;
 }
@@ -241,6 +306,7 @@ void fill() {
         ("main.cpp", "= |Box(1", "struct |Box { int size"),
         ("main.cpp", "Box(1, 2).|size", "struct Box { int |size"),
         ("main.cpp", "|Bytes();", "~using |Bytes"),
+        ("main.cpp", "|Letter(2)", "using |Letter"),
         ("main.cpp", "Map::|open = 1", "Map::|open = 3"),
     ]);
 }
@@ -669,7 +735,7 @@ template <class T> struct Room : Rack<T> { int use() { return size2(); } };
     check(&[("main.cpp", main)], &[
         ("main.cpp", "|size(1)", "|size(long"),
         ("main.cpp", "|size(2)", "|size(int by); enum"),
-        ("main.cpp", "|size(3L)", "open"),
+        ("main.cpp", "|size(3L)", "int |size(long by);"),
         ("main.cpp", "return |high()", "namespace app { int |high()"),
         ("main.cpp", "|fill(1)", "struct Base { int |fill(int"),
         ("main.cpp", "|fill(\"\")", "|fill(const"),
@@ -718,6 +784,355 @@ int three() { return high(1); }
         ("main.cpp", "|wide(row);", "|wide(Row"),
         ("main.cpp", "|fill(1)", "using Base::fill; int |fill"),
         ("main.cpp", "|fill(\"\")", "|fill(const"),
-        ("main.cpp", "|high(1)", "~int |high(T"),
+        ("main.cpp", "|high(1)", "int |high<int>"),
+    ]);
+}
+
+#[test]
+fn a_block_only_says_that_something_is_there() {
+    let kit = "int size(int by);\nint size(long by);\nextern int limit;\n";
+    let body = "#include \"kit.hpp\"\nint size(int by) { return by; }\nint limit = 4;\n";
+    let main = "#include \"kit.hpp\"
+int first() { int size(int); extern int limit; return size(1) + limit; }
+int second() { return size(2L) + limit; }
+int third(int lone) { { int lone(int); } return lone; }
+int fourth() { int alone(int); return alone(4); }
+int fifth() { { int alone(int); } return size(5); }
+int sixth() { int size(long); return size(6); }
+";
+    check(&[("kit.hpp", kit), ("kit.cpp", body), ("main.cpp", main)], &[
+        ("main.cpp", "|size(1)", "int |size(int by) {"),
+        ("main.cpp", "{ int |size(int);", "{ int |size(int);"),
+        ("main.cpp", "|limit; return", "extern int |limit; return"),
+        ("main.cpp", "+ |limit; }\nint second", "extern int |limit;"),
+        ("main.cpp", "|size(2L)", "int |size(long by);"),
+        ("main.cpp", "return |lone;", "int |lone)"),
+        ("main.cpp", "|alone(4)", "{ int |alone(int); return"),
+        ("main.cpp", "|size(5)", "int |size(int by) {"),
+        ("main.cpp", "|size(6)", "int |size(long by);"),
+    ]);
+}
+
+#[test]
+fn a_header_of_the_language_is_none_of_the_project() {
+    let math = "double sqrt(double by);\n";
+    let main = "#include <math.h>\n#include <kit.h>\ndouble first() { return sqrt(1) + size(); }\n";
+    let near = "#include \"math.h\"\ndouble second() { return sqrt(2); }\n";
+    check(&[("math.h", math), ("kit.h", "int size(void);\n"), ("main.c", main), ("near.c", near)], &[
+        ("main.c", "|sqrt(1)", "~double |sqrt"),
+        ("main.c", "|size()", "~int |size"),
+        ("near.c", "|sqrt(2)", "double |sqrt"),
+    ]);
+}
+
+#[test]
+fn a_module_that_two_files_declare_proves_nothing() {
+    let [one, two] = [1, 2].map(|by| format!("export module twice;\nexport int both() {{ return {by}; }}\n"));
+    let other = "export module other;\nexport int lone() { return 3; }\n";
+    let main = "import twice;\nint use() { return both() + lone(); }\n";
+    let whole = "export module kit;\nexport import :a;\nexport import :b;\n";
+    let [a, b] = ["a", "b"].map(|part| format!("export module kit:{part};\nexport int part() {{ return 1; }}\nexport int {part}() {{ return 1; }}\n"));
+    let user = "import kit;\nint user() { return part() + a(); }\n";
+    let files = [("one.cppm", &*one), ("two.cppm", &*two), ("other.cppm", other), ("main.cpp", main), ("kit.cppm", whole), ("a.cppm", &*a), ("b.cppm", &*b), ("user.cpp", user)];
+    let now = Fixture::new(&files).now();
+    assert_eq!(ask(&now, "main.cpp", main, "|both()"), ["Unresolved(MissingModule)"]);
+    assert_eq!(ask(&now, "main.cpp", main, "|lone()"), ["External"]);
+    let part = ask(&now, "user.cpp", user, "|part()");
+    assert!(part[0].starts_with("one of"), "{part:?}");
+    assert_eq!(ask(&now, "user.cpp", user, "|a()"), ["a.cppm:3:12 a"]);
+}
+
+#[test]
+fn old_and_odd_forms_of_c_mean_what_they_say() {
+    let kit = "int a(void);\nint b(void);\nenum { Width = 2 };\nstruct item { int by; };\n#define DECLARE(name) name\n";
+    let main = "#include \"kit.h\"
+int old(a, b) int a; long b; { return a + b; }
+int first(void) { struct Bits { unsigned : Width; }; return 0; }
+int second(void) { int DECLARE(own); return 0; }
+int third(void) { int item = 1; struct item made = { item }; return made.by; }
+";
+    for main_path in ["main.c", "main.cpp"] {
+        let files = [("kit.h", kit), (main_path, main)];
+        check(&files, &[
+            (main_path, "unsigned : |Width", "enum { |Width"),
+            (main_path, "int |DECLARE(own)", "kit.h:5:9 DECLARE and one of kit.h:5:9 DECLARE"),
+            (main_path, "struct |item made", "struct |item"),
+            (main_path, "{ |item }", "int |item = 1"),
+        ]);
+    }
+    check(&[("kit.h", kit), ("main.c", main)], &[
+        ("main.c", "old(|a", ") int |a; long"),
+        ("main.c", "old(a, |b", "long |b; {"),
+        ("main.c", "return |a + b", ") int |a; long"),
+    ]);
+}
+
+#[test]
+fn parameters_that_a_caller_cannot_tell_apart_are_one() {
+    let main = "int relay(void run(int));
+int relay(void (*run)(int)) { return 1; }
+int hold(int *const by);
+int hold(int *by) { return 1; }
+int empty(int run(void));
+int empty(int (*run)()) { return 1; }
+int use() { return relay(nullptr) + hold(nullptr) + empty(nullptr); }
+struct Parent { Parent(); };
+using Base = Parent;
+struct Row : Base { int by; Row() : Base{}, by(1) {} };
+";
+    check(&[("main.cpp", main)], &[
+        ("main.cpp", "|relay(nullptr)", "int |relay(void (*"),
+        ("main.cpp", "|hold(nullptr)", "int |hold(int *by) {"),
+        ("main.cpp", "|empty(nullptr)", "int |empty(int (*"),
+        ("main.cpp", ": |Base{}", "using |Base"),
+        ("main.cpp", ", |by(1)", "int |by; Row"),
+    ]);
+}
+
+#[test]
+fn a_tag_is_no_value() {
+    let kit = "struct row { int size; };\n";
+    let main = "#include \"kit.h\"
+int one(void) { int row = 1; struct row *by = 0; return by != 0 && row; }
+int two(void) { int lone = 1; struct lone *by = 0; return by != 0 && lone; }
+int three(void) { int own = 1; struct own; struct own *by = 0; return by != 0 && own; }
+int four(void) { struct row { int wide; }; struct row it = { 1 }; return it.wide; }
+";
+    check(&[("kit.h", kit), ("main.c", main)], &[
+        ("main.c", "1; struct |row", "struct |row"),
+        ("main.c", "0 && |row;", "int |row"),
+        ("main.c", "1; struct |lone", "External"),
+        ("main.c", "0 && |lone", "int |lone"),
+        ("main.c", "; struct |own *by", "1; struct |own"),
+        ("main.c", "}; struct |row it", "{ struct |row"),
+        ("main.c", "it.|wide", "int |wide"),
+    ]);
+}
+
+#[test]
+fn a_text_can_end_with_a_macro() {
+    let kit = "#define KIT_BEGIN namespace kit {\n#define KIT_END }\n#define KIT_NOEXCEPT noexcept\n";
+    let main = "#include \"kit.h\"\nKIT_BEGIN\nstruct Row { Row(Row&& by) KIT_NOEXCEPT : size(by.size) {} int size; };\nRow first;\nKIT_END";
+    check(&[("kit.h", kit), ("main.cpp", main)], &[("main.cpp", "|Row first", "struct |Row")]);
+}
+
+#[test]
+fn rare_places_of_names() {
+    let main = "#define KIT_ON 1
+constexpr int bits() { return 2; }
+struct Base { Base(int) {} int by; };
+struct Row : Base { using Base::Base; unsigned : /* rest */ bits(); };
+template <class T> concept Sized = requires(T one) { one.size(); };
+#if KIT_ODD
+namespace old { int size(); }
+#else
+namespace old { int width(); }
+#endif
+int use() { using namespace old; return 0; }
+";
+    check(&[("main.cpp", main)], &[
+        ("main.cpp", "*/ |bits()", "int |bits"),
+        ("main.cpp", "{ |one.size", "T |one"),
+        // The class has no constructor for it in every build, and a part of the namespace is there in each.
+        ("main.cpp", "Base::|Base;", "~struct |Base"),
+        ("main.cpp", "namespace |old; return", "~namespace |old { int size"),
+    ]);
+}
+
+#[test]
+fn a_body_behind_an_opened_namespace_knows_its_parameters() {
+    let kit = "namespace kit { struct Box { int fill(int by); }; }\n";
+    let main = "#include \"kit.hpp\"\nusing namespace kit;\nint Box::fill(int by) { return by; }\n";
+    check(&[("kit.hpp", kit), ("kit.cpp", main)], &[("kit.cpp", "return |by", "int |by) {")]);
+}
+
+#[test]
+fn a_field_can_have_the_name_of_its_struct() {
+    let main = "#include <stddef.h>
+typedef struct status { int status; struct inner { int size; } rows[2]; } status;
+int use(void) { struct status item = { .status = 7 }; status *by = &item; return item.status + by->status; }
+int places(void) { return offsetof(struct status, status) + offsetof(status, rows[1].size) + offsetof(struct status, rows.size); }
+";
+    let field = "int |status; struct";
+    for path in ["main.c", "main.cpp"] {
+        check(&[(path, main)], &[
+            (path, "{ .|status", field),
+            (path, "item.|status", field),
+            (path, "by->|status", field),
+            (path, "struct |status item", "struct |status {"),
+            (path, "status, |status)", field),
+            (path, "[1].|size", "int |size"),
+            (path, "offsetof(status, |rows", "} |rows"),
+            (path, "rows.|size", "int |size"),
+        ]);
+    }
+}
+
+#[test]
+fn a_macro_can_make_the_names_of_an_enum() {
+    let main = "#define ALL(each) each(FIRST, 1) each(SECOND, 2)
+#define ENTRY(name, value) name = value,
+enum all { ALL(ENTRY) };
+enum more { ZERO, ALL(ENTRY) LAST, NEXT };
+int use(void) { return LAST + NEXT; }
+";
+    for path in ["main.c", "main.cpp"] {
+        check(&[(path, main)], &[
+            (path, "all { |ALL", "#define |ALL"),
+            (path, "ZERO, |ALL", "#define |ALL"),
+            (path, "return |LAST", ") |LAST"),
+            (path, "+ |NEXT", ", |NEXT }"),
+        ]);
+    }
+}
+
+#[test]
+fn a_label_that_a_block_has_for_itself_is_open() {
+    let main = "int use(int by) {
+  { __label__ done; if (by) goto done; by = 1; done: by += 2; }
+  { __label__ done; goto done; done: return by; }
+}
+";
+    let now = Fixture::new(&[("main.c", main)]).now();
+    assert_eq!(ask(&now, "main.c", main, "; goto |done"), ["Unresolved(Unsupported)"]);
+}
+
+#[test]
+fn an_arm_that_the_use_needs_as_well_is_no_doubt() {
+    let main = "#ifdef KIT_WIDE
+static int wide(void) { return 1; }
+#endif
+#if 1
+static int fixed(void) { return 1; }
+#else
+static int never(void) { return 1; }
+#endif
+#ifdef KIT_TALL
+static int tall(void) { return 1; }
+#endif
+int use(void) {
+#ifdef KIT_WIDE
+  return wide() + tall();
+#endif
+  return fixed() + never();
+}
+";
+    check(&[("main.c", main)], &[
+        ("main.c", "|wide() +", "int |wide"),
+        ("main.c", "|tall();", "~int |tall"),
+        ("main.c", "|fixed() +", "int |fixed"),
+        ("main.c", "|never();", "~int |never"),
+    ]);
+    // Whatever a loose sign holds begins at the sign.
+    let lost = "int first(int by);\nint second() { return first(1) + inner(2); }\nnamespace kit { class Box {\nint inner(int by) { return by; }\nint first(int by) { return by; }\n";
+    check(&[("lost.cpp", lost)], &[("lost.cpp", "|first(1)", "int |first(int by) {"), ("lost.cpp", "|inner(2)", "~int |inner")]);
+}
+
+#[test]
+fn a_comment_before_a_declaration_documents_it() {
+    let main = "// one
+int one(int by);
+/* two */
+int *two() { return 0; }
+/// Box
+template <class T> class Box {
+  // run
+  int run();
+  int size; // behind size
+  int bare;
+};
+// outside
+int Box<int>::run() { return 1; }
+// LIMIT
+#define LIMIT 3
+// Near
+typedef struct Near Near;
+";
+    let now = Fixture::new(&[("main.cpp", main)]).now();
+    let facts = now.facts(now.listed()[0]).unwrap();
+    let docs = facts.decls.iter().filter_map(|(_, decl)| Some((facts.text(decl.name), decl.doc.as_deref()?)));
+    assert_eq!(docs.collect::<Vec<_>>(), [
+        ("one", "one"), ("two", "two"), ("Box", "Box"), ("run", "run"), ("run", "outside"), ("LIMIT", "LIMIT"), ("Near", "Near"),
+    ]);
+}
+
+#[test]
+fn a_body_outside_of_its_class_says_that_the_class_is_there() {
+    let kit = "struct Row { int size(); };
+#ifndef KIT_SMALL
+class Box { public: int fill(Row *row); int all(); static int held;
+#ifdef KIT_MORE
+  int more();
+#endif
+};
+#endif
+";
+    let main = "#include \"kit.h\"
+int Box::fill(Row *row) { more(); return row->size() + all() + held; }
+int use(Row *row) { return row->size() + Box::held; }
+";
+    check(&[("kit.h", kit), ("main.cpp", main)], &[
+        ("main.cpp", "int |Box::fill", "class |Box"),
+        ("main.cpp", "fill(|Row", "struct |Row"),
+        ("main.cpp", "return row->|size() + all", "int |size"),
+        ("main.cpp", "+ |all()", "int |all"),
+        ("main.cpp", "+ |held; }\nint use", "static int |held"),
+        // Another build has the class without the function, and nothing here says that the class is there.
+        ("main.cpp", "{ |more()", "~int |more"),
+        ("main.cpp", "+ |Box::held", "~class |Box"),
+    ]);
+}
+
+#[test]
+fn what_no_include_reaches_hides_nothing() {
+    let kit = "namespace ui { struct Panel { int area(); }; }\nstruct Order { int total(); };\n";
+    let main = "#include \"kit.hpp\"\nint ui::Panel::area() { return 8; }\nint cost() { return 10; }\nint Order::total() { return cost(); }\n";
+    let space = "namespace ui { namespace Panel { int height(); } }\n";
+    let member = "struct Order { int cost(); };\nint Order::cost() { return 3; }\n";
+    check(&[("kit.hpp", kit), ("main.cpp", main), ("space.hpp", space), ("other.cpp", member)], &[
+        ("main.cpp", "ui::|Panel", "struct |Panel"),
+        ("main.cpp", "return |cost()", "int |cost() { return 10"),
+    ]);
+    // The same for a namespace that is open around the use.
+    let kit = "namespace kit { int run(); }\nint size();\n";
+    let main = "#include \"kit.hpp\"\nnamespace kit { int run() { return size(); } }\n";
+    let other = "namespace kit { int size(long); }\n";
+    check(&[("kit.hpp", kit), ("main.cpp", main), ("other.hpp", other)], &[("main.cpp", "return |size", "int |size();")]);
+    // With the include the namespace and the member are there.
+    let main = "#include \"space.hpp\"\nint ui::Panel::height() { return 8; }\nstruct Order { int total(); int cost(); };\nint cost();\nint Order::total() { return cost(); }\n";
+    check(&[("space.hpp", space), ("main.cpp", main)], &[("main.cpp", "ui::|Panel", "namespace |Panel"), ("main.cpp", "return |cost()", "total(); int |cost")]);
+}
+
+#[test]
+fn an_enum_can_have_names_in_an_arm() {
+    for path in ["main.c", "main.cpp"] {
+        let main = "#define EXTRA 1\nenum { SMALL = 1,\n#ifdef EXTRA\n  MEDIUM = 2,\n#else\n  OTHER = 4,\n#endif\n  LARGE = MEDIUM };\nint use(void) { return MEDIUM + OTHER + LARGE; }\n";
+        check(&[(path, main)], &[
+            (path, "= |MEDIUM }", "  |MEDIUM = 2"),
+            (path, "return |MEDIUM", "  |MEDIUM = 2"),
+            (path, "+ |OTHER", "~  |OTHER = 4"),
+            (path, "+ |LARGE", "|LARGE = MEDIUM"),
+        ]);
+    }
+}
+
+#[test]
+fn a_call_in_an_arm_means_the_body_beside_it() {
+    let main = "#ifdef KIT_LOG\nstatic int log(void) { return 1; }\nint first(void) { return log(); }\n#else\nstatic int log(void) { return 2; }\n#endif\nint second(void) { return log() + 1; }\n";
+    for path in ["main.c", "main.cpp"] {
+        check(&[(path, main)], &[(path, "return |log();", "int |log(void) { return 1"), (path, "return |log() +", "~int |log(void) { return 2")]);
+    }
+}
+
+#[test]
+fn a_module_has_a_name() {
+    let core = "export module kit.core;\nexport int twice(int by) { return by; }\n";
+    let other = "export module other;\nexport import kit.core;\n";
+    let main = "import other;\nimport kit.core;\nint other;\n";
+    check(&[("core.cppm", core), ("other.cppm", other), ("own.cpp", "module kit.core;\n"), ("main.cpp", main)], &[
+        ("main.cpp", "import |other", "export module |other"),
+        ("main.cpp", "import kit.|core", "core.cppm:1:15 kit.core"),
+        ("other.cppm", "import |kit.core", "core.cppm:1:15 kit.core"),
+        ("own.cpp", "module |kit.core", "core.cppm:1:15 kit.core"),
     ]);
 }

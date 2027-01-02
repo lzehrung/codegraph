@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
+use super::cpp::is_of_block;
 use super::ty::{Origin, Ty};
 use super::*;
 use crate::engine::facts::cpp::TURNS;
@@ -25,6 +26,8 @@ pub(super) enum Fit {
     Made,
     /// As another number, or as an object of the class above.
     Changed,
+    /// As the number that the language counts with: `float` as `double`, `char` as `int`.
+    Widened,
     /// The last parameter takes all that is left.
     Rest,
     /// Its type follows from the argument.
@@ -41,11 +44,13 @@ pub(super) enum Choice {
     Open,
 }
 
-const NUMBERS: &str = "bool char char16_t char32_t char8_t double float int int16_t int32_t int64_t int8_t intptr_t ptrdiff_t \
-    long longlong short unsigned longunsigned longlongunsigned shortunsigned charunsigned doublelong size_t ssize_t uint16_t uint32_t uint64_t uint8_t uintptr_t wchar_t";
+const NUMBERS: &str = "bool char char16_t char32_t char8_t double float int long longlong short unsigned longunsigned \
+    longlongunsigned shortunsigned charunsigned doublelong wchar_t";
+const SIZED: &str = "int16_t int32_t int64_t int8_t intptr_t ptrdiff_t size_t ssize_t uint16_t uint32_t uint64_t uint8_t uintptr_t";
 const TEXTS: &str = "string string_view wstring wstring_view";
 
 static NUMBER_NAMES: LazyLock<HashedSet<Name>> = LazyLock::new(|| names(NUMBERS));
+static SIZED_NAMES: LazyLock<HashedSet<Name>> = LazyLock::new(|| names(SIZED));
 static TEXT_NAMES: LazyLock<HashedSet<Name>> = LazyLock::new(|| names(TEXTS));
 
 fn named(ty: &Ty, all: &HashedSet<Name>) -> bool {
@@ -53,7 +58,13 @@ fn named(ty: &Ty, all: &HashedSet<Name>) -> bool {
 }
 
 fn is_number(ty: &Ty) -> bool {
-    matches!(ty, Ty::Plain) || named(ty, &NUMBER_NAMES)
+    matches!(ty, Ty::Plain) || named(ty, &NUMBER_NAMES) || named(ty, &SIZED_NAMES)
+}
+
+fn is_widened(from: &Ty, to: &Ty) -> bool {
+    let [from, to] = [from, to].map(|ty| if let Ty::Outside(Origin::Named(name)) = ty { Some(*name) } else { None });
+    let is_one = |names: &str, of: Option<Name>| names.split(' ').any(|name| of == Some(Name::new(name)));
+    is_one("float", from) && is_one("double", to) || is_one("bool char charunsigned short shortunsigned", from) && is_one("int", to)
 }
 
 impl<'g> Resolver<'g> {
@@ -83,7 +94,14 @@ impl<'g> Resolver<'g> {
         if let [only] = left[..] {
             return Choice::Certain(only);
         }
-        let is_known = !left.iter().any(|at| fits[*at].contains(&Fit::Unknown));
+        // Nobody works out which types a concept lets pass.
+        if left.iter().any(|at| marks::called(all[*at].flags)) {
+            return Choice::Open;
+        }
+        // `int (&rows)[3]` takes an array before `const int *rows` does, and after `int *rows`.
+        let is_array = |at: usize| left.iter().any(|own| matches!(self.cpp_params(&all[*own]).get(at), Some(Ty::Sequence(_))));
+        let has_array = args.iter().enumerate().any(|(at, arg)| matches!(arg, Ty::Sequence(_)) && is_array(at));
+        let is_known = !has_array && !left.iter().any(|at| fits[*at].contains(&Fit::Unknown));
         let beats = |one: usize, other: usize| {
             let pairs = || fits[one].iter().zip(&fits[other]);
             pairs().all(|(one, other)| one >= other) && (pairs().any(|(one, other)| one > other) || self.is_plainer(&all[one], &all[other]))
@@ -112,20 +130,55 @@ impl<'g> Resolver<'g> {
         scopes.any(|(_, scope)| scope.kind == ScopeKind::Head && scope.decl.is_none_or(is_open))
     }
 
-    /// Whether only the other one of two functions is a template, or a template that asks something of its types.
+    /// Whether only the other one of two functions is a template, or a template that asks something of its types. Of two with
+    /// the same parameters the class below hides the one that it takes with `using Base::size;`.
     fn is_plainer(&self, one: &Item<'g>, other: &Item<'g>) -> bool {
         let rank = |item: &Item<'g>| (marks::picky(item.flags), marks::template(item.flags));
-        rank(one) < rank(other)
+        let class = |item: &Item<'g>| self.type_key(item.symbol.file, item.container).filter(|_| item.flags.has(Flags::MEMBER)).map(of_key);
+        let is_below = || class(one).zip(class(other)).is_some_and(|(one, other)| one != other && self.is_key_above(one, other) == Some(true));
+        rank(one) < rank(other) || rank(one) == rank(other) && is_below() && self.cpp_takes_same(one, other)
     }
 
     /// Whether two functions have the same parameters.
     pub(super) fn cpp_takes_same(&self, one: &Item<'g>, other: &Item<'g>) -> bool {
-        let params = |item: &Item<'g>| {
-            let own = item.signature.map(|id| item.place.signature(id).params);
-            own.into_iter().flat_map(|own| item.place.list(own)).map(|param| self.eval_value(param)).collect::<Vec<_>>()
-        };
-        let (left, right) = (params(one), params(other));
+        let (left, right) = (self.cpp_params(one), self.cpp_params(other));
         marks::reads(one.flags) == marks::reads(other.flags) && left.len() == right.len() && left.iter().zip(&right).all(|(one, other)| one.is_same(other))
+    }
+
+    fn cpp_params(&self, item: &Item<'g>) -> Vec<Ty<'g>> {
+        let own = item.signature.map(|id| item.place.signature(id).params);
+        own.into_iter().flat_map(|own| item.place.list(own)).map(|param| self.eval_value(param)).collect()
+    }
+
+    /// Which of the templates for certain arguments a call runs, by its type: `template <> int size<double>(double);` takes a
+    /// `double` and nothing that only turns into one. Nothing if the code does not say so.
+    pub(super) fn cpp_special(&self, id: UseId, special: &[Found]) -> Option<Option<ThingKey>> {
+        let args = self.cpp_calls().get(&id).filter(|_| self.given_to(id).is_none())?;
+        let args: Vec<_> = self.own(TermId::new(0)).list(*args).map(|arg| self.eval_value(arg)).collect();
+        let mut asked = None;
+        for each in special {
+            let item = self.item_of(each.symbol)?;
+            let fits = self.cpp_fits(&item, &args, true);
+            // Whether what a pointer leads to can change is not known here.
+            if fits.contains(&Fit::Unknown) || args.is_empty() || args.iter().any(|arg| matches!(arg, Ty::Plain | Ty::Pointer(_) | Ty::Sequence(_))) {
+                return None;
+            }
+            if fits.iter().all(|fit| *fit == Fit::Same) {
+                asked = Some(each.ty);
+            }
+        }
+        Some(asked)
+    }
+
+    /// The one of several functions, each found in another place, that a call runs.
+    pub(super) fn cpp_best(&self, id: UseId, all: &[Resolution]) -> Option<Resolution> {
+        let items: Vec<_> = all.iter().filter_map(|each| self.item_behind(self.sets_of(*each).first().copied()?.into())).collect();
+        let is_whole = items.len() == all.len() && items.iter().all(|item| item.kind == DeclKind::Function);
+        match self.cpp_chosen(id, Some(&items[..]).filter(|_| is_whole && matches!(self.facts.uses[id].usage, Usage::Call(Some(_))))?) {
+            Choice::Certain(at) => Some(all[at]),
+            Choice::Likely(at) if self.reader.is_trusting => Some(all[at]),
+            _ => None,
+        }
     }
 
     /// The arguments of each call, by the name of what it calls.
@@ -146,8 +199,11 @@ impl<'g> Resolver<'g> {
             Resolution::Target(_) | Resolution::Several(_) | Resolution::OneOf(_) => self.sets_of(found),
             _ => return found,
         };
-        // Only a function beside others lets the arguments say more.
+        // Only a function beside others lets the arguments say more, and not one that the block around the call announces.
         let mut own: Vec<_> = own.into_iter().filter_map(|target| self.item_behind(target.into())).collect();
+        if own.iter().any(|item| is_of_block(item.flags)) {
+            return found;
+        }
         if matches!(found, Resolution::OneOf(_)) {
             // Only an object of its class finds a friend.
             let count = own.len();
@@ -168,7 +224,7 @@ impl<'g> Resolver<'g> {
         let others = spaces.into_iter().map(|space| {
             let friends = self.reader.members(space, Meaning::VALUE, ask.name).found.into_iter();
             let friends = friends.chain(self.reader.names(self.unit, Meaning::VALUE, ask.name).found.into_iter().filter(|_| space == self.cpp_top()));
-            let friends: Vec<_> = friends.filter(|each| marks::friend(each.flags)).collect();
+            let friends: Vec<_> = friends.filter(|each| marks::friend(each.flags) && !is_of_block(each.flags)).collect();
             self.cpp_own(ask, space, None, &friends)
         });
         let mut all: Vec<_> = Some(found).filter(|_| !own.is_empty()).into_iter().collect();
@@ -182,15 +238,10 @@ impl<'g> Resolver<'g> {
         if let [only] = all[..] {
             return only;
         }
-        let items: Vec<_> = all.iter().filter_map(|each| self.item_behind(self.sets_of(*each).first().copied()?.into())).collect();
-        if all.is_empty() || items.len() != all.len() {
-            return if all.is_empty() { found } else { Resolution::Unresolved(Reason::SeveralMembers) };
+        if all.is_empty() {
+            return found;
         }
-        match self.cpp_chosen(id, &items) {
-            Choice::Certain(at) => all[at],
-            Choice::Likely(at) if self.reader.is_trusting => all[at],
-            _ => Resolution::Unresolved(Reason::SeveralMembers),
-        }
+        self.cpp_best(id, &all).unwrap_or(Resolution::Unresolved(Reason::SeveralMembers))
     }
 
     /// The namespaces around a type, those of what it is given and those of the classes above it.
@@ -225,7 +276,7 @@ impl<'g> Resolver<'g> {
     /// How the parameters of a function take each argument. `can_make` says whether a constructor may stand between.
     fn cpp_fits(&self, item: &Item<'g>, args: &[Ty<'g>], can_make: bool) -> Vec<Fit> {
         let Some(signature) = item.signature.map(|id| item.place.signature(id)) else { return vec![Fit::Unknown; args.len()] };
-        let params: Vec<_> = item.place.list(signature.params).map(|param| self.eval_value(param)).collect();
+        let params = self.cpp_params(item);
         let fit = |(at, arg): (usize, &Ty<'g>)| match params.get(at) {
             None => Fit::Dots,
             Some(Ty::Parameter { .. }) if signature.max_args.is_none() && at + 1 == params.len() => Fit::Rest,
@@ -247,7 +298,9 @@ impl<'g> Resolver<'g> {
                 if args.iter().any(Ty::is_generic) { Fit::Any } else if arg.is_same(param) { Fit::Same } else { Fit::Unknown }
             }
             _ if arg.is_same(param) || arg.thing().zip(param.thing()).is_some_and(|((one, _), (other, _))| of_key(one) == of_key(other)) => Fit::Same,
-            _ if is_number(arg) && is_number(param) => Fit::Changed,
+            // `int32_t` is another name for one of the others.
+            _ if is_number(arg) && is_number(param) && (named(arg, &SIZED_NAMES) || named(param, &SIZED_NAMES)) => Fit::Unknown,
+            _ if is_number(arg) && is_number(param) => if is_widened(arg, param) { Fit::Widened } else { Fit::Changed },
             (Ty::Pointer(_) | Ty::Sequence(_), _) if matches!(param, Ty::Outside(Origin::Named(name)) if *name == Name::new("bool")) => Fit::Changed,
             (Ty::Pointer(_) | Ty::Sequence(_), _) if is_number(param) => Fit::No,
             (_, Ty::Pointer(_)) if is_number(arg) || named(arg, &TEXT_NAMES) => Fit::No,
@@ -315,9 +368,13 @@ impl<'g> Resolver<'g> {
     fn cpp_is_above(&self, one: &Ty<'g>, other: &Ty<'g>) -> Option<bool> {
         let (key, _) = one.clone().unapplied().thing()?;
         let (wanted, _) = other.clone().unapplied().thing()?;
-        let (mut open, mut seen) = (vec![of_key(key)], HashedSet::default());
+        self.is_key_above(of_key(key), of_key(wanted))
+    }
+
+    fn is_key_above(&self, key: ThingKey, wanted: ThingKey) -> Option<bool> {
+        let (mut open, mut seen) = (vec![key], HashedSet::default());
         while let Some(next) = open.pop() {
-            if next == of_key(wanted) {
+            if next == wanted {
                 return Some(true);
             }
             if !seen.insert(next) {

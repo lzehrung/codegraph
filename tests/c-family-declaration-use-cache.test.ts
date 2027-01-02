@@ -1,4 +1,5 @@
 import { rm } from "node:fs/promises";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createAgentSession } from "../src/agent/session.js";
@@ -20,6 +21,7 @@ describe("C-family declaration-only graph uses across cache updates", () => {
     { language: "cpp", header: "hpp", cache: "memory" },
     { language: "cpp", header: "hpp", cache: "disk" },
   ] as const)("matches cold after edits and relocations ($language, $cache)", async ({ language, header, cache }) => {
+    useTypeScriptEngine("a C or C++ function that several files declare");
     const prototype = { file: `api.${header}`, line: 1, token: "area" };
     const definition = { file: `api.${language}`, line: 2, token: "area" };
     const call = { file: `main.${language}`, line: 2, token: "area" };

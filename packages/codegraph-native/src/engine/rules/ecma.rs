@@ -98,6 +98,7 @@ pub(super) static RULES: Rules = Rules {
         (At::Label, &[Reach::Member]),
     ],
     parts: None,
+    announcements: None,
     related: Some(answers::members::related),
     unlisted: None,
     unproven: answers::ecma::unproven,

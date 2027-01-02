@@ -206,10 +206,22 @@ function examplesOf(rows, open) {
   return examples;
 }
 
+// The label on an import edge is the imported name. Compare every spelling separately,
+// but review losses, gains and changes by edge kind, not one group per imported name.
+function importEdge(edge) {
+  return /::import(?::[^:]+)?$/.test(edge.from);
+}
+
+function importEdges(answer) {
+  if (answer === null) return true;
+  return Array.isArray(answer) ? answer.every(importEdge) : importEdge(answer);
+}
+
 export function groupDifferences(report, reviews) {
-  const byCause = Map.groupBy(report.differences, ({ phase, surface, cause }) =>
-    JSON.stringify([phase, surface, cause]),
-  );
+  const byCause = Map.groupBy(report.differences, ({ phase, surface, cause, before, after }) => {
+    const imports = surface.startsWith("graph.edge.") && importEdges(before) && importEdges(after);
+    return JSON.stringify([phase, imports ? "graph.edge.import" : surface, cause]);
+  });
   const groups = [...byCause].map(([key, rows]) => {
     const [phase, surface, cause] = JSON.parse(key);
     const group = { project: report.project, phase, surface, cause, risk: riskOf(rows[0]), count: rows.length };

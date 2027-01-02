@@ -134,7 +134,7 @@ const OBSTACLES: Readonly<Record<number, Omit<RenameObstacle, "file" | "range">>
   19: { reason: "dynamic_access", message: "A framework or serializer may look up this name." },
   20: {
     reason: "dynamic_access",
-    message: "A tool may generate accessors. A field and its getter are not renamed together.",
+    message: "Code that is made from this name, such as an accessor or the result of a macro, is not renamed with it.",
   },
   21: { reason: "unsupported_syntax", message: "The public type must have the same name as its source file." },
   23: {
@@ -322,6 +322,23 @@ type EngineReferencesOptions = NewNameOptions & {
 };
 
 /** The engine's reference list with its coverage, or undefined when another engine must answer. */
+/** The other declarations of the same thing, such as the prototype in a header. Nothing for a file of the TypeScript engine. */
+export function engineCounterparts(index: ProjectIndex, def: SymbolDef): SymbolDef[] | undefined {
+  const target = requestedTarget(index, { def });
+  if (!target) return undefined;
+  const { view } = target.owned;
+  return target.isModule ? [] : twinsOf(view, view.generation.references(target.file, target.decl));
+}
+
+function twinsOf(view: EngineView, found: EngineReferences): SymbolDef[] {
+  const twins: SymbolDef[] = [];
+  for (let at = 0; at < found.twins.length; at += 2) {
+    const twin = declarationAt(view, found.twins[at]!, found.twins[at + 1]!);
+    if (twin) twins.push(twin);
+  }
+  return twins;
+}
+
 export function engineReferences(
   index: ProjectIndex,
   request: EngineReferencesRequest,
@@ -337,11 +354,7 @@ export function engineReferences(
     ? view.generation.moduleReferences(target.file, target.decl)
     : view.generation.references(target.file, target.decl, nextName);
   const uses = readSites(view, found, target.definition, mode);
-  const twins: SymbolDef[] = [];
-  for (let at = 0; at < found.twins.length; at += 2) {
-    const twin = declarationAt(view, found.twins[at]!, found.twins[at + 1]!);
-    if (twin) twins.push(twin);
-  }
+  const twins = twinsOf(view, found);
   if (mode === "rename") {
     const origin = "def" in request ? request.def : target.definition;
     for (const twin of twins) includeCounterpart?.(twin, origin);

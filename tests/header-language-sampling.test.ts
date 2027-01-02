@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import fsp from "node:fs/promises";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -183,6 +184,7 @@ describe("header language classification", () => {
   });
 
   it("samples each header exactly once for a full project index", async () => {
+    useTypeScriptEngine("parsed files");
     const headerCount = 4;
     const root = await makeHeaderProject("cg-header-sampling-index-", headerCount);
 
@@ -195,6 +197,7 @@ describe("header language classification", () => {
   });
 
   it("indexes a mapped header project without sampling any header", async () => {
+    useTypeScriptEngine("parsed files");
     const root = await makeHeaderProject("cg-header-sampling-index-mapped-", 2);
 
     const built = await withHeaderSampleReads(() =>

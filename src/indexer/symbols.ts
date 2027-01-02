@@ -1,4 +1,5 @@
 import { hasOwnSymbolPath, localAt, visitLocals } from "../engine/modules.js";
+import { engineAnnouncements } from "../engine/graph.js";
 import { engineFileOf } from "../engine/view.js";
 import type {
   ApiSurface,
@@ -19,6 +20,7 @@ import { importNodeId } from "./import-types.js";
 import { isDeclaredSymbol } from "./declarations.js";
 import { supportForFileWithoutHeaderSample } from "../languages.js";
 import { isGraphOnlyLanguage } from "../document-links/language-ids.js";
+import { referenceRulesFor } from "./name-lookup-policies/reference-rules.js";
 import { compareStrings } from "../util/strings.js";
 
 export function symbolId(def: SymbolDef): SymbolHandle {
@@ -404,6 +406,19 @@ export function getApiSurface(index: ProjectIndex): ApiSurface {
 export function getUndocumentedApiSurface(index: ProjectIndex): UndocumentedApiSurface {
   const items: UndocumentedApiSymbol[] = [];
   const uncheckedFiles = new Set<string>();
+  // A function of C has its comment at the prototype or at the body, and is one thing all the same.
+  const standing = engineAnnouncements(index, (file) => {
+    const language = supportForFileWithoutHeaderSample(file, index.languageExtensions);
+    return !!language && !!referenceRulesFor(language.id).callableEquivalence;
+  });
+  const documented = new Set<string>();
+  for (const { exports } of standing.size ? index.byFile.values() : []) {
+    for (const entry of exports) {
+      if (entry.type !== "local" || !entry.target.docstring?.trim()) continue;
+      const id = symbolId(entry.target);
+      documented.add(standing.get(id) ?? id);
+    }
+  }
   for (const mod of index.byFile.values()) {
     const partial = hasPartialPublicApi(index, mod);
     const support = supportForFileWithoutHeaderSample(mod.file, index.languageExtensions);
@@ -422,6 +437,8 @@ export function getUndocumentedApiSurface(index: ProjectIndex): UndocumentedApiS
     }
     for (const entry of mod.exports) {
       if (entry.type !== "local" || entry.target.docstring?.trim()) continue;
+      const id = symbolId(entry.target);
+      if (standing.has(id) || documented.has(id)) continue;
       items.push({
         file: entry.target.file,
         name: entry.target.localName,

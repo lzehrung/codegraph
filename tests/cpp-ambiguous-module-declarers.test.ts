@@ -1,4 +1,5 @@
 import fsp from "node:fs/promises";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
@@ -200,6 +201,7 @@ async function coverageAt(root: string, snapshot: AgentProjectSnapshot, site: Si
 
 describe("a C++ module that two files declare", () => {
   it("leaves the ambiguous call out of all three lists and points the decoy's doubt to that call", async () => {
+    useTypeScriptEngine("a C++ module that two files declare");
     const root = await roots.create("cg-cpp-ambiguous-module-");
     await writeFiles(root, FILES);
     const snapshot = await coldSnapshot(root);
@@ -221,6 +223,7 @@ describe("a C++ module that two files declare", () => {
   });
 
   it("keeps the answers of a module with one declarer, and of a module nothing imports", async () => {
+    useTypeScriptEngine("a C++ module that two files declare");
     const root = await roots.create("cg-cpp-single-module-");
     await writeFiles(root, { ...FILES, "beta.cpp": BETA_MOVED });
     // `third` has one declarer that `main.cpp` does not import, and `shared` has one declarer that it does.
@@ -228,6 +231,7 @@ describe("a C++ module that two files declare", () => {
   });
 
   it.each(WARM_BUILDS)("answers like a cold build as the declarers and the importer change ($name)", async (warm) => {
+    useTypeScriptEngine("a C++ module that two files declare");
     const root = await roots.create("cg-cpp-ambiguous-module-warm-");
     await writeFiles(root, FILES);
     for (const step of STEPS) {
@@ -241,6 +245,7 @@ describe("a C++ module that two files declare", () => {
   });
 
   it("answers like a cold build when a later process reads the disk cache alone", async () => {
+    useTypeScriptEngine("a C++ module that two files declare");
     const root = await roots.create("cg-cpp-ambiguous-module-reopened-");
     const cacheDir = await roots.create("cg-cpp-ambiguous-module-reopened-cache-");
     const options: BuildOptions = { cache: "disk", cacheDir, threads: 1, logLevel: "silent" };
@@ -296,6 +301,7 @@ describe("what an importer of a module that two files declare can name", () => {
   } as const;
 
   it("makes the references of everything the module can export partial, and nothing a file keeps to itself", async () => {
+    useTypeScriptEngine("a C++ module that two files declare");
     const root = await roots.create("cg-cpp-ambiguous-module-kinds-");
     await writeFiles(root, SOURCES);
     const snapshot = await coldSnapshot(root);
@@ -324,6 +330,7 @@ describe("what an importer of a module that two files declare can name", () => {
   });
 
   it("reports the rename of each such declaration unsafe, and of the rest safe", async () => {
+    useTypeScriptEngine("a C++ module that two files declare");
     const root = await roots.create("cg-cpp-ambiguous-module-rename-");
     await writeFiles(root, SOURCES);
     const snapshot = await coldSnapshot(root);

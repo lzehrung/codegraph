@@ -12,7 +12,7 @@ use super::ty::{Origin, Ty};
 use super::*;
 use crate::engine::facts::cpp::{is_loud, HIDDEN, MACROS, TAGS};
 use crate::engine::facts::flags::cpp as marks;
-use crate::engine::facts::{name_in, Part, numbered_path, of_values, Family, Language, List, TypePath, ROOT_PATH};
+use crate::engine::facts::{Family, Language, List, Part, Properties, ROOT_PATH, Scope, TypePath, name_in, numbered_path, of_values};
 use crate::engine::name::HashedSet;
 use crate::engine::tables::{directory_of, Manifest, join, Candidates, End, Given, Key, Row, Standing as At, Stars, Written};
 use crate::engine::text::Span;
@@ -20,10 +20,11 @@ use crate::engine::text::Span;
 /// How many files of one name are looked at for the end of a path in an `#include`.
 const MAX_NAMESAKES: usize = 64;
 
-/// The headers of C itself, which a project hardly means behind `<`.
-static STANDARD: LazyLock<HashedSet<Name>> = LazyLock::new(|| {
+/// The headers of C itself and of the usual systems, which a project hardly means behind `<`.
+pub(crate) static STANDARD: LazyLock<HashedSet<Name>> = LazyLock::new(|| {
     let names = "assert complex ctype errno fenv float inttypes iso646 limits locale math setjmp signal stdalign stdarg \
-        stdatomic stdbool stddef stdint stdio stdlib stdnoreturn string tgmath threads time uchar wchar wctype";
+        stdatomic stdbool stddef stdint stdio stdlib stdnoreturn string tgmath threads time uchar wchar wctype \
+        dirent fcntl getopt glob io poll pthread regex sched semaphore strings termios unistd windows";
     names.split_whitespace().map(|name| Name::new(&format!("{name}.h"))).collect()
 });
 
@@ -34,7 +35,10 @@ static KEPT: LazyLock<HashedSet<Name>> = LazyLock::new(HashedSet::default);
 #[derive(Default)]
 pub(crate) struct Memory {
     seen: OnceCell<(Vec<FileId>, HashedSet<FileId>)>,
+    is_closed: OnceCell<bool>,
     sources: RefCell<HashedMap<ThingKey, Rc<Sources>>>,
+    /// See [`Resolver::cpp_hidden`].
+    hidden: OnceCell<Vec<ThingKey>>,
     /// The part of a namespace that stands for it, by its path: in the files that this one sees, in the file itself, and
     /// whether a macro opens one as well.
     parts: RefCell<HashedMap<TypePath, Opened>>,
@@ -52,9 +56,11 @@ pub(crate) struct Memory {
     starts: OnceCell<HashedMap<FileId, u32>>,
     /// What the names of templates are given.
     given: OnceCell<HashedMap<UseId, List>>,
+    /// See [`Resolver::local_tag`].
+    tags: OnceCell<HashedMap<(ScopeId, Name), Vec<DeclId>>>,
 }
 
-type Opened = (Option<Symbol>, Option<Symbol>, bool);
+type Opened = (Option<Symbol>, Option<Symbol>);
 
 /// Where a class or a namespace has names from that it does not declare itself.
 /// The file of a directive, and where it stands there.
@@ -64,6 +70,8 @@ type Start = (FileId, u32);
 pub(super) struct Sources {
     /// The namespaces that a `using namespace` opens, and those that are open anyway: `inline namespace v1 {}`.
     spaces: Vec<(ThingKey, Start)>,
+    /// Those of them that stand in the namespace that opens them. What it has itself does not hide their names.
+    inside: Vec<ThingKey>,
     /// The names that a `using kit::size;` takes, with what has them, and if that is a class, which one.
     given: Vec<(Name, ThingKey, Option<Symbol>, Start)>,
     /// The names that a `using std::size;` takes from outside.
@@ -96,13 +104,18 @@ fn values(key: ThingKey) -> ThingKey {
 
 /// Asks each file that a file sees, itself first and then the nearest.
 pub(crate) fn included<T>(reader: &Reader, file: FileId, ask: impl FnOnce(&[FileId]) -> T) -> T {
+    includes(reader, file, |files, _| ask(files))
+}
+
+/// The same with whether an `#include` leads nowhere, so that the file can see more.
+fn includes<T>(reader: &Reader, file: FileId, ask: impl FnOnce(&[FileId], bool) -> T) -> T {
     // No header has this name, so nobody has it, and that answer says who could.
     let ends = reader.ends(Given { module: file, name: Name::new("#include") });
-    let rest = ends.as_ref().and_then(|ends| ends.places.iter().find_map(|end| match end {
-        End::Nobody(rest) => Some(&rest.spreading[..]),
-        _ => None,
-    }));
-    ask(rest.unwrap_or(&[file]))
+    let rest = ends.as_ref().and_then(|ends| ends.places.iter().find_map(|end| if let End::Nobody(rest) = end { Some(rest) } else { None }));
+    match rest {
+        Some(rest) => ask(&rest.spreading, rest.is_open),
+        None => ask(&[file], true),
+    }
 }
 
 impl<'g> Resolver<'g> {
@@ -128,34 +141,51 @@ impl<'g> Resolver<'g> {
         };
         let stands = |directory: &str| at(&join(directory, path));
         let (own, root) = (directory_of(self.reader.path_of(self.file)).unwrap_or_default(), &*self.reader.rules().root);
-        if let Some(found) = stands(own).filter(|_| is_quoted).or_else(|| stands(root)) {
+        let (near, top) = (stands(own).filter(|_| is_quoted), stands(root));
+        if is_quoted && near.is_none() {
+            // A file that nobody lists comes before all others if it stands beside this one.
+            self.sought.borrow_mut().push((join(own, path).into(), "".into(), 0));
+        }
+        // `<kit.h>` can be a header of the system, unless an option of the build or a folder for headers says otherwise.
+        // The language has `<math.h>` itself.
+        let is_plain = !is_quoted && !path.contains('/');
+        let is_standard = is_plain && STANDARD.contains(&Name::new(path));
+        if let Some(found) = near.or(top).filter(|_| !is_plain) {
             return found;
         }
         // What the options of the build say counts for a path that says too little.
         let told = || match self.reader.manifest(&format!("{own}/.redirects"))? {
             Manifest::Redirects(rows) => {
                 let (_, [path, _]) = rows.iter().find(|(name, _)| *name == Name::new(from.trim_matches('"')))?;
-                at(path)
+                // Nobody lists a file without the end of one in C or C++.
+                at(path).or_else(|| {
+                    self.sought.borrow_mut().push((path.clone(), "".into(), 0));
+                    None
+                })
             }
             _ => None,
         };
+        if is_standard {
+            return told().unwrap_or(if top.is_some() { ImportTarget::Missing } else { ImportTarget::Outside });
+        }
         let mut end = path;
         while let Some(rest) = end.strip_prefix("../").or(end.strip_prefix("./")) {
             end = rest;
         }
         let name = Name::new(end.rsplit('/').next().unwrap_or(end));
-        if !is_quoted && STANDARD.contains(&Name::new(end)) {
-            return ImportTarget::Outside;
-        }
         let all: Vec<_> = self.reader.modules(Family::Cpp, self.reader.rules().key(""), name).take(MAX_NAMESAKES).collect();
         let is_it = |file: FileId| self.reader.path_of(file).strip_suffix(end).is_some_and(|rest| rest.ends_with('/'));
         let mut found = all.iter().map(|(file, ..)| *file).filter(|file| is_it(*file));
+        let is_for_headers = |file: FileId| {
+            let folder = directory_of(self.reader.path_of(file)).unwrap_or_default();
+            matches!(folder.rsplit('/').next(), Some("include" | "inc"))
+        };
         match (found.next(), found.next()) {
-            (Some(only), None) if all.len() < MAX_NAMESAKES => ImportTarget::File(only),
+            (Some(only), None) if all.len() < MAX_NAMESAKES && (!is_plain || is_for_headers(only)) => ImportTarget::File(only),
             (first, _) => told().unwrap_or_else(|| {
                 if is_quoted && first.is_none() {
                     // It can be a file without the end of one in C or C++, which nobody lists.
-                    self.sought.borrow_mut().extend([own, root].map(|from| (join(from, path).into(), "".into(), 0)));
+                    self.sought.borrow_mut().push((join(root, path).into(), "".into(), 0));
                 }
                 if is_quoted || first.is_some() { ImportTarget::Missing } else { ImportTarget::Outside }
             }),
@@ -190,6 +220,13 @@ impl<'g> Resolver<'g> {
     /// Whether the text of a file is a part of this one.
     fn cpp_sees(&self, file: FileId) -> bool {
         file == self.file || self.cpp_seen().1.contains(&file)
+    }
+
+    /// Whether this file sees nothing but what it includes. A header can rely on what stands before it wherever it is
+    /// included.
+    fn is_closed(&self) -> bool {
+        let is_closed = || is_source(self.reader.path_of(self.file)) && includes(&self.reader, self.file, |_, is_open| !is_open);
+        *self.memory.cpp.is_closed.get_or_init(is_closed)
     }
 
     /// Where the first `#include` stands that brings a file.
@@ -250,7 +287,40 @@ impl<'g> Resolver<'g> {
 
     /// What the top of all files has under a name.
     pub(crate) fn cpp_beyond(&self, ask: &Ask) -> Said {
-        self.cpp_space(ask, self.cpp_top(), None, false)
+        let said = self.cpp_space(ask, self.cpp_top(), None, false);
+        // What stands behind `KIT_BEGIN` is in the namespace that the macro opens. Nobody knows where that ends.
+        let inner = self.cpp_hidden().iter().find_map(|space| match self.cpp_space(ask, *space, None, false) {
+            Said::Here(found) | Said::Perhaps(found) => Some(found),
+            _ => None,
+        });
+        match (said, inner) {
+            (Said::Here(found) | Said::Perhaps(found), Some(other)) if found == other => said,
+            (_, Some(other)) => Said::Perhaps(other),
+            _ => said,
+        }
+    }
+
+    /// The namespaces that the macros of this file open.
+    fn cpp_hidden(&self) -> &[ThingKey] {
+        self.memory.cpp.hidden.get_or_init(|| {
+            let (mut names, mut found) = (HashedSet::default(), Vec::new());
+            for (id, each) in self.facts.uses.iter().filter(|(_, each)| each.place == Place::Bare && is_loud(self.facts.text(each.name))) {
+                let is_outside = matches!(self.facts.scopes[each.scope].kind, ScopeKind::Module | ScopeKind::Namespace);
+                if !is_outside || !names.insert(self.name_of(id)) {
+                    continue;
+                }
+                let ask = Ask { file: self.file, id: Some(id), name: self.name_of(id), usage: Usage::Read, scope: None };
+                let macros = self.cpp_macro(&ask, true).map(|(found, _)| self.sets_of(found)).unwrap_or_default();
+                for item in macros.into_iter().filter_map(|target| self.item_behind(target.into())) {
+                    let Typing::Written(term) = item.typing else { continue };
+                    let term = item.written(term);
+                    let Term::OneOf(all) = term.term() else { continue };
+                    let spaces = term.list(all).filter_map(|space| if let Term::Space(path) = space.term() { Some(path) } else { None });
+                    found.extend(spaces.map(|path| ThingKey::new(self.unit, self.file, path)));
+                }
+            }
+            found
+        })
     }
 
     /// What a namespace or a class has under a name, in whichever files its parts stand: its own first, then what a `using`
@@ -261,15 +331,28 @@ impl<'g> Resolver<'g> {
             return self.cpp_macro(ask, true).map_or(Said::Outside(None), |(found, _)| Said::Here(found));
         }
         if is_it(TAGS) {
+            if let Some(own) = self.local_tag(ask) {
+                return Said::Here(Resolution::Local(own));
+            }
             let mut known = self.reader.names(self.unit, Meaning::TYPE, ask.name);
             known.found.retain(|each| !each.flags.has(Flags::ALIAS));
-            return self.cpp_choice(ask, known, None, &[]);
+            return match self.cpp_choice(ask, known, None, &[]) {
+                // The class can stand in a namespace, and something nearer has the name that is no class.
+                Said::No if self.facts.language != Language::C && self.reader.has_type(self.unit, ask.name) => {
+                    Said::Unread(Reason::UnknownReceiver)
+                },
+                // `struct row *by;` is all that the program says about it.
+                Said::No => Said::Given,
+                said => said,
+            };
         }
         let own = self.cpp_level(ask, key, class, &[]);
-        if own != Said::No {
+        let is_inner = class.is_none() && key != self.cpp_top();
+        if own != Said::No && !(is_inner && self.is_beyond_reach(ask, own)) {
             let is_call = matches!(ask.usage, Usage::Call(_)) && matches!(own, Said::Here(_) | Said::Perhaps(_));
             let (more, is_open) = if is_call { self.cpp_more(ask, key, class) } else { (Vec::new(), false) };
-            return match if more.is_empty() { own } else { self.cpp_level(ask, key, class, &more) } {
+            let all = if more.is_empty() { self.cpp_beside_opened(ask, key, class, own) } else { self.cpp_level(ask, key, class, &more) };
+            return match all {
                 Said::Here(found) if is_open => Said::Perhaps(found),
                 said => said,
             };
@@ -282,7 +365,11 @@ impl<'g> Resolver<'g> {
         let sources = self.cpp_sources(ask, key);
         let opened = sources.spaces.iter().filter(|(_, start)| class.is_some() || self.is_open_at(ask, *start));
         let spaces = opened.map(|(space, _)| self.cpp_own(ask, *space, None, &[]));
-        let brought = self.equals(spaces.chain(self.cpp_given(ask, &sources)));
+        let brought: Vec<_> = spaces.chain(self.cpp_given(ask, &sources)).collect();
+        // `using Left::size; using Right::size;`: the arguments choose among all of them.
+        let called: Option<Vec<_>> = brought.iter().filter(|said| **said != Said::No).map(|said| if let Said::Here(found) = said { Some(*found) } else { None }).collect();
+        let chosen = called.filter(|all| all.len() > 1 && all.iter().any(|found| *found != all[0])).and_then(|all| self.cpp_best(ask.id?, &all));
+        let brought = chosen.map_or_else(|| self.equals(brought.into_iter()), Said::Here);
         if sources.taken.contains(&ask.name) && brought == Said::No {
             return if matches!(ask.usage, Usage::Call(_)) { Said::Outside(None) } else { Said::Given };
         }
@@ -309,6 +396,46 @@ impl<'g> Resolver<'g> {
             Said::No if sources.is_outside => Said::Outside(None),
             _ => above,
         }
+    }
+
+    /// What a namespace has itself, with what a `using namespace` opens that stands in it. Neither hides the other, so both
+    /// are one thing: `typedef kit::Row Row;` behind `using namespace kit;`.
+    fn cpp_beside_opened(&self, ask: &Ask, key: ThingKey, class: Option<Symbol>, own: Said) -> Said {
+        let (Said::Here(found) | Said::Perhaps(found), None, false) = (own, class, self.reader.is_trusting) else { return own };
+        let sources = self.cpp_sources(ask, key);
+        let opened = sources.spaces.iter().filter(|(space, start)| sources.inside.contains(space) && self.is_open_at(ask, *start));
+        let others = opened.filter_map(|(space, _)| if let Said::Here(other) = self.cpp_own(ask, *space, None, &[]) { Some(other) } else { None });
+        let others: Vec<_> = others.filter(|other| *other != found).collect();
+        if others.is_empty() {
+            return own;
+        }
+        let targets = self.parted(std::iter::once(found).chain(others).map(|each| self.as_shared(each))).0;
+        let rest = Some(Resolution::Ambiguous(Reason::SeveralMembers));
+        Said::Here(Resolution::OneOf(self.set(Set { targets: targets.into(), rest, is_one: false })))
+    }
+
+    /// Whether no include brings what a namespace has, and everybody sees something else of the name.
+    fn is_beyond_reach(&self, ask: &Ask, said: Said) -> bool {
+        let Said::Perhaps(found) = said else { return false };
+        let is_seen = |each: Target| self.item_behind(each.into()).is_some_and(|item| self.cpp_sees(item.symbol.file));
+        self.is_closed() && !self.sets_of(found).into_iter().any(is_seen)
+            && matches!(self.cpp_space(ask, self.cpp_top(), None, false), Said::Here(_))
+    }
+
+    /// The class or enum that a function declares before a `struct Row` in it.
+    fn local_tag(&self, ask: &Ask) -> Option<DeclId> {
+        let asking = &self.facts.uses[ask.id?];
+        let is_tag = |own: &Decl| is_type(own.kind) && own.flags.has(Flags::LOCAL) && !own.flags.has(Flags::ALIAS) && !own.flags.has(Flags::TYPE_PARAMETER);
+        let known = self.memory.cpp.tags.get_or_init(|| {
+            let mut known = HashedMap::<_, Vec<_>>::default();
+            for (id, own) in self.facts.decls.iter().filter(|(_, own)| is_tag(own)) {
+                known.entry((own.scope, self.facts.name(own.name))).or_default().push(id);
+            }
+            known
+        });
+        let is_before = |id: &&DeclId| self.facts.decls[**id].span.start < asking.span.start;
+        let mut scopes = self.facts.scopes_from(asking.scope).filter(|_| !known.is_empty());
+        scopes.find_map(|(scope, _)| known.get(&(scope, ask.name))?.iter().rfind(is_before).copied())
     }
 
     /// The functions of a name that a `using` puts beside those that a namespace or a class has itself, and whether a
@@ -375,18 +502,35 @@ impl<'g> Resolver<'g> {
 
     fn cpp_given<'a>(&'a self, ask: &'a Ask, sources: &'a Sources) -> impl Iterator<Item = Said> + use<'a, 'g> {
         let own = sources.given.iter().filter(|(name, _, class, start)| *name == ask.name && (class.is_some() || self.is_open_at(ask, *start)));
-        own.map(|(_, holder, class, _)| self.bounded(Said::Unread(Reason::TooFar), || self.cpp_space(ask, *holder, *class, true)))
+        own.map(|(_, holder, class, (file, start))| {
+            // `using kit::size;` takes only the functions that stand before it, which nobody here follows.
+            let all = self.reader.members(*holder, Meaning::VALUE, ask.name).found;
+            let is_behind = |each: &Found| is_function(each) && *file == self.file && self.own_start(each).is_some_and(|at| at > *start);
+            if class.is_none() && all.iter().any(is_behind) {
+                let before = all.iter().find(|each| !is_behind(each)).filter(|_| self.reader.is_trusting);
+                let all = || self.at_most(all.iter().map(|each| each.symbol), Reason::SeveralMembers);
+                return Said::Here(before.map_or_else(all, |each| self.found(each)));
+            }
+            self.bounded(Said::Unread(Reason::TooFar), || self.cpp_space(ask, *holder, *class, true))
+        })
     }
 
     /// What one namespace or class has itself. The own name of a class is one of them, which also stands for its constructors.
     fn cpp_level(&self, ask: &Ask, key: ThingKey, class: Option<Symbol>, more: &[Found]) -> Said {
         match class.and_then(|class| self.item_of(class)) {
-            Some(item) if is_type(item.kind) && item.name == ask.name => {
+            // `struct status { int status; };`
+            Some(item) if is_type(item.kind) && item.name == ask.name && !self.has_field(ask, key) => {
                 let symbol = self.class_around(ask, |own| own.path == item.path).unwrap_or(item.symbol);
                 Said::Here(self.found(&Found { symbol, kind: item.kind, flags: item.flags, ty: key }))
             }
             _ => self.cpp_own(ask, key, class, more),
         }
+    }
+
+    /// Whether a class has a value with the name that is asked for, which takes the place of its own.
+    fn has_field(&self, ask: &Ask, key: ThingKey) -> bool {
+        let own = self.reader.members(key, Meaning::VALUE, ask.name).found;
+        ask.usage != Usage::Qualifier && ask.usage != Usage::Type && own.iter().any(|each| each.kind == DeclKind::Variable && !marks::picky(each.flags))
     }
 
     /// The class whose body a use stands in. The arms of an `#if` can each have one of the name.
@@ -399,20 +543,21 @@ impl<'g> Resolver<'g> {
     /// What a namespace or a class declares itself.
     pub(super) fn cpp_own(&self, ask: &Ask, key: ThingKey, class: Option<Symbol>, more: &[Found]) -> Said {
         let is_before = ask.usage == Usage::Qualifier;
-        if is_before && class.is_none() {
-            if ask.name == Name::new("std") {
-                return Said::Outside(None);
-            }
-            if let Some(space) = self.reader.namespace(key, ask.name) {
-                return self.cpp_part(ask, space);
+        if is_before && class.is_none() && ask.name == Name::new("std") {
+            return Said::Outside(None);
+        }
+        let space = Some(key).filter(|_| is_before && class.is_none()).and_then(|key| self.reader.namespace(key, ask.name));
+        if let Some(space) = space {
+            let said = self.cpp_part(ask, space);
+            // A class that this file sees comes before a namespace that it does not see.
+            let is_class = |each: &Found| is_type(each.kind) && self.cpp_sees(each.symbol.file);
+            let is_hidden = said == Said::Perhaps(Resolution::Target(space)) && !self.cpp_sees(space.file);
+            if !is_hidden || !self.cpp_found(key, Meaning::TYPE, ask.name).0.found.iter().any(is_class) {
+                return said;
             }
         }
         let meaning = if is_before { Meaning::TYPE } else { ask.usage.meaning(self.rules) };
-        let (mut known, place) = if key == self.cpp_top() {
-            (self.reader.names(self.unit, meaning, ask.name), Key::Name(self.unit, meaning, ask.name))
-        } else {
-            (self.reader.members(key, meaning, ask.name), Key::Member(key, meaning, ask.name))
-        };
+        let (mut known, place) = self.cpp_found(key, meaning, ask.name);
         // What nobody has read in a file that this one does not see says nothing here.
         known.is_open = known.is_open && self.is_left_open(place);
         if known.found.iter().any(is_function) {
@@ -427,6 +572,15 @@ impl<'g> Resolver<'g> {
         self.cpp_choice(ask, known, class, more)
     }
 
+    /// What all files together have under a name in a namespace or a class, and the key of it.
+    fn cpp_found(&self, holder: ThingKey, meaning: Meaning, name: Name) -> (Candidates, Key) {
+        if holder == self.cpp_top() {
+            (self.reader.names(self.unit, meaning, name), Key::Name(self.unit, meaning, name))
+        } else {
+            (self.reader.members(holder, meaning, name), Key::Member(holder, meaning, name))
+        }
+    }
+
     /// Whether a file that this one sees has a name there that no rule took.
     fn is_left_open(&self, key: Key) -> bool {
         self.reader.rows(key).any(|(file, row)| matches!(row, Row::Open) && self.cpp_sees(file))
@@ -436,18 +590,18 @@ impl<'g> Resolver<'g> {
     fn cpp_part(&self, ask: &Ask, space: Symbol) -> Said {
         let Some(path) = self.item_of(space).map(|item| item.path) else { return Said::No };
         let known = self.memory.cpp.parts.borrow().get(&path).copied();
-        let (other, own, is_hidden) = known.unwrap_or_else(|| {
-            let found = self.cpp_find_part(path, ask.name);
+        let (other, own) = known.unwrap_or_else(|| {
+            let found = self.cpp_find_part(path);
             self.memory.cpp.parts.borrow_mut().insert(path, found);
             found
         });
         let start = |own: &Symbol| self.facts.decl_with_stable(own.stable).map_or(0, |own| self.facts.decls[own].span.start);
         // A part further down in the file is none yet.
         let is_open = |own: &Symbol| ask.id.is_none_or(|id| start(own) <= self.facts.uses[id].span.start);
-        let is_usual = |part: Symbol| self.item_of(part).is_some_and(|item| !marks::unusual(item.flags));
+        let is_usual = |part: Symbol| self.item_of(part).is_some_and(|item| !marks::unusual(item.flags) && !marks::chosen(item.flags));
         let (near, is_first) = (own.filter(is_open), |own: &Symbol| self.is_first(*own));
         match near.filter(is_first).or(other).or(near) {
-            Some(part) if is_usual(part) && !is_hidden => Said::Here(Resolution::Target(part)),
+            Some(part) if is_usual(part) => Said::Here(Resolution::Target(part)),
             part => Said::Perhaps(Resolution::Target(part.or(own).unwrap_or(space))),
         }
     }
@@ -457,7 +611,7 @@ impl<'g> Resolver<'g> {
         self.item_of(part).is_some_and(|item| marks::first(item.flags))
     }
 
-    fn cpp_find_part(&self, path: TypePath, name: Name) -> Opened {
+    fn cpp_find_part(&self, path: TypePath) -> Opened {
         let part_in = |file: FileId| {
             let all = (1..).map_while(|nth| self.item_of(Symbol { file, stable: numbered_path(path, nth) }));
             let mut first = None;
@@ -484,7 +638,7 @@ impl<'g> Resolver<'g> {
             first = Some(deeper);
         }
         // What a macro opens is only likely, and its name stands in the macro.
-        (first, part_in(self.file), self.is_opened_by_macro(name))
+        (first, part_in(self.file))
     }
 
     fn is_opened_by_macro(&self, name: Name) -> bool {
@@ -497,6 +651,9 @@ impl<'g> Resolver<'g> {
     fn cpp_choice(&self, ask: &Ask, known: Candidates, class: Option<Symbol>, more: &[Found]) -> Said {
         let Candidates { mut found, is_open } = known;
         found.retain(|each| !marks::constructor(each.flags));
+        // `{ int size(int); size(1); }`: in there nothing else of the name counts, and outside of it that declaration does not.
+        let near: Vec<_> = found.iter().filter(|each| is_of_block(each.flags) && self.is_in_block(ask, each)).copied().collect();
+        found.retain(|each| if near.is_empty() { !is_of_block(each.flags) } else { near.iter().any(|own| is_one(own, each)) });
         if found.is_empty() {
             return if is_open { Said::Unread(Reason::Unsupported) } else { Said::No };
         }
@@ -514,9 +671,18 @@ impl<'g> Resolver<'g> {
                 return Said::Here(self.found(own));
             }
         }
-        let special: Vec<_> = found.iter().filter(|each| !is_all && is_special(each)).copied().collect();
+        let mut special: Vec<_> = found.iter().filter(|each| !is_all && is_special(each)).copied().collect();
         if !is_all {
             found.retain(|each| !is_special(each));
+        }
+        // The types of the arguments say which of them a call runs.
+        let asked = ask.id.filter(|_| special.iter().any(is_function)).and_then(|id| self.cpp_special(id, &special));
+        let has_special = has_special && asked.is_none();
+        if let Some(asked) = asked {
+            if asked.is_some() {
+                found = special.iter().filter(|each| Some(each.ty) == asked).copied().collect();
+            }
+            special.clear();
         }
         // A macro that is given the name of a member does not declare one: `void run() KIT_LOCKS(mutex);`.
         let is_value = |each: &Found| each.kind == DeclKind::Variable && !marks::picky(each.flags);
@@ -531,8 +697,24 @@ impl<'g> Resolver<'g> {
                 found.retain(|each| marks::outside(each.flags) || is_in(own.span, each));
             }
         }
-        // `typedef struct row { } row;`, but not one of another arm of an `#if`, which only C++ code can have.
-        if found.iter().any(|each| each.flags.has(Flags::ALIAS) && (is_c || !marks::chosen(each.flags))) {
+        // So can each have a body of one function. The use in one of them means the one beside it.
+        let is_rival = |each: &Found| is_function(each) && marks::chosen(each.flags) && !marks::bodiless(each.flags) && each.symbol.file == self.file;
+        if found.iter().filter(|each| is_rival(each)).count() > 1 {
+            let here: Vec<_> = found.iter().filter(|each| is_rival(each) && self.is_under(ask, each)).copied().collect();
+            found.retain(|each| !is_rival(each) || here.contains(each) || !here.iter().any(|own| is_one(own, each)));
+        }
+        // `struct row` is never the other name.
+        let is_tag = ask.id.map(|id| &self.facts.uses[id]).is_some_and(|each| {
+            let around = &self.facts.scopes[each.scope];
+            around.kind == ScopeKind::Block && around.span == each.span
+        });
+        if is_tag && found.iter().any(|each| !each.flags.has(Flags::ALIAS)) {
+            found.retain(|each| !each.flags.has(Flags::ALIAS));
+        }
+        // `typedef struct row { } row;`, but not one of another arm of an `#if`, which only C++ code can have, and not one
+        // that the file does not see.
+        let is_near = |each: &Found| (is_c || !marks::chosen(each.flags)) && self.cpp_sees(each.symbol.file);
+        if found.iter().any(|each| each.flags.has(Flags::ALIAS) && is_near(each)) {
             found.retain(|each| each.flags.has(Flags::ALIAS) || !is_type(each.kind));
         }
         // What a module does not export, only its own files see.
@@ -552,7 +734,20 @@ impl<'g> Resolver<'g> {
         let is_shown = |each: &&Found| {
             !marks::internal(each.flags) && (is_function(each) || !is_source(self.reader.path_of(each.symbol.file)))
         };
+        // Only who imports a module knows its names. If several files declare the module, nothing says which one is meant.
+        let module_of = |each: &Found| self.reader.package_of(each.symbol.file);
+        let (of_modules, unseen): (Vec<_>, Vec<_>) = unseen.into_iter().partition(|each| module_of(each).is_some());
+        if seen.is_empty() && unseen.is_empty() && !of_modules.is_empty() {
+            let is_lost = |from: &str| of_modules.iter().any(|each| module_of(each) == Some(Name::new(from)));
+            let is_wanted = self.facts.imports.iter().any(|(_, import)| is_lost(&import.from));
+            return if is_wanted { Said::Missed(Reason::MissingModule) } else { Said::No };
+        }
         if seen.is_empty() {
+            // Another program can have a class of this name too. What that one has says nothing about this one.
+            let has_body = class.and_then(|class| self.item_of(class)).is_some_and(|item| !marks::bodiless(item.flags));
+            if has_body && unseen.iter().any(|each| !marks::outside(each.flags)) {
+                return Said::No;
+            }
             // A header can rely on what stands before it wherever it is included.
             let things = things(&unseen.iter().filter(is_shown).copied().collect::<Vec<_>>());
             let [only] = &things[..] else { return Said::No };
@@ -581,7 +776,7 @@ impl<'g> Resolver<'g> {
             }
         }
         // A friend that nobody declares beside the class.
-        let is_hidden = more.is_empty() && things.iter().any(|thing| thing.iter().all(|each| marks::friend(each.flags)));
+        let is_hidden = more.is_empty() && near.is_empty() && things.iter().any(|thing| thing.iter().all(|each| marks::friend(each.flags)));
         let mut is_odd = is_hidden || is_late || is_open || is_all || has_special && (special.iter().any(is_function) || !self.is_dependent(ask));
         if let Usage::Call(Some(count)) = ask.usage {
             let takes = |each: &Found| {
@@ -620,13 +815,24 @@ impl<'g> Resolver<'g> {
                 self.cpp_thing(only).map_or(Said::No, Said::Here)
             }
             // What nobody here has a body for can come from a library, and so can what stands in another arm of an `#if`.
-            [only] if only.iter().all(|each| self.is_elsewhere(ask, each)) => {
+            [only] if only.iter().all(|each| self.is_elsewhere(ask, each, class)) => {
                 self.cpp_thing(only).map_or(Said::No, Said::Perhaps)
             }
             [only] => self.cpp_thing(only).map_or(Said::No, Said::Here),
             [first, ..] if self.reader.is_trusting => self.cpp_thing(first).map_or(Said::No, Said::Here),
             all => Said::Here(self.at_most(all.iter().map(|thing| thing[0].symbol), Reason::SeveralMembers)),
         }
+    }
+
+    /// Whether a use stands in the block that only says that there is such a thing.
+    fn is_in_block(&self, ask: &Ask, each: &Found) -> bool {
+        let Some((id, start)) = ask.id.zip(self.own_start(each)) else { return false };
+        let holds = |scope: &Scope| scope.span.start <= start && start < scope.span.end;
+        let Some((block, _)) = self.facts.scopes_from(self.facts.uses[id].scope).find(|(_, scope)| holds(scope)) else { return false };
+        let own = self.facts.decl_with_stable(each.symbol.stable);
+        // Another block inside of it can hold the declaration. Its own head does as well.
+        let mut inside = self.facts.scopes.as_slice()[block.index() + 1..].iter().take_while(|scope| scope.span.start <= start);
+        self.facts.scopes[block].decl == own || !inside.any(|scope| holds(scope) && scope.decl != own)
     }
 
     /// Where a declaration of this file stands.
@@ -654,21 +860,55 @@ impl<'g> Resolver<'g> {
     }
 
     /// Whether a declaration only says that something else has the thing, or stands where few builds read it.
-    fn is_elsewhere(&self, ask: &Ask, found: &Found) -> bool {
-        let is_promised = marks::bodiless(found.flags) && is_type(found.kind);
+    fn is_elsewhere(&self, ask: &Ask, found: &Found, class: Option<Symbol>) -> bool {
         // Behind a dot nothing else has the name, also if some builds leave the member out.
         let is_behind_dot = ask.id.is_some_and(|id| matches!(self.facts.uses[id].place, Place::Member(_))) && found.flags.has(Flags::MEMBER);
         if is_behind_dot && !is_type(found.kind) && !marks::picky(found.flags) {
             return false;
         }
-        is_promised || marks::picky(found.flags) || (marks::unusual(found.flags) || marks::chosen(found.flags)) && !self.is_inside(ask, found)
+        let is_in_arm = marks::unusual(found.flags) || marks::chosen(found.flags);
+        marks::picky(found.flags) || is_in_arm && !self.is_inside(ask, found) && !self.is_needed(ask, found, class)
     }
 
-    /// Whether a use stands in the arm of an `#if` that a declaration of the same file stands in, or something in there.
+    /// Whether the code that asks is only there if the declaration is: `int Box::fill() {}` needs the class, and whoever
+    /// finds a member by its name alone stands in a class that has it.
+    fn is_needed(&self, ask: &Ask, found: &Found, class: Option<Symbol>) -> bool {
+        let Some(id) = ask.id else { return false };
+        if is_type(found.kind) {
+            let mut behind = self.facts.uses.as_slice()[id.index()..].iter().skip_while(|each| each.usage == Usage::Qualifier);
+            let is_head = |each: &Use| matches!(each.place, Place::Declaration(decl) if marks::outside(self.facts.decls[decl].flags));
+            return self.facts.uses[id].usage == Usage::Qualifier && behind.next().is_some_and(is_head);
+        }
+        let arm = |symbol: Symbol| self.item_of(symbol).map(|item| item.conditions());
+        class.is_some_and(|class| arm(class) == arm(found.symbol) && self.has_one_body(class))
+    }
+
+    /// Whether no build has another class in the place of this one.
+    fn has_one_body(&self, class: Symbol) -> bool {
+        let Some(item) = self.item_of(class) else { return false };
+        let (all, _) = self.cpp_found(ThingKey::new(self.unit, class.file, of_values(item.container)), Meaning::TYPE, item.name);
+        let is_body = |each: &&Found| is_type(each.kind) && !marks::bodiless(each.flags) && self.cpp_sees(each.symbol.file);
+        all.found.iter().filter(is_body).count() == 1
+    }
+
+    /// Whether a use stands in the arm of an `#if` that a declaration of the same file stands in, something in there, or
+    /// another arm with the same condition.
     fn is_inside(&self, ask: &Ask, found: &Found) -> bool {
+        let start = ask.id.map(|id| self.facts.uses[id].span.start);
+        let own = self.own_start(found).and_then(|_| self.facts.decl_with_stable(found.symbol.stable));
+        own.zip(start).is_some_and(|(own, start)| start < self.facts.decls[own].visible_from) || self.is_under(ask, found)
+    }
+
+    /// Whether the conditions around a declaration of the file hold at the place that asks as well.
+    fn is_under(&self, ask: &Ask, found: &Found) -> bool {
         let own = Some(found.symbol.stable).filter(|_| found.symbol.file == self.file);
         let own = own.and_then(|own| self.facts.decl_with_stable(own)).zip(ask.id);
-        own.is_some_and(|(own, id)| self.facts.uses[id].span.start < self.facts.decls[own].visible_from)
+        own.is_some_and(|(own, id)| {
+            let (own, each) = (&self.facts.decls[own], &self.facts.uses[id]);
+            let around = self.facts.conditions_at((each.scope, each.span.start));
+            let needed = self.facts.conditions_at((own.scope, own.span.start));
+            !needed.is_empty() && needed.iter().all(|condition| around.contains(condition))
+        })
     }
 
     /// What the declarations of one thing stand for: the body first, if there is only one.
@@ -681,6 +921,11 @@ impl<'g> Resolver<'g> {
         let is_body = |each: &&Found| !marks::bodiless(each.flags) && (each.kind != DeclKind::Variable || !is_plain || !marks::chosen(each.flags));
         let bodies: Vec<_> = all.iter().filter(is_body).collect();
         let is_rival = bodies.len() > 1 && bodies.iter().all(|each| marks::chosen(each.flags));
+        // A prototype that all builds have says that it is one function, whichever body a build has.
+        if let Some(plain) = all.iter().find(|each| is_rival && is_function(each) && !marks::chosen(each.flags)) {
+            let each = std::iter::once(plain).chain(bodies).map(|each| Target::Declaration(each.symbol));
+            return self.joined(each, None, true);
+        }
         if is_rival {
             let usual = bodies.iter().find(|each| !marks::unusual(each.flags)).unwrap_or(&bodies[0]);
             if self.reader.is_trusting {
@@ -693,7 +938,8 @@ impl<'g> Resolver<'g> {
         }
         // Two of them cannot stand beside each other, so one is in a namespace that a macro opens.
         let is_apart = bodies.iter().any(|each| each.symbol.file != bodies[0].symbol.file);
-        if is_apart && !bodies.iter().any(|each| is_function(each)) {
+        let is_of_module = || bodies.iter().any(|each| self.reader.package_of(each.symbol.file).is_some());
+        if is_apart && (!bodies.iter().any(|each| is_function(each)) || is_of_module()) {
             let own = bodies.iter().find(|each| each.symbol.file == self.file);
             return Some(match own {
                 Some(own) => self.found(own),
@@ -758,9 +1004,13 @@ impl<'g> Resolver<'g> {
                     }
                     continue;
                 }
-                match self.eval_value(base.written).unapplied() {
+                let space = self.eval_value(base.written).unapplied();
+                let holder = |symbol: &Symbol| self.item_of(*symbol).map(|item| ThingKey::new(self.unit, self.file, of_values(item.container)));
+                let is_inside = key == self.cpp_top() || !matches!(&space, Ty::Named { symbol, .. } if holder(symbol) != Some(key));
+                match space {
                     Ty::Named { key, kind: DeclKind::Namespace, .. } | Ty::Inline(key, None) => {
                         if known.insert(values(key)) {
+                            found.inside.extend(is_inside.then_some(values(key)));
                             found.spaces.push((values(key), start));
                             open.push_back((values(key), Some(start)));
                             keep(&found);
@@ -787,6 +1037,7 @@ impl<'g> Resolver<'g> {
     /// The macro that a name stands for, and whether nothing else can. `is_only` says that nothing but a macro can stand
     /// there.
     fn cpp_macro(&self, ask: &Ask, is_only: bool) -> Option<(Resolution, bool)> {
+        let is_here = |each: &Found| each.symbol.file == self.file;
         let key = ThingKey::new(self.unit, self.file, MACROS);
         let mut found = self.reader.members(key, Meaning::VALUE, ask.name).found;
         if found.is_empty() {
@@ -805,13 +1056,25 @@ impl<'g> Resolver<'g> {
             file if file == self.file => own(each).is_none_or(|start| start < at),
             file => self.cpp_start(file).is_none_or(|start| start < at),
         };
+        // `#ifndef KIT_SIZE` in front of the definitions, if no other file has one.
+        let is_asked = is_only && found.iter().all(is_here);
+        let ahead: Vec<_> = found.iter().filter(|each| is_asked && own(each).is_some_and(|start| start > at)).copied().collect();
         found.retain(|each| is_used(each) && self.cpp_sees(each.symbol.file) && is_before(each) && !is_over(each));
+        if let Some(next) = ahead.iter().min_by_key(|each| own(each)).filter(|_| found.is_empty()) {
+            let run: Vec<_> = ahead.iter().filter(|each| is_one_macro((each.flags, until(each)), (next.flags, until(next)))).copied().collect();
+            return Some((self.cpp_of_arms(&run).unwrap_or(Resolution::Target(next.symbol)), true));
+        }
         // The last definition in the file itself takes the place of all before it, up to the end of its arm of an `#if`.
-        let last = found.iter().filter(|each| own(each).is_some()).max_by_key(|each| own(each)).copied();
-        if let Some(last) = last.filter(|last| until(last).is_some_and(|until| until > at)) {
+        let last = found.iter().filter(|each| is_here(each)).max_by_key(|each| own(each)).copied();
+        let is_in_arm = |last: &Found| !marks::undone(last.flags) || !marks::chosen(last.flags) || self.is_under(ask, last);
+        if let Some(last) = last.filter(|last| until(last).is_some_and(|until| until > at) && is_in_arm(last)) {
             return Some((Resolution::Target(last.symbol), true));
         }
         let is_macro_like = |ask: &Ask| ask.id.is_some_and(|id| is_loud(self.facts.text(self.facts.uses[id].name)));
+        let is_sure = is_only || is_macro_like(ask) || found.iter().any(|each| !marks::chosen(each.flags));
+        if let Some(all) = self.cpp_of_arms(&found).filter(|_| is_sure) {
+            return Some((all, true));
+        }
         match found[..] {
             [] => None,
             [only] if !is_only && marks::unusual(only.flags) && !self.reader.is_trusting => {
@@ -828,6 +1091,44 @@ impl<'g> Resolver<'g> {
             }
             _ => Some((self.at_most(found.iter().map(|each| each.symbol), Reason::BuildVariants), true)),
         }
+    }
+
+    /// The definitions of a macro of which each build reads one, first that of the usual build.
+    fn cpp_of_arms(&self, all: &[Found]) -> Option<Resolution> {
+        let is_one = |each: &Found| each.flags.has(Flags::VARIANT) && each.symbol.file == all[0].symbol.file;
+        if all.len() < 2 || !all.iter().all(is_one) {
+            return None;
+        }
+        let usual = usual_arm(all.iter().map(|each| each.flags));
+        if self.reader.is_trusting {
+            return Some(Resolution::Target(all[usual].symbol));
+        }
+        let others = all.iter().enumerate().filter(|(at, _)| *at != usual).map(|(_, each)| each);
+        let targets = std::iter::once(&all[usual]).chain(others).map(|each| Target::Declaration(each.symbol)).collect();
+        Some(Resolution::Several(self.set(Set { targets, rest: None, is_one: true })))
+    }
+
+    /// Whether a use certainly means what a reader is shown for it. Of the definitions of a macro in the arms of an `#if`,
+    /// the text seldom says which one the usual build has, and `#ifndef KIT_SIZE` can ask for one from outside.
+    pub(crate) fn cpp_is_decided(&self, id: UseId, shown: Target) -> bool {
+        let Some(item) = self.item_behind(shown.into()).filter(|item| item.container == MACROS) else { return true };
+        let macros = ThingKey::new(self.unit, self.file, MACROS);
+        let all = self.reader.members(macros, Meaning::VALUE, item.name).found;
+        let Some(own) = all.iter().find(|each| Target::Declaration(each.symbol) == shown) else { return true };
+        let each = &self.facts.uses[id];
+        if self.own_start(own).is_some_and(|start| start > each.span.start) {
+            return false;
+        }
+        if !item.flags.has(Flags::VARIANT) {
+            return true;
+        }
+        // The grammar can take the call of a macro for a type.
+        let ask = Ask { file: self.file, id: Some(id), name: self.name_of(id), usage: Usage::Call(None), scope: None };
+        let Some((Resolution::Several(set), _)) = self.cpp_macro(&ask, matches!(each.place, Place::Member(_))) else { return true };
+        let targets = &self.sets.borrow()[set as usize].targets;
+        let flags = targets.iter().filter_map(|target| all.iter().find(|each| Target::Declaration(each.symbol) == *target)).map(|each| each.flags);
+        let mut usual = flags.filter(|flags| !marks::unusual(*flags));
+        usual.next().is_some_and(|first| !marks::chosen(first) || marks::fixed(first) && usual.next().is_none())
     }
 
     /// What the name of a declaration means, which can be a macro.
@@ -858,7 +1159,7 @@ impl<'g> Resolver<'g> {
         }
         self.memory.cpp.joining.borrow_mut().insert((name, nth), false);
         let ask = Ask { file: self.file, id, name, usage: Usage::Call(None), scope: None };
-        let found = self.cpp_macro(&ask, false).map(|(found, _)| self.sets_of(found)).unwrap_or_default();
+        let found = self.cpp_macro(&ask, false).map(|(found, _)| self.parted([self.as_shared(found)].into_iter()).0).unwrap_or_default();
         let joins = |term: Written<'g>| match term.term() {
             // It can also make a string of it, which means nothing here.
             Term::OneOf(others) => term.list(others).any(|other| {
@@ -902,6 +1203,7 @@ impl<'g> Resolver<'g> {
         }
         let ask = Ask { file: self.file, id: Some(id), name: self.name_of(id), usage: self.facts.uses[id].usage, scope: None };
         let found = if self.is_bare(&ask) { self.cpp_beside(&ask, found) } else { found };
+        let is_rare = |each: Target| self.item_behind(each.into()).is_some_and(|item| marks::unusual(item.flags));
         match self.cpp_macro(&ask, false) {
             // No type has the name, so it is a value: `first<kit::size>()`. Or it is the macro in a place where the grammar
             // has lost the brackets.
@@ -914,9 +1216,10 @@ impl<'g> Resolver<'g> {
                     _ => found,
                 }
             }
-            // A constructor of what the other name stands for.
+            // A constructor of what the other name stands for, if that is a class of the project: `Bytes(3)`.
             None if matches!(ask.usage, Usage::Call(_))
-                && self.item_behind(found).is_some_and(|item| item.flags.has(Flags::ALIAS)) =>
+                && self.item_behind(found).is_some_and(|item| item.flags.has(Flags::ALIAS))
+                && !matches!(self.type_of(found).value().unapplied(), Ty::Plain | Ty::Outside(_)) =>
             {
                 self.perhaps(found)
             }
@@ -928,8 +1231,8 @@ impl<'g> Resolver<'g> {
                 }
             }
             None => self.cpp_in_arm(id, found),
-            // Some builds have no such macro, and there the name is what it is without.
-            Some((own, false)) if found.is_found() && !self.reader.is_trusting => {
+            // Some builds have no such macro, and there the name is what it is without. Only few builds have some of that.
+            Some((own, false)) if found.is_found() && !self.reader.is_trusting && !self.sets_of(found).into_iter().all(is_rare) => {
                 let targets = self.parted([own, self.as_shared(found)].into_iter()).0;
                 let rest = Some(Resolution::Ambiguous(Reason::BuildVariants));
                 Resolution::OneOf(self.set(Set { targets: targets.into(), rest, is_one: false }))
@@ -975,6 +1278,22 @@ impl<'g> Resolver<'g> {
 /// Whether two declarations of a name in one place are one thing. In C the parameters do not tell functions apart.
 fn is_one(one: &Found, other: &Found) -> bool {
     one.ty == other.ty || is_function(one) && is_function(other) && (marks::plain(one.flags) || marks::plain(other.flags))
+}
+
+/// Which of the definitions in the arms of an `#if` the usual build reads, as far as the text says so.
+pub(crate) fn usual_arm(mut all: impl Iterator<Item = Properties>) -> usize {
+    all.position(|flags| !marks::unusual(flags)).unwrap_or_default()
+}
+
+/// Whether two definitions of a macro in one file, each with the place up to which it counts, are one thing.
+pub(crate) fn is_one_macro((one, until): (Properties, Option<u32>), (other, end): (Properties, Option<u32>)) -> bool {
+    let is_undone = marks::undone(one);
+    one.has(Flags::VARIANT) && other.has(Flags::VARIANT) && is_undone == marks::undone(other) && (!is_undone || until == end)
+}
+
+/// Whether only a block says that there is such a thing. See [`marks::FRIEND`].
+pub(super) fn is_of_block(flags: Properties) -> bool {
+    marks::friend(flags) && flags.has(Flags::OUTLINE_HIDDEN)
 }
 
 /// The declarations of each thing among some of one name, which can be thousands.

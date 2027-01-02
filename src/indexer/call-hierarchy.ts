@@ -1,4 +1,4 @@
-import type { CallerContextOrigin, SymbolGraph, SymbolNode } from "../graphs/symbol-graph.js";
+import { standingNodeId, type CallerContextOrigin, type SymbolGraph, type SymbolNode } from "../graphs/symbol-graph.js";
 import type { FileId, Range } from "../types.js";
 import { boundedNonNegativeIntegerOption } from "../presentation/bounds.js";
 import { compareCodeUnits } from "../util/collections.js";
@@ -70,7 +70,8 @@ type CallerContextMatch = { origin: CallerContextOrigin; callsites: readonly Ran
 
 /** Direct source contexts are deliberately separate from named call traversal and its output limits. */
 export function findCallerContexts(graph: SymbolGraph, targetId: string) {
-  const callsitesByOrigin = getCallerContextIndex(graph)?.get(callerContextTargetId(graph, targetId));
+  const standingId = standingNodeId(graph, targetId);
+  const callsitesByOrigin = getCallerContextIndex(graph)?.get(callerContextTargetId(graph, standingId));
   const ordered = Array.from(callsitesByOrigin ?? []).sort(
     ([left], [right]) => compareCodeUnits(left.file, right.file) || compareRanges(left.range, right.range),
   );
@@ -122,7 +123,8 @@ export function findCallHierarchy(
   direction: CallHierarchyDirection,
   options?: { depth?: number; limit?: number; callsiteLimit?: number },
 ): CallHierarchyResult {
-  const target = graph.nodes.get(targetId);
+  const standingId = standingNodeId(graph, targetId);
+  const target = graph.nodes.get(standingId);
   if (!target) return { status: "not_found", reason: "No matching symbol for handle." };
   if (!isCallable(target)) {
     return { status: "invalid_target", reason: "Call hierarchy requires a function or callable member symbol." };
@@ -133,8 +135,8 @@ export function findCallHierarchy(
   const callsiteLimit = normalizeCallsiteLimit(options?.callsiteLimit);
   const index = getCallHierarchyIndex(graph);
   const adjacency = direction === "incoming" ? index.incomingByCallee : index.outgoingByCaller;
-  const queue: PendingNode[] = [{ id: targetId, depth: 0 }];
-  const visited = new Set<string>([targetId]);
+  const queue: PendingNode[] = [{ id: standingId, depth: 0 }];
+  const visited = new Set<string>([standingId]);
   const reportedEdges = new Set<string>();
   const matches = new Map<string, MutableMatch>();
   let unresolvedEdges = 0;

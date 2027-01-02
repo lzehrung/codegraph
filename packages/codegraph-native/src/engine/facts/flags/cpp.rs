@@ -24,9 +24,10 @@ own_flags! {
     FRIEND = 10 => friend,
     /// A template that no call means whose types do not fit: `KIT_ENABLE_IF(..)`, `-> decltype(..)`.
     PICKY = 11 => picky,
-    /// A variable with arguments behind its name, like the call of a macro.
+    /// A variable with arguments behind its name, like the call of a macro, or a function that a concept keeps from some types.
     CALLED = 12 => called,
-    /// Its written type starts with `const`. For a function that is what it gives.
+    /// Its written type starts with `const`. For a function that is what it gives. The usual compilers
+    /// alone say whether a build has this definition of a macro.
     FIXED = 13 => fixed,
     /// A function that leaves its object as it is: `int size() const`.
     READS = 14 => reads,

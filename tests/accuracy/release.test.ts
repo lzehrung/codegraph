@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, it } from "vitest";
-import { groupDifferences } from "../../scripts/accuracy/compare-release/report.mjs";
+import { compareAnswers, groupDifferences } from "../../scripts/accuracy/compare-release/report.mjs";
 import { loadReviews } from "../../scripts/accuracy/compare-release/reviews.mjs";
 import { mkTmpDirSync } from "../helpers/filesystem.js";
 
@@ -178,6 +178,40 @@ it("names a lost definition, a lost complete-list site, an unsafe rename, an out
     "newOutlineEntry1",
     "newOutlineEntry2",
   ]);
+});
+
+it("reviews lost imports together without hiding a gain, a call, or a changed destination", () => {
+  const edge = (name: string, from: string, to: string, line = 1) => [
+    `graph.edge.${name}`,
+    ["main.rb", line, 1],
+    { label: name, from: `main.rb::${from}`, to: `api.rb::${to}` },
+  ];
+  const rows = (outputs: unknown[][]) => ({ goto: [], refs: [], queries: [], outputs });
+  const changes = (to: string) => {
+    const before = rows([
+      edge("read", "Api::import", "read::1"),
+      edge("read", "Reader::import", to),
+      edge("calls", "calls::import:function", "calls::2"),
+      edge("calls", "start::3", "run::4", 2),
+    ]);
+    const after = rows([edge("write", "Api::import", "write::5")]);
+    const differences: Change[] = [];
+    compareAnswers("before", before, after, { gained: 0, changed: 0, lost: 0, same: 0 }, differences);
+    return { project: "app", differences };
+  };
+  const report = changes("read::6");
+  const groups = groupDifferences(report, []);
+  const lost = groups.find(
+    (group) => group.surface === "graph.edge.import" && group.cause === "answer no longer returned",
+  );
+  expect(lost).toMatchObject({ count: 2, unreviewed: 2 });
+  expect(groups).toContainEqual(
+    expect.objectContaining({ surface: "graph.edge.import", cause: "new answer", count: 1 }),
+  );
+  expect(groups).toContainEqual(expect.objectContaining({ surface: "graph.edge.calls", unreviewed: 1 }));
+  const open = (to: string) => groupDifferences(changes(to), [{ ...lost }]).filter((group) => group.unreviewed);
+  expect(open("read::6").map((group) => group.surface)).toEqual(["graph.edge.calls"]);
+  expect(open("read::9")).toContainEqual(expect.objectContaining({ surface: "graph.edge.import", unreviewed: 2 }));
 });
 
 it("applies the example only to its exact version pair and can remove it without touching current reviews", () => {

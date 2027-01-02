@@ -1,5 +1,6 @@
 import { engineModuleAt } from "../engine/navigation.js";
-import { defNodeId } from "../graphs/symbol-graph.js";
+import { engineFileOf } from "../engine/view.js";
+import { defNodeId, standingNodeId } from "../graphs/symbol-graph.js";
 import { isProjectSymbolExported } from "../indexer/declarations.js";
 import { findLocalSymbolDefinitions, parseQualifiedSymbolPath, resolveSymbolTarget } from "../indexer/symbols.js";
 import type { SymbolDef } from "../indexer/types.js";
@@ -10,6 +11,7 @@ import type { AgentProjectSnapshot } from "./session.js";
 import { semanticProvenance, type SemanticSymbol } from "./semantic.js";
 
 export type ResolvedSemanticSymbol = {
+  /** The node of the symbol graph that stands for it, which can be another declaration of the same thing. */
   id: string;
   def: SymbolDef;
 };
@@ -22,7 +24,7 @@ export function resolveSemanticSymbol(snapshot: AgentProjectSnapshot, handle: st
   const def = findLocalSymbolDefinitions(snapshot.index, file, parsed.name).findLast(
     ({ range }) => range.start.line === parsed.line && range.start.column === parsed.column,
   );
-  return def ? { id: defNodeId(def), def } : null;
+  return def ? { id: nodeIdIn(snapshot, def), def } : null;
 }
 
 function looksLikeLegacyDefNodeId(input: string): boolean {
@@ -39,6 +41,15 @@ function formatSemanticCandidate(snapshot: AgentProjectSnapshot, candidate: Reso
   });
 }
 
+/**
+ * The id of the node that stands for a declaration. In files of the Rust engine that can be another declaration of the same
+ * thing. What the older rules keep under `nodeAliases` has no handle.
+ */
+export function nodeIdIn(snapshot: AgentProjectSnapshot, def: SymbolDef): string {
+  const id = defNodeId(def);
+  return engineFileOf(snapshot.index, def.file) ? standingNodeId(snapshot.symbolGraph, id) : id;
+}
+
 /** Resolve a target that can be passed to semantic agent queries or return a clear target error. */
 export function requireSemanticSymbol(snapshot: AgentProjectSnapshot, input: string): ResolvedSemanticSymbol {
   const portable = resolveSemanticSymbol(snapshot, input);
@@ -51,7 +62,8 @@ export function requireSemanticSymbol(snapshot: AgentProjectSnapshot, input: str
 
   const resolution = resolveSymbolTarget(snapshot.index, input);
   if (resolution.status === "exact") {
-    return { id: resolution.target.handle, def: resolution.target.definition };
+    const def = resolution.target.definition;
+    return { id: nodeIdIn(snapshot, def), def };
   }
   if (resolution.status === "ambiguous") {
     const choices = resolution.candidates

@@ -146,6 +146,7 @@ describe("declared-type receiver proof", () => {
 
   describe("C++ member call on an explicitly typed local/pointer", () => {
     it("resolves a stack-local receiver (Box b; b.run();)", async () => {
+      useTypeScriptEngine("a C or C++ function that several files declare");
       const hpp = "class Box {\npublic:\n  int run();\n};\n";
       const cpp = '#include "box.hpp"\nint Box::run() { return 1; }\n';
       const use = '#include "box.hpp"\nint callWithLocal() {\n  Box b;\n  return b.run();\n}\n';
@@ -173,6 +174,7 @@ describe("declared-type receiver proof", () => {
     });
 
     it("resolves a pointer receiver (Box* p = raw; p->run();)", async () => {
+      useTypeScriptEngine("a C or C++ function that several files declare");
       const hpp = "class Box {\npublic:\n  int run();\n};\n";
       const cpp = '#include "box.hpp"\nint Box::run() { return 1; }\n';
       const use = '#include "box.hpp"\nint callWithPointer(Box* raw) {\n  Box* p = raw;\n  return p->run();\n}\n';
@@ -187,6 +189,7 @@ describe("declared-type receiver proof", () => {
     });
 
     it("decoy: an auto-deduced local from a factory method is not a proven receiver type", async () => {
+      useTypeScriptEngine("a member of a known C or C++ value");
       const hpp = "class Box {\npublic:\n  int run();\n  static Box make();\n};\n";
       const cpp = '#include "box.hpp"\nint Box::run() { return 1; }\nBox Box::make() { return Box(); }\n';
       const use = '#include "box.hpp"\nint callWithAuto() {\n  auto b = Box::make();\n  return b.run();\n}\n';
@@ -196,6 +199,7 @@ describe("declared-type receiver proof", () => {
     });
 
     it("decoy: a same-named method on an unrelated type does not match a typed local of a different type", async () => {
+      useTypeScriptEngine("a C or C++ function that several files declare");
       const text = [
         "class Box {",
         "public:",

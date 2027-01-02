@@ -69,6 +69,7 @@ pub(super) static RULES: Rules = Rules {
     renames_imports: false,
     reach: &[(At::Key, &[Reach::Member]), (At::Label, &[Reach::Parameter])],
     parts: None,
+    announcements: None,
     related: Some(answers::csharp::related),
     unlisted: None,
     unproven: answers::csharp::unproven,

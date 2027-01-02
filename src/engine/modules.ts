@@ -243,7 +243,7 @@ export function decodeModules(
     const decodeOther = isEcma ? decodeEcmaImport : decodeImport;
     const addEdge = (raw: string, target: ImportTarget, typeOnly: boolean, form?: IncludeForm): void => {
       // Several names from one module are one dependency.
-      const key = `${typeof target === "string" ? target : target.external}\0${typeOnly}`;
+      const key = `${typeof target === "string" ? target : target.external}\0${typeOnly}\0${form?.includeForm ?? ""}`;
       const isOnce = isEcma || isPython || takesText || (isRust && typeof target !== "string");
       if (isOnce && loaded.size === loaded.add(key).size) return;
       edges.push({ ...importEdge(file, raw, target, typeOnly), ...form });
