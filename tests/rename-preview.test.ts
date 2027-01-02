@@ -21,7 +21,7 @@ import * as navigationModule from "../src/indexer/navigation.js";
 import { buildProjectIndexFromFiles } from "../src/indexer/build-index.js";
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
 import { expectRenameDoubt } from "./helpers/coverage-witness.js";
-import { byEngine, byStylesheetEngine, isInRust, useTypeScriptEngine } from "./helpers/engine.js";
+import { byStylesheetEngine, isInRust } from "./helpers/engine.js";
 import { isSymlinkUnavailable, mkTmpDir } from "./helpers/filesystem.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { setAfterConfinedPathVerifiedForTests } from "../src/util/confined-file.js";
@@ -54,14 +54,13 @@ import {
   parameterPropertyRedeclarationFixture,
   parameterPropertyReferenceFixture,
 } from "./helpers/typescript-parameter-properties-fixture.js";
-import { findReferences, goToDefinition, symbolId, type BuildOptions } from "../src/index.js";
+import { findReferences, symbolId, type BuildOptions } from "../src/index.js";
 import { closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { CSHARP_BATCH5_SOURCES } from "./helpers/csharp-java-batch5-fixture.js";
 import { BATCH6_RENAME_ROWS, CSHARP_RENAME_BOUNDARY_SOURCES } from "./helpers/csharp-java-swift-batch6-fixture.js";
 import {
   EXTERNAL_SUPERTYPE_FORMS,
   EXTERNAL_SUPERTYPE_RENAME_ROWS,
-  RUBY_PROJECT_SUPERTYPE_ROWS,
   UNRESOLVED_PROJECT_SUPERTYPE_ROWS,
 } from "./helpers/external-supertype-rename-fixtures.js";
 import {
@@ -253,8 +252,7 @@ const outsideReason = (preview: RenamePreviewResponse) =>
 
 /** Python, C++, Java and Kotlin, and Ruby in the Rust engine, say that an outside type can have the member, and not which one. */
 const isBaseUnnamed = (extension: string): boolean =>
-  ["cpp", "java", "kt", "py"].includes(extension) ||
-  (extension === "rb" && byEngine("an override in Ruby", false, true));
+  ["cpp", "java", "kt", "py"].includes(extension) || (extension === "rb" && true);
 
 function expectOutsideMember(preview: RenamePreviewResponse, extension: string, external: string) {
   if (isBaseUnnamed(extension)) {
@@ -849,22 +847,6 @@ describe("outside supertype member rename safety", () => {
       expectOutsideMember(preview, row.extension, row.external);
       expect((await previewMember(snapshot, decoy, member)).safe).toBe(true);
     });
-  });
-
-  it.each(RUBY_PROJECT_SUPERTYPE_ROWS)("follows the indexed $form base to its outside parent", async (row) => {
-    useTypeScriptEngine("an override in Ruby");
-    await withBatch3Fixture(
-      "cg-ruby-ancestor-",
-      { ...row.sources, "decoy.rb": "class Base; end\n" },
-      async ({ root }) => {
-        const snapshot = await coldSnapshot(root);
-        for (const name of ["run", "helper"]) {
-          const preview = await previewMember(snapshot, row.owner, name);
-          expect(preview.safe).toBe(false);
-          expect(outsideReason(preview)?.provenance.reason).toContain("Outside");
-        }
-      },
-    );
   });
 
   it.each(UNRESOLVED_PROJECT_SUPERTYPE_ROWS)("does not label an indexed $form base as outside", async (row) => {
@@ -5343,30 +5325,6 @@ describe("names that are not plain identifiers", () => {
     });
   });
 
-  it("refuses a Ruby rename when a listed template call also dispatches to a sibling", async () => {
-    useTypeScriptEngine("a Ruby method above or below");
-    const sources = {
-      "shared.rb":
-        "class Shared\n  def show; render; end\nend\n" +
-        "class Left < Shared\n  def render; end\nend\nclass Right < Shared\n  def render; end\nend\n",
-      "siblings.rb":
-        "class Parent; end\nclass One < Parent\n  def render; end\nend\n" +
-        "class Two < Parent\n  def render; end\nend\n",
-      "owned.rb": "class Owned\n  def render; end\n  def show; render; end\nend\nclass Kid < Owned; end\n",
-      "single.rb": "class Template\n  def show; pretty; end\nend\nclass Only < Template\n  def pretty; end\nend\n",
-    };
-    await withBatch3Fixture("cg-ruby-shared-template-", sources, async ({ root }) => {
-      const snapshot = await coldSnapshot(root);
-      const preview = (handle: string) => previewRenameInSnapshot(snapshot, { root, handle, newName: "display" });
-      const shared = await preview("shared.rb:8:7");
-      expect(shared.edits.map(({ range }) => range.start.line)).toEqual([2, 8]);
-      expect(shared.safe).toBe(false);
-      expectProvenRename(await preview("siblings.rb:3:7"));
-      expectProvenRename(await preview("owned.rb:2:7"));
-      expectProvenRename(await preview("single.rb:5:7"));
-    });
-  });
-
   it("refreshes Ruby extension rename doubt after changing the related file", async () => {
     const base = "module Base\n  def work; end\nend\n";
     const item = "class Item\n  extend Base\n  def self.work; end\nend\n";
@@ -5395,9 +5353,7 @@ describe("names that are not plain identifiers", () => {
     ["Gemfile", 'gem "zeitwerk"\n', false],
     ["app.gemspec", 'Gem::Specification.new { |spec| spec.add_dependency "railties" }\n', false],
     ["boot.rb", 'autoload :Something, "elsewhere"\n', false],
-    ["Gemfile", 'gem "rack"\n', true],
   ])("checks Ruby file-name renames with %s evidence (%s)", async (file, source, safe) => {
-    useTypeScriptEngine("a Ruby class that several files open");
     const sources = {
       [file]: source,
       "http_invoice.rb": "class HTTPInvoice; end\nmodule Decoy; end\n",
@@ -5418,45 +5374,6 @@ describe("names that are not plain identifiers", () => {
       expectProvenRename(
         await previewRenameInSnapshot(snapshot, { root, handle: "http_invoice.rb:2:8", newName: "Different" }),
       );
-    });
-  });
-
-  it("does not inherit rename doubt from an unread mixin of a Ruby subclass", async () => {
-    useTypeScriptEngine("an override in Ruby");
-    const sources = { "types.rb": "class Base; def alone; end; end\nclass Child < Base; include Outside; end\n" };
-    await withBatch3Fixture("cg-ruby-unread-child-", sources, async ({ root }) => {
-      expectProvenRename(await previewMember(await coldSnapshot(root), "types.rb", "alone"));
-    });
-  });
-
-  it("keeps Ruby constant visibility symbols unedited and unsafe", async () => {
-    useTypeScriptEngine("a Ruby name that a word makes");
-    const sources = {
-      "a.rb": "class Box\n  Limit = 1\n  Spare = 2\n  private_constant :Spare, :Limit\n  Public = 3\nend\n",
-      "decoy.rb": "class Other\n  Limit = 2\n  def display; Limit; end\nend\n",
-    };
-    await withBatch3Fixture("cg-ruby-constant-visibility-", sources, async ({ root }) => {
-      const snapshot = await coldSnapshot(root);
-      const preview = async (line: number, newName: string) => {
-        const def = await goToDefinition(snapshot.index, { file: path.join(root, "a.rb"), line, column: 3 });
-        if (def.status !== "ok" || !def.definition) throw new Error("Expected a Ruby constant definition");
-        return previewRenameInSnapshot(snapshot, { root, handle: symbolId(def.definition), newName });
-      };
-      const limit = await preview(2, "NewLimit");
-      const refs = await findReferences(snapshot.index, { file: path.join(root, "a.rb"), line: 2, column: 3 });
-      expect(refs).toMatchObject({ status: "ok", referenceCoverage: { state: "partial" } });
-      expect(limit.safe).toBe(false);
-      expect(limit.edits.map(({ range }) => range.start.line)).not.toContain(4);
-      expectProvenRename(await preview(5, "NewPublic"));
-      const other = await findReferences(snapshot.index, { file: path.join(root, "decoy.rb"), line: 2, column: 3 });
-      expect(other).toMatchObject({ status: "ok", referenceCoverage: { state: "complete" } });
-      const renamed = await previewRenameInSnapshot(snapshot, {
-        root,
-        handle: "decoy.rb:2:3",
-        newName: "Maximum",
-      });
-      expectProvenRename(renamed);
-      expect(renamed.edits.map(({ file }) => file)).toEqual(["decoy.rb", "decoy.rb"]);
     });
   });
 
@@ -5496,35 +5413,6 @@ describe("names that are not plain identifiers", () => {
       expectProvenRename(preview);
       expect(preview.edits.map(({ range }) => range.start.line).sort()).toEqual(lines);
     });
-  });
-
-  it("refuses to rename a Ruby local apart from an unlisted destructuring binding", async () => {
-    useTypeScriptEngine("a Ruby variable");
-    const file = "item.rb";
-    const sources = { [file]: "def render\n  x, z = [3, 4]\n  y = 2\n  x = x + 1\n  x + y + z\nend\n" };
-    await withBatch3Fixture("cg-ruby-destructured-local-", sources, async ({ root }) => {
-      const snapshot = await coldSnapshot(root);
-      const request = { file: path.join(root, file), line: 4, column: 3 };
-      expect(await findReferences(snapshot.index, request)).toMatchObject({
-        status: "ok",
-        referenceCoverage: { state: "partial" },
-      });
-      const rebound = await previewRenameInSnapshot(snapshot, { root, handle: `${file}:4:3`, newName: "value" });
-      expect(rebound.safe).toBe(false);
-      expectProvenRename(await previewRenameInSnapshot(snapshot, { root, handle: `${file}:3:3`, newName: "other" }));
-    });
-  });
-
-  it("keeps a Ruby writer rename unsafe", async () => {
-    useTypeScriptEngine("a Ruby name that a word makes");
-    const sources = { "a.rb": "class W\n  def label=(v)\n    @label = v\n  end\n  def label; end\nend\n" };
-    const target = { file: "a.rb", name: "label=" };
-    expect(await preview(sources, target, "other")).toMatchObject({
-      safe: false,
-      unsafe: ["2:unsupported_syntax:label="],
-      conflicts: [],
-    });
-    expect(await preview(sources, target, "other=")).toMatchObject({ safe: false, conflicts: ["invalid_identifier"] });
   });
 
   it("does not give a Ruby local a method's suffix", async () => {

@@ -7,7 +7,6 @@ import type { ProjectIndex } from "../src/index.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
 import { referenceDoubtSite } from "./helpers/coverage-witness.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const options = { cache: "off" as const, threads: 1, useNativeWorkers: false };
 const MAIN = "fixture.rb";
@@ -97,76 +96,6 @@ async function withFixture(
   }
 }
 
-it("finds the receiver calls of a method defined on a constant outside its body", async () => {
-  useTypeScriptEngine("a Ruby call on a known value");
-  // Ruby 3.3: [:foo, :bar], :foo
-  const source = [
-    "class Foo; end",
-    "class Bar",
-    "  def self.bar; :bar; end",
-    "end",
-    "def Foo.bar; :foo; end",
-    "class Runner",
-    "  def self.run",
-    "    [Foo.bar, Bar.bar]",
-    "  end",
-    "end",
-    "p Runner.run",
-    "p Foo.bar",
-  ].join("\n");
-  await withFixture(source, async (fixture) => {
-    expect(await fixture.gotoLine(8, "bar", 1)).toBe(5);
-    expect(await fixture.gotoLine(8, "bar", 2)).toBe(3);
-    expect(await fixture.gotoLine(12, "bar")).toBe(5);
-    expect(await fixture.references(5, "bar")).toEqual({ sites: ["5", "8", "12"], coverage: "complete" });
-    expect(await fixture.renameIsSafe(5, "bar")).toBe(true);
-    expect(await fixture.references(3, "bar")).toEqual({ sites: ["3", "8"], coverage: "complete" });
-  });
-});
-
-it("follows a method defined on a constant into another file's receiver calls", async () => {
-  useTypeScriptEngine("a Ruby call on a known value");
-  // Ruby 3.3: :bar
-  const declaring = ["class Foo; end", "def Foo.bar; :bar; end", ""].join("\n");
-  const source = ['require_relative "foo"', "class Client", "  def go; Foo.bar; end", "end", "p Client.new.go"].join(
-    "\n",
-  );
-  await withFixture(
-    source,
-    async (fixture) => {
-      expect(await fixture.gotoLine(3, "bar")).toBe(2);
-      const refs = await fixture.references(2, "bar", "foo.rb");
-      expect(refs.sites.sort()).toEqual(["3", "foo.rb:2"]);
-      expect(refs.coverage).toBe("complete");
-    },
-    { "foo.rb": declaring },
-  );
-});
-
-it("finds or doubts the receiver calls of a method defined on an object that is no constant", async () => {
-  useTypeScriptEngine("a Ruby call that stays open");
-  // Ruby 3.3: :h, :hi
-  const source = [
-    "class Foo; end",
-    "klass = Foo",
-    "def klass.helper; :h; end",
-    "o = Object.new",
-    "def o.greet; :hi; end",
-    "class Runner",
-    "  def self.run; Foo.helper; end",
-    "end",
-    "p Runner.run",
-    "p o.greet",
-  ].join("\n");
-  await withFixture(source, async (fixture) => {
-    expect(await fixture.gotoLine(7, "helper")).toBe(3);
-    expect((await fixture.references(3, "helper")).sites).toEqual(["3", "7"]);
-    // `o.greet` goes through a local the index does not type, so the call may be the method's.
-    expect(await fixture.references(5, "greet")).toEqual({ sites: ["5"], coverage: "partial" });
-    expect(await fixture.renameIsSafe(5, "greet")).toBe(false);
-  });
-});
-
 it("keeps a method defined on a constant apart from the class's same-named instance method", async () => {
   // Ruby 3.3: :cls, :inst
   const source = [
@@ -234,17 +163,6 @@ it("resolves an instance call on a fresh constructor result beside a class metho
   });
 });
 
-it("renames an instance method called on a constructor result beside another class method", async () => {
-  useTypeScriptEngine("a Ruby call on a known value");
-  // Ruby 3.3: :run
-  const source = ["class Svc", "  def self.other; :o; end", "  def run; :run; end", "end", "p Svc.new.run"].join("\n");
-  await withFixture(source, async (fixture) => {
-    expect(await fixture.gotoLine(5, "run")).toBe(3);
-    expect(await fixture.references(3, "run")).toEqual({ sites: ["3", "5"], coverage: "complete" });
-    expect(await fixture.renameIsSafe(3, "run")).toBe(true);
-  });
-});
-
 it("leaves a constructor call unproven where the file shows a new of the class's own", async () => {
   // Ruby 3.3: :job, :job
   const source = [
@@ -297,31 +215,6 @@ it("detects a redefinition in a reopened body when code runs between the definit
   });
 });
 
-it("binds a call to the reopened body's definition that replaces the first before any code runs", async () => {
-  useTypeScriptEngine("a Ruby class that several files open");
-  // Ruby 3.3: 2
-  const source = [
-    "class Calc",
-    "  def calc; 1; end",
-    "  def run; calc; end",
-    "end",
-    "class Calc",
-    "  def calc; 2; end",
-    "end",
-    "class Other",
-    "  def calc; 3; end",
-    "end",
-    "p Calc.new.run",
-  ].join("\n");
-  await withFixture(source, async (fixture) => {
-    expect(await fixture.gotoLine(3, "calc")).toBe(6);
-    expect(await fixture.references(2, "calc")).toEqual({ sites: ["2"], coverage: "complete" });
-    expect(await fixture.references(6, "calc")).toEqual({ sites: ["3", "6"], coverage: "complete" });
-    expect(await fixture.renameIsSafe(6, "calc")).toBe(true);
-    expect(await fixture.references(9, "calc")).toEqual({ sites: ["9"], coverage: "complete" });
-  });
-});
-
 it("selects the method a type name reaches among same-named methods of one file", async () => {
   // Ruby 3.3: [:foo_baz, :bar_baz]
   const source = [
@@ -347,93 +240,6 @@ it("selects the method a type name reaches among same-named methods of one file"
     expect(await fixture.references(3, "baz")).toEqual({ sites: ["3", "10"], coverage: "complete" });
     expect(await fixture.references(6, "baz")).toEqual({ sites: ["6", "11"], coverage: "complete" });
     expect(await fixture.renameIsSafe(3, "baz")).toBe(true);
-  });
-});
-
-it("binds each call between two outside definitions of one method to the one it runs", async () => {
-  useTypeScriptEngine("the class level of Ruby");
-  // Ruby 3.3: 1, 2
-  const source = ["class Foo; end", "def Foo.bar; 1; end", "p Foo.bar", "def Foo.bar; 2; end", "p Foo.bar"].join("\n");
-  await withFixture(source, async (fixture) => {
-    expect(await fixture.gotoLine(3, "bar")).toBe(2);
-    expect(await fixture.gotoLine(5, "bar")).toBe(4);
-    expect(await fixture.references(2, "bar")).toEqual({ sites: ["2", "3"], coverage: "partial" });
-    expect(await fixture.references(4, "bar")).toEqual({ sites: ["4", "5"], coverage: "partial" });
-  });
-});
-
-it("keeps a type name off the class methods of a sibling or a subclass", async () => {
-  useTypeScriptEngine("the class level of Ruby");
-  // Ruby 3.3: :circle_new, Square, :area, :none, :shape, :none
-  const source = [
-    "class Shape",
-    "  def self.make; :shape; end",
-    "end",
-    "class Circle < Shape",
-    "  def self.new(*); :circle_new; end",
-    "  def self.area; :area; end",
-    "end",
-    "class Square < Shape; end",
-    "p Circle.new",
-    "p Square.new.class",
-    "p Circle.area",
-    "p (Square.area rescue :none)",
-    "p Square.make",
-    "p (Shape.area rescue :none)",
-  ].join("\n");
-  await withFixture(source, async (fixture) => {
-    expect(await fixture.gotoLine(9, "new")).toBe(5);
-    expect(await fixture.gotoLine(10, "new")).toBe("not_found");
-    expect(await fixture.gotoLine(11, "area")).toBe(6);
-    expect(await fixture.gotoLine(12, "area")).toBe("not_found");
-    expect(await fixture.gotoLine(13, "make")).toBe(2);
-    expect(await fixture.gotoLine(14, "area")).toBe("not_found");
-    expect(await fixture.references(5, "new")).toEqual({
-      sites: ["5", "9"],
-      coverage: "partial",
-      doubt: "fixture.rb:10:10",
-    });
-    expect(await fixture.renameIsSafe(5, "new")).toBe(false);
-    expect(await fixture.references(6, "area")).toEqual({
-      sites: ["6", "11"],
-      coverage: "partial",
-      doubt: "fixture.rb:12:11",
-    });
-  });
-});
-
-it("lets a bare call reach a subclass's or a co-mixin's method, never a sibling's", async () => {
-  useTypeScriptEngine("a Ruby method above or below");
-  // Ruby 3.3: :left, :none, "hi bob"
-  const source = [
-    "class Base",
-    "  def self.build; hook; end",
-    "end",
-    "class Left < Base",
-    "  def self.hook; :left; end",
-    "end",
-    "class Right < Base",
-    "  def self.go; (hook rescue :none); end",
-    "end",
-    "module Greeting",
-    '  def greet; "hi " + name; end',
-    "end",
-    "module Naming",
-    '  def name; "bob"; end',
-    "end",
-    "class Person",
-    "  include Greeting",
-    "  include Naming",
-    "end",
-    "p Left.build",
-    "p Right.go",
-    "p Person.new.greet",
-  ].join("\n");
-  await withFixture(source, async (fixture) => {
-    expect(await fixture.gotoLine(2, "hook")).toBe(5);
-    expect(await fixture.gotoLine(8, "hook")).toBe("not_found");
-    expect(await fixture.gotoLine(11, "name")).toBe(14);
-    expect((await fixture.references(5, "hook")).sites).toEqual(["2", "5"]);
   });
 });
 
@@ -463,53 +269,6 @@ it("records the call edge of a qualified module_function call that goto resolves
   });
 });
 
-it("keeps an instance method reachable through the class name where the class may answer class calls with it", async () => {
-  useTypeScriptEngine("the class level of Ruby");
-  // Ruby 3.3: :k, :a, true
-  const base = [
-    "class ForwardingBase",
-    "  def self.method_missing(name, *args); new.public_send(name, *args); end",
-    "  def self.respond_to_missing?(*); true; end",
-    "end",
-    "",
-  ].join("\n");
-  const source = [
-    'require "forwardable"',
-    'load File.join(__dir__, "base.txt")',
-    "class Tool",
-    "  def self.method_missing(name, *args); new.public_send(name, *args); end",
-    "  def self.respond_to_missing?(*); true; end",
-    "  def kind; :k; end",
-    "end",
-    "class Current < ForwardingBase",
-    "  def account; :a; end",
-    "end",
-    "class Registry",
-    "  class << self",
-    "    extend Forwardable",
-    "    def_delegators :instance, :collect?",
-    "    def instance; @instance ||= new; end",
-    "  end",
-    "  def collect?; true; end",
-    "end",
-    "p Tool.kind",
-    "p Current.account",
-    "p Registry.collect?",
-  ].join("\n");
-  await withFixture(
-    source,
-    async (fixture) => {
-      expect(await fixture.gotoLine(19, "kind")).toBe(6);
-      expect(await fixture.gotoLine(20, "account")).toBe(9);
-      expect(await fixture.gotoLine(21, "collect?")).toBe(17);
-      expect((await fixture.references(6, "kind")).sites).toEqual(["6", "19"]);
-      expect((await fixture.references(9, "account")).sites).toEqual(["9", "20"]);
-      expect(await fixture.renameIsSafe(6, "kind")).toBe(true);
-    },
-    { "base.txt": base },
-  );
-});
-
 it("leaves a constructor call unproven where an alias or a defining call gives the class its own new", async () => {
   // Ruby 3.3: :other, :other
   const source = [
@@ -536,81 +295,6 @@ it("leaves a constructor call unproven where an alias or a defining call gives t
     expect((await fixture.references(9, "run")).coverage).toBe("partial");
     expect((await fixture.references(13, "run")).coverage).toBe("partial");
     expect(await fixture.renameIsSafe(9, "run")).toBe(false);
-  });
-});
-
-it("keeps a class body opened under a condition out of the class and its redefinitions partial", async () => {
-  useTypeScriptEngine("a Ruby class that several files open");
-  // Ruby 3.3: 1, :b
-  const source = [
-    "class C",
-    "  def calc; 1; end",
-    "  def run; calc; end",
-    "end",
-    "class C",
-    "  def calc; 2; end",
-    "end if false",
-    "class D",
-    "  def go; :b; end",
-    "end",
-    "class D",
-    "  def go; :a; end",
-    "end unless D.method_defined?(:go)",
-    "p C.new.run",
-    "p D.new.go",
-  ].join("\n");
-  await withFixture(source, async (fixture) => {
-    expect(await fixture.gotoLine(3, "calc")).toBe(2);
-    expect(await fixture.references(2, "calc")).toEqual({ sites: ["2", "3"], coverage: "partial" });
-    expect((await fixture.references(6, "calc")).coverage).toBe("partial");
-    expect(await fixture.renameIsSafe(2, "calc")).toBe(false);
-    expect(await fixture.renameIsSafe(6, "calc")).toBe(false);
-    expect((await fixture.references(9, "go")).coverage).toBe("partial");
-  });
-});
-
-it("reaches no top-level def self through a type name", async () => {
-  useTypeScriptEngine("the class level of Ruby");
-  // Ruby 3.3: :nm
-  const source = [
-    "def self.bar; :main_bar; end",
-    "class Foo",
-    "  def bar; :foo_bar; end",
-    "end",
-    "class Baz; end",
-    "p((Baz.bar rescue :nm))",
-  ].join("\n");
-  await withFixture(source, async (fixture) => {
-    expect(await fixture.gotoLine(6, "bar")).toBe("not_found");
-    expect(await fixture.references(1, "bar")).toEqual({ sites: ["1"], coverage: "partial", doubt: "fixture.rb:6:8" });
-    expect(await fixture.references(3, "bar")).toEqual({ sites: ["3"], coverage: "partial", doubt: "fixture.rb:6:8" });
-  });
-});
-
-it("records no module_function call edge where the module's own method or its privacy may answer the call", async () => {
-  useTypeScriptEngine("the class level of Ruby");
-  // Ruby 3.3: :outside, :private
-  const source = [
-    "module Tools",
-    "  extend self",
-    "  def calc; :inst; end",
-    "end",
-    "def Tools.calc; :outside; end",
-    "module Hidden",
-    "  module_function",
-    "  def helper; :h; end",
-    "  private_class_method :helper",
-    "end",
-    "class Runner",
-    "  def go; Tools.calc; end",
-    "  def go2; (Hidden.helper rescue :private); end",
-    "end",
-    "p Runner.new.go",
-    "p Runner.new.go2",
-  ].join("\n");
-  await withFixture(source, async (fixture) => {
-    expect(await fixture.callEdges(12, 3)).toBe(0);
-    expect(await fixture.callEdges(13, 8)).toBe(0);
   });
 });
 

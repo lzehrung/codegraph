@@ -51,7 +51,6 @@ import {
   emitFunctionBodyEdges,
   emitMemberOwnershipEdges,
   emitMemberImplementationEdges,
-  SPECIALIZED_EDGE_PASSES,
   type SharedOwnerPeer,
 } from "./symbol-graph-detailed/edge-passes.js";
 import {

@@ -254,7 +254,6 @@ const missing: Partial<Record<Language, readonly ReceiverForm[]>> = {
   php: ["this-field", "constructor-property", "inherited-field"],
   cpp: ["untyped-shadow"],
   zig: ["this-field", "member-read"],
-  ruby: ["bare-field", "this-field", "inherited-field"],
 };
 
 const enclosingFieldExamples = {

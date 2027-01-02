@@ -12,7 +12,6 @@
  * coverage: the use is not a candidate of that declaration. Not_found rows without it
  * must not claim `complete`.
  */
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import { afterAll, describe, expect, it } from "vitest";
 import { isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
 import {
@@ -463,12 +462,6 @@ const superThroughProvenBase = {
     "    def greet(self):",
     "        return super().greet()",
   ]),
-};
-
-const rubyCrossFileNew = {
-  "widget.rb": src(["class Widget", "  def render", "  end", "end"]),
-  "decoy.rb": src(["class Widget", "  def render", "  end", "end"]),
-  "use.rb": src(['require_relative "widget"', "def run", "  w = Widget.new", "  w.render", "end"]),
 };
 
 const rubyNestedClassExport = {
@@ -1188,23 +1181,6 @@ const rows: AgreementRow[] = [
   ),
 
   useRow(
-    "Ruby Widget.new from another file",
-    "Ruby",
-    rubyCrossFileNew,
-    { file: "use.rb", line: 4, token: "render" },
-    { file: "widget.rb", line: 2 },
-    calls("use.rb", "run"),
-  ),
-  decoyRow(
-    "Ruby Widget.new from another file",
-    "Ruby",
-    rubyCrossFileNew,
-    { file: "use.rb", line: 4, token: "render" },
-    { file: "decoy.rb", line: 2, token: "render" },
-    "use.rb requires widget.rb, not the unrequired decoy",
-    calls("use.rb", "run"),
-  ),
-  useRow(
     "Ruby class nested in a module",
     "Ruby",
     rubyNestedClassExport,
@@ -1480,7 +1456,6 @@ suite("cross-consumer agreement", () => {
     const languageRows = rows.filter((row) => row.language === language);
     describe(language, () => {
       it.each(languageRows.filter((row) => !row.fails))("$id $role", async (row) => {
-        useTypeScriptEngine("a Ruby class that several files open", /Ruby Widget/);
         await runAgreementRow(row);
       });
       // Beyond the named sites, every call site in each fixture must agree between goto and the graph.
@@ -1488,7 +1463,6 @@ suite("cross-consumer agreement", () => {
         (row, position) => languageRows.findIndex((other) => other.files === row.files) === position,
       );
       it.each(fixtureRows)("$id: goto and the graph agree on every call site", async (row) => {
-        useTypeScriptEngine("a Ruby class that several files open", /Ruby Widget/);
         const fixture = await loadFixture(row);
         expect(await collectGraphNavigationMismatches(fixture.index, fixture.graph, fixture.root)).toEqual([]);
       });

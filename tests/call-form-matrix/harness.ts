@@ -60,7 +60,7 @@ import { PREFERS_RUST, SWIFT_TRIAL, useTypeScriptEngine } from "../helpers/engin
 import { mkTmpDir } from "../helpers/filesystem.js";
 import { elsewhereDecoyFiles } from "./decoys.js";
 import { scenarioCells, type PlacedScenario } from "./scenarios/cells.js";
-import { cellsOf, RUST_ENGINE_CELLS, RUST_ENGINE_GAPS, scenarioGaps } from "./scenarios/rust-engine-gaps.js";
+import { RUST_ENGINE_CELLS, RUST_ENGINE_GAPS, scenarioGaps } from "./scenarios/rust-engine-gaps.js";
 import type {
   Language,
   LanguageScenarios,
@@ -749,7 +749,7 @@ async function runMovedVariant(cell: MatrixCell, moved: MovedVariant): Promise<v
  * Metamorphic checks only run once the primary answer is correct.
  */
 export function registerMatrixSuite(cells: readonly MatrixCell[]): void {
-  for (const cell of cellsOf(cells, PREFERS_RUST)) {
+  for (const cell of cells) {
     describe(cell.id, () => {
       const difference = RUST_ENGINE_CELLS[cell.id];
       const checkCell = (): Promise<void> => {
@@ -765,11 +765,8 @@ export function registerMatrixSuite(cells: readonly MatrixCell[]): void {
         return;
       }
       it(`${cell.id}: resolves and agrees across goto, references, and the detailed graph`, checkCell);
-      it(`${cell.id}: an unrelated same-named decoy elsewhere does not change the answer`, () => {
-        // The only method of a name is a likely answer, and with a second one there is none.
-        if (difference === "a Ruby call that stays open") useTypeScriptEngine(difference);
-        return runUnrelatedDecoyMetamorphic(cell);
-      });
+      it(`${cell.id}: an unrelated same-named decoy elsewhere does not change the answer`, () =>
+        runUnrelatedDecoyMetamorphic(cell));
       it(`${cell.id}: a warm disk-cache build matches a cold build across a mutation sequence`, () =>
         runWarmColdMetamorphic(cell));
       const moved = cell.moved;

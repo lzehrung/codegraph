@@ -1,4 +1,3 @@
-import { byEngine } from "./helpers/engine.js";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -78,7 +77,7 @@ const fixtures = [
     language: "ruby",
     extension: "rb",
     source: "# documented\nclass Documented\nend\nclass Undocumented\nend\n",
-    captures: byEngine("the documentation of a Ruby name", false, true),
+    captures: true,
   },
   {
     language: "rust",

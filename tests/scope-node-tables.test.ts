@@ -98,12 +98,8 @@ const SCOPE_NODE_LIST_FIELDS = [
   "childSkipNameTypes",
   "classNameTypes",
   "conditionalBindingParents",
-  "explicitMethodCallTypes",
   "enumMemberTypes",
   "functionNameTypes",
-  "localOnlyScopeTypes",
-  "localScopeGateTypes",
-  "localVariableNameTypes",
   "memberContainerTypes",
   "memberFunctionTypes",
   "memberSelectorParentTypes",
@@ -126,9 +122,7 @@ const SCOPE_NODE_SHAPE_FIELDS = new Set<string>([
   "unprovenNameReads",
   "memberSelectorFields",
   "memberSelectorAt",
-  "memberSelectorReceiverFields",
   "memberSelectorRejectsBinding",
-  "explicitCallReadsLocal",
   "patternDefaultValueFields",
   "namespaceHidesBinding",
   "nonLexicalUse",
@@ -236,13 +230,11 @@ describe("scope node tables", () => {
   it("declares member selector fields that the pinned grammar produces", () => {
     for (const support of LANGUAGE_SUPPORTS) {
       const row = scopeNodesFor(support.id);
-      for (const fields of [row.memberSelectorFields, row.memberSelectorReceiverFields]) {
-        for (const [nodeType, field] of Object.entries(fields ?? {})) {
-          expect(
-            grammarQueryCompiles(support, `(${nodeType} ${field}: (_)) @x`),
-            `${support.id} ${nodeType}.${field}`,
-          ).toBe(true);
-        }
+      for (const [nodeType, field] of Object.entries(row.memberSelectorFields ?? {})) {
+        expect(
+          grammarQueryCompiles(support, `(${nodeType} ${field}: (_)) @x`),
+          `${support.id} ${nodeType}.${field}`,
+        ).toBe(true);
       }
     }
   });

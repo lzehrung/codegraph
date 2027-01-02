@@ -274,14 +274,7 @@ describe("declaration-order visibility", () => {
       },
     };
     expect(
-      bindingCoversUse(
-        scopeNodesFor("sql"),
-        { kind: "module", parent: undefined, map: new Map() },
-        binding,
-        before,
-        undefined,
-        {},
-      ),
+      bindingCoversUse(scopeNodesFor("sql"), { kind: "module", parent: undefined, map: new Map() }, binding, before),
     ).toBe(false);
   });
 

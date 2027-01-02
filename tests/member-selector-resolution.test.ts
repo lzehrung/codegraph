@@ -9,7 +9,7 @@ import type { ProjectIndex } from "../src/indexer/types.js";
 import { expectReferenceDoubt, expectRenameDoubt } from "./helpers/coverage-witness.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { requestAt, siteOf, snapshotOf, writeFiles, type Site } from "./helpers/warm-builds.js";
-import { isInRust, useTypeScriptEngine } from "./helpers/engine.js";
+import { isInRust } from "./helpers/engine.js";
 
 const FORMS = ["read", "call", "write", "chain"] as const;
 const DECOYS = ["none", "local", "parameter", "function", "none"] as const;
@@ -151,15 +151,6 @@ const ROWS: Record<string, Row> = {
     },
     variable: "$name",
     end: ["}"],
-  },
-  ruby: {
-    file: "use.rb",
-    callable: ["def name; 1; end"],
-    start: (parameter) => `def run(obj${parameter ? ", name" : ""})`,
-    local: "name = 1",
-    use: (value) => `kept = ${value}`,
-    forms: { read: "read = obj.name", call: "obj.name()", write: "obj.name = 1", chain: "chain = obj.child.name" },
-    end: ["end"],
   },
   swift: {
     file: "use.swift",
@@ -318,7 +309,6 @@ async function checkMatrix(index: ProjectIndex, root: string, file: string, lang
 it.each(Object.entries(ROWS))(
   "%s keeps selector slots out of bare lookup on cold and warm indexes",
   async (language, row) => {
-    useTypeScriptEngine("a Ruby name that a word makes", /^ruby|ruby keeps/);
     const root = await mkTmpDir("cg-selector-resolution-");
     const file = path.join(root, row.file);
     const moved = path.join(root, `moved-${row.file}`);

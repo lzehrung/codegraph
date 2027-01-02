@@ -8,7 +8,7 @@ import { buildProjectIndex, buildProjectIndexIncremental, findReferences, goToDe
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { referenceDoubtSite } from "./helpers/coverage-witness.js";
-import { isInRust, useTypeScriptEngine } from "./helpers/engine.js";
+import { isInRust } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { coldSnapshot, snapshotOf, writeFiles } from "./helpers/warm-builds.js";
 
@@ -130,22 +130,6 @@ function run() {
 `,
     },
     memberPartial: true,
-  },
-  {
-    name: "Ruby method declared in the initializer",
-    files: {
-      "main.rb": `class Thing
-  def @member@name; ""; end
-end
-def make; Thing.new; end
-def run
-  x = (def @decoy@name; end; make)
-  x.@use@name()
-end
-`,
-    },
-    memberPartial: true,
-    decoyPartial: true,
   },
   {
     name: "Zig same-spelled local",
@@ -297,19 +281,6 @@ func run(o interface{ @member@goCall() }) { o.@use@goCall() }
     ...({ memberRenameUnsafe: true, decoyRenameUnsafe: true } as const),
   },
   {
-    name: "Ruby runtime class factory",
-    files: {
-      "main.rb": `@decoy@make = 0
-Kls = Class.new do
-  def self.@member@make; 1; end
-end
-Kls.@use@make
-`,
-    },
-    memberPartial: true,
-    decoyDoubt: "main.rb:5:5",
-  },
-  {
     name: "Swift same-spelled local",
     files: {
       "main.swift": `struct Thing { func @member@name() {} }
@@ -325,7 +296,6 @@ func run(_ things: [Thing]) {
 ];
 
 it.each(CONTAINERS)("resolves members only through a proven container: $name", async (row) => {
-  useTypeScriptEngine("a Ruby call on a known value", /Ruby/);
   const scratch = await mkTmpDir("cg-receiver-container-");
   const root = path.join(scratch, "project");
   const disk = { cache: "disk", cacheDir: path.join(scratch, "cache"), threads: 1, logLevel: "silent" } as const;

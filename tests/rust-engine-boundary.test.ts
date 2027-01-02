@@ -322,21 +322,22 @@ describe("the files of the Rust engine", () => {
     expect(outline.map(({ name }) => name)).not.toContain("count");
   });
 
-  it("uses Rust by default for Ruby and keeps the two readers' stored answers separate", async () => {
+  it("reads Ruby with the same rules whatever the environment asks for", async () => {
     const root = await project({
       "box.rb": "class Box\n  def size = 1\n  def twice = size * 2\nend\n",
       "use.rb": 'require_relative "box"\nputs Box.new.size\n',
     });
     const current = await build(root, "");
-    const older = await build(root, "typescript");
+    const requestedOlder = await build(root, "typescript");
     expect(current.buildReport?.engine?.families.ruby).toEqual({ engine: "rust", files: 2 });
-    expect(older.buildReport?.engine?.families.ruby).toEqual({ engine: "typescript", files: 2 });
-    expect(await uses(root, current, "size")).toEqual(["complete", "box.rb:2:7", "box.rb:3:15", "use.rb:2:14"]);
+    expect(requestedOlder.buildReport?.engine?.families.ruby).toEqual({ engine: "rust", files: 2 });
+    const sites = ["complete", "box.rb:2:7", "box.rb:3:15", "use.rb:2:14"];
+    expect(await uses(root, current, "size")).toEqual(sites);
+    expect(await uses(root, requestedOlder, "size")).toEqual(sites);
     const use = { file: at(root, "use.rb"), line: 2, column: 14 };
     for (const engine of ["rust", "typescript", "rust"] as const) {
       const disk = await build(root, engine, { ...BUILD, cache: "disk" });
-      const cold = engine === "rust" ? current : older;
-      expect(await goToDefinition(disk, use)).toEqual(await goToDefinition(cold, use));
+      expect(await goToDefinition(disk, use)).toEqual(await goToDefinition(current, use));
       expect(listSymbols(disk, { file: at(root, "box.rb") }).map(({ name }) => name)).toContain("Box");
     }
   });
@@ -1162,16 +1163,16 @@ describe("a native addon without the engine that this version reads", () => {
 
   it("leaves the languages with older rules to the TypeScript engine, and says why for each family", () => {
     vi.stubEnv("CODEGRAPH_ENGINE", "");
-    const files = ["/p/notes.rb", "/p/note.php"];
+    const files = ["/p/notes.sql", "/p/note.php"];
     const select = (): [readonly string[] | undefined, unknown] => {
       const report: BuildReport = { timings: {} };
       const selected = selectEngine(files, BUILD, report);
       return [selected?.families, report.engine?.families];
     };
-    expect(select()).toEqual([["ruby"], { ruby: owned, php: unported }]);
+    expect(select()).toEqual([["sql"], { sql: owned, php: unported }]);
     for (const layout of [1, undefined]) {
       loadOtherAddon(layout);
-      expect(select()).toEqual([undefined, { ruby: left, php: unported }]);
+      expect(select()).toEqual([undefined, { sql: left, php: unported }]);
       __resetNativeTreeSitterBindingForTests();
     }
   });
@@ -1218,8 +1219,7 @@ describe("the choice of an engine", () => {
     const notices = (): unknown[] =>
       warn.mock.calls.flat().filter((message) => String(message).includes("codegraph doctor"));
     try {
-      vi.stubEnv("CODEGRAPH_RUST_RUBY", "1");
-      const root = await project({ "notes.rb": "def run; end\n" });
+      const root = await project({ "notes.sql": "CREATE TABLE notes (id int);\n" });
       const buildAs = async (engine: Engine | "", logLevel: "warn" | "silent"): Promise<void> => {
         vi.stubEnv("CODEGRAPH_ENGINE", engine);
         await build(root, { ...BUILD, logLevel });

@@ -1,4 +1,3 @@
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { buildProjectIndexFromFiles, listProjectFiles, type ProjectIndex, type BuildReport } from "../src/index.js";
@@ -49,13 +48,11 @@ function serializableGraph(index: ProjectIndex) {
 nativeDescribe("native worker parity", () => {
   const fixtureRoots = [
     { name: "php", dir: path.join(sampleRoot, "php") },
-    { name: "ruby", dir: path.join(sampleRoot, "ruby") },
     { name: "mixed", dir: sampleRoot },
   ];
 
   for (const { name, dir } of fixtureRoots) {
     it(`produces identical output for ${name} fixtures`, async () => {
-      useTypeScriptEngine("native workers", /ruby/);
       const files = await listProjectFiles(dir);
       expect(files.length).toBeGreaterThan(0);
 

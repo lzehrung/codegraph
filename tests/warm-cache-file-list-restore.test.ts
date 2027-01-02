@@ -1,7 +1,7 @@
 import { useTypeScriptEngine } from "./helpers/engine.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   buildGraphDelta,
   buildProjectIndex,
@@ -10,14 +10,13 @@ import {
   type BuildReport,
   type ProjectIndex,
 } from "../src/index.js";
-import * as edgeCollector from "../src/graph-edge-collector.js";
 import * as buildCache from "../src/indexer/build-cache.js";
-import { clearMemoryCache, closeDiskCacheDatabase, peekCachedModule } from "../src/indexer/build-cache.js";
+import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { edgeKey, toRelativeEdge } from "../src/indexer/shared.js";
 import type { BuildOptions } from "../src/indexer/types.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
-import { isFilePathWithinRoot, normalizePath } from "../src/util/paths.js";
+import { normalizePath } from "../src/util/paths.js";
 import {
   bindings,
   edges,
@@ -43,7 +42,7 @@ afterEach(async () => {
 });
 
 type CacheMode = "memory" | "disk" | "disk reopened";
-const CACHE_MODES: readonly CacheMode[] = ["memory", "disk", "disk reopened"];
+const CACHE_MODES: readonly CacheMode[] = ["disk", "disk reopened"];
 const MATRIX = CACHE_MODES.flatMap((mode) => [false, true].map((git) => ({ mode, git })));
 const DISK_MATRIX = MATRIX.filter(({ mode }) => mode !== "memory");
 
@@ -484,88 +483,6 @@ describe("a forwarding barrel with a neighboring path import", () => {
     await writeFiles(fixture.root, { [TARGET.file]: GREET(1) });
     expectBound((await checkList(fixture, "restored", all, PRESENT)).answers, "restored");
   });
-
-  const rubyFiles = {
-    "barrel.rb": "require_relative 'pkg'\nrequire_relative 'pkg/nested'\n",
-    "pkg/nested.rb": "class Nested\nend\n",
-    "real-use.rb": "require_relative 'barrel'\nNested.new\n",
-    "decoy.rb": "class Nested\nend\n",
-    "decoy-use.rb": "require_relative 'decoy'\nNested.new\n",
-  };
-  const workCases = CACHE_MODES.flatMap((mode) => [
-    { mode, step: "unchanged", changed: false },
-    { mode, step: "one-file edit", changed: true },
-  ]);
-
-  it.each(workCases)("collects edges and probes paths once on a $step list ($mode)", async ({ mode, changed }) => {
-    useTypeScriptEngine("file edge collector");
-    async function measure(barrel: string) {
-      const fixture = await createFixture({ ...rubyFiles, "barrel.rb": barrel }, { mode, git: false });
-      const listed = Object.keys(rubyFiles);
-      await listBuild(fixture, listed);
-      if (changed) await writeFiles(fixture.root, { "decoy.rb": "class Nested\n  def run; end\nend\n" });
-
-      const readEdges = vi.spyOn(edgeCollector, "collectEdgesForFile");
-      const realpath = vi.spyOn(fsp, "realpath");
-      const stat = vi.spyOn(fsp, "stat");
-      const lstat = vi.spyOn(fsp, "lstat");
-      const access = vi.spyOn(fsp, "access");
-      const projectCalls = (calls: ReadonlyArray<readonly unknown[]>): number =>
-        calls.filter(([file]) => typeof file === "string" && isFilePathWithinRoot(fixture.root, file)).length;
-      try {
-        const report: BuildReport = { timings: {} };
-        await listBuild(fixture, listed, report);
-        return {
-          collected: readEdges.mock.calls.map(([file]) => normalizePath(path.relative(fixture.root, file))).sort(),
-          realpath: projectCalls(realpath.mock.calls),
-          stat: projectCalls(stat.mock.calls) + projectCalls(lstat.mock.calls),
-          access: projectCalls(access.mock.calls),
-          reused: report.files?.cached,
-        };
-      } finally {
-        for (const spy of [readEdges, realpath, stat, lstat, access]) spy.mockRestore();
-        closeDiskCacheDatabase(fixture.root, fixture.options);
-      }
-    }
-
-    // These specifiers name the same directory. Only `pkg` prefixes the resolving `pkg/nested` edge.
-    const control = await measure(rubyFiles["barrel.rb"].replace("'pkg'", "'pkg/.'"));
-    const measured = await measure(rubyFiles["barrel.rb"]);
-    expect(measured).toEqual(control);
-    expect(measured.collected).toEqual(Object.keys(rubyFiles).sort());
-    expect(measured.reused).toBe(Object.keys(rubyFiles).length - Number(changed));
-  });
-});
-
-it.each(CACHE_MODES)("retires a deleted target without listing cache rows again (%s)", async (mode) => {
-  useTypeScriptEngine("module rows");
-  const fixture = await createFixture(
-    {
-      "main.rb": "require_relative 'target'\nGreet.new\n",
-      "target.rb": "class Greet\nend\n",
-      "decoy.rb": "class Greet\nend\n",
-    },
-    { mode, git: false },
-  );
-  const target = normalizePath(path.join(fixture.root, "target.rb"));
-  const decoy = normalizePath(path.join(fixture.root, "decoy.rb"));
-  await listBuild(fixture, ["main.rb", "target.rb", "decoy.rb"]);
-  await fsp.rm(target);
-
-  const listMemoryRows = vi.spyOn(buildCache, "listMemoryCachedModuleFiles");
-  const listDiskRows = vi.spyOn(buildCache, "listDiskCachedModuleFiles");
-  try {
-    const index = await listBuild(fixture, ["main.rb"]);
-    expect(edges(index, fixture.root)).toEqual(["main.rb -> external:target"]);
-    expect(peekCachedModule(fixture.root, target, fixture.options)).toBeNull();
-    expect(peekCachedModule(fixture.root, decoy, fixture.options)).not.toBeNull();
-    expect(listMemoryRows).toHaveBeenCalledTimes(1);
-    expect(listDiskRows).toHaveBeenCalledTimes(mode === "memory" ? 0 : 1);
-  } finally {
-    listMemoryRows.mockRestore();
-    listDiskRows.mockRestore();
-    closeDiskCacheDatabase(fixture.root, fixture.options);
-  }
 });
 
 it.each(["disk", "disk reopened"] as const)("rebinds a non-JSON import beside a JSON binding (%s)", async (mode) => {

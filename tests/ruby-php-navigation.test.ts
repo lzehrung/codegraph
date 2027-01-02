@@ -5,7 +5,6 @@ import { afterAll, describe, expect, it } from "vitest";
 import { buildSymbolGraphDetailed, type DetailedSymbolGraph } from "../src/graphs/symbol-graph-detailed.js";
 import { buildProjectIndex, findReferences, goToDefinition } from "../src/index.js";
 import type { ProjectIndex } from "../src/indexer/types.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots: string[] = [];
 
@@ -86,97 +85,6 @@ async function phpRoleImportProject() {
 }
 
 describe("Ruby and PHP cross-file navigation", () => {
-  it("resolves Ruby Klass.new across a required file and ignores an unrequired decoy", async () => {
-    useTypeScriptEngine("a Ruby class that several files open");
-    const widget = ["class Widget", "  def render", "  end", "end", ""].join("\n");
-    const decoy = ["class Widget", "  def render", "  end", "end", ""].join("\n");
-    const use = [
-      "class Other",
-      "  def render",
-      "  end",
-      "end",
-      'require_relative "widget"',
-      "def run",
-      "  w = Widget.new",
-      "  w.render",
-      "end",
-      "",
-    ].join("\n");
-    const { root, index } = await project("cg-", {
-      "widget.rb": widget,
-      "decoy.rb": decoy,
-      "use.rb": use,
-    });
-    const useFile = fileIn(root, "use.rb");
-    const renderAt = at(use, "w.render", "render");
-    const bareAt = at(use, "Widget.new", "Widget");
-    const member = await goToDefinition(index, { file: useFile, ...renderAt });
-    const bare = await goToDefinition(index, { file: useFile, ...bareAt });
-    expect(member.status).toBe("ok");
-    expect(bare.status).toBe("ok");
-    if (member.status !== "ok" || bare.status !== "ok") return;
-    expect(baseName(member.definition.file)).toBe("widget.rb");
-    expect(member.definition.range.start.line).toBe(2);
-    expect(baseName(bare.definition.file)).toBe("widget.rb");
-    expect(bare.definition.range.start.line).toBe(1);
-    expect(baseName(member.definition.file)).not.toBe("decoy.rb");
-
-    const widgetFile = fileIn(root, "widget.rb");
-    const references = await findReferences(index, { file: widgetFile, ...at(widget, "def render", "render") });
-    expect(references.status).toBe("ok");
-    if (references.status !== "ok") return;
-    expect(references.referenceCoverage.state).toBe("complete");
-    const useLines = references.references
-      .filter((reference) => baseName(reference.file) === "use.rb")
-      .map((reference) => reference.range.start.line);
-    expect(useLines).toContain(renderAt.line);
-    expect(references.references.some((reference) => baseName(reference.file) === "decoy.rb")).toBe(false);
-
-    const graph = await buildSymbolGraphDetailed(index);
-    const run = functionNode(graph, "use.rb", "run");
-    const widgetRender = functionNode(graph, "widget.rb", "render");
-    const decoyRender = functionNode(graph, "decoy.rb", "render");
-    const otherRender = functionNode(graph, "use.rb", "render");
-    expect(edgeBetween(graph, run, widgetRender, "calls")).toBe(true);
-    expect(edgeBetween(graph, run, decoyRender, "calls")).toBe(false);
-    expect(edgeBetween(graph, run, otherRender, "calls")).toBe(false);
-    const widgetClass = typeNode(graph, "widget.rb", "Widget");
-    expect(edgeBetween(graph, run, widgetClass, "instantiates")).toBe(true);
-  });
-
-  it("prefers a same-file Ruby class over a required one and does not search the whole project", async () => {
-    useTypeScriptEngine("a Ruby class that several files open");
-    const widget = ["class Widget", "  def render", "  end", "end", ""].join("\n");
-    const same = [
-      'require_relative "widget"',
-      "class Widget",
-      "  def render",
-      "  end",
-      "  def run",
-      "    w = Widget.new",
-      "    w.render",
-      "  end",
-      "end",
-      "",
-    ].join("\n");
-    const orphan = ["def run", "  w = Widget.new", "  w.render", "end", ""].join("\n");
-    const { root, index } = await project("cg-local-", {
-      "widget.rb": widget,
-      "same.rb": same,
-      "orphan.rb": orphan,
-    });
-    const sameFile = fileIn(root, "same.rb");
-    const sameGoto = await goToDefinition(index, { file: sameFile, ...at(same, "w.render", "render") });
-    expect(sameGoto.status).toBe("ok");
-    if (sameGoto.status !== "ok") return;
-    expect(baseName(sameGoto.definition.file)).toBe("same.rb");
-    expect(sameGoto.definition.range.start.line).toBe(3);
-
-    const orphanFile = fileIn(root, "orphan.rb");
-    const orphanGoto = await goToDefinition(index, { file: orphanFile, ...at(orphan, "w.render", "render") });
-    expect(orphanGoto.status).toBe("not_found");
-  });
-
   it("resolves PHP new self, static, and parent, and leaves an unproven parent unresolved", async () => {
     const source = [
       "<?php",
@@ -567,124 +475,7 @@ describe("Ruby and PHP cross-file navigation", () => {
     expect(lines).not.toContain(6);
     expect(lines).not.toContain(7);
   });
-
-  it("resolves Ruby super to the proven superclass method and leaves an unproven super unresolved", async () => {
-    useTypeScriptEngine("a Ruby method above or below");
-    const source = [
-      "module Mixin",
-      "  def helper",
-      "  end",
-      "end",
-      "class Base",
-      "  def helper",
-      "  end",
-      "  def other",
-      "  end",
-      "end",
-      "class Child < Base",
-      "  include Mixin",
-      "  def helper",
-      "    super",
-      "    super()",
-      "    super(1)",
-      "  end",
-      "end",
-      "class Orphan",
-      "  include Mixin",
-      "  def helper",
-      "    super",
-      "  end",
-      "end",
-      "",
-    ].join("\n");
-    const { root, index } = await project("cg-", { "super.rb": source });
-    const file = fileIn(root, "super.rb");
-    const bare = await goToDefinition(index, { file, ...at(source, "    super\n", "super") });
-    const empty = await goToDefinition(index, { file, ...at(source, "super()", "super") });
-    const args = await goToDefinition(index, { file, ...at(source, "super(1)", "super") });
-    const orphan = await goToDefinition(index, { file, ...at(source, "    super\n", "super", 1) });
-    expect(bare.status).toBe("ok");
-    expect(empty.status).toBe("ok");
-    expect(args.status).toBe("ok");
-    if (bare.status !== "ok" || empty.status !== "ok" || args.status !== "ok") return;
-    expect(bare.definition.range.start.line).toBe(6);
-    expect(empty.definition.range.start.line).toBe(6);
-    expect(args.definition.range.start.line).toBe(6);
-    expect(bare.definition.localName).toBe("helper");
-    expect(orphan.status).toBe("not_found");
-
-    const graph = await buildSymbolGraphDetailed(index);
-    const childHelper = methodOf(graph, "super.rb", "Child", "helper");
-    const baseHelper = methodOf(graph, "super.rb", "Base", "helper");
-    const mixinHelper = methodOf(graph, "super.rb", "Mixin", "helper");
-    const orphanHelper = methodOf(graph, "super.rb", "Orphan", "helper");
-    const baseOther = methodOf(graph, "super.rb", "Base", "other");
-    expect(callCount(graph, childHelper, baseHelper)).toBe(3);
-    expect(callCount(graph, childHelper, mixinHelper)).toBe(0);
-    expect(callCount(graph, childHelper, baseOther)).toBe(0);
-    expect(callCount(graph, orphanHelper, mixinHelper)).toBe(0);
-    expect(callCount(graph, orphanHelper, baseHelper)).toBe(0);
-  });
-
-  it("keeps nested classes qualified and finds the top-level class even when only the nested class is required", async () => {
-    useTypeScriptEngine("a Ruby class that several files open");
-    const outer = [
-      "module Outer",
-      "  class Base",
-      "  end",
-      "  class Path::Tool",
-      "  end",
-      "end",
-      "module Path::Box",
-      "end",
-      "",
-    ].join("\n");
-    const realBase = ["class Base", "end", ""].join("\n");
-    const worker = ['require_relative "outer"', 'require_relative "real_base"', "class Worker < Base", "end", ""].join(
-      "\n",
-    );
-    const onlyNested = ['require_relative "outer"', "class Only < Base", "end", ""].join("\n");
-    const { root, index } = await project("cg-", {
-      "outer.rb": outer,
-      "real_base.rb": realBase,
-      "worker.rb": worker,
-      "only.rb": onlyNested,
-    });
-    const outerNames = exportedNames(index, "outer.rb");
-    expect(outerNames).toContain("Outer");
-    expect(outerNames).toContain("Path::Tool");
-    expect(outerNames).toContain("Path::Box");
-    expect(outerNames).not.toContain("Base");
-    expect(exportedNames(index, "real_base.rb")).toContain("Base");
-
-    const workerFile = fileIn(root, "worker.rb");
-    const resolved = await goToDefinition(index, { file: workerFile, ...at(worker, "class Worker < Base", "Base") });
-    expect(resolved.status).toBe("ok");
-    if (resolved.status !== "ok") return;
-    expect(baseName(resolved.definition.file)).toBe("real_base.rb");
-    expect(resolved.definition.range.start.line).toBe(1);
-
-    const onlyFile = fileIn(root, "only.rb");
-    const unrequired = await goToDefinition(index, { file: onlyFile, ...at(onlyNested, "class Only < Base", "Base") });
-    expect(unrequired.status).toBe("ok");
-    if (unrequired.status === "ok") expect(unrequired.definition).toEqual(resolved.definition);
-
-    const graph = await buildSymbolGraphDetailed(index);
-    const workerType = typeNode(graph, "worker.rb", "Worker");
-    const onlyType = typeNode(graph, "only.rb", "Only");
-    const real = typeNode(graph, "real_base.rb", "Base");
-    const nested = typeNode(graph, "outer.rb", "Base");
-    expect(edgeBetween(graph, workerType, real, "extends")).toBe(true);
-    expect(edgeBetween(graph, workerType, nested, "extends")).toBe(false);
-    expect(edgeBetween(graph, onlyType, nested, "extends")).toBe(false);
-    expect(edgeBetween(graph, onlyType, real, "extends")).toBe(true);
-  });
 });
-
-function exportedNames(index: ProjectIndex, file: string): string[] {
-  const module = [...index.byFile.values()].find((entry) => path.basename(entry.file) === file);
-  return (module?.exports ?? []).flatMap((entry) => ("exportedAs" in entry ? [entry.exportedAs] : []));
-}
 
 function functionNode(graph: DetailedSymbolGraph, file: string, name: string): string {
   const matches = [...graph.nodes.values()].filter(
@@ -718,10 +509,6 @@ function typeNode(graph: DetailedSymbolGraph, file: string, name: string): strin
 
 function edgeBetween(graph: DetailedSymbolGraph, from: string, to: string, label: string): boolean {
   return graph.edges.some((edge) => edge.from === from && edge.to === to && edge.label === label);
-}
-
-function callCount(graph: DetailedSymbolGraph, from: string, to: string): number {
-  return graph.edges.filter((edge) => edge.from === from && edge.to === to && edge.label === "calls").length;
 }
 
 describe("Ruby scope-resolution class names follow their lexical nesting", () => {

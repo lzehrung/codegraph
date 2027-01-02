@@ -21,7 +21,7 @@ import * as filePrep from "../src/languages/file-prep.js";
 import { ProjectedSyntaxTree } from "../src/native/projected-tree.js";
 import { getNativeSyntaxTreeExecution, isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { isInRust, useTypeScriptEngine } from "./helpers/engine.js";
+import { isInRust } from "./helpers/engine.js";
 import { cppCells } from "./call-form-matrix/languages/cpp.js";
 import { goCells } from "./call-form-matrix/languages/go.js";
 import { phpCells } from "./call-form-matrix/languages/php.js";
@@ -1395,45 +1395,6 @@ nativeDescribe("receiver method call edge language parity", () => {
     expect(unknown).toHaveLength(1);
     expect(callsiteTexts(graph, baseHelper[0]!, childHelper[0]!, files)).toEqual(["super"]);
     expect(callsiteTexts(graph, baseHelper[0]!, unknown[0]!, files)).toBeNull();
-  });
-
-  it("records a Ruby super call on the proven superclass, not a mixin of the same name", async () => {
-    useTypeScriptEngine("a Ruby method above or below");
-    const files: Record<string, string> = {
-      "same.rb": [
-        "module RbGreets",
-        "  def helper",
-        "  end",
-        "end",
-        "class RbBase",
-        "  def helper",
-        "  end",
-        "end",
-        "class RbChild < RbBase",
-        "  include RbGreets",
-        "  def helper",
-        "    super",
-        "  end",
-        "end",
-        "class RbOrphan",
-        "  def helper",
-        "    super",
-        "  end",
-        "end",
-      ].join("\n"),
-    };
-    const graph = await buildFixture("cg-receiver-rb-super-proven-", files);
-    const childHelper = membersOwnedBy(graph, "RbChild", "helper");
-    const baseHelper = membersOwnedBy(graph, "RbBase", "helper");
-    const mixinHelper = membersOwnedBy(graph, "RbGreets", "helper");
-    const orphanHelper = membersOwnedBy(graph, "RbOrphan", "helper");
-    expect(childHelper).toHaveLength(1);
-    expect(baseHelper).toHaveLength(1);
-    expect(mixinHelper).toHaveLength(1);
-    expect(orphanHelper).toHaveLength(1);
-    expect(callsiteTexts(graph, baseHelper[0]!, childHelper[0]!, files)).toEqual(["super"]);
-    expect(callsiteTexts(graph, mixinHelper[0]!, childHelper[0]!, files)).toBeNull();
-    expect(callsiteTexts(graph, baseHelper[0]!, orphanHelper[0]!, files)).toBeNull();
   });
 
   it("records a Kotlin super call on the class ancestor when an interface declares the same name", async () => {

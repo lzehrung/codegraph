@@ -5,71 +5,12 @@ import { expect, it } from "vitest";
 import { buildProjectIndex, buildSymbolGraphDetailed, findReferences, goToDefinition } from "../src/index.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const options = { cache: "off" as const, threads: 1, useNativeWorkers: false };
 
 function site(file: string, source: string, line: number, token: string) {
   return { file, line, column: source.split("\n")[line - 1]!.indexOf(token) + 1 };
 }
-
-it("keeps another constant's constructor out of module singleton references", async () => {
-  useTypeScriptEngine("the class level of Ruby");
-  const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-singleton-owner-"));
-  const file = path.join(root, "fixture.rb");
-  const source = [
-    "module Tools",
-    "  def self.new(*args); :module_result; end",
-    "  def self.build",
-    "    own = self.new",
-    "    qualified = Tools.new",
-    "    other = DontCall.new(7)",
-    "    [own, qualified, other.value]",
-    "  end",
-    "  class DontCall < BasicObject",
-    "    def initialize(value); @value = value; end",
-    "    def value; @value; end",
-    "  end",
-    "end",
-    "p Tools.build",
-  ].join("\n");
-  try {
-    await fsp.writeFile(file, source);
-    const index = await buildProjectIndex(root, options);
-    for (const line of [4, 5]) {
-      const answer = await goToDefinition(index, site(file, source, line, "new"));
-      expect(answer.status === "ok" && answer.definition.range.start.line).toBe(2);
-    }
-    const receiver = await goToDefinition(index, site(file, source, 6, "DontCall"));
-    expect(receiver.status === "ok" && receiver.definition.range.start.line).toBe(9);
-    const refs = await findReferences(index, site(file, source, 2, "new"));
-    expect(refs.status === "ok" && refs.referenceCoverage.state).toBe("partial");
-    // `self.new` and `Tools.new` name the module's own `new`; `DontCall.new` does not.
-    expect(refs.status === "ok" && refs.references.map((ref) => ref.range.start.line)).toEqual([2, 4, 5]);
-    const preview = await previewRenameWithSession(
-      createAgentSession({ root, useConfig: false, buildOptions: options }),
-      {
-        root,
-        handle: `fixture.rb:2:${site(file, source, 2, "new").column}`,
-        newName: "make",
-      },
-    );
-    expect(preview.safe).toBe(false);
-    expect(preview.edits.some((edit) => edit.range.start.line === 6)).toBe(false);
-    const graph = await buildSymbolGraphDetailed(index);
-    expect(graph.edges.some((edge) => edge.label === "calls" && edge.site?.range.start.line === 6)).toBe(false);
-    expect(
-      graph.edges.some(
-        (edge) =>
-          edge.label === "instantiates" &&
-          edge.site?.range.start.line === 6 &&
-          graph.nodes.get(edge.to)?.name === "DontCall",
-      ),
-    ).toBe(true);
-  } finally {
-    await fsp.rm(root, { recursive: true, force: true });
-  }
-});
 
 it.each([
   { capture: '/(?<total>[0-9]+)/ =~ "20"', partial: true },
@@ -158,38 +99,6 @@ it.each([
       expect(answer.status).toBe("ok");
       expect(edge.to.split("::").at(-1)).toBe(String(answer.status === "ok" && answer.definition.range.start.index));
     }
-  } finally {
-    await fsp.rm(root, { recursive: true, force: true });
-  }
-});
-
-it("keeps alias and undef operands in the instance-method namespace", async () => {
-  useTypeScriptEngine("a Ruby name that a word makes");
-  const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-body-method-operands-"));
-  const file = path.join(root, "fixture.rb");
-  const source =
-    "class Tools\n  def calculate; 42; end\n  alias copy calculate\n  undef calculate\nend\np Tools.new.copy\n";
-  try {
-    await fsp.writeFile(file, source);
-    const index = await buildProjectIndex(root, options);
-    for (const line of [3, 4]) {
-      const answer = await goToDefinition(index, site(file, source, line, "calculate"));
-      expect(answer.status === "ok" && answer.definition.range.start.line).toBe(2);
-    }
-    const refs = await findReferences(index, site(file, source, 2, "calculate"));
-    expect(refs.status === "ok" && refs.referenceCoverage.state).toBe("complete");
-    expect(refs.status === "ok" && refs.references.map((ref) => ref.range.start.line)).toEqual([2, 3, 4]);
-    const preview = await previewRenameWithSession(
-      createAgentSession({ root, useConfig: false, buildOptions: options }),
-      { root, handle: "fixture.rb:2:7", newName: "compute" },
-    );
-    expect(preview.safe).toBe(true);
-    expect(preview.edits.map((edit) => edit.range.start.line)).toEqual([2, 3, 4]);
-    const graph = await buildSymbolGraphDetailed(index);
-    const operandCalls = graph.edges.filter(
-      (edge) => edge.label === "calls" && [3, 4].includes(edge.site?.range.start.line ?? 0),
-    );
-    expect(operandCalls).toEqual([]);
   } finally {
     await fsp.rm(root, { recursive: true, force: true });
   }

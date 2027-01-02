@@ -16,7 +16,6 @@ import { getCachedReferenceCandidateFiles } from "../src/indexer/navigation-refe
 import {
   coverageFacts,
   exportEdgeIndex,
-  localExportsNamed,
   namespaceReexportOwners,
   referenceModuleTable,
   reverseReachableModules,
@@ -364,10 +363,6 @@ describe("per-index reference structures", () => {
 
     const owners = namespaceReexportOwners(index, new Set([fileIdentityKey(definitionFile)]));
     expect(owners.map((module) => relativeTo(root, module.file))).toEqual(["src/ns.ts"]);
-    expect(localExportsNamed(index, "helper").map(({ module }) => relativeTo(root, module.file))).toEqual([
-      "src/decoy.ts",
-      "src/def.ts",
-    ]);
   });
 
   it("starts from empty structures when an incremental build returns a new index with another importer", async () => {

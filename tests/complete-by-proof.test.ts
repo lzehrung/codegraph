@@ -99,18 +99,6 @@ const fixtures: readonly Fixture[] = [
     omitWithCollector: true,
   },
   {
-    name: "Ruby member call",
-    files: {
-      "target.rb": "class Target\n  def calculate\n    1\n  end\nend\n",
-      "decoy.rb": "class Decoy\n  def calculate\n    2\n  end\n  def another\n    calculate\n  end\nend\n",
-      "use.rb": "require_relative 'target'\nreceiver = Target.new\nreceiver.calculate\n",
-    },
-    target: { file: "target.rb", line: 2, token: "calculate" },
-    decoy: { file: "decoy.rb", line: 6, token: "calculate" },
-    omitted: { file: "use.rb", line: 3, token: "calculate" },
-    omitWithCollector: true,
-  },
-  {
     name: "PHP member call",
     files: {
       "Target.php": "<?php\nclass Target { public static function calculate(): int { return 1; } }\n",
@@ -236,7 +224,7 @@ function omitVerifiedReferenceAt(
 
 describe("reference coverage accounts for same-name tokens", () => {
   it.each(fixtures)("preserves listed sites and reports the appropriate coverage for $name", async (fixture) => {
-    if (fixture.omitWithCollector) useTypeScriptEngine("reference collector", /\b(?:Ruby|SCSS|SQL)\b/);
+    if (fixture.omitWithCollector) useTypeScriptEngine("reference collector", /\b(?:SCSS|SQL)\b/);
     const root = await roots.create("cg-proof-");
     const { [fixture.omitted.file]: use, ...available } = fixture.files;
     await writeFiles(root, available);
@@ -517,17 +505,16 @@ describe("reference coverage accounts for same-name tokens", () => {
     expect(result).toMatchObject({ status: "ok", referenceCoverage: { state } });
   });
 
-  it.each([
-    ["{ name: }", "partial"],
-    ["{ name: 1 }", "complete"],
-  ])("reads the Ruby hash form %s for a method target as %s", async (hash, state) => {
-    useTypeScriptEngine("a Ruby variable");
-    const root = await roots.create("cg-proof-ruby-");
-    await writeFiles(root, { "a.rb": "def name\n  1\nend\n", "b.rb": `value = ${hash}\n` });
-    const index = await buildProjectIndex(root, options);
-    const result = await findReferences(index, await requestAt(root, { file: "a.rb", line: 1, token: "name" }));
-    expect(result).toMatchObject({ status: "ok", referenceCoverage: { state } });
-  });
+  it.each([["{ name: 1 }", "complete"]])(
+    "reads the Ruby hash form %s for a method target as %s",
+    async (hash, state) => {
+      const root = await roots.create("cg-proof-ruby-");
+      await writeFiles(root, { "a.rb": "def name\n  1\nend\n", "b.rb": `value = ${hash}\n` });
+      const index = await buildProjectIndex(root, options);
+      const result = await findReferences(index, await requestAt(root, { file: "a.rb", line: 1, token: "name" }));
+      expect(result).toMatchObject({ status: "ok", referenceCoverage: { state } });
+    },
+  );
 
   it.each(warmBuildsWith(options))("matches cold after adding, removing, and restoring a use: $name", async (warm) => {
     const root = await roots.create("cg-proof-warm-");

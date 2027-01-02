@@ -34,57 +34,6 @@ type MemberSelectorFixture = {
 
 export const MEMBER_SELECTOR_FIXTURES: readonly MemberSelectorFixture[] = [
   {
-    language: "ruby",
-    file: "main.rb",
-    lines: [
-      "class Box",
-      "  def name; 7; end",
-      "  def run(name, other)",
-      "    direct = name",
-      "    selected = other.name",
-      "    own = self.name",
-      "    receiver = name.to_i",
-      "    direct + selected + own + receiver",
-      "  end",
-      "  def local(input, other)",
-      "    name = input",
-      "    direct = name",
-      "    selected = other.name",
-      "    own = self.name",
-      "    receiver = name.to_i",
-      "    direct + selected + own + receiver",
-      "  end",
-      "  def bare; name(); end",
-      "end",
-      'raise "wrong result" unless Box.new.run(3, Box.new) == 20 && Box.new.local(3, Box.new) == 20 && Box.new.bare == 7',
-    ],
-    targets: [
-      {
-        declaration: [3, "name"],
-        reads: [
-          [4, "name"],
-          [7, "name"],
-        ],
-        noRename: true,
-      },
-      { declaration: [3, "other"], reads: [[5, "other"]], noRename: true },
-      {
-        declaration: [11, "name"],
-        reads: [
-          [12, "name"],
-          [15, "name"],
-        ],
-      },
-    ],
-    members: [
-      { use: [5, "name"] },
-      { use: [6, "name"], declaration: [2, "name"] },
-      { use: [13, "name"] },
-      { use: [14, "name"], declaration: [2, "name"] },
-      { use: [18, "name"], declaration: [2, "name"] },
-    ],
-  },
-  {
     language: "swift",
     file: "main.swift",
     lines: [

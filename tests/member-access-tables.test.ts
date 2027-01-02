@@ -55,9 +55,7 @@ function declaredNodeTypeLists(row: MemberAccessRow): Array<{ field: string; typ
   if (row.extraMemberAccessTypes) lists.push({ field: "extraMemberAccessTypes", types: row.extraMemberAccessTypes });
   if (row.memberNameWrapperType) lists.push({ field: "memberNameWrapperType", types: [row.memberNameWrapperType] });
   const qualified = row.qualifiedAccess;
-  const { literalSegmentTypes, baseFields } = qualified ?? {};
-  if (literalSegmentTypes)
-    lists.push({ field: "qualifiedAccess.literalSegmentTypes", types: [...literalSegmentTypes] });
+  const { baseFields } = qualified ?? {};
   if (baseFields) lists.push({ field: "qualifiedAccess.baseFields", types: Object.keys(baseFields) });
   for (const [index, clause] of (row.receiverAncestry?.clauses ?? []).entries()) {
     lists.push({ field: `receiverAncestry.clauses[${index}]`, types: [clause.nodeType] });

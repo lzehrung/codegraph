@@ -3,7 +3,7 @@
  * list exactly, so a fix has to take its entry out.
  */
 import type { useTypeScriptEngine } from "../../helpers/engine.js";
-import type { MatrixCell, ScenarioGap } from "../types.js";
+import type { ScenarioGap } from "../types.js";
 import { SCENARIO_GAPS } from "./gaps.js";
 
 /** Cells that state an answer of the TypeScript engine on which the Rust rules on trial differ on purpose. */
@@ -14,28 +14,7 @@ export const RUST_ENGINE_CELLS: Readonly<Record<string, Parameters<typeof useTyp
   "swift/nested-construction": "a Swift construction",
   "swift/miscounted-lone-member": "a rejected Swift call",
   "swift/pattern-bound-local-beside-property-and-method": "the place of a doubt",
-  "ruby/bare-field": "a Ruby call on a known value",
-  "ruby/this-field": "a Ruby call on a known value",
-  "ruby/bare-call": "a Ruby call on a known value",
-  "ruby/generated-reader-sibling-class": "a Ruby name that a word makes",
-  "ruby/generated-accessor-static-receiver": "a Ruby name that a word makes",
-  "ruby/static-receiver-redefined-method": "the class level of Ruby",
-  "ruby/qualified-call-other-constant": "the class level of Ruby",
-  "ruby/singleton-class-body-call": "a Ruby call that stays open",
-  "ruby/static-receiver-sibling-class-method": "the class level of Ruby",
-  "ruby/bare-call-reopened-redefinition": "a Ruby class that several files open",
 };
-
-/** The cells whose known gap only the TypeScript engine has. */
-const CLOSED_BY_RUST: ReadonlySet<string> = new Set(["ruby/inherited-field"]);
-
-/** The cells as the engine in question answers them, each with the gaps that this engine has. */
-export function cellsOf(cells: readonly MatrixCell[], isRust: boolean): readonly MatrixCell[] {
-  return cells.map(({ knownGap, ...cell }) => {
-    const isOpen = knownGap && !(isRust && CLOSED_BY_RUST.has(cell.id));
-    return isOpen ? { ...cell, knownGap } : cell;
-  });
-}
 
 const LIKELY_BUILD: ScenarioGap = {
   frequency: "rare",
