@@ -1793,7 +1793,6 @@ export async function filterDiscoveredProjectFileCandidates(
   const admitted = (directoryLinks.size ? notIgnored.filter((entry) => !directoryLinks.has(entry)) : notIgnored).map(
     ({ path: filePath }) => filePath,
   );
-  // path-identity: spelling -- Each path is the candidate itself.
   return scripts.size ? admitted.filter((file) => !scripts.has(file) || readPhpScript(file)) : admitted;
 }
 
