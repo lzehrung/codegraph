@@ -4,7 +4,6 @@ import { buildProjectIndex, buildSymbolGraphDetailed, type BuildReport } from ".
 import type { SymbolGraph } from "../src/graphs/symbol-graph.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { buildConsumerAgreementFixture, disposeConsumerAgreementFixture } from "./helpers/consumer-agreement.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 
 const C = { language: "C", header: "api.h", source: "use.c" } as const;
 const CPP = { language: "C++", header: "api.hpp", source: "use.cpp" } as const;
@@ -53,16 +52,7 @@ int fields(void) { struct L { void (CJSON_CDECL *fn)(void *p); }; return 0; }
 int clean_block(void) { int add(int a, int b); return 0; }
 int clean_field(void) { struct L { int (*fn)(void); }; return 0; }
 `,
-    expected: byEngine(
-      "a C declarator wrapped in a macro",
-      [
-        "fields -> CJSON_CDECL (variable)",
-        "fields -> fn (function)",
-        "hooks -> CJSON_CDECL (variable)",
-        "hooks -> add (function)",
-      ],
-      ["fields -> CJSON_CDECL (variable)", "hooks -> CJSON_CDECL (variable)"],
-    ),
+    expected: ["fields -> CJSON_CDECL (variable)", "hooks -> CJSON_CDECL (variable)"],
   },
   {
     ...CPP,
@@ -105,7 +95,6 @@ int read_pack() { return pack(); }
 
 describe("C-family declaration-name uses", () => {
   it.each(recoveryCases)("keeps recovered declarations and fields in $language", async (files) => {
-    useTypeScriptEngine("what a C or C++ function uses", /and fields in 'C\+\+'/u);
     const fixture = await buildConsumerAgreementFixture(
       "cg-c-family-recovery-",
       sources(files, files.declarations, files.consumer),

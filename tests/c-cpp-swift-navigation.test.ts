@@ -1,5 +1,4 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -89,7 +88,6 @@ describe("C header prototype and definition", () => {
   const localC = ['#include "shapes.h"', "static int add(int left, int right) {", "  return 1;", "}", ""].join("\n");
 
   it("links an include-connected prototype and definition, and keeps decoys out", async () => {
-    useTypeScriptEngine("a C or C++ function that several files declare");
     await withProject(
       "cg-cfam-c-",
       {
@@ -341,7 +339,6 @@ describe("C++ using-directives", () => {
   });
 
   it("leaves two same-arity used namespaces unresolved, reports partial coverage, and still separates different arities", async () => {
-    useTypeScriptEngine("the place of a doubt");
     const ambigH = [
       "namespace tools {",
       "  int add(int left, int right) { return left + right; }",
@@ -442,7 +439,6 @@ describe("C++ using-directives", () => {
   });
 
   it("ignores a block-scope directive, a directive after the use, and a same-file local", async () => {
-    useTypeScriptEngine("a name behind a C++ using directive");
     const blocked = [
       '#include "tools.hpp"',
       "int main() {",

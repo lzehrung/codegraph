@@ -834,7 +834,7 @@ describe("outside supertype member rename safety", () => {
         const privateName = row.extension === "py" ? "__hidden" : "hidden";
         const hidden = await previewMember(snapshot, owner, privateName);
         // A private function of C++ can still override a virtual one of the outside base.
-        const canOverride = row.extension === "cpp" && byEngine("a member of a known C or C++ value", false, true);
+        const canOverride = row.extension === "cpp" && true;
         expect(hidden.safe, JSON.stringify(hidden.unsafeSites)).toBe(row.extension !== "rb" && !canOverride);
         expect((await previewMember(snapshot, owner, "onlyHere")).safe).toBe(true);
         for (const name of row.unrelated ?? []) {
@@ -896,7 +896,6 @@ describe("outside supertype member rename safety", () => {
   });
 
   it("recognizes a reopened C++ project's base without offering an isolated override rename", async () => {
-    useTypeScriptEngine("a C or C++ list that needs no doubt");
     const sources = {
       "base.hpp": [
         "namespace app { class Base {",
@@ -987,7 +986,6 @@ describe("outside supertype member rename safety", () => {
   });
 
   it("keeps a C++ virtual rename unsafe when indexed descendants exceed the hierarchy bound", async () => {
-    useTypeScriptEngine("a C or C++ list that needs no doubt");
     const sources = {
       "deep.cpp": [
         "struct Root { virtual void method(); };",
@@ -4270,8 +4268,9 @@ describe("rename preview", () => {
       for (const name of ["begin", "end"]) {
         const preview = await previewMember(snapshot, "main.cpp", name);
         expect(preview.safe, name).toBe(false);
-        const reason = byEngine("the place of a doubt", "range-based for", "may look up this name");
-        expect(preview.unsafeSites.some((site) => site.provenance.reason?.includes(reason))).toBe(true);
+        expect(preview.unsafeSites.some((site) => site.provenance.reason?.includes("may look up this name"))).toBe(
+          true,
+        );
       }
       expectProvenRename(await previewMember(snapshot, "main.cpp", "first"));
       expectProvenRename(await previewMember(snapshot, "control.c", "begin"));
@@ -5373,7 +5372,6 @@ describe("rename preview", () => {
     { declaration: "~Widget() {}", definition: "" },
     { declaration: "Widget();", definition: "inline toolkit::Widget::Widget() {}\n" },
   ])("keeps C++ class rename unsafe with $declaration", async ({ declaration, definition }) => {
-    useTypeScriptEngine("a C or C++ list that needs no doubt");
     const sources = {
       "types.hpp": [
         `namespace toolkit { struct Widget { ${declaration} }; }`,
@@ -5448,7 +5446,6 @@ describe("rename preview", () => {
       ],
     },
   ])("edits only the proven C++ rename sites for $form", async ({ sources, target, proven, safe }) => {
-    useTypeScriptEngine("a C or C++ list that needs no doubt", /a nested type/);
     await withBatch3Fixture("cg-cpp-qualifier-gap-rename-", sources, async (fixture) => {
       const snapshot = await coldSnapshot(fixture.root);
       const hit = await navigationModule.goToDefinition(snapshot.index, {
@@ -5476,7 +5473,7 @@ describe("rename preview", () => {
     const sources = namespaceHeaderCallableSources;
     for (const [target, name] of [
       [sites.definition, "impl::make"],
-      [sites.prototype, byEngine("the name of a C or C++ declaration", "api::make", "impl::make")],
+      [sites.prototype, "impl::make"],
     ] as const) {
       const result = await renameInFixture(
         sources,
@@ -5494,7 +5491,6 @@ describe("rename preview", () => {
   });
 
   it("keeps rename unsafe across a C-parsed header included by C++", async () => {
-    useTypeScriptEngine("a C or C++ function that several files declare");
     const { sources, prototype, definition } = headerCallableFixture("cpp", "h");
     for (const [target, expectedReason] of [
       [definition, "unresolved_reference"],
@@ -5785,7 +5781,6 @@ describe("names that are not plain identifiers", () => {
       ],
     },
   ])("keeps a $form rename unsafe at its declaration", async ({ form, file, name, uses = [], line, lines }) => {
-    useTypeScriptEngine("the place of a doubt", /'C\+\+/);
     const answer = preview({ [file]: lines.join("\n") }, { file, name, line }, "other");
     if (form === "TypeScript quoted module") {
       // The address of a module is no name, so there is no declaration to rename.
@@ -5799,7 +5794,6 @@ describe("names that are not plain identifiers", () => {
   });
 
   it("names the place and why in the unsafe site", async () => {
-    useTypeScriptEngine("the place of a doubt");
     const result = await renameDefinition(
       { "v.cpp": "struct V { ~V() {} };\n" },
       { file: "v.cpp", name: "~V" },

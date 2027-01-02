@@ -606,7 +606,6 @@ describe("star-import precedence", () => {
   );
 
   it("treats one C function declared in two headers as one callable", async () => {
-    useTypeScriptEngine("a C or C++ function that several files declare");
     const api = "int add(int a, int b);\n";
     const internal = "int add(int a, int b);\n";
     const add = '#include "api.h"\nint add(int a, int b) { return a + b; }\n';

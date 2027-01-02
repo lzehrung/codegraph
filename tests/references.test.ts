@@ -4927,7 +4927,6 @@ describe("Find References", () => {
     });
 
     it("reports partial coverage for both ambiguous modules and the decoy, but not the static helper", async () => {
-      useTypeScriptEngine("a C++ module that two files declare");
       const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-module-refs-"));
       try {
         const sources: Record<string, string> = {
@@ -4977,7 +4976,6 @@ describe("Find References", () => {
     });
 
     it("includes C++ member typedef construction in an out-of-line body", async () => {
-      useTypeScriptEngine("a likely definition");
       await withBatch3Fixture(
         "cg-cpp-member-typedef-body-",
         {
@@ -5009,7 +5007,6 @@ describe("Find References", () => {
     });
 
     it("edits proven C++ type qualifiers without editing the terminal member or a decoy", async () => {
-      useTypeScriptEngine("a C or C++ list that needs no doubt");
       const cell = cppCells.find(({ id }) => id === "cpp/static-receiver");
       if (!cell) throw new Error("Missing C++ static receiver fixture");
       await withBatch3Fixture(
@@ -5061,7 +5058,6 @@ describe("Find References", () => {
     });
 
     it("keeps nested qualifiers partial and names the namespace type outside a local class's function", async () => {
-      useTypeScriptEngine("a C or C++ list that needs no doubt");
       await withBatch3Fixture(
         "cg-cpp-qualifier-gaps-",
         {
@@ -5146,7 +5142,6 @@ describe("Find References", () => {
     });
 
     it("keeps C++ plain transitive include uses unsafe without parsing their file", async () => {
-      useTypeScriptEngine("a C or C++ list that needs no doubt");
       await withBatch3Fixture(
         "cg-cpp-indirect-type-use-",
         {
@@ -5185,7 +5180,6 @@ describe("Find References", () => {
     });
 
     it("bounds C++ type reference parsing to proven include candidates", async () => {
-      useTypeScriptEngine("a C or C++ list that needs no doubt");
       await withBatch3Fixture(
         "cg-cpp-type-reference-work-",
         {
@@ -5231,7 +5225,6 @@ describe("Find References", () => {
     });
 
     it("keeps C++ indirect header aliases and typedefs unsafe without parsing them", async () => {
-      useTypeScriptEngine("a C or C++ list that needs no doubt");
       await withBatch3Fixture(
         "cg-cpp-indirect-header-aliases-",
         {
@@ -7919,7 +7912,6 @@ describe("Find References: keyword receiver scope and coverage", () => {
   it.each(cFamilyHeaders)(
     "leaves elaborated tags out of $language value references regardless of declaration order",
     async ({ language, extension }) => {
-      useTypeScriptEngine("the place of a doubt", /d tags out of 'cpp' value re/u);
       const { sources, sites, decoy } = elaboratedTagFixture(language, extension);
       await withBatch3Fixture("cg-c-family-tag-refs-", sources, async (fixture) => {
         const index = await buildProjectIndex(fixture.root, { cache: "off" });
@@ -8076,7 +8068,6 @@ describe("Find References: keyword receiver scope and coverage", () => {
   });
 
   it("uses free-function references for namespace-qualified C++ definitions", async () => {
-    useTypeScriptEngine("the place of a doubt");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-namespace-function-refs-"));
     try {
       const file = path.join(root, "free.cpp").replace(/\\/g, "/");
@@ -8131,7 +8122,6 @@ describe("Find References: keyword receiver scope and coverage", () => {
   });
 
   it("tracks explicit C++ template member definitions by their nested name", async () => {
-    useTypeScriptEngine("a likely definition");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-template-member-refs-"));
     try {
       const file = path.join(root, "probe.cpp").replace(/\\/g, "/");
@@ -8157,7 +8147,6 @@ describe("Find References: keyword receiver scope and coverage", () => {
   });
 
   it("links C++ destructor and operator declarations with out-of-line definitions in both directions", async () => {
-    useTypeScriptEngine("the place of a doubt");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-cpp-special-member-refs-"));
     try {
       const file = path.join(root, "probe.cpp").replace(/\\/g, "/");

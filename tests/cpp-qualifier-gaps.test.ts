@@ -6,7 +6,7 @@ import { buildProjectIndexIncremental, findReferences, goToDefinition } from "..
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import type { BuildOptions } from "../src/indexer/types.js";
 import { UNDOUBTED, coverageAt, unaccountedAt } from "./helpers/cpp-ambiguous-module.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import {
   WARM_BUILDS,
@@ -169,29 +169,18 @@ const NESTED_ALL_PROVEN = {
   mode: ["types.hpp:5:14"],
   unused: ["types.hpp:6:10", "types.hpp:8:3"],
 };
-const NESTED_QUALIFIER_ANSWERS = byEngine(
-  "a C++ nested type named as a qualifier",
-  {
-    references: [
-      partial(...NESTED_ALL_PROVEN.inner),
-      partial(...NESTED_ALL_PROVEN.mode),
-      complete(...NESTED_ALL_PROVEN.unused),
-    ],
-    renames: [unsafe(...NESTED_ALL_PROVEN.inner), unsafe(...NESTED_ALL_PROVEN.mode), safe(...NESTED_ALL_PROVEN.unused)],
-  },
-  {
-    references: [
-      complete("qualified.cpp:2:26", "qualified.cpp:4:17", ...NESTED_ALL_PROVEN.inner),
-      complete("qualified.cpp:5:34", ...NESTED_ALL_PROVEN.mode),
-      complete(...NESTED_ALL_PROVEN.unused),
-    ],
-    renames: [
-      safe("qualified.cpp:2:26", "qualified.cpp:4:17", ...NESTED_ALL_PROVEN.inner),
-      safe("qualified.cpp:5:34", ...NESTED_ALL_PROVEN.mode),
-      safe(...NESTED_ALL_PROVEN.unused),
-    ],
-  },
-);
+const NESTED_QUALIFIER_ANSWERS = {
+  references: [
+    complete("qualified.cpp:2:26", "qualified.cpp:4:17", ...NESTED_ALL_PROVEN.inner),
+    complete("qualified.cpp:5:34", ...NESTED_ALL_PROVEN.mode),
+    complete(...NESTED_ALL_PROVEN.unused),
+  ],
+  renames: [
+    safe("qualified.cpp:2:26", "qualified.cpp:4:17", ...NESTED_ALL_PROVEN.inner),
+    safe("qualified.cpp:5:34", ...NESTED_ALL_PROVEN.mode),
+    safe(...NESTED_ALL_PROVEN.unused),
+  ],
+};
 const NESTED: Sequence = {
   files: {
     "types.hpp": NESTED_TYPES,
@@ -249,17 +238,10 @@ const OTHER_INNER = { file: "types.hpp", line: 3, token: "Inner" };
 const TARGET_INNER_SITES = ["types.hpp:2:44", "types.hpp:2:74"];
 const OTHER_OWNER_STEP = {
   declarations: [TARGET_INNER, OTHER_INNER],
-  expected: byEngine(
-    "a C++ nested type named as a qualifier",
-    {
-      references: [occurrence("use.cpp:2:32", ...TARGET_INNER_SITES), partial("types.hpp:3:41")],
-      renames: [unsafe(...TARGET_INNER_SITES), unsafe("types.hpp:3:41")],
-    },
-    {
-      references: [complete(...TARGET_INNER_SITES), complete("types.hpp:3:41", "use.cpp:2:32")],
-      renames: [safe(...TARGET_INNER_SITES), safe("types.hpp:3:41", "use.cpp:2:32")],
-    },
-  ),
+  expected: {
+    references: [complete(...TARGET_INNER_SITES), complete("types.hpp:3:41", "use.cpp:2:32")],
+    renames: [safe(...TARGET_INNER_SITES), safe("types.hpp:3:41", "use.cpp:2:32")],
+  },
 };
 const UNRELATED_OWNER: Sequence = {
   files: {
@@ -280,17 +262,10 @@ const UNRELATED_OWNER: Sequence = {
           "real.cpp": ['#include "types.hpp"', "int g() { return toolkit::Widget::Inner::make(); }", ""].join("\n"),
         }),
       declarations: [TARGET_INNER, OTHER_INNER],
-      expected: byEngine(
-        "a C++ nested type named as a qualifier",
-        {
-          references: [partial(...TARGET_INNER_SITES), partial("types.hpp:3:41")],
-          renames: [unsafe(...TARGET_INNER_SITES), unsafe("types.hpp:3:41")],
-        },
-        {
-          references: [complete("real.cpp:2:35", ...TARGET_INNER_SITES), complete("types.hpp:3:41", "use.cpp:2:32")],
-          renames: [safe("real.cpp:2:35", ...TARGET_INNER_SITES), safe("types.hpp:3:41", "use.cpp:2:32")],
-        },
-      ),
+      expected: {
+        references: [complete("real.cpp:2:35", ...TARGET_INNER_SITES), complete("types.hpp:3:41", "use.cpp:2:32")],
+        renames: [safe("real.cpp:2:35", ...TARGET_INNER_SITES), safe("types.hpp:3:41", "use.cpp:2:32")],
+      },
     },
     {
       name: "that file is deleted",
@@ -465,7 +440,6 @@ describe("the files that make a C++ type qualifier unproven", () => {
   });
 
   it("does not leak local types out of blocks, lambdas, member functions, or included headers", async () => {
-    useTypeScriptEngine("a C or C++ list that needs no doubt");
     const body = "{ struct Widget { static int weight() { return 0; } }; return Widget::weight(); }";
     const forms: Record<string, Record<string, string>> = {
       block: {
@@ -539,19 +513,12 @@ describe("the files that make a C++ type qualifier unproven", () => {
     const root = await roots.create("cg-cpp-nested-qualifier-files-");
     await writeFiles(root, { ...NESTED.files, "qualified.cpp": NESTED_QUALIFIED });
     const snapshot = await coldSnapshot(root);
-    expect(await coverageAt(root, snapshot, INNER)).toEqual(
-      byEngine(
-        "a C++ nested type named as a qualifier",
-        { state: "partial", reasons: ["strategy_unavailable"], affected: ["qualified.cpp"] },
-        UNDOUBTED,
-      ),
-    );
+    expect(await coverageAt(root, snapshot, INNER)).toEqual(UNDOUBTED);
     expect(await coverageAt(root, snapshot, UNUSED)).toEqual(UNDOUBTED);
     expect(await answersOf(root, snapshot, [INNER, MODE, UNUSED])).toEqual(NESTED_QUALIFIER_ANSWERS);
   });
 
   it("covers a nested type named in an out-of-line definition, a derived or aliased qualifier, a template, and its own header", async () => {
-    useTypeScriptEngine("a C or C++ list that needs no doubt");
     const outer = (declaration: string) =>
       ["#pragma once", "namespace toolkit { struct Widget {", declaration, "}; }", ""].join("\n");
     const inner = "  struct Inner { static int make(); };";
@@ -627,7 +594,6 @@ describe("the files that make a C++ type qualifier unproven", () => {
   });
 
   it("keeps qualifiers for other entities out of the renamed type's sites", async () => {
-    useTypeScriptEngine("a C or C++ list that needs no doubt");
     const nested = (extra: string[], source: string): Record<string, string> => ({
       "types.hpp": ["#pragma once", NESTED_OUTER, ...extra, ""].join("\n"),
       "use.cpp": ['#include "types.hpp"', source, ""].join("\n"),
@@ -741,7 +707,6 @@ describe("the files that make a C++ type qualifier unproven", () => {
   });
 
   it("names only the files that spell the renamed nested type when a decoy class has one of the same name", async () => {
-    useTypeScriptEngine("a C or C++ list that needs no doubt");
     const nestedHeader = (namespace: string, value: number): string =>
       [
         "#pragma once",
@@ -824,7 +789,6 @@ describe("the files that make a C++ type qualifier unproven", () => {
   });
 
   it("keeps a namespace type and a function-local type separate beside a decoy class of the same name", async () => {
-    useTypeScriptEngine("a C or C++ list that needs no doubt");
     const root = await roots.create("cg-cpp-shadow-decoy-");
     await writeFiles(root, {
       "types.hpp": [
@@ -917,7 +881,6 @@ describe("the files that make a C++ type qualifier unproven", () => {
 
 describe("C-family qualifiers with same-named decoys", () => {
   it("accounts for the other visible openings when renaming a namespace", async () => {
-    useTypeScriptEngine("a C or C++ list that needs no doubt");
     const root = await roots.create("cg-cpp-namespace-definition-only-");
     await writeFiles(root, {
       "a.hpp": "namespace api { struct A; }\n",
@@ -938,7 +901,6 @@ describe("C-family qualifiers with same-named decoys", () => {
   });
 
   it("proves namespace segments in longer qualifiers without editing a same-named decoy", async () => {
-    useTypeScriptEngine("a C or C++ list that needs no doubt");
     const root = await roots.create("cg-cpp-namespace-segments-");
     await writeFiles(root, {
       "types.hpp": [
@@ -978,7 +940,6 @@ describe("C-family qualifiers with same-named decoys", () => {
   });
 
   it("binds the type and namespace prefix from a block using directive, not a sibling namespace's type", async () => {
-    useTypeScriptEngine("a name behind a C++ using directive");
     const root = await roots.create("cg-cpp-block-using-qualifiers-");
     await writeFiles(root, {
       "types.hpp": [
@@ -1079,7 +1040,6 @@ describe("C-family qualifiers with same-named decoys", () => {
   });
 
   it("does not omit a class-scope using declaration when deciding whether its base member can be renamed", async () => {
-    useTypeScriptEngine("a C or C++ list that needs no doubt");
     const root = await roots.create("cg-cpp-class-using-qualifiers-");
     await writeFiles(root, {
       "types.hpp": [
@@ -1113,7 +1073,6 @@ describe("C-family qualifiers with same-named decoys", () => {
   it.each(["same file", "included header"])(
     "does not let a local class bind another function's qualifier (%s)",
     async (placement) => {
-      useTypeScriptEngine("a C or C++ list that needs no doubt");
       const root = await roots.create("cg-cpp-qualified-local-scope-");
       const local =
         "inline int local() { struct Widget { static int weight() { return 2; } }; return Widget::weight(); }";
@@ -1160,7 +1119,6 @@ describe("C-family qualifiers with same-named decoys", () => {
     { outside: "Widget", use: "use.cpp:3:26", edge: "use.cpp:3:26" },
     { outside: "::Widget", use: "use.cpp:3:28", edge: "use.cpp:3:18" },
   ])("keeps local and global member edits separate with $outside outside", async ({ outside, use, edge }) => {
-    useTypeScriptEngine("a C or C++ list that needs no doubt", /separate with '::Widget' outside/u);
     const root = await roots.create("cg-cpp-local-and-global-qualifiers-");
     await writeFiles(root, {
       "types.hpp": "#pragma once\nstruct Widget { static int weight() { return 1; } };\n",
@@ -1279,28 +1237,15 @@ describe("C-family qualifiers with same-named decoys", () => {
       declarations: [1, 2].map((line) => ({ file: "types.hpp", line, token: "Weight" })),
       rename: true,
     });
-    const reason = "a C++ namespace from a block using directive";
-    expect(answers.gotos).toEqual(
-      byEngine(reason, ["not_found", "types.hpp:2:49"], ["types.hpp:1:51", "types.hpp:2:49"]),
-    );
-    expect(answers.references).toEqual(
-      byEngine(
-        reason,
-        [partial("types.hpp:1:51"), occurrence("use.cpp:2:71", "types.hpp:2:49", "use.cpp:3:29")],
-        [complete("types.hpp:1:51", "use.cpp:2:71"), complete("types.hpp:2:49", "use.cpp:3:29")],
-      ),
-    );
-    expect(answers.renames).toEqual(
-      byEngine(
-        reason,
-        [unsafe("types.hpp:1:51"), unsafe("types.hpp:2:49", "use.cpp:3:29")],
-        [safe("types.hpp:1:51", "use.cpp:2:71"), safe("types.hpp:2:49", "use.cpp:3:29")],
-      ),
-    );
+    expect(answers.gotos).toEqual(["types.hpp:1:51", "types.hpp:2:49"]);
+    expect(answers.references).toEqual([
+      complete("types.hpp:1:51", "use.cpp:2:71"),
+      complete("types.hpp:2:49", "use.cpp:3:29"),
+    ]);
+    expect(answers.renames).toEqual([safe("types.hpp:1:51", "use.cpp:2:71"), safe("types.hpp:2:49", "use.cpp:3:29")]);
   });
 
   it("keeps a type rename unsafe when an opaque macro replacement lists its name", async () => {
-    useTypeScriptEngine("the place of a doubt");
     const root = await roots.create("cg-cpp-opaque-macro-type-");
     await writeFiles(root, {
       "types.hpp": "namespace toolkit { struct Widget {}; }\nnamespace noise { struct WidgetExtra {}; }\n",
@@ -1348,7 +1293,6 @@ describe("C-family qualifiers with same-named decoys", () => {
   });
 
   it("keeps parser-recovered callable sites separate from namespace coverage", async () => {
-    useTypeScriptEngine("the place of a doubt");
     const root = await roots.create("cg-cpp-recovered-qualified-type-");
     await writeFiles(root, {
       "barrier.cpp": [

@@ -1,5 +1,4 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -406,7 +405,6 @@ describe("declaration-order visibility", () => {
     ["C", "c"],
     ["C++", "cpp"],
   ])("does not resolve a %s file-scope variable before its declaration", async (_language, extension) => {
-    useTypeScriptEngine("a likely definition");
     const source = [
       "int before(void) { return value; }",
       "int value = 1;",
@@ -434,7 +432,6 @@ describe("declaration-order visibility", () => {
     ["C", "c"],
     ["C++", "cpp"],
   ])("omits a %s call before its declaration from the graph", async (_language, extension) => {
-    useTypeScriptEngine("a likely definition");
     const source = [
       "int before(void) { return later(); }",
       "int later(void) { return 1; }",

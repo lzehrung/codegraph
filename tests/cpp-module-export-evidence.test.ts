@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { withTypeScriptEngine } from "./helpers/engine.js";
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
 import type { AgentProjectSnapshot } from "../src/agent/session.js";
 import {
@@ -29,7 +28,7 @@ type Project = { root: string; snapshot: AgentProjectSnapshot };
 async function openProject(prefix: string, files: Record<string, string>): Promise<Project> {
   const root = await roots.create(prefix);
   await writeFiles(root, files);
-  const snapshot = await withTypeScriptEngine("a C++ module that two files declare", () => coldSnapshot(root));
+  const snapshot = await coldSnapshot(root);
   return { root, snapshot };
 }
 

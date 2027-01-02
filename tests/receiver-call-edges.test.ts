@@ -1285,7 +1285,6 @@ nativeDescribe("receiver method call edge language parity", () => {
   });
 
   it("owns C++ out-of-line definitions and preserves declaration scope", async () => {
-    useTypeScriptEngine("a C or C++ function that several files declare");
     const files: Record<string, string> = {
       "box.hpp": [
         "class Box {",
@@ -1367,7 +1366,6 @@ nativeDescribe("receiver method call edge language parity", () => {
   });
 
   it("records one canonical C++ target for this and typed out-of-line receivers", async () => {
-    useTypeScriptEngine("a C or C++ function that several files declare");
     const files: Record<string, string> = {
       "box.hpp": ["class Box {", "public:", "  int run();", "  int relay();", "};"].join("\n"),
       "box.cpp": [
@@ -1476,7 +1474,6 @@ nativeDescribe("receiver method call edge language parity", () => {
   });
 
   it("uses the full namespace path for C++ out-of-line ownership", async () => {
-    useTypeScriptEngine("a C or C++ function that several files declare");
     const files: Record<string, string> = {
       "a.hpp": "namespace a { class Box { public: int run(); }; }",
       "b.hpp": "namespace b { class Box { public: int run(); }; }",

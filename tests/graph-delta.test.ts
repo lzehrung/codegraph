@@ -495,7 +495,6 @@ describe("Graph delta consumer oracle", () => {
   };
 
   it("follows resolver visibility with a retained transient module", async () => {
-    useTypeScriptEngine("what a C or C++ function uses");
     const target = "dynamic/shapes.cppm";
     const ignore = "dynamic/.gitignore";
     const root = await createProject({ ...MODULES, [ignore]: "*\n" }, "untracked");
@@ -517,7 +516,6 @@ describe("Graph delta consumer oracle", () => {
   });
 
   it.each(["disk", "memory"] as const)("resolves a revealed caller-only module in a full %s build", async (cache) => {
-    useTypeScriptEngine("what a C or C++ function uses");
     const ignore = "dynamic/.gitignore";
     const root = await createProject({ ...MODULES, [ignore]: "*\n" }, "untracked");
     const settings = { ...SETTINGS, cache };
@@ -544,8 +542,6 @@ describe("Graph delta consumer oracle", () => {
       ["reveal-retained", "reveal-dropped", "hide-retained"].map((change) => ({ ignore, change })),
     ),
   )("rebuilds transient bindings after $ignore changes ($change)", async ({ ignore, change }) => {
-    useTypeScriptEngine("what a C or C++ function uses", / changes \((?:'reveal-dropped'|'reveal-retained')\)/u);
-    useTypeScriptEngine("a name of an outside module", / changes \('hide-retained'\)/u);
     const target = "dynamic/shapes.cppm";
     const root = await createProject(MODULES, "tracked");
     const named = { additionalFiles: [path.join(root, target)] };
@@ -592,7 +588,6 @@ describe("Graph delta consumer oracle", () => {
   ] as const)(
     "publishes accepted session membership ($discovery, $policy, strict: $cacheStrict, listed: $listBeforeEdit)",
     async ({ discovery, policy, cacheStrict, listBeforeEdit }) => {
-      useTypeScriptEngine("a name of an outside module");
       const root = await createProject(MODULES, discovery);
       const settings = { ...SETTINGS, cacheStrict };
       await expectSessionMembership(root, settings, moduleSites, policy);
@@ -1137,7 +1132,6 @@ describe("Graph delta consumer oracle", () => {
   });
 
   it("patches a C++ module that goes from caller-only to discovered without editing its bytes", async () => {
-    useTypeScriptEngine("what a C or C++ function uses");
     const root = await createProject({ ...MODULES, "dynamic/.gitignore": "*\n" }, "untracked");
     const caller = await follow(root, SETTINGS, { additionalFiles: [path.join(root, "dynamic/shapes.cppm")] });
     expect(caller.held()).toEqual(sorted([EXTERNAL_EDGE, NEIGHBOR_EDGE]));

@@ -826,7 +826,6 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("rebuilds cached indexing when a callable key shape changes", async () => {
-    useTypeScriptEngine("callable keys of C and C++");
     const root = await mkTmpDir("dg-callable-key-shape-");
     const entryPath = path.join(root, "entry.cpp");
     const source = "int fingerprinted() { return 1; }\n";

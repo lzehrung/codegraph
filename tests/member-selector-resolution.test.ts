@@ -320,7 +320,6 @@ async function checkMatrix(index: ProjectIndex, root: string, file: string, lang
 it.each(Object.entries(ROWS))(
   "%s keeps selector slots out of bare lookup on cold and warm indexes",
   async (language, row) => {
-    useTypeScriptEngine("a member of a known C or C++ value", /cpp keeps se/u);
     const root = await mkTmpDir("cg-selector-resolution-");
     const file = path.join(root, row.file);
     const moved = path.join(root, `moved-${row.file}`);

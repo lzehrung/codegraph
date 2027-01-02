@@ -1,5 +1,4 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { useTypeScriptEngine } from "../helpers/engine.js";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -977,7 +976,6 @@ describe("C function redeclarations", () => {
   });
 
   it("keeps C references unchanged for a definition that includes a C++-parsed header", async () => {
-    useTypeScriptEngine("a C or C++ function that several files declare");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-c-cpp-header-references-"));
     try {
       const file = normalizePath(path.join(root, "api.c"));
@@ -1333,7 +1331,6 @@ describe("C tag and typedef namespaces", () => {
   });
 
   it("preserves forward-tag scope and namespace-specific graph aliases through disk reloads", async () => {
-    useTypeScriptEngine("a C or C++ function that several files declare");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-c-forward-graph-"));
     try {
       const header = normalizePath(path.join(root, "api.h"));
@@ -1456,7 +1453,6 @@ describe("C tag and typedef namespaces", () => {
   });
 
   it("keeps C array-bound users and omits the definition-to-prototype use", async () => {
-    useTypeScriptEngine("a C or C++ function that several files declare");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-c-array-bounds-"));
     const header = normalizePath(path.join(root, "api.h"));
     const uses = normalizePath(path.join(root, "uses.c"));
@@ -1555,7 +1551,6 @@ describe("C tag and typedef namespaces", () => {
     { header: "api.h", source: "forms.c", decoy: "decoy.c" },
     { header: "api.hpp", source: "forms.cpp", decoy: "decoy.cpp" },
   ])("separates declaration names from operands and macro aliases in $source", async ({ header, source, decoy }) => {
-    useTypeScriptEngine("what a C or C++ function uses");
     const declarations =
       "int a(void), b(void), A(void), cb(void), p(void), k(void), Local(void);\n" +
       "enum { W = 1, Z = 2, V = 0, Width = 2 };\n";
@@ -1612,7 +1607,6 @@ describe("C tag and typedef namespaces", () => {
   });
 
   it("does not use header functions at C K&R parameter names", async () => {
-    useTypeScriptEngine("what a C or C++ function uses");
     const fixture = await buildConsumerAgreementFixture("cg-c-kr-names-", {
       "api.h": "int a(void);\nint b(void);\n",
       "use.c": '#include "api.h"\nint old(a, b) int a; long b; { return 0; }\nint read(void) { return a() + b(); }\n',
@@ -1634,7 +1628,6 @@ describe("C tag and typedef namespaces", () => {
   });
 
   it("keeps C function declaration macros distinct from the declared function name", async () => {
-    useTypeScriptEngine("what a C or C++ function uses");
     const fixture = await buildConsumerAgreementFixture("cg-c-declaration-macro-", {
       "api.h": "#define CJSON_PUBLIC(type) type\n#define DECLARE(name) name\nCJSON_PUBLIC(int) wrapped(void);\n",
       "use.c": [
@@ -1663,7 +1656,6 @@ describe("C tag and typedef namespaces", () => {
     { header: "api.h", source: "forms.c" },
     { header: "api.hpp", source: "forms.cpp" },
   ])("keeps real macro uses at declarator-shaped names in $source", async ({ header, source }) => {
-    useTypeScriptEngine("what a C or C++ function uses");
     const fixture = await buildConsumerAgreementFixture("cg-c-family-macro-use-", {
       [header]: [
         "#define DECLARE(name) name",
@@ -1708,7 +1700,6 @@ describe("C tag and typedef namespaces", () => {
 
 describe("C field reference boundaries", () => {
   it.each(WARM_BUILDS)("keeps opaque field uses unsafe without dropping proven reads ($name)", async (warm) => {
-    useTypeScriptEngine("the place of a doubt");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-c-designators-"));
     const header = "repo.h";
     const consumer = "main.c";
@@ -1808,7 +1799,6 @@ describe("C field reference boundaries", () => {
   });
 
   it.each(WARM_BUILDS)("updates header field and typedef answers after edits ($name)", async (warm) => {
-    useTypeScriptEngine("a member of a known C or C++ value");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-c-header-fields-"));
     const alias = "typedef struct Repo Alias;\n";
     const source =
@@ -1885,7 +1875,6 @@ describe("C field reference boundaries", () => {
   });
 
   it("follows the declarators of nested C receivers without turning field reads into free calls", async () => {
-    useTypeScriptEngine("a member of a known C or C++ value");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-c-written-fields-"));
     const header = "schema.h";
     const file = "use.c";
@@ -2062,7 +2051,6 @@ describe("C field reference boundaries", () => {
   });
 
   it("does not let a prototype parameter compete with a written receiver after syntax recovery", async () => {
-    useTypeScriptEngine("the place of a doubt");
     const root = await mkdtemp(path.join(os.tmpdir(), "cg-c-recovered-receivers-"));
     const file = "use.c";
     try {
