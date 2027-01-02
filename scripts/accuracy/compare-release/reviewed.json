@@ -1415,6 +1415,16 @@
     "project": "guzzle",
     "phase": "before",
     "surface": "refs",
+    "cause": "reference sites lost",
+    "digest": "c406dd61d3b8659aeaea941ede8b6e620f877d95a083786b2f1cd1541a52429a",
+    "reason": "Two lists had the uses of a static and of a local variable among those of a property of the same name. In CurlFactory and StreamHandler, $name and $headers are read inside their own first assignment, which is likely and not listed. All four lists stay partial."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "refs",
     "cause": "answer no longer returned",
     "digest": "4d4c3ce381b84893bf068bead7a09f1ccda56c8c84db09e9dc014a7a141da88f",
     "reason": "These were lists for a later assignment of a variable, which was counted as a declaration of its own. The list of the first one has all of them. The other four took the default value \\SEEK_SET for a declaration."
@@ -1474,16 +1484,6 @@
     "newVersion": "next",
     "project": "guzzle",
     "phase": "before",
-    "surface": "refs",
-    "cause": "reference sites lost",
-    "digest": "95e1ce46ca0f66bebd9c74307f8dbf4ba471efb2663701edf1c150ba0f41eb10",
-    "reason": "Values that only a local assignment gives are likely and not listed, and the lists stay partial. $request in CurlFactory line 362 is a likely read, and $name and $headers are read inside their own assignment."
-  },
-  {
-    "oldVersion": "3.19.1",
-    "newVersion": "next",
-    "project": "guzzle",
-    "phase": "before",
     "surface": "cycles",
     "cause": "answer no longer returned",
     "digest": "621670b29e38aaabcfdfaf01fa090a05dba24ce8396e73bbd36363c5774602f5",
@@ -1495,9 +1495,39 @@
     "project": "guzzle",
     "phase": "before",
     "surface": "goto",
-    "cause": "goto miss explanation changed",
-    "digest": "3f4d1a414ce8a88c3fea9ee3f93e45f7ecc1d90f4576e2a8cb5a62bafde1ea6f",
-    "reason": "Each name had no definition in the project before and has none now. The words of a namespace, $this and names of PHP give other reasons."
+    "cause": "goto confidence changed",
+    "digest": "924a6bcbda75cf66153ccdd827de6c74bfcf69cb7805540829cf01b85498daaf",
+    "reason": "2411 answers that came from a class name or a written type went from medium to high. Four are likely: a variable that is read inside its own first assignment."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "reference sites added",
+    "digest": "18a83303f47a7ac870277fa780acb4cf9e3acaa60718ed4194d0c0d47241d12e",
+    "reason": "The uses were missed before: self and static, names with other case, captured variables, and calls behind written types."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "refs",
+    "cause": "answer changed",
+    "digest": "691ea0cdcce219a8c01d6a26cdb883472731cdfddc870e0154703bfe5c728b0f",
+    "reason": "The sites and the partial state are equal. The reason is now a place in the text that stays open instead of a missing strategy."
+  },
+  {
+    "oldVersion": "3.19.1",
+    "newVersion": "next",
+    "project": "guzzle",
+    "phase": "before",
+    "surface": "graph.edge.uses",
+    "cause": "answer changed",
+    "digest": "82085f635352e99f50ba3e51dafe52ca8037c5a875d662ca546948a5134a1035",
+    "reason": "No target is lost in any of the 85 groups. Each has more, because the types of parameters, results and properties count."
   },
   {
     "oldVersion": "3.19.1",
@@ -1505,9 +1535,9 @@
     "project": "guzzle",
     "phase": "before",
     "surface": "goto",
-    "cause": "goto confidence changed",
-    "digest": "93045c2df7e053c3c7c8b01d6f09d50d83d6697e52a70ad673e3b2aa481a6025",
-    "reason": "2405 answers that came from a class name or a written type went from medium to high. Ten are likely: a property of a value that only a local assignment gives, and a variable that is read inside its own first assignment."
+    "cause": "goto miss explanation changed",
+    "digest": "3f4d1a414ce8a88c3fea9ee3f93e45f7ecc1d90f4576e2a8cb5a62bafde1ea6f",
+    "reason": "Each name had no definition in the project before and has none now. The words of a namespace, $this and names of PHP give other reasons."
   },
   {
     "oldVersion": "3.19.1",
@@ -1538,36 +1568,6 @@
     "cause": "reference coverage partial -> complete",
     "digest": "f2732dcbe7c35d5840b652969c3c7ae57862200a1b5d5e898846f2e2b1497180",
     "reason": "The type of every receiver with this name is written, so no use is open any more. PHP itself finds no use that a complete list of Guzzle misses."
-  },
-  {
-    "oldVersion": "3.19.1",
-    "newVersion": "next",
-    "project": "guzzle",
-    "phase": "before",
-    "surface": "refs",
-    "cause": "reference sites added",
-    "digest": "f9058832cb96845c5dad26dd226b090d900008f7abf86aa6fbd69664d507a334",
-    "reason": "The uses were missed before: self and static, names with other case, captured variables, and calls behind written types."
-  },
-  {
-    "oldVersion": "3.19.1",
-    "newVersion": "next",
-    "project": "guzzle",
-    "phase": "before",
-    "surface": "refs",
-    "cause": "answer changed",
-    "digest": "453786e5459dbbb16e918e573c92ed0edbeed66e907f8fc16aefc4d635b6c594",
-    "reason": "The sites and the partial state are equal. The reason is now a place in the text that stays open instead of a missing strategy."
-  },
-  {
-    "oldVersion": "3.19.1",
-    "newVersion": "next",
-    "project": "guzzle",
-    "phase": "before",
-    "surface": "graph.edge.uses",
-    "cause": "answer changed",
-    "digest": "260e2ea174ac36db8120a43875e3e4119e524a687c9ffec05f9b1cf4965c9152",
-    "reason": "No target is lost in any of the 85 groups. Each has more, because the types of parameters, results and properties count."
   },
   {
     "oldVersion": "3.19.1",
