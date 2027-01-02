@@ -306,6 +306,7 @@ describe("bounded query syntax retention", () => {
   });
 
   it("shares in-flight parses between concurrent reference, goto, and graph users", async () => {
+    useTypeScriptEngine("query syntax cache");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-query-syntax-concurrent-"));
     const cacheDir = path.join(root, "cache");
     const libFile = path.join(root, "lib.php").replace(/\\/g, "/");

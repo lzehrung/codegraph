@@ -63,7 +63,8 @@ import { cacheRoot } from "./location.js";
 import { recordCacheCorruption } from "./reports.js";
 import type { IndexManifest, ManifestFileEntry } from "./manifest.js";
 import { compareCodeUnits } from "../../util/collections.js";
-import { expandStarImports, unexpandedModule } from "../expand-star-imports.js";
+import { expandStarImports } from "../expand-star-imports.js";
+import { unexpandedModule } from "../unexpanded-modules.js";
 import {
   isCsharpProjectUsing,
   isCsharpProjectUsingFacts,

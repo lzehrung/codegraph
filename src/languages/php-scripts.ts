@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { engineChoice } from "../engine/choice.js";
 import { fileIdentityKey } from "../util/paths.js";
+import { DEFAULT_PROJECT_MANIFESTS } from "../util/repository-anchor.js";
 
 /** The longest first line that is looked at. */
 const HEAD_BYTES = 128;
@@ -20,9 +21,11 @@ export function showsPhp(files: Iterable<string>): boolean {
   return false;
 }
 
-/** Whether only the text can tell the language. The older rules never read such a file. */
+/** Whether only the text can tell the language, unlike that of a `Makefile`. The older rules never read such a file. */
 export function mayBePhpScript(file: string): boolean {
-  return !path.basename(file).includes(".") && path.isAbsolute(file) && engineChoice().isRust;
+  const name = path.basename(file);
+  const isNamed = name.includes(".") || DEFAULT_PROJECT_MANIFESTS.includes(name);
+  return !isNamed && path.isAbsolute(file) && engineChoice().isRust;
 }
 
 /**

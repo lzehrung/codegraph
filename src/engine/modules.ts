@@ -1,6 +1,6 @@
 /** Turns the engine's module columns into the ordinary objects of a project index. */
 import type { ImportBinding } from "../indexer/import-types.js";
-import { unexpandedModule } from "../indexer/expand-star-imports.js";
+import { unexpandedModule } from "../indexer/unexpanded-modules.js";
 import { SymbolKind, type ExportEntry, type ModuleIndex, type SymbolDef } from "../indexer/types.js";
 import type { CallableIdentity } from "../languages/callable-arity.js";
 import type { NativeFallbackReason } from "../native/contracts.js";

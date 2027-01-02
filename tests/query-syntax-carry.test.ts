@@ -823,6 +823,7 @@ describe("query syntax views across index generations", () => {
   });
 
   it("builds the next index and carries nothing when the view handoff fails", async () => {
+    useTypeScriptEngine("query syntax cache");
     const root = await tempDir("cg-carry-guard-");
     const cacheDir = await tempDir("cg-carry-guard-cache-");
     const lib = slash(path.join(root, "lib.php"));

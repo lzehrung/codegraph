@@ -169,7 +169,7 @@ describe("PHP in the Rust engine", () => {
 
   it.each(["listed by Git", "without Git"])("looks for scripts only beside other PHP (%s)", async (how) => {
     for (const file of ["composer.json", "src/Row.php", "src/go.php"]) await fsp.rm(at(file));
-    await writeFiles(root, { "main.ts": "export const main = 1;\n", LICENSE: "Free.\n" });
+    await writeFiles(root, { "main.ts": "export const main = 1;\n", LICENSE: "Free.\n", Makefile: "all:\n" });
     if (how === "listed by Git") {
       runGit(root, ["init"]);
       runGit(root, ["add", "."]);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { expandStarImports, unexpandedModule } from "../src/indexer/expand-star-imports.js";
+import { expandStarImports } from "../src/indexer/expand-star-imports.js";
+import { unexpandedModule } from "../src/indexer/unexpanded-modules.js";
 import { SymbolKind, type ModuleIndex } from "../src/indexer/types.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 

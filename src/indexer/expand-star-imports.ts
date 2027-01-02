@@ -7,6 +7,7 @@ import { importNamePolicyFor } from "./name-lookup-policies/imports.js";
 import { IMPORT_RESOLUTION_ROWS } from "./import-resolution-tables.js";
 import { isJvmLanguage } from "../util/syntax-tree.js";
 import type { StarExpansionRules } from "./import-name-types.js";
+import { setUnexpandedModule, unexpandedModule } from "./unexpanded-modules.js";
 
 type StarImportSymbol = {
   name: string;
@@ -118,15 +119,8 @@ export function isJvmStaticWildcardMember(symbol: SymbolDef, ownerStartIndex: nu
   return !!symbol.isMember && !!symbol.jvmStaticMember && symbol.jvmTypeOwnerStartIndex === ownerStartIndex;
 }
 
-/** Each expanded copy's source: the module as extracted, before a star import added a binding to it. */
-const unexpandedSources = new WeakMap<ModuleIndex, ModuleIndex>();
 /** The latest expanded copy of each source, reused while its star imports bind the same names. */
 const expandedCopies = new WeakMap<ModuleIndex, ModuleIndex>();
-
-/** The module `mod` was expanded from, or `mod` itself when it holds only the bindings extraction produced. */
-export function unexpandedModule(mod: ModuleIndex): ModuleIndex {
-  return unexpandedSources.get(mod) ?? mod;
-}
 
 function expandedImportKey(binding: ImportBinding): string | null {
   const typeOnly = binding.typeOnly ?? false;
@@ -190,7 +184,7 @@ function expandedCopy(source: ModuleIndex, expansion: StarImportExpansion): Modu
   const previous = expandedCopies.get(source);
   if (previous && appendsSameBindings(previous, source, expansion.keys)) return previous;
   const copy: ModuleIndex = { ...source, imports: [...source.imports, ...expansion.bindings] };
-  unexpandedSources.set(copy, source);
+  setUnexpandedModule(copy, source);
   expandedCopies.set(source, copy);
   return copy;
 }
