@@ -23,6 +23,7 @@ import { runLanguageTests } from "./runner.js";
 import type { LanguageTestDefinition } from "./types.js";
 import { expectUnicodeSymbolRangeIdentity } from "./unicode-symbol-range.js";
 import { expectReferenceDoubt } from "../helpers/coverage-witness.js";
+import { engineChoice } from "../../src/engine/choice.js";
 import { byEngine, useTypeScriptEngine } from "../helpers/engine.js";
 import {
   RESTORED_DECLARATION_FIXTURES,
@@ -489,7 +490,6 @@ const definition: LanguageTestDefinition = {
             { name: "$shared", kind: "variable" },
             { name: "make", kind: "function" },
             { name: "fromQualified", kind: "function" },
-            ...byEngine("a PHP variable", [], [{ name: "$service", kind: "variable" }]),
             { name: "run", kind: "function" },
           ],
         },
@@ -798,7 +798,8 @@ describe("PHP-only index work", () => {
       if (references.status !== "ok") throw new Error("Expected TypeScript member references");
       expect(references.references.some((site) => site.file === tsFile && site.range.start.line === 2)).toBe(true);
       if (includePhp) {
-        expect(phpNamespaceSymbolIndexFor(index)).not.toBeNull();
+        // Only the older rules keep this index, and the Rust engine never asks for it.
+        expect(!phpNamespaceSymbolIndexFor(index)).toBe(engineChoice().isRust);
         expect(calls.filter((edge) => graph.nodes.get(edge.to)?.name === "WORK")).toHaveLength(1);
       } else {
         expect(phpNamespaceSymbolIndexFor(index)).toBeNull();
@@ -1296,6 +1297,18 @@ describe("PHP interface inheritance", () => {
         "Direct",
         "Worker",
       ]);
+      const owners = new Map(
+        graph.edges.filter(({ label }) => label === "member_of").map(({ from, to }) => [from, to]),
+      );
+      const nameOf = (id: string | undefined): string => graph.nodes.get(id ?? "")?.name ?? "";
+      const method = [...graph.nodes.values()].find(
+        ({ id, name }) => name === "run" && owners.get(id) === contract!.id,
+      );
+      const methods = findImplementations(index, graph, method!.id);
+      if (methods.status !== "ok") throw new Error("Expected PHP method implementations");
+      expect(
+        methods.implementations.map(({ symbolId }) => `${nameOf(owners.get(symbolId))}::${nameOf(symbolId)}`),
+      ).toEqual(["Direct::run"]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

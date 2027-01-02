@@ -97,7 +97,7 @@ type ContainerCase = {
   decoyPartial?: true;
   decoyDoubt?: string;
   memberRenameUnsafe?: true;
-  decoyRenameUnsafe?: true;
+  decoyRenameUnsafe?: boolean;
 };
 
 // Reduced from the receiver census. For the negative cases the member may exist on the value's type,

@@ -302,7 +302,7 @@ const FIXTURES: readonly Fixture[] = [
       {
         name: "delete the composer.json between them",
         remove: ["src/Lib/composer.json"],
-        resolved: ["own", "queue"],
+        resolved: byEngine("a PHP class without a manifest above it", ["own", "queue"], ["sibling", "own", "queue"]),
         untouched: ["packages/queue/run.php", "packages/queue/src/Job.php"],
       },
       {
@@ -1396,6 +1396,7 @@ const ANCESTOR_MIDDLE_MANIFEST = autoloadManifest({ "psr-4": { "Shared\\": "Shar
 const ANCESTOR_ROOT_MANIFEST = autoloadManifest({ "psr-4": { "Shared\\": "shared/" }, classmap: ["legacy/"] });
 // The same prefix and classmap directory, pointed at directories that hold no class.
 const ANCESTOR_MIDDLE_ELSEWHERE = autoloadManifest({ "psr-4": { "Shared\\": "Missing/" }, classmap: ["missing/"] });
+const SEVERAL = "a PHP class that several files declare";
 const ANCESTOR_ROOT_ELSEWHERE = autoloadManifest({ "psr-4": { "Shared\\": "missing/" }, classmap: ["missing/"] });
 const ancestorClass = (namespace: string, name: string): string => `<?php\nnamespace ${namespace};\nclass ${name} {}\n`;
 const ANCESTOR_FILES: Record<string, string> = {
@@ -1426,8 +1427,8 @@ type AncestorBinding = readonly [AncestorCopy | null, AncestorCopy | null];
  * What consumers answer about the copies of both classes once the importer binds `bound`. A bound copy has the import
  * and the constructor as references, and a rename edits both; the other copy keeps only its declaration. The importer's
  * function has the `uses` edge, which has no site, and the `instantiates` edge to the bound copy alone. When no manifest
- * reaches a class, the construction may name either copy: both keep it as a candidate under partial references and an
- * unsafe rename, and no edge is recorded.
+ * reaches a class, the construction may name either copy, and no edge is recorded: the older rules list it for both under
+ * partial references and an unsafe rename, and the Rust engine names the clause as the doubt of both.
  */
 function ancestorAnswers(bound: AncestorBinding, autoloaded: readonly AncestorCopy[]): Partial<ConsumerAnswers> {
   const lines = ANCESTOR_SOURCE.split("\n");
@@ -1444,9 +1445,10 @@ function ancestorAnswers(bound: AncestorBinding, autoloaded: readonly AncestorCo
     for (const copy of ["middle", "root"] as const) {
       const declaration = `${cls.copies[copy]}:3:7`;
       if (!binding) {
-        const sites = [declaration, constructed].sort();
+        const sites = byEngine(SEVERAL, [declaration, constructed].sort(), [declaration]);
+        const doubt = byEngine(SEVERAL, `unresolved_reference:${declaration}`, `unaccounted_occurrence:${imported}`);
         references.push({ coverage: "partial", sites });
-        renames.push({ safe: false, sites, warnings: [`unresolved_reference:${declaration}`] });
+        renames.push({ safe: false, sites, warnings: [doubt] });
         continue;
       }
       const sites = copy === binding ? [declaration, imported, constructed].sort() : [declaration];
@@ -1500,7 +1502,14 @@ const CONSUMER_CASES: readonly ConsumerCase[] = [
       { ...HIDE, gotos: ["not_found", "root/Gadget.php:3", "ws/isolated/own/Gadget.php:3"] },
       { ...SHOW, gotos: ["ws/new/Gadget.php:3", "root/Gadget.php:3", "ws/isolated/own/Gadget.php:3"] },
       // Without a mapping, the use binds by its declared namespace to the first of the two root-level classes.
-      { ...DROP_ROOT, gotos: ["ws/new/Gadget.php:3", "root-alt/Gadget.php:3", "ws/isolated/own/Gadget.php:3"] },
+      {
+        ...DROP_ROOT,
+        gotos: [
+          "ws/new/Gadget.php:3",
+          byEngine(SEVERAL, "root-alt/Gadget.php:3", "not_found"),
+          "ws/isolated/own/Gadget.php:3",
+        ],
+      },
       { ...RESTORE_ROOT, gotos: ["ws/new/Gadget.php:3", "root/Gadget.php:3", "ws/isolated/own/Gadget.php:3"] },
     ],
   },
@@ -1870,7 +1879,9 @@ async function consumerAnswers(
 function expectedOf(language: string, expected: Partial<ConsumerAnswers>): Partial<ConsumerAnswers> {
   if (!language.startsWith("PHP") || byEngine("another name that a PHP clause gives", true, false)) return expected;
   const isUse = (site: string): boolean => !site.endsWith(":3:19");
-  const references = expected.references?.map((list) => ({ ...list, sites: list.sites.filter(isUse) }));
+  const references = expected.references?.map((list) =>
+    typeof list === "string" ? list : { ...list, sites: list.sites.filter(isUse) },
+  );
   return { ...expected, ...(references && { references }) };
 }
 

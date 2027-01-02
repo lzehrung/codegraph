@@ -79,7 +79,7 @@ async function open(opts: BuildOptions = {}): Promise<{ said: string[]; read: st
   const paths = reading.mock.calls.map(([file]) => normalizePath(String(file)));
   reading.mockRestore();
   const read = [...new Set(paths)]
-    .filter((file) => /\.(?:go|java|py|ts|vue)$/.test(file) && !file.endsWith("/setup.py"))
+    .filter((file) => /\.(?:go|java|php|py|ts|vue)$/.test(file) && !file.endsWith("/setup.py"))
     .map((file) => file.slice(root.length + 1));
   const isBuilt = !!report.timings.steps?.some(({ name }) => name === "index-manifest");
   // A session also keeps the whole graph for the next process.
@@ -107,7 +107,7 @@ async function readingInstead(file: string, read: () => Promise<Buffer>): Promis
 }
 
 const SOURCES = Object.keys(FILES)
-  .filter((file) => /\.(?:go|ts)$/.test(file))
+  .filter((file) => /\.(?:go|php|ts)$/.test(file))
   .sort();
 
 type Row = { file: string; sig: string; payload: Uint8Array };
@@ -208,7 +208,7 @@ describe("a project that the Rust engine opens again", () => {
       ["its markup", () => write("App.vue", `${COMPONENT}<template>{{ send }}</template>\n`), ["App.vue"]],
       ["its script", () => write("App.vue", COMPONENT.replace("</script>", "send();\n</script>")), ["App.vue"]],
       ["no component", () => fsp.rm(at("App.vue")), []],
-      ["a file of the other engine", () => write("tools.php", "<?php\nfunction walk() {}\n"), []],
+      ["a PHP file", () => write("tools.php", "<?php\nfunction walk() {}\n"), ["tools.php"]],
     ];
     for (const [label, change, read, always = []] of steps) {
       await change();

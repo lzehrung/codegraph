@@ -800,6 +800,8 @@ export async function expectKeywordArgumentCacheTransitions(fixture: Fixture): P
         const lines = initial.split("\n");
         lines[importedAt.line - 1] = "";
         const withoutImport = lines.join("\n");
+        const isPhpInRust = fixture.language === "php" && byEngine("a PHP constant of another namespace", false, true);
+        const isNameless = fixture.language === "python" || isPhpInRust;
         await fsp.writeFile(file, withoutImport);
         await check(
           {
@@ -809,8 +811,8 @@ export async function expectKeywordArgumentCacheTransitions(fixture: Fixture): P
             imported: {
               ...imported,
               reads: [],
-              // In Python the name means nothing any more. Elsewhere another file can still declare it.
-              ...(fixture.language === "python" ? {} : { doubt: await positionOf(root, importedReads[0]!) }),
+              // In Python and PHP the name means nothing any more. Elsewhere another file can still declare it.
+              ...(isNameless ? {} : { doubt: await positionOf(root, importedReads[0]!) }),
             },
           },
           true,

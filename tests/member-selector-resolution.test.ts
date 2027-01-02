@@ -307,7 +307,8 @@ async function checkMatrix(index: ProjectIndex, root: string, file: string, lang
 
   const handle = `${path.basename(file)}:${sites.declaration.line}:${sites.declaration.column}`;
   const preview = previewRenameInSnapshot(snapshot, { root, handle, newName: "surfaceArea" });
-  if (POSITION_RENAME_LIMITS[language]?.includes(decoy)) {
+  const isLimited = language !== "php" || byEngine("a PHP variable", true, false);
+  if (isLimited && POSITION_RENAME_LIMITS[language]?.includes(decoy)) {
     await expect(preview).rejects.toThrow("was not found");
     return { outcomes, locations, coverage: references.referenceCoverage, bare: bare.status };
   }

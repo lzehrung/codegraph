@@ -25,6 +25,7 @@ import {
 import type { BuildOptions, ProjectIndex } from "../src/indexer/types.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { columnOf, writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
+import { engineChoice } from "../src/engine/choice.js";
 import { byEngine, cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import {
   bindings,
@@ -1919,8 +1920,11 @@ describe("changed declaration files restore unresolved cached imports", () => {
           if (cache === "disk") {
             // Only the edited declarer and the importer it restores are extracted. The same-named
             // decoy and a second unresolved importer stay cached throughout both transitions.
-            expect(project.missingReport.files).toMatchObject({ parsed: 2, changed: 2, cached: 2 });
-            expect(report.files).toMatchObject({ parsed: 2, changed: 2, cached: 2 });
+            // The Rust engine keeps the facts of the importer and only works out again where they lead.
+            const isEngines = fixture.languageId === "php" && engineChoice().isRust;
+            const work = isEngines ? { parsed: 1, changed: 2, cached: 3 } : { parsed: 2, changed: 2, cached: 2 };
+            expect(project.missingReport.files).toMatchObject(work);
+            expect(report.files).toMatchObject(work);
             const unchangedReport: BuildReport = { timings: {} };
             const reopened = await buildProjectIndexIncremental(project.root, {
               cache,
@@ -2126,7 +2130,8 @@ describe("PHP incomplete declaration cache parity", () => {
             const owner = files[fixture.owner]!;
             const consumer = files["Use.php"]!;
             const hasPathFallback =
-              (mapping === "plain" || form.role === "class") && byEngine("the file where a PHP class should be", true, false);
+              (mapping === "plain" || form.role === "class") &&
+              byEngine("the file where a PHP class should be", true, false);
             const uncertainTargets = hasPathFallback ? [`file:${normalizePath(owner)}`] : ["external:App\\Gadget"];
             const options = { cache, threads: 1 };
             const initial = await buildProjectIndex(root, options);
@@ -2162,7 +2167,7 @@ describe("PHP incomplete declaration cache parity", () => {
   it.each(["parse errors", "parser degradation"] as const)(
     "keeps uncertainty from legacy cached %s without a marker",
     async (diagnostic) => {
-    useTypeScriptEngine("module rows");
+      useTypeScriptEngine("module rows");
       const root = await mkTmpDir("cg-php-legacy-incomplete-");
       const options = { cache: "disk" as const, threads: 1 };
       try {
@@ -2219,8 +2224,9 @@ describe("removed duplicate declarations resolve cached ambiguous imports", () =
         if (cache !== "disk") return;
         // Only the edited duplicate and the importer it moves are extracted. PHP binds the first duplicate, so
         // removing the second one leaves its importer cached. The decoy, the survivor, and the importer of a
-        // missing name stay cached throughout.
-        const importerMoves = fixture.duplicatedTarget === "ambiguous";
+        // missing name stay cached throughout. The Rust engine only works out again where an importer leads.
+        const isEngines = fixture.languageId === "php" && engineChoice().isRust;
+        const importerMoves = fixture.duplicatedTarget === "ambiguous" && !isEngines;
         const extractedByRemoval = (mutation === "rename" ? 1 : 0) + (importerMoves ? 1 : 0);
         const filesAfterRemoval = mutation === "delete" ? 4 : 5;
         expect(project.removedReport.files).toMatchObject({

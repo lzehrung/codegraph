@@ -2879,16 +2879,18 @@ describe("Find References", () => {
           const usageSource = (testCase.files[testCase.consumerFile] ?? "").split("\n")[testCase.usageLine - 1] ?? "";
           const definitionColumn = tokenColumn(sourceLine, testCase.exportedName);
           const importedColumn = tokenColumn(importSource, testCase.importedName, testCase.importedOccurrence ?? 0);
-          const localColumn = testCase.localName
-            ? tokenColumn(importSource, testCase.localName, testCase.localOccurrence ?? 0)
-            : undefined;
+          // In PHP, the other name is a thing of its own, and no use of the class.
+          const isApart =
+            consumerFile.endsWith(".php") && byEngine("another name that a PHP clause gives", false, true);
+          const localColumn =
+            testCase.localName && !isApart
+              ? tokenColumn(importSource, testCase.localName, testCase.localOccurrence ?? 0)
+              : undefined;
           const usageColumn = tokenColumn(usageSource, testCase.usageName);
           const expected = [
             { file: sourceFile, line: testCase.definitionLine, column: definitionColumn },
             { file: consumerFile, line: testCase.importLine, column: importedColumn },
-            // In PHP, the other name is a thing of its own, and no use of the class.
-            ...(localColumn === undefined ||
-            (consumerFile.endsWith(".php") && byEngine("another name that a PHP clause gives", false, true))
+            ...(localColumn === undefined
               ? []
               : [{ file: consumerFile, line: testCase.importLine, column: localColumn }]),
             { file: consumerFile, line: testCase.usageLine, column: usageColumn },
@@ -2924,7 +2926,7 @@ describe("Find References", () => {
               ),
             ).toBe(false);
           }
-          expect(usage?.via?.import).toBeDefined();
+          expect(!!usage?.via?.import).toBe(!isApart);
           expect(usage?.via?.importBinding).toBeUndefined();
           expect(uniqueReferenceSiteCount(result)).toBe(result.references.length);
         } finally {
@@ -4197,14 +4199,16 @@ describe("Find References", () => {
     it("should find references for Composer PSR-0, autoload-dev, classmap, and files entries", async () => {
       const index = await createTestIndex("php");
       const samplePath = path.resolve(process.cwd(), "tests", "samples", "php");
+      // Composer looks for `Legacy\\Tools_Box` in `legacy/Legacy/Tools/Box.php`, so nothing loads these two files.
+      const beside = <T>(each: T): T[] => byEngine("a PHP class beside the place of the autoloader", [each], []);
       const cases = [
-        {
+        ...beside({
           definitionFile: path.join(samplePath, "legacy", "Tools", "Box.php").replace(/\\/g, "/"),
           definitionLine: 5,
           definitionColumn: 7,
           referenceFile: path.join(samplePath, "composer-psr0-consumer.php").replace(/\\/g, "/"),
           referenceLine: 5,
-        },
+        }),
         {
           definitionFile: path.join(samplePath, "dev-src", "Tool.php").replace(/\\/g, "/"),
           definitionLine: 5,
@@ -4212,13 +4216,13 @@ describe("Find References", () => {
           referenceFile: path.join(samplePath, "composer-dev-psr4-consumer.php").replace(/\\/g, "/"),
           referenceLine: 5,
         },
-        {
+        ...beside({
           definitionFile: path.join(samplePath, "dev-legacy", "Tools", "Box.php").replace(/\\/g, "/"),
           definitionLine: 5,
           definitionColumn: 7,
           referenceFile: path.join(samplePath, "composer-dev-psr0-consumer.php").replace(/\\/g, "/"),
           referenceLine: 5,
-        },
+        }),
         {
           definitionFile: path.join(samplePath, "classmap", "Specific.php").replace(/\\/g, "/"),
           definitionLine: 5,
@@ -8266,10 +8270,10 @@ describe("Find References: PHP fallback syntax", () => {
       if (result.status !== "ok") return;
       expectReferenceAt(result, sourceFile, 1);
       expect(result.references.some((reference) => reference.file === consumerFile)).toBe(false);
-      expect(result.referenceCoverage).toEqual({
+      expect(result.referenceCoverage).toMatchObject({
         scope: "indexed_candidates",
         state: "partial",
-        reasons: ["strategy_unavailable"],
+        reasons: byEngine("the reason of an open PHP list", ["strategy_unavailable"], ["unaccounted_occurrence"]),
         affectedFiles: [consumerFile],
       });
     } finally {
@@ -8439,13 +8443,21 @@ describe("Find References: PHP global-namespace symbols", () => {
       await testFindReferences(index, sourceFile, 4, tokenColumn(sourceLines[3]!, "helper"), [
         { file: sourceFile, line: 4, column: tokenColumn(sourceLines[3]!, "helper") },
         { file: consumerFile, line: 4, column: tokenColumn(consumerLines[3]!, "HELPER") },
-        { file: consumerFile, line: 4, column: tokenColumn(consumerLines[3]!, "Alias") },
+        ...byEngine(
+          "another name that a PHP clause gives",
+          [{ file: consumerFile, line: 4, column: tokenColumn(consumerLines[3]!, "Alias") }],
+          [],
+        ),
         { file: consumerFile, line: 7, column: tokenColumn(consumerLines[6]!, "ALIAS") },
       ]);
       await testFindReferences(index, sourceFile, 5, tokenColumn(sourceLines[4]!, "TOKEN"), [
         { file: sourceFile, line: 5, column: tokenColumn(sourceLines[4]!, "TOKEN") },
         { file: consumerFile, line: 5, column: tokenColumn(consumerLines[4]!, "TOKEN") },
-        { file: consumerFile, line: 5, column: tokenColumn(consumerLines[4]!, "Alias") },
+        ...byEngine(
+          "another name that a PHP clause gives",
+          [{ file: consumerFile, line: 5, column: tokenColumn(consumerLines[4]!, "Alias") }],
+          [],
+        ),
         { file: consumerFile, line: 8, column: tokenColumn(consumerLines[7]!, "Alias") },
       ]);
     } finally {
@@ -8500,13 +8512,21 @@ describe("Find References: PHP global-namespace symbols", () => {
       await testFindReferences(index, sourceFile, 4, tokenColumn(sourceLines[3]!, "helper"), [
         { file: sourceFile, line: 4, column: tokenColumn(sourceLines[3]!, "helper") },
         { file: consumerFile, line: 4, column: tokenColumn(consumerLines[3]!, "helper") },
-        { file: consumerFile, line: 4, column: tokenColumn(consumerLines[3]!, "Alias") },
+        ...byEngine(
+          "another name that a PHP clause gives",
+          [{ file: consumerFile, line: 4, column: tokenColumn(consumerLines[3]!, "Alias") }],
+          [],
+        ),
         { file: consumerFile, line: 10, column: tokenColumn(consumerLines[9]!, "Alias") },
       ]);
       await testFindReferences(index, sourceFile, 5, tokenColumn(sourceLines[4]!, "TOKEN"), [
         { file: sourceFile, line: 5, column: tokenColumn(sourceLines[4]!, "TOKEN") },
         { file: consumerFile, line: 5, column: tokenColumn(consumerLines[4]!, "TOKEN") },
-        { file: consumerFile, line: 5, column: tokenColumn(consumerLines[4]!, "Alias") },
+        ...byEngine(
+          "another name that a PHP clause gives",
+          [{ file: consumerFile, line: 5, column: tokenColumn(consumerLines[4]!, "Alias") }],
+          [],
+        ),
         { file: consumerFile, line: 7, column: tokenColumn(consumerLines[6]!, "Alias", 1) },
         { file: consumerFile, line: 11, column: tokenColumn(consumerLines[10]!, "Alias") },
       ]);

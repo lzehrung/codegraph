@@ -80,6 +80,17 @@ function spelled({ declares, name, reason, role }) {
   return ["property", "property-parameter"].includes(kind) ? name.replace(/^\$/, "") : name;
 }
 
+/**
+ * Methods whose name a class can have given them: `use Sized { size as length; }`. The judge does not class the names of
+ * such a clause, so a call of `length` that it cannot follow can run a method with any name.
+ */
+function renamed(sites) {
+  const given = new Set(
+    sites.filter((site) => site.reason === "unclassified-name").map(({ name }) => name.toLowerCase()),
+  );
+  return sites.filter((site) => site.unknown && site.role === "method" && given.has(site.name.toLowerCase()));
+}
+
 export const checker = createChecker({
   language: "PHP",
   folder: "php",
@@ -90,6 +101,7 @@ export const checker = createChecker({
   extra: ["relations", "disagreements", "errors", "coverage", "witness"],
   hasUnseen: true,
   spelled,
+  renamed,
   projects,
   projectInput,
   inputSha,

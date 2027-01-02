@@ -71,6 +71,7 @@ export async function prepareViewScore(data, probe, check, options = {}) {
       new Set(ids),
     ]),
   );
+  const renamedAt = new Set(data.renamed?.(data.sites).map((s) => positionKey(s.at)));
   const spellings = new Set(data.sites.map((s) => s.name));
   const exported = freshName("CodegraphTruthName", spellings);
   const unexported = freshName("codegraphTruthName", spellings);
@@ -164,7 +165,7 @@ export async function prepareViewScore(data, probe, check, options = {}) {
       const unsure = unknownByName.get(spelled(site));
       // A judge that does not see every text, such as the body of a macro, has no site at all there.
       const isUnseen = (id) => !!data.hasUnseen && !sites.has(id);
-      const unknown = { has: (id) => isUnseen(id) || !!unsure?.has(id) };
+      const unknown = { has: (id) => isUnseen(id) || !!unsure?.has(id) || renamedAt.has(id) };
       if (!followed || base) return { want, optional, unknown };
       // No declaration stands there, so it is a whole module. Paths name one as well, and no string is stored.
       return { want, optional, unknown: { has: (id) => !sites.has(id) || unknown.has(id) } };

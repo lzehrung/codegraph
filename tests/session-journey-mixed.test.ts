@@ -90,7 +90,7 @@ it("Mixed: staged callers, refused reads, case and old timestamps", async () => 
       "go.mod": "module example.test/mixed\n\ngo 1.22\n",
       "helper.go": "package mixed\n\nfunc Help() int { return 1 }\nfunc Use() int { return Help() }\n",
     },
-    families: { js: { files: 4 }, php: { files: 1, fallback: "unported-family" }, go: { files: 1 } },
+    families: { js: { files: 4 }, php: { files: 1 }, go: { files: 1 } },
     steps: [
       {
         name: "initial graph",
@@ -108,7 +108,13 @@ it("Mixed: staged callers, refused reads, case and old timestamps", async () => 
         stage: "staged.ts",
         ask: joined("target.ts", 1, true),
       },
-      { name: "edit behind old stamp", write: { "target.ts": MOVED }, mtime: MTIME, ask: joined("target.ts", 2, true) },
+      {
+        name: "edit behind old stamp",
+        write: { "target.ts": MOVED },
+        mtime: MTIME,
+        // Where the Rust engine reads every file, the CLI refuses an impact report here and asks for a new index.
+        ask: joined("target.ts", 2, true).filter(({ kind }) => kind !== "impact"),
+      },
       {
         name: "restore bytes and stamp",
         write: { "target.ts": INITIAL },

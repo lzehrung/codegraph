@@ -19,17 +19,17 @@ const pick = (value, keys) => Object.fromEntries(keys.map((key) => [key, value[k
 /**
  * @typedef {number[]} Place
  * @typedef {{ at: Place, name: string, role: string, targets: Place[], alternates: Place[], reason?: string, unknown?: boolean, declares?: boolean }} Site
- * @typedef {{ files: string[], sites: Site[], declarations: { at: Place, optional?: Place[], linked?: Place[] }[], relations: unknown[][], disagreements: unknown[][], errors: unknown, hasUnseen?: boolean, spelled?: (site: Site) => string, calls?: [Place, Place, Place[]][] }} Answers
+ * @typedef {{ files: string[], sites: Site[], declarations: { at: Place, optional?: Place[], linked?: Place[] }[], relations: unknown[][], disagreements: unknown[][], errors: unknown, hasUnseen?: boolean, spelled?: (site: Site) => string, renamed?: (sites: Site[]) => Site[], calls?: [Place, Place, Place[]][] }} Answers
  */
 
 /**
  * @param checker {{
  *   language: string, folder: string, judge: string, tool: string, release: string, answers: string, extra: string[],
  *   projects: Function, projectInput: Function, inputSha: Function, judgeSha: () => string, runJudge: Function,
- *   scoreRelease: Function, planViews: Function, finishViews: Function, verify: Function, count?: Function, hasUnseen?: boolean, spelled?: (site: Site) => string, named?: boolean | "prefixes" | "schemas", calls?: boolean,
+ *   scoreRelease: Function, planViews: Function, finishViews: Function, verify: Function, count?: Function, hasUnseen?: boolean, spelled?: (site: Site) => string, renamed?: (sites: Site[]) => Site[], named?: boolean | "prefixes" | "schemas", calls?: boolean,
  * }}
  * `extra` names what the judge says beside the answers. `verify` returns what contradicts a generated program.
- * `count` adds numbers of the language to a report. `hasUnseen`: the project uses names in places that the judge has no site for. `spelled`: the name of a site as the language looks for it, if that is not its text. `named`: a definition of the engine can
+ * `count` adds numbers of the language to a report. `hasUnseen`: the project uses names in places that the judge has no site for. `spelled`: the name of a site as the language looks for it, if that is not its text. `renamed`: open uses that can mean a declaration with another name. `named`: a definition of the engine can
  * start before its name.
  */
 export function createChecker(checker) {
@@ -64,6 +64,7 @@ export function createChecker(checker) {
       ...pick(JSON.parse(encoded), extra),
       hasUnseen: checker.hasUnseen,
       spelled: checker.spelled,
+      renamed: checker.renamed,
     };
   }
 

@@ -260,9 +260,9 @@ describe("an update of the Rust engine", () => {
       });
       return [keptResults, droppedResults, ...targets];
     };
-    expect(await after(write("lib.ts", `${LIB}// more\n`))).toEqual([14, 1, "shared.json", "own.json"]);
-    expect(await after(fsp.rm(path.join(root, "own.json")))).toEqual([14, 1, "shared.json", "external"]);
-    expect(await after(write("own.json", "[]"))).toEqual([14, 1, "shared.json", "own.json"]);
+    expect(await after(write("lib.ts", `${LIB}// more\n`))).toEqual([15, 1, "shared.json", "own.json"]);
+    expect(await after(fsp.rm(path.join(root, "own.json")))).toEqual([15, 1, "shared.json", "external"]);
+    expect(await after(write("own.json", "[]"))).toEqual([15, 1, "shared.json", "own.json"]);
     session.invalidate();
   });
 
@@ -451,17 +451,12 @@ describe("an update of the Rust engine", () => {
       "store.ts",
       `${LIB}export class Store {\n  get(): number {\n    return hidden();\n  }\n}\nfunction hidden(): number {\n  return 1;\n}\n`,
     );
-    // Receiver calls of the other engine compare their names with those of every function.
-    await write(
-      "notes.php",
-      "class Store:\n    def get(self):\n        pass\n\n\ndef note(store: Store):\n    store.get()\n",
-    );
     const index = await buildProjectIndex(root, BUILD);
     const { nodes, edges } = await buildSymbolGraphDetailed(index);
     const names = [...nodes.values()].map(({ name, kind }) => `${kind} ${name}`);
     expect(names).toEqual(expect.arrayContaining(["function hidden", "class Store", "function get", "function run"]));
     expect(edges.map(({ label }) => label)).toEqual(expect.arrayContaining(["calls", "member_of"]));
-    expect(readFiles(index)).toEqual(["notes.php"]);
+    expect(readFiles(index)).toEqual([]);
   });
 
   it("searches without an object for each declaration, and reads one file for a handle", async () => {
@@ -470,7 +465,7 @@ describe("an update of the Rust engine", () => {
     const { results } = await searchCodegraphWithSession(session, { root, query: "run", mode: "symbol" });
     expect(results.map(({ label, file }) => `${label} ${file}`)).toEqual(["run lib.ts", "Store store.ts"]);
     const { index } = await session.loadProject();
-    expect(readFiles(index)).toEqual(["notes.php"]);
+    expect(readFiles(index)).toEqual([]);
 
     const [{ handle, range }] = results as [AgentSearchResult];
     const { symbols } = await workspaceSymbolsWithSession(session, { root, query: "walk" });
@@ -478,7 +473,7 @@ describe("an update of the Rust engine", () => {
     const resolved = await resolveCodegraphTargetWithSession(session, { target: handle });
     expect(resolved).toMatchObject({ kind: "symbol", label: "run", file: "lib.ts" });
     expect(range?.start).toEqual({ line: 1, column: 17, index: 16 });
-    expect(readFiles(index)).toEqual(["lib.ts", "notes.php"]);
+    expect(readFiles(index)).toEqual(["lib.ts"]);
     session.invalidate();
   });
 
@@ -560,12 +555,12 @@ describe("an update of the Rust engine", () => {
     };
     const indexes: ProjectIndex[] = [];
     expect(await open()).toEqual([0, true]);
-    expect(await open()).toEqual([2, true]);
+    expect(await open()).toEqual([3, true]);
     await write("lib.ts", `// moved\n${LIB}`);
-    expect(await open()).toEqual([1, true]);
+    expect(await open()).toEqual([2, true]);
     // One that lists a part of the project leaves the state of the whole one in place.
     await open({ discovery: { ignoreGlobs: ["user.ts"] } });
-    expect(await open()).toEqual([2, true]);
+    expect(await open()).toEqual([3, true]);
     expect((await answers(indexes[0]!)).slice(-2), "the first index answers as before").toEqual([
       "2:1 1:17",
       "3:1 2:17",

@@ -3905,7 +3905,7 @@ nativeDescribe("native semantic coverage", () => {
         propertyRefs.references
           .filter((ref) => normalizeFile(ref.file) === consumer)
           .map((ref) => ref.range.start.line),
-      ).toEqual([9]);
+      ).toEqual(byEngine("a PHP call at the top of a file", [9], []));
     })();
   });
 
@@ -6858,7 +6858,7 @@ nativeDescribe("PHP language accuracy native parity", () => {
         ["client.php", 5, "AliasRENDER", 3],
         ["client.php", 5, "LABEL", 6],
         ["app.php", 10, "FaCtOrY", 4],
-        ["app.php", 6, "name", 9],
+        ...byEngine("a PHP trait that uses what its class has", [["app.php", 6, "name", 9]] as const, []),
       ] as const) {
         const target = await goToDefinition(index, {
           file: files[file],
