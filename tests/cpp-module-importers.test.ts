@@ -1,8 +1,6 @@
-import from "node:fs/promises";
-import from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildProjectIndex, findReferences } from "../src/index.js";
-import { clearMemoryCache, } from "../src/indexer/build-cache.js";
+import { clearMemoryCache } from "../src/indexer/build-cache.js";
 import { __querySyntaxCacheStatsForTests } from "../src/indexer/parsed-cache.js";
 import { UNDOUBTED, coverageAt, doubtedBy, renameAt } from "./helpers/cpp-ambiguous-module.js";
 import { PREFERS_RUST } from "./helpers/engine.js";
