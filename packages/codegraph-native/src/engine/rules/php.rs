@@ -10,6 +10,7 @@ pub(super) static RULES: Rules = Rules {
         kind: if marks::is_enum(decl.flags) { DeclKind::Enum } else { decl.kind },
         expression_local: false,
         own: 0,
+        ending: "",
     }),
     kinds: &[
         (Kind::NO_NAME, php::NOT_NAMES),

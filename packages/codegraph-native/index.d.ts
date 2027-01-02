@@ -218,12 +218,14 @@ export interface GlobColumns {
  * 0 when the edge has no site. Flags: 1 for overridable, 2 for a callable field (the target of a call or the member).
  * `calls`: [file, range of the origin, origin, to file, to declaration, range of the call] for calls outside any named
  * function. The origin is 0 for the module, or the kind of a function without a name plus one.
+ * `joined`: [file, declaration, file, declaration] for each that only announces something, and what stands for it.
  *
  * A range is [line, column, index] of its start and then of its end.
  */
 export interface GraphColumns {
   edges: Uint32Array
   calls: Uint32Array
+  joined: Uint32Array
 }
 
 /**

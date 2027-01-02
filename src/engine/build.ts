@@ -155,7 +155,15 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   };
   const groups = filesByManifestKind(listed);
   const pending: Promise<EngineManifest[]>[] = [];
-  for (const kind of ["go-module", "node-package", "python-project", "cargo", "csharp-project", "jvm", "php"] as const) {
+  for (const kind of [
+    "go-module",
+    "node-package",
+    "python-project",
+    "cargo",
+    "csharp-project",
+    "jvm",
+    "php",
+  ] as const) {
     const files = groups.get(kind);
     if (!files) continue;
     switch (kind) {
