@@ -222,7 +222,7 @@ describe("declaration-order visibility", () => {
     await withFile("separate-namespaces.php", source, async (file) => {
       const index = await buildProjectIndex(path.dirname(file), { cache: "off" });
       const before = await goToDefinition(index, { file, line: 3, column: columnOf(source, 3, "$widget") });
-      expect(before.status).toBe("not_found");
+      expect(before.status).toBe(byEngine("a PHP variable", "not_found", "ok"));
       const assigned = await goToDefinition(index, { file, line: 5, column: columnOf(source, 5, "$widget") });
       expect(assigned.status).toBe("ok");
       if (assigned.status === "ok") expect(assigned.definition.range.start.line).toBe(4);

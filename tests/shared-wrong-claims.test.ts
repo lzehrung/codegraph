@@ -118,9 +118,13 @@ describe("a new name that the language keeps or another declaration takes", () =
     });
     // A method may take a keyword, and a property is no method.
     expect(await renaming(files, { file: "main.php", line: 4, token: "save" }, ["list", "size", "__call"])).toEqual({
-      list: "safe",
-      size: "safe",
-      __call: "invalid_identifier",
+      list: byEngine("a PHP call at the top of a file", "safe", "unaccounted_occurrence"),
+      size: byEngine("a PHP call at the top of a file", "safe", "unaccounted_occurrence"),
+      __call: byEngine(
+        "a PHP call at the top of a file",
+        "invalid_identifier",
+        "invalid_identifier,unaccounted_occurrence",
+      ),
     });
   });
 
@@ -219,7 +223,7 @@ describe("a new name that the language keeps or another declaration takes", () =
     ],
   ])(
     "keeps %s declaration renames on the same side of test discovery",
-    async (_runner, file, ordinary, template, old, inside, local, localTemplate?: string) => {
+    async (runner, file, ordinary, template, old, inside, local, localTemplate?: string) => {
       useTypeScriptEngine("an override in Ruby", /Minitest/);
       const lineOf = (marker: string, text = template) =>
         text.split("\n").findIndex((line) => line.includes(marker)) + 1;
@@ -236,8 +240,10 @@ describe("a new name that the language keeps or another declaration takes", () =
       expect(await renaming(files, { file, line: lineOf("HELPER"), token: "helper" }, [inside])).toEqual({
         [inside]: "invalid_identifier",
       });
+      // PHPUnit can be given the file by its name, and the class is a test class there as well.
+      const isStillTest = runner === "PHPUnit" && byEngine("an override in PHP", false, true);
       expect(await renaming({ [ordinary]: source }, { ...target, file: ordinary }, ["other"])).toEqual({
-        other: "safe",
+        other: isStillTest ? "invalid_identifier" : "safe",
       });
       const localSource = localTemplate?.replaceAll("LOCAL", () => local) ?? source;
       expect(

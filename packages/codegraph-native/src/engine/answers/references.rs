@@ -333,6 +333,13 @@ fn find(
         known_as.extend(facts.also.iter().filter(|(decl, _)| *decl == target.decl).map(|(_, word)| facts.name(*word)));
         let spelled = |each: &Declared| Some(generation.facts(each.file)?.name(each.get(generation)?.name));
         known_as.extend(others.iter().filter_map(spelled));
+        // Where no rule reads the text, only the plain word of another name is there.
+        for other in &others {
+            let words = generation.facts(other.file).into_iter().flat_map(|facts| {
+                facts.also.iter().filter(|(decl, _)| *decl == other.decl).map(|(_, word)| facts.name(*word))
+            });
+            known_as.extend(words);
+        }
         targets.extend(others);
         for each in &targets {
             let Some(source) = generation.facts(each.file) else { continue };

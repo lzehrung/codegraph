@@ -93,7 +93,9 @@ type ContainerCase = {
   files: Record<string, string>;
   target?: boolean;
   caller?: string;
-  memberPartial?: true;
+  memberPartial?: boolean;
+  /** The use opens the member as a likely one, so its list leaves it open. */
+  memberUnlisted?: boolean;
   decoyPartial?: true;
   decoyDoubt?: string;
   memberRenameUnsafe?: true;
@@ -324,6 +326,10 @@ ${source}
 `,
       },
       target: true,
+      // What a variable at the top of a file holds is only likely, and a call in a function has an edge.
+      ...(name === "local"
+        ? byEngine("a PHP member behind a written type", {}, { caller: "run" })
+        : byEngine("a PHP call at the top of a file", {}, { memberUnlisted: true, decoyDoubt: "main.php:5:7" })),
     }),
   ),
   {
@@ -339,6 +345,8 @@ function run() {
 `,
     },
     decoyPartial: true,
+    // Nobody knows what the factory returns.
+    ...byEngine("a PHP variable", {}, { memberPartial: true, decoyDoubt: "main.php:6:11" }),
   },
   {
     name: "Go parameter with an inline interface",
@@ -398,10 +406,10 @@ it.each(CONTAINERS)("resolves members only through a proven container: $name", a
     expect(answers.edges).toEqual(row.caller ? [{ caller: row.caller, target: member?.id }] : []);
     if (member) {
       expect(member).toMatchObject({
-        includes: !!row.target,
-        edits: !!row.target,
-        coverage: row.memberPartial ? "partial" : "complete",
-        safe: !row.memberPartial && !row.memberRenameUnsafe,
+        includes: !!row.target && !row.memberUnlisted,
+        edits: !!row.target && !row.memberUnlisted,
+        coverage: row.memberPartial || row.memberUnlisted ? "partial" : "complete",
+        safe: !row.memberPartial && !row.memberUnlisted && !row.memberRenameUnsafe,
       });
     }
     expect(decoy).toMatchObject({

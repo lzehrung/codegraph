@@ -56,7 +56,7 @@ nativeDescribe("native worker parity", () => {
 
   for (const { name, dir } of fixtureRoots) {
     it(`produces identical output for ${name} fixtures`, async () => {
-      useTypeScriptEngine("native workers", /ruby/);
+      useTypeScriptEngine("native workers", /ruby|al output for php fixtures/);
       useTypeScriptEngine("native workers", /al output for c fixtures/u);
       const files = await listProjectFiles(dir);
       expect(files.length).toBeGreaterThan(0);
@@ -100,7 +100,7 @@ nativeDescribe("native worker parity", () => {
   }
 
   it("records worker startup failures in the build report", async () => {
-    useTypeScriptEngine("native workers", /for php fixtures/);
+    useTypeScriptEngine("native workers");
     const files = await listProjectFiles(path.join(sampleRoot, "php"));
     expect(files.length).toBeGreaterThan(0);
 

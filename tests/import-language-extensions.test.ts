@@ -203,7 +203,11 @@ async function assertTarget(
     const request = await requestAt(root, { file: consumer, ...site });
     const definition = await goToDefinition(index, request);
     if (cold) expect(definition).toEqual(await goToDefinition(cold, request));
-    expect(definition.status === "ok" ? definition.definition.file : definition.status).toBe(targetPath ?? "not_found");
+    // PHP does not include a file by half of its name. Without a manifest, the only class of the name is still meant.
+    const left = normalizePath(path.join(root, fixture.target));
+    const isOnly = fixture.file.endsWith(".php") && index.byFile.has(fileIdentityKey(left));
+    const opened = byEngine("a PHP class without a manifest above it", targetPath, isOnly ? left : targetPath);
+    expect(definition.status === "ok" ? definition.definition.file : definition.status).toBe(opened ?? "not_found");
   }
   if (decoy && !cold) {
     const request = await requestAt(root, {
