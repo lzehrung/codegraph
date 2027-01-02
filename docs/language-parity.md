@@ -52,7 +52,7 @@ See the generated [fixture test matrix](./benchmarks/fixture-snapshot.md) for pe
 
 ### Engines
 
-Two engines read source code. The Rust engine in the native addon reads C, C++, Go, Python, C#, Java, Kotlin, Ruby, Rust, SQL, Terraform, Zig, JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components. The TypeScript engine reads every other language. `CODEGRAPH_ENGINE=typescript` brings back the older rules for Ruby and SQL. For the other languages of the Rust engine those rules are gone: the answers stay the same, and Codegraph says so once. A native addon without a matching Rust engine is an error for them.
+Two engines read source code. The Rust engine in the native addon reads C, C++, Go, Python, C#, Java, Kotlin, Ruby, Rust, SQL, Terraform, Zig, JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components. The TypeScript engine reads every other language. `CODEGRAPH_ENGINE=typescript` brings back the older rules for SQL. For the other languages of the Rust engine those rules are gone: the answers stay the same, and Codegraph says so once. A native addon without a matching Rust engine is an error for them.
 
 [`codegraph doctor`](./cli.md#doctor) names the engine of each language family in your project. A limit that starts with "TypeScript engine:" holds only where that engine reads the file.
 
@@ -256,7 +256,7 @@ Two engines read source code. The Rust engine in the native addon reads C, C++, 
 - Kotlin `::name`, `this::name`, and `Type::name` name either a property or a function; when both exist, navigation returns `not_found` and references are `partial` unless one kind is absent. Java method references remain method-only. Kotlin calls to a property with a declared function type or callable initializer use its proven argument count beside a same-named method; an unproven property type and an incompatible method leave the call unresolved.
 - Private base methods are not inherited, and a static context has no target.
 - A same-name use with several candidates or an unproven receiver makes coverage `partial`; an unbound name does not.
-- TypeScript engine: in a project of several languages, that use can stand in a file of another language that this engine reads: `$x->create()` on an untyped `$x` in a PHP file leaves the references of a Ruby method `create` `partial` (`strategy_unavailable`).
+- TypeScript engine: in a project of several languages, that use can stand in a file of another language that this engine reads: `$x->create()` on an untyped `$x` in a PHP file leaves the references of a Swift method `create` `partial` (`strategy_unavailable`).
 - A classified receiver (`new Widget()`, a type name, `this`) excludes a use only when its type and every supertype resolve.
 - A generic type parameter is a type variable, never a class, in Kotlin, C#, Go, Java, TypeScript, TSX, Rust, Swift, Python (PEP 695), and C++ templates. A receiver typed by `T` beside a class `T` gives no member target, no call edge, and no reference; reference coverage stays `partial`. A constructed or declared `T` outside the generic scope still resolves to the class.
 - The rule covers function, method, class, impl, and `template` parameters, Go receiver parameters (`func (b Box[T])`) and shared constraints (`[K, V I]`); bounds are not solved.
@@ -591,7 +591,6 @@ For multiplatform projects, Codegraph uses conventional source directories such 
 - `previewRename` refuses a shorthand key (`publish(item:)`), `_`, and a keyword of a method that code can call with `**options`.
 - `previewRename` does not offer instance, class, or global variables. `findReferences` lists their uses.
 - Limits of names that code works out: `row.public_send(name)` on an object of a known class refuses the renames of that class. On an unknown object it refuses nothing, because every method would be refused. For example, after `def run(task, name) = task.public_send(name)`, a safe rename of `Report#build` can break a caller that reads `"build"` from a file. `binding.local_variable_set`, `eval`, and refinements outside of their file are not followed.
-- TypeScript engine: calls on values other than a local from `Row.new`, on inherited methods from other files, and through mixins mostly stay unresolved, and instance variables have no references. Templates and files without an extension are in the index with both engines.
 
 ## Rust
 

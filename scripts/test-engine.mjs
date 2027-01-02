@@ -39,41 +39,23 @@ const WITHOUT_ENGINE = [
   "release-script.test.ts",
 ];
 
-// A language that moves to the Rust engine keeps its older rules for a while. They change no more, so its own suites and those that
-// many languages share are enough: definitions, references, renames, calls, imports, and updates of a cache and a session.
+// Only SQL still has older rules beside those of the Rust engine. They change no more, so its own suites are enough, and those that
+// many languages share and that ask about SQL: definitions, references, renames, edges, and updates of a cache and a session.
 const GUARD = [
-  "call-form-matrix.ruby",
+  "agent-session",
+  "analysis-summary",
+  "cache-invalidation",
+  "cli-regressions",
   "complete-by-proof",
-  "cross-consumer-agreement",
-  "declared-return-receivers",
-  "declared-type-receivers",
-  "edge-corpus",
   "goto",
-  "graph-navigation-parity",
-  "languages/callable-consumer-matrix",
-  "languages/ruby",
+  "graph-delta",
+  "impact-analyzer",
   "languages/sql",
-  "loop-catch-shadow",
-  "module-alias-shadowing",
-  "monorepo-navigation",
-  "receiver-call-edges",
-  "receiver-ownership",
-  "reference-candidates",
+  "native-semantic-parity",
   "references",
   "rename-preview",
-  "resolution",
-  "ruby-default-values",
-  "ruby-local-operand-references",
-  "ruby-method-symbol-references",
-  "ruby-owner-and-capture-references",
-  "ruby-php-navigation",
-  "ruby-reader-operands",
-  "ruby-receiver-and-reopen",
-  "ruby-reference-safety",
-  "ruby-singleton-and-redefinition",
   "shared-wrong-claims",
-  "type-hierarchy-language-parity",
-  "written-receivers",
+  "sql-artifact-graph",
 ];
 
 const [engine, ...options] = process.argv.slice(2);

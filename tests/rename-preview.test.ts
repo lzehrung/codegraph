@@ -4991,7 +4991,7 @@ it("renames a C# record property designator but not a same-named member of anoth
   expect(editSites(result)).not.toContainEqual(["Point.cs", 3, dtoDesignator]);
 });
 
-it("marks the suffix-less attribute spelling unsafe when renaming an Attribute-suffixed class", async () => {
+it("writes the short form of an attribute when its class takes another name", async () => {
   const result = await renameInFixture(
     {
       "Lib.cs": "namespace Lib;\npublic class MarkerAttribute : System.Attribute { }\n",
@@ -5000,19 +5000,13 @@ it("marks the suffix-less attribute spelling unsafe when renaming an Attribute-s
     { file: "Lib.cs", name: "MarkerAttribute" },
     "TagAttribute",
   );
-  expect(result.safe).toBe(false);
-  expect(result.unsafeSites).toContainEqual(
-    expect.objectContaining({
-      reason: "unresolved_reference",
-      text: "Marker",
-      location: expect.objectContaining({ file: "Use.cs" }),
-    }),
-  );
-  // The declaration and the exact spelling are edited; the suffix-less spelling is left for the author.
+  expect(result.safe).toBe(true);
   expect(editSites(result)).toEqual([
     ["Lib.cs", 2, 14],
+    ["Use.cs", 2, 2],
     ["Use.cs", 3, 2],
   ]);
+  expect(result.edits.map(({ newText }) => newText)).toEqual(["TagAttribute", "Tag", "TagAttribute"]);
 });
 
 it("does not edit a Java lambda parameter or loop variable when renaming a record component", async () => {

@@ -229,7 +229,7 @@ Native:
 
 `Available: yes` means the native parser loaded, and the list names the languages it can parse. Full output also shows the version, cache and file locations, and the update status.
 
-In a project, the `Engine:` lines name the language families that the Rust engine reads (`go`, `python`, `csharp`, `jvm` (Java and Kotlin), `rust`, `zig`, and `js` for JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components) and those of the TypeScript engine, with the reason: `not in the Rust engine` is normal for every other language.
+In a project, the `Engine:` lines name the language families that the Rust engine reads (`go`, `python`, `cfamily` (C and C++), `csharp`, `jvm` (Java and Kotlin), `ruby`, `rust`, `sql`, `terraform`, `zig`, and `js` for JavaScript, TypeScript, TSX, and the scripts of Vue and Svelte components) and those of the TypeScript engine, with the reason: `not in the Rust engine` is normal for every other language.
 
 Key JSON fields:
 
@@ -1332,7 +1332,7 @@ Commands that scan a project read `codegraph.config.json` from `--root` when pre
 
 The CLI requires `@lzehrung/codegraph-native` for source parsing; there is no reduced mode. The `--native` flag is removed. If the addon cannot load, the command fails.
 
-The addon also holds the Rust engine, which reads C, C++, Go, Python, C#, Java, Kotlin, Ruby, Rust, SQL, Terraform, Zig, JavaScript, and TypeScript ([Engines](./language-parity.md#engines)). An addon without a matching Rust engine is an error for these languages, except for Ruby and SQL, which still have older rules. `CODEGRAPH_ENGINE=typescript` brings those back for Ruby and SQL. For the other languages it no longer changes an answer, and Codegraph says so once. Unset and `rust` mean the default, and any other value is an error. Stop a running [shared server](#mcp) after you change it.
+The addon also holds the Rust engine, which reads C, C++, Go, Python, C#, Java, Kotlin, Ruby, Rust, SQL, Terraform, Zig, JavaScript, and TypeScript ([Engines](./language-parity.md#engines)). An addon without a matching Rust engine is an error for these languages, except for SQL, which still has older rules. `CODEGRAPH_ENGINE=typescript` brings those back for SQL. For the other languages it no longer changes an answer, and Codegraph says so once. Unset and `rust` mean the default, and any other value is an error. Stop a running [shared server](#mcp) after you change it.
 
 Oversized source files appear as `sourceTooLarge` in backend reports (`backend.native.byLanguage`), and failed native queries appear as `queryFailure` with no regex fallback. Graph-only document and stylesheet formats keep their supported extractors.
 
