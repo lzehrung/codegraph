@@ -23,7 +23,6 @@ export type NamedImportStage = (
   file: FileId,
   support: LanguageSupport,
   name: string,
-  cNamespace?: "tag" | "ordinary",
   referenceIndex?: number,
   callSite?: NamedImportCallSite,
   scopeIndex?: ScopeIndex,
@@ -38,13 +37,4 @@ export type NamedImportRules = Readonly<{
   scopeRow?: ScopeNodeRow;
   /** A type position, classified by the scope row's type-only names, reads only type declarations. */
   typeOnlyUses?: true;
-  /**
-   * Exports are split into tag and ordinary names, so the file's own exports never answer by spelling before the
-   * namespace-aware export lookup.
-   */
-  splitExportNamespaces?: true;
-  /** Only a name qualified with this separator reads the export lookup; another name resolves through imports. */
-  exportLookupSeparator?: string;
-  /** A declaration the export lookup finds in another file arrived through an include and is reported as imported. */
-  crossFileExportsAreImports?: true;
 }>;

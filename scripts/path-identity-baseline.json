@@ -1044,14 +1044,6 @@
     {
       "file": "src/indexer/build-index.ts",
       "rule": "raw-path-key",
-      "symbol": "declaredContainerIndexFromModules",
-      "fingerprint": "4fc3b4ced95f85f58c86ca37ff0f08bcccd333cafc8a1373fb3e21b32436118a",
-      "expression": "files . add ( file )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "rule": "raw-path-key",
       "symbol": "buildIndexFromFileListInProbeCache",
       "fingerprint": "538cc8c96cc813e939fd8292880c614b51caedd933bd0a584e5d1b89aa78b65b",
       "expression": "replacedFiles . add ( file )",
@@ -1340,25 +1332,9 @@
     {
       "file": "src/indexer/build-index.ts",
       "rule": "raw-path-key",
-      "symbol": "collectMissDeclaredContainers::<anonymous>",
-      "fingerprint": "94bcaa7505d226578bd9a436a3d18a53907b2505dac6f1dc8422e4845f93fd0b",
-      "expression": "bucket . add ( normalizePath ( file ) )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "rule": "raw-path-key",
       "symbol": "buildIndexFromFileListInProbeCache",
       "fingerprint": "97bb4b3ea0fa892bd25f92cc2d0718f7656ffff0cf2f369a3a9ae635dc8d1b9d",
       "expression": "cachedModules . set ( file , { sigInfo : probe . sigInfo , mod : probe . mod } )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "rule": "raw-path-key",
-      "symbol": "mergeDeclaredContainers",
-      "fingerprint": "98e0e45ce3da8a152e9bc3ebeb611c891f77c96b55b0695179b60a157e021096",
-      "expression": "bucket . add ( normalized )",
       "count": 1
     },
     {
@@ -1375,14 +1351,6 @@
       "symbol": "moduleCacheSignature",
       "fingerprint": "a20428937f5ea9b5aa8360c9d6ca3791afc6da1d1ca831a6d299a74ddccf2d15",
       "expression": "args . fileSignatures . get ( args . file )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "rule": "raw-path-key",
-      "symbol": "collectDeclaredContainerConsumers",
-      "fingerprint": "a438b733b77aa4689af2fb37e092f2d5396d772a30232f9c0adce07cb0c148d8",
-      "expression": "consumers . add ( file )",
       "count": 1
     },
     {
@@ -1503,15 +1471,7 @@
       "symbol": "collectStaleCachedModules",
       "fingerprint": "b9a4c756f746ca10b649de28af957b7531730d08725f3329e687eae485c6320a",
       "expression": "stale . add ( file )",
-      "count": 4
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "rule": "raw-path-key",
-      "symbol": "collectMissDeclaredContainers::<anonymous>",
-      "fingerprint": "ba63e71c8f00e4009709edf8367fae3f67e5b48d55f7d3f22ed183e252e882a4",
-      "expression": "confined ?. trustedSources ?. get ( file )",
-      "count": 1
+      "count": 3
     },
     {
       "file": "src/indexer/build-index.ts",
@@ -1551,14 +1511,6 @@
       "symbol": "buildProjectIndexIncrementalInProbeCache::<anonymous>",
       "fingerprint": "c927201d8e35602d5948ade50b590cc4bcb84dded96d25b015339ae224590b54",
       "expression": "deletedTrackedFiles . has ( file )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/build-index.ts",
-      "rule": "raw-path-key",
-      "symbol": "collectStaleCachedModules",
-      "fingerprint": "cb71d73b38dc2edf1146e212cd6019b2b27701c3b76a523fdb50f1522bd6b3e1",
-      "expression": "new Set ( [ ... ( nextDeclaredContainers . get ( name ) ?? [ ] ) , ... declaringFiles ] )",
       "count": 1
     },
     {
@@ -2103,14 +2055,6 @@
       "symbol": "PropertyFamilyWalk::scanLeftovers",
       "fingerprint": "40b0aba50b625af1bf028222407ceacaa6a9bda98ae2f30b46ac5d430ef0b045",
       "expression": "this . relatedPaths . has ( identity . fullPath )",
-      "count": 1
-    },
-    {
-      "file": "src/indexer/navigation-cpp.ts",
-      "rule": "raw-path-key",
-      "symbol": "resolveCppUsingDirectiveName::<anonymous>",
-      "fingerprint": "c4fc3e26ded8ec8d06664a988dd5446ccdae27604d3838b1cecc695156e5b33a",
-      "expression": "entryOffsets . get ( directive . fileKey )",
       "count": 1
     },
     {

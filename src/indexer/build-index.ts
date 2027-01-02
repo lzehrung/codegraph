@@ -4,12 +4,10 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import {
   languageExtensionPatterns,
-  supportById,
   supportForFile,
   supportForFileWithoutHeaderSample,
   type LanguageSupport,
 } from "../languages.js";
-import { isUnmappedCHeader } from "../languages/extension-mapping.js";
 import {
   DECLARATION_RESOLVED_IMPORT_LANGUAGES,
   IMPORT_RESOLUTION_ROWS,
@@ -32,7 +30,6 @@ import { clearResolutionCaches, resolveImportSpecifier, type MatchPathFn } from 
 import { indexLanguagePolicyFor } from "./index-language-policies/index.js";
 import { primePhpModuleImportNames, setPhpModuleImportNamesReader } from "../util/resolution/php-module-facts-cache.js";
 import { runWithProjectScanDiscovery } from "../util/resolution/project-symbols.js";
-import { isCppNamedModuleSpecifier } from "../util/resolution/cpp.js";
 import { resolveModuleSpecifierEdges } from "../graphs/edge-resolution.js";
 import { resolveSpecifierTargets } from "../util/resolution/specifier-targets.js";
 import { specifierTargetPolicyFor } from "../util/resolution/language-specifiers.js";
@@ -42,14 +39,13 @@ import {
   initializeFileIdentityCaseSensitivity,
   isFilePathWithinRoot,
   normalizePath,
-  pathExists,
   sortProjectFiles,
 } from "../util/paths.js";
 import { stripSpecifierFragmentAndQuery } from "../util/specifiers.js";
 import { mapLimit } from "../util/concurrency.js";
 import { pushAll } from "../util/collections.js";
 import { compareStrings } from "../util/strings.js";
-import { openConfinedReadableFile, readConfinedUtf8File, readConfinedUtf8FileWithSize } from "../util/confined-file.js";
+import { openConfinedReadableFile, readConfinedUtf8FileWithSize } from "../util/confined-file.js";
 import { buildWithEngine, readsManifests, type EngineBuild, type EngineBuildInput } from "../engine/build.js";
 import type { EngineHistory } from "../engine/view.js";
 import { selectEngine } from "../engine/selection.js";
@@ -426,154 +422,6 @@ function failedModuleIndex(file: string): ModuleIndex {
   return { ...createEmptyModuleIndex(file), parserDegraded: true };
 }
 
-/**
- * Declared-container index (container name to declaring files) rebuilt from already-loaded
- * modules. Because `ModuleIndex.declaredContainers` is cached with the module, this reflects
- * unchanged files from cache and changed files from their fresh parse without rereading source.
- */
-function declaredContainerIndexFromModules(modules: Iterable<ModuleIndex>): Map<string, string[]> {
-  const byName = new Map<string, Set<string>>();
-  for (const mod of modules) {
-    if (!mod.declaredContainers?.length) continue;
-    const file = normalizePath(mod.file);
-    for (const name of mod.declaredContainers) {
-      let files = byName.get(name);
-      if (!files) {
-        files = new Set<string>();
-        byName.set(name, files);
-      }
-      files.add(file);
-    }
-  }
-  const index = new Map<string, string[]>();
-  for (const [name, files] of byName) {
-    index.set(
-      name,
-      [...files].sort((left, right) => compareStrings(left, right)),
-    );
-  }
-  return index;
-}
-
-/** Container names whose declaring-file set differs between two builds. */
-function declaredContainerNamesChanged(previous: Map<string, string[]>, next: Map<string, string[]>): Set<string> {
-  const changed = new Set<string>();
-  for (const name of new Set([...previous.keys(), ...next.keys()])) {
-    const previousFiles = previous.get(name) ?? [];
-    const nextFiles = next.get(name) ?? [];
-    if (previousFiles.length === nextFiles.length && previousFiles.every((file, i) => file === nextFiles[i])) {
-      continue;
-    }
-    changed.add(name);
-  }
-  return changed;
-}
-
-/**
- * Files whose cached edges name a container declaration that changed. These consumers have no
- * content change of their own, so signature and reverse-dependency invalidation cannot see
- * them; the declared-container index has to.
- */
-function collectDeclaredContainerConsumers(
-  trackedEntries: Record<string, ManifestFileEntry>,
-  changedNames: ReadonlySet<string>,
-): Set<string> {
-  const consumers = new Set<string>();
-  if (!changedNames.size) return consumers;
-  for (const [file, entry] of Object.entries(trackedEntries)) {
-    if (entry.edges.some((edge) => edge.raw !== undefined && changedNames.has(edge.raw))) {
-      consumers.add(file);
-    }
-  }
-  return consumers;
-}
-
-function manifestDeclaredContainerIndex(manifest: IndexManifest | null): Map<string, string[]> {
-  const entries = manifest?.declaredContainers;
-  if (!entries) return new Map();
-  return new Map(Object.entries(entries));
-}
-
-/**
- * Declarations in added or changed files, which the cache cannot supply. A file's policy
- * extracts its own names without a parse so a second declarer is not missed.
- */
-async function collectMissDeclaredContainers(
-  files: readonly string[],
-  concurrency: number,
-  languageExtensions: BuildOptions["languageExtensions"],
-  confined?: {
-    confinedRoot?: string;
-    projectRoot?: string;
-    trustedSources?: ReadonlyMap<string, string>;
-  },
-): Promise<Map<string, string[]>> {
-  const byName = new Map<string, Set<string>>();
-  await mapLimit([...files], concurrency, async (file) => {
-    const languageId = supportForFileWithoutHeaderSample(file, languageExtensions)?.id;
-    const collect = languageId ? indexLanguagePolicyFor(languageId).module?.declaredContainers : undefined;
-    if (!collect) return;
-    let source: string | undefined = confined?.trustedSources?.get(file);
-    if (source === undefined) {
-      try {
-        source =
-          confined?.confinedRoot && confined?.projectRoot
-            ? await readConfinedUtf8File(confined.confinedRoot, confined.projectRoot, file)
-            : await fsp.readFile(file, "utf8");
-      } catch {
-        return;
-      }
-    }
-    for (const name of collect(source)) {
-      let bucket = byName.get(name);
-      if (!bucket) byName.set(name, (bucket = new Set()));
-      bucket.add(normalizePath(file));
-    }
-  });
-  const index = new Map<string, string[]>();
-  for (const [name, declaringFiles] of byName) {
-    index.set(
-      name,
-      [...declaringFiles].sort((left, right) => compareStrings(left, right)),
-    );
-  }
-  return index;
-}
-
-/** Declared C++ modules in the previous rows of changed files, as module name to declaring files. */
-function previousCppDeclaredContainers(previousModules: ReadonlyMap<string, ModuleIndex>): Map<string, Set<string>> {
-  const byName = new Map<string, Set<string>>();
-  for (const [file, mod] of previousModules) mergeDeclaredContainers(byName, file, mod.declaredContainers);
-  return byName;
-}
-
-/** Fold one file's declared containers into name-to-declaring-files buckets. */
-function mergeDeclaredContainers(
-  byName: Map<string, Set<string>>,
-  file: string,
-  declared: readonly string[] | undefined,
-): void {
-  if (!declared || !declared.length) return;
-  const normalized = normalizePath(file);
-  for (const name of declared) {
-    let bucket = byName.get(name);
-    if (!bucket) byName.set(name, (bucket = new Set()));
-    bucket.add(normalized);
-  }
-}
-
-/** Sort name-to-declaring-files buckets into the shape declaredContainerNamesChanged compares. */
-function sortedDeclaredContainerIndex(byName: ReadonlyMap<string, ReadonlySet<string>>): Map<string, string[]> {
-  const index = new Map<string, string[]>();
-  for (const [name, files] of byName) {
-    index.set(
-      name,
-      [...files].sort((left, right) => compareStrings(left, right)),
-    );
-  }
-  return index;
-}
-
 /** Whether a cached module has an import binding the previous build left unresolved. */
 function cachedModuleHasExternalImport(mod: ModuleIndex): boolean {
   return mod.imports.some((binding) => typeof binding.resolved !== "string");
@@ -697,14 +545,13 @@ async function collectNoManifestDeletedFiles(args: {
 }
 
 /** Selects stored rows to retire from the listing that already supplied the deletion candidates. */
-async function fileListRowsToRetire(
+function fileListRowsToRetire(
   provenMissing: ReadonlySet<string>,
   state: NoManifestDeletedRows,
   languageExtensions: BuildOptions["languageExtensions"],
-): Promise<string[]> {
+): string[] {
   const retired: string[] = [];
   const seen = new Set<string>();
-  let cppRows: string[] | undefined;
   for (const file of provenMissing) {
     const key = fileIdentityKey(file);
     if (seen.has(key)) continue;
@@ -714,20 +561,9 @@ async function fileListRowsToRetire(
     const languageId = supportForFileWithoutHeaderSample(file, languageExtensions)?.id;
     const group = languageId && DECLARATION_RESOLVED_IMPORT_LANGUAGES.has(languageId) ? languageId : undefined;
     if (group && state.omittedLiveGroups.has(group)) continue;
-    const unneeded = group && IMPORT_RESOLUTION_ROWS[group]?.hasUnmappedHeaders ? (cppRows ??= []) : retired;
-    if (typeof row === "string") unneeded.push(row);
-    else pushAll(unneeded, row);
+    if (typeof row === "string") retired.push(row);
+    else pushAll(retired, row);
   }
-  if (!cppRows) return retired;
-
-  // A live unmapped header can need the deletion evidence. Check for one only when retiring a C++ row.
-  const extensions = normalizeLanguageExtensions(languageExtensions);
-  for (const [key, row] of state.rows) {
-    if (state.listedKeys.has(key)) continue;
-    const file = typeof row === "string" ? row : row[0]!;
-    if (isUnmappedCHeader(file, extensions) && (await pathExists(file))) return retired;
-  }
-  pushAll(retired, cppRows);
   return retired;
 }
 
@@ -950,11 +786,6 @@ async function buildIndexedModuleForFile(args: IndexedFileBuildArgs): Promise<In
     mod.syntaxTreeUnavailableReason = projectionLimit;
     mod.syntaxTreeUnavailableFingerprint = sourceContentFingerprint(prepared.originalSource ?? source);
   }
-  const collectDeclaredContainers = modulePolicy?.declaredContainers;
-  if (collectDeclaredContainers) {
-    const declaredContainers = collectDeclaredContainers(source);
-    if (declaredContainers.length) mod.declaredContainers = declaredContainers;
-  }
   modulePolicy?.collectFacts?.(args.file, source, tree, sup, nativeQueries, mod);
   const cacheSignature =
     projectionLimit || (!prepared.nativeFallbackReason && !lacksParserContext) ? moduleCacheSignature(args) : undefined;
@@ -1047,8 +878,6 @@ function edgeSpecifier(edge: Edge): string {
 }
 
 const PRECISE_SPECIFIER_RESOLUTION_LANGUAGES: Record<string, true> = {
-  c: true,
-  cpp: true,
   js: true,
   jsx: true,
   python: true,
@@ -1081,7 +910,6 @@ async function specifierResolutionChanged(
       !!entry.declarationSpecifiers?.length && addedFiles.some((added) => addedFileLanguageId(added) === support.id)
     );
   }
-  const modulePolicy = indexLanguagePolicyFor(support.id).module;
   const matchesAddedSpecifier = matcher ? (await matcher)(file) : undefined;
 
   const matching: Edge[] = [];
@@ -1120,8 +948,6 @@ async function specifierResolutionChanged(
   // Stylesheet, document, and other unstored per-occurrence inputs cannot be
   // re-resolved from the edge. The caller only reaches this on an add.
   if (!PRECISE_SPECIFIER_RESOLUTION_LANGUAGES[support.id]) return true;
-  const needsSource = modulePolicy?.specifierNeedsSource;
-  if (needsSource && matching.some((edge) => needsSource(edge, projectRoot))) return true;
   const groups = new Map<string, Edge[]>();
   for (const edge of matching) {
     const key = `${edge.raw}\0${edge.includeForm ?? ""}\0${edge.typeOnly ? 1 : 0}`;
@@ -1660,39 +1486,6 @@ async function collectStaleCachedModules(args: {
       if (!sigInfo) continue;
       if (!manifestFileSignatureMatches(entry, sigInfo, args.opts?.cacheStrict)) changed.add(file);
     }
-    // Cache hits do not hold the declarations of added or changed files.
-    // Add the C++ module declarations of those files before the comparison.
-    // Otherwise a second file that declares an existing module name changes nothing,
-    // and the importer keeps its old target.
-    const nextDeclaredContainers = declaredContainerIndexFromModules(
-      [...cachedModules.values()].map((cached) => cached.mod),
-    );
-    const declarationMisses = [...new Set([...added, ...changed])].filter((file) => {
-      const languageId = supportForFileWithoutHeaderSample(file, args.opts?.languageExtensions)?.id;
-      return !!languageId && !!indexLanguagePolicyFor(languageId).module?.declaredContainers;
-    });
-    if (declarationMisses.length) {
-      const missDeclaredContainers = await collectMissDeclaredContainers(
-        declarationMisses,
-        args.concurrency,
-        args.opts?.languageExtensions,
-        {
-          ...(args.confinedRoot ? { confinedRoot: args.confinedRoot, projectRoot: args.projectRoot } : {}),
-          ...(args.trustedSources ? { trustedSources: args.trustedSources } : {}),
-        },
-      );
-      for (const [name, declaringFiles] of missDeclaredContainers) {
-        const merged = new Set([...(nextDeclaredContainers.get(name) ?? []), ...declaringFiles]);
-        nextDeclaredContainers.set(
-          name,
-          [...merged].sort((left, right) => compareStrings(left, right)),
-        );
-      }
-    }
-    const declaredContainerConsumers = collectDeclaredContainerConsumers(
-      manifestFiles,
-      declaredContainerNamesChanged(manifestDeclaredContainerIndex(args.manifest), nextDeclaredContainers),
-    );
     const missingFromBuild = Object.keys(manifestFiles).filter((file) => !currentKeys.has(fileIdentityKey(file)));
     // A build that lists the whole project retires every manifest file it lacks, as `collectNoManifestDeletedFiles`
     // retires a row: a file that an ignore rule or a symlink no longer reaches still exists. A build over an explicit
@@ -1704,11 +1497,7 @@ async function collectStaleCachedModules(args: {
     if (!args.canRetireDeletedFiles) {
       for (const file of deleted) provenMissing.add(file);
     }
-    for (const file of [
-      ...changed,
-      ...collectDeletedTrackedFileDependents(manifestFiles, deleted),
-      ...declaredContainerConsumers,
-    ]) {
+    for (const file of [...changed, ...collectDeletedTrackedFileDependents(manifestFiles, deleted)]) {
       stale.add(file);
     }
     for (const file of collectTrackedFileDependents(manifestFiles, changed)) {
@@ -1812,18 +1601,9 @@ async function collectStaleCachedModules(args: {
       });
       for (const importer of implicitImporters) stale.add(importer);
     }
-    // C++ module specifiers name declarations, not file stems. The stem check cannot see
-    // a second declarer, a file that stopped declaring a module, or a deleted declarer.
-    // A deleted file leaves no cache miss, so the rows of omitted files are scanned separately.
-    // Cache hits cancel out of the comparison. Only stale rows, deleted files, and misses change it.
-    const cppPrevious = previousCppDeclaredContainers(args.previousModules);
     const unknownDeclarationLanguages = new Set<string>();
     for (const deleted of deletedRows) {
-      const canCollectDeclarations =
-        deleted.languageId && indexLanguagePolicyFor(deleted.languageId).module?.declaredContainers;
-      if (canCollectDeclarations && deleted.mod?.declaredContainers) {
-        mergeDeclaredContainers(cppPrevious, deleted.file, deleted.mod.declaredContainers);
-      } else if (deleted.languageId && DECLARATION_RESOLVED_IMPORT_LANGUAGES.has(deleted.languageId)) {
+      if (deleted.languageId && DECLARATION_RESOLVED_IMPORT_LANGUAGES.has(deleted.languageId)) {
         unknownDeclarationLanguages.add(deleted.languageId);
       }
     }
@@ -1851,35 +1631,11 @@ async function collectStaleCachedModules(args: {
         if (unknownDeclarationHistory.has(languageId)) stale.add(file);
       }
     }
-    const declarationAdded = added.filter((file) => {
-      const languageId = supportForFileWithoutHeaderSample(file, args.opts?.languageExtensions)?.id;
-      return !!languageId && !!indexLanguagePolicyFor(languageId).module?.declaredContainers;
-    });
-    const missDeclaredContainers = declarationAdded.length
-      ? await collectMissDeclaredContainers(declarationAdded, args.concurrency, args.opts?.languageExtensions, {
-          ...(args.confinedRoot ? { confinedRoot: args.confinedRoot, projectRoot: args.projectRoot } : {}),
-          ...(args.trustedSources ? { trustedSources: args.trustedSources } : {}),
-        })
-      : new Map<string, string[]>();
-    const changedContainers = declaredContainerNamesChanged(
-      sortedDeclaredContainerIndex(cppPrevious),
-      missDeclaredContainers,
-    );
-    if (changedContainers.size || unknownDeclarationLanguages.size) {
+    if (unknownDeclarationLanguages.size) {
       for (const [file, { mod }] of cachedModules) {
         if (stale.has(file)) continue;
-        if (
-          changedContainers.size &&
-          cachedModuleSpecifiers(mod).some((specifier) => changedContainers.has(specifier))
-        ) {
-          stale.add(file);
-          continue;
-        }
-        if (unknownDeclarationLanguages.size) {
-          const languageId = supportForFile(file, args.opts?.languageExtensions)?.id ?? "default";
-          const group = languageId;
-          if (unknownDeclarationLanguages.has(group) && cachedModuleHasExternalImport(mod)) stale.add(file);
-        }
+        const languageId = supportForFile(file, args.opts?.languageExtensions)?.id ?? "default";
+        if (unknownDeclarationLanguages.has(languageId) && cachedModuleHasExternalImport(mod)) stale.add(file);
       }
     }
     // The cached modules' own targets are the reverse dependencies.
@@ -1907,7 +1663,7 @@ async function collectStaleCachedModules(args: {
   let rowsToRetire: string[] = [];
   if (provenMissing.size) {
     rowsToRetire = deletedState
-      ? await fileListRowsToRetire(provenMissing, deletedState, args.opts?.languageExtensions)
+      ? fileListRowsToRetire(provenMissing, deletedState, args.opts?.languageExtensions)
       : [...provenMissing];
   }
   return { stale, deletedFiles, provenMissing: rowsToRetire };
@@ -3453,7 +3209,6 @@ async function buildIndexFromFileListInProbeCache(
             projectEdgesDigest,
             timings,
             manifestReport: report?.manifest,
-            declaredContainers: declaredContainerIndexFromModules(modules.values()),
             ...(jsonCandidates ? { jsonCandidates } : {}),
             ...(helperOpts.configHash ? { configHash: helperOpts.configHash } : {}),
             discoveryContext,
@@ -4570,7 +4325,6 @@ async function buildProjectIndexIncrementalInProbeCache(
             manifestReport,
             allowEmpty: true,
             transientFiles,
-            declaredContainers: new Map(),
             jsonCandidates: [],
             configHash: currentConfigHashResult,
             discoveryContext,
@@ -5140,21 +4894,11 @@ async function buildProjectIndexIncrementalInProbeCache(
         changesByLanguage: ReadonlyMap<string, DeclarationNameChanges>,
       ): Promise<string[]> => {
         if (!changesByLanguage.size) return [];
-        const cppSupport = changesByLanguage.has("cpp") ? supportById("cpp") : undefined;
-        const extensions = cppSupport ? normalizeLanguageExtensions(opts?.languageExtensions) : undefined;
         const candidates = Array.from(collectSpecifierEdgeCandidates(trackedEntries, true));
         const rechecked = await mapLimit(candidates, conc, async (candidate) => {
           if (!allFiles.has(candidate) || changedFiles.has(candidate)) return false;
           const entry = trackedEntries[candidate]!;
-          // An unmapped header defaults to C without a source sample. A named module edge without an include form
-          // proves that this header was indexed as C++, so use its declaration policy without opening the file.
-          const hasNamedCppImport =
-            cppSupport &&
-            isUnmappedCHeader(candidate, extensions) &&
-            entry.edges.some((edge) => !edge.includeForm && isCppNamedModuleSpecifier(edge.raw));
-          const support = hasNamedCppImport
-            ? cppSupport
-            : supportForFileWithoutHeaderSample(candidate, opts?.languageExtensions);
+          const support = supportForFileWithoutHeaderSample(candidate, opts?.languageExtensions);
           if (!support) return false;
           const changes = changesByLanguage.get(support.id);
           if (!changes) return false;
@@ -5332,16 +5076,6 @@ async function buildProjectIndexIncrementalInProbeCache(
       orderModulesByFiles(modules, allFiles);
       ensureJsonModules(modules);
       expandStarImports(modules, opts);
-      // The declared-container index is rebuilt from modules already in memory, so this costs no
-      // extra file reads. A container whose declaring-file set changed invalidates the consumers
-      // whose cached edges name it: their content is unchanged, so signature matching alone leaves
-      // them resolved against a declaration that moved, disappeared, appeared, or became ambiguous.
-      const declaredContainers = declaredContainerIndexFromModules(modules.values());
-      const declaredContainerConsumers = collectDeclaredContainerConsumers(
-        trackedEntries,
-        declaredContainerNamesChanged(manifestDeclaredContainerIndex(manifest), declaredContainers),
-      );
-      for (const file of declaredContainerConsumers) markAsChanged(file);
       const retainedTrackedEntries = Object.entries(trackedEntries).filter(([file]) => !deletedTrackedFiles.has(file));
       const cachedGraphEntries = resolverEnvironmentMatchesManifest
         ? new Map<string, ManifestFileEntry>(retainedTrackedEntries)
@@ -5526,7 +5260,6 @@ async function buildProjectIndexIncrementalInProbeCache(
               timings,
               manifestReport,
               transientFiles,
-              declaredContainers,
               jsonCandidates,
               configHash: currentConfigHashResult,
               discoveryContext,

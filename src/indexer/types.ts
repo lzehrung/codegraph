@@ -150,14 +150,9 @@ export type ModuleIndex = {
   inheritedMethodOwners?: InheritedMethodOwnerFact[];
   /** Set only when a syntax tree and supported docstring syntax checked this module. */
   docstringsChecked?: boolean;
-  /**
-   * Names of containers this file declares for project-wide import resolution (currently the
-   * C++20 `export module foo;` names). Cached with the module so an incremental build can
-   * rebuild the declared-container index without rereading unchanged files, and invalidate the
-   * consumers whose imports name a container this build changed.
-   */
+  /** @deprecated Always absent, since the Rust engine reads C++. */
   declaredContainers?: string[];
-  /** Own C++ syntax was available and contains no file- or namespace-scope using-directive. */
+  /** @deprecated Always absent, since the Rust engine reads C++. */
   cppNamespaceUsingDirectiveAbsent?: boolean;
   /** @deprecated Always absent, since the Rust engine reads C#. */
   csharpNamespaceFacts?: { regions: { name: string; start: number; end: number }[]; types: string[] };

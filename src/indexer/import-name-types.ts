@@ -76,7 +76,6 @@ export type ImportNameRules = Readonly<{
     targetFile: string,
     exportedName: string,
     options: ImportNameResolutionOptions | undefined,
-    namespace: ImportNameResolutionOptions["cNamespace"],
     deps: ImportNameDeps,
   ) => ImportNameResult | undefined;
   submoduleMechanism?: "python";
@@ -87,7 +86,6 @@ export type ImportNameRules = Readonly<{
     /** Leaves one declaration of each type that several parts declare. */
     coalesce: (index: ProjectIndex, candidates: readonly SymbolDef[]) => SymbolDef[];
   }>;
-  includedAmbiguity?: "continue";
   /** A representative package file cannot select one of several type declarations in that package. */
   rejectAmbiguousUnitTypes?: true;
   /** Resolve or reject competing compilation-unit declarations before the file-local export fallback. */

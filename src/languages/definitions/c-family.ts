@@ -1,16 +1,6 @@
 import type { ChunkKind } from "../../chunking/types.js";
 import type { BlockDefinition, LanguageDefinition, SyntaxNodeLike } from "../types.js";
 
-export const cFamilyContainerTypes = new Set([
-  "function_definition",
-  "declaration",
-  "parameter_declaration",
-  "field_declaration",
-  "type_definition",
-  "init_declarator",
-  "for_range_loop",
-]);
-
 export const cFamilyControlSplitPoints = [
   "if_statement",
   "for_statement",
@@ -20,22 +10,12 @@ export const cFamilyControlSplitPoints = [
   "case_statement",
 ];
 
-export const cFamilyIncludeQuery = `
-      (preproc_include path: (string_literal) @from) @stmt
-      (preproc_include path: (system_lib_string) @from) @stmt
-      (preproc_include path: (identifier) @from) @stmt
-    `;
-
 const cFamilyParameterListTypes = new Set(["parameter_declaration", "parameter_list"]);
 
 /**
- * Deepest qualification captured as a definition name, counted in scope segments: 5 covers
- * `a::b::c::d::Box::run`. Tree-sitter queries cannot match a recursive `qualified_identifier`
- * chain, so the name nests one alternation per level. A nested alternation keeps query compile
- * time flat; enumerating each depth as its own pattern tripled C++ query compile time. A deeper
- * out-of-line definition is not a symbol: its body is not a graph caller, and it never borrows
- * another declaration's identity, because detailed graphs model a declaration only through the
- * symbol at its own name.
+ * Deepest qualification captured as the name of a chunk, counted in scope segments: 5 covers `a::b::c::d::Box::run`.
+ * Tree-sitter queries cannot match a recursive `qualified_identifier` chain, so the name nests one alternation per
+ * level, which keeps query compile time flat.
  */
 const CPP_QUALIFIED_DEFINITION_DEPTH = 5;
 
@@ -93,72 +73,14 @@ export function cFunctionNameQuery(captureName: string, includeFieldIdentifier: 
 `;
 }
 
-export function cFamilyEnclosedFunctionQueries(functionNameQuery: string, kind: "exports" | "locals"): string[] {
-  const capture = kind === "exports" ? " @declaration" : "";
-  // Prototypes are declarations, not function definitions.
-  return [`(function_definition ${functionNameQuery})${capture}`, `(declaration ${functionNameQuery})${capture}`];
-}
-
-/**
- * Module-scope exports. These patterns are NOT anchored on `translation_unit`: a header wraps its
- * declarations in an include guard, so the anchor would have to enumerate every preprocessor
- * nesting depth. `exportScopeBlockers` drops any capture inside a function body instead.
- */
-function cFamilyCoreExportQueries(functionQueries: readonly string[]): string[] {
-  return [
-    // Keep scope/storage evidence even when the native syntax-tree projection is unavailable.
-    `(compound_statement) @export_scope`,
-    `((declaration (storage_class_specifier) @storage) @private_declaration (#eq? @storage "static"))`,
-    `((function_definition (storage_class_specifier) @storage) @private_declaration (#eq? @storage "static"))`,
-    ...functionQueries,
-    `(struct_specifier name: (type_identifier) @name)`,
-    `(enum_specifier name: (type_identifier) @name)`,
-    `(type_definition declarator: (_) @declarator)`,
-    `((declaration type: (_) @type declarator: (identifier) @name) @declaration
-      (#not-match? @type "^(import|export)$"))`,
-    `((declaration type: (_) @type declarator: (init_declarator declarator: (identifier) @name)) @declaration
-      (#not-match? @type "^(import|export)$"))`,
-  ];
-}
-
-function cFamilyCoreLocalQueries(functionQueries: readonly string[]): string[] {
-  return [
-    ...functionQueries,
-    `(struct_specifier name: (type_identifier) @name)`,
-    `(enum_specifier name: (type_identifier) @name)`,
-    // Resolve the declarator chain in the consumer, without a fixed pointer/array depth.
-    `(type_definition declarator: (_) @declarator)`,
-    `(declaration declarator: (identifier) @name)`,
-    `(declaration declarator: (init_declarator declarator: (identifier) @name))`,
-    `(parameter_declaration declarator: (identifier) @name)`,
-    `(field_declaration declarator: (field_identifier) @name)`,
-  ];
-}
-
-export function joinQueryPatterns(patterns: readonly string[]): string {
-  return `
-      ${patterns.join("\n      ")}
-    `;
-}
-
-export type CFamilyLanguageDefinitionOptions = {
+type CFamilyLanguageDefinitionOptions = {
   id: string;
   extensions: string[];
   includeFieldIdentifier: boolean;
   blocks: (functionNameQuery: string) => BlockDefinition[];
   splitPoints?: readonly string[];
-  extraSymbolQueries?: readonly string[];
-  functionSymbolQuery?: string;
-  extraLocalQueries?: readonly string[];
-  usesQueryDrivenLocals?: boolean;
-  membersAreImplicitlyInScope?: boolean;
-  native?: LanguageDefinition["native"];
   nodeTypes: NonNullable<LanguageDefinition["nodeTypes"]>;
-  classifyDefinition: NonNullable<LanguageDefinition["classifyDefinition"]>;
   isDeclarationName: NonNullable<LanguageDefinition["isDeclarationName"]>;
-  createsFunctionScope: NonNullable<LanguageDefinition["createsFunctionScope"]>;
-  scopeDeclarationNames?: LanguageDefinition["scopeDeclarationNames"];
-  createsBlockScope?: NonNullable<LanguageDefinition["createsBlockScope"]>;
 };
 
 export function cFamilyBlock(type: string, nameQuery: string, captureId: string, kind: ChunkKind): BlockDefinition {
@@ -211,9 +133,6 @@ function typedefNameAlternatives(levels: number): string[] {
 
 export function createCFamilyLanguageDefinition(options: CFamilyLanguageDefinitionOptions): LanguageDefinition {
   const functionNameQuery = cFunctionNameQuery("chunk.name", options.includeFieldIdentifier);
-  const { functionSymbolQuery } = options;
-  const graphFunctionPattern = functionSymbolQuery ?? cFunctionNameQuery("name", options.includeFieldIdentifier);
-  const functionQueries = functionSymbolQuery ? [functionSymbolQuery] : undefined;
   return {
     id: options.id,
     extensions: [...options.extensions],
@@ -223,42 +142,16 @@ export function createCFamilyLanguageDefinition(options: CFamilyLanguageDefiniti
       splitPoints: [...(options.splitPoints ?? cFamilyControlSplitPoints)],
       comments: ["comment"],
     },
-    graph: {
-      imports: cFamilyIncludeQuery,
-      exports: joinQueryPatterns([
-        ...cFamilyCoreExportQueries(functionQueries ?? cFamilyEnclosedFunctionQueries(graphFunctionPattern, "exports")),
-        ...(options.extraSymbolQueries ?? []),
-      ]),
-      locals: joinQueryPatterns([
-        ...cFamilyCoreLocalQueries(functionQueries ?? cFamilyEnclosedFunctionQueries(graphFunctionPattern, "locals")),
-        ...(options.extraSymbolQueries ?? []),
-        ...(options.extraLocalQueries ?? []),
-      ]),
-      importBindings: cFamilyIncludeQuery,
-    },
+    graph: { imports: "", exports: "", locals: "", importBindings: "" },
     nodeTypes: options.nodeTypes,
-    classifyDefinition: options.classifyDefinition,
     isDeclarationName: options.isDeclarationName,
-    scopeDeclarationNames: options.scopeDeclarationNames ?? "all",
-    createsFunctionScope: options.createsFunctionScope,
-    createsBlockScope: options.createsBlockScope ?? ((node) => node.type === "compound_statement"),
     supportsCrossModuleSymbols: true,
-    // A name declared inside a function body or a class/struct/union body is not a module
-    // export. C and C++ spell that type body `field_declaration_list`, not `class_body`.
-    // The exports query cannot anchor on `translation_unit` because include guards nest
-    // every header declaration.
-    exportScopeBlockers: ["compound_statement", "field_declaration_list"],
-    usesQueryDrivenLocals: options.usesQueryDrivenLocals || false,
     identifierValidation: {
       reservedNames:
         /^\.?(?:_Alignas|_Alignof|_Atomic|_Bool|_Complex|_Generic|_Imaginary|_Noreturn|_Static_assert|_Thread_local|alignas|alignof|and|and_eq|asm|auto|bitand|bitor|bool|break|case|catch|char|char8_t|char16_t|char32_t|class|co_await|co_return|co_yield|compl|concept|const|const_cast|consteval|constexpr|constinit|continue|decltype|default|delete|do|double|dynamic_cast|else|enum|explicit|export|extern|false|float|for|friend|goto|if|inline|int|long|mutable|namespace|new|noexcept|not|not_eq|nullptr|operator|or|or_eq|private|protected|public|register|reinterpret_cast|requires|restrict|return|short|signed|sizeof|static|static_assert|static_cast|struct|switch|template|this|thread_local|throw|true|try|typedef|typeid|typename|union|unsigned|using|virtual|void|volatile|wchar_t|while|xor|xor_eq)$/,
       fixedNames: /^main$/,
       namesNotReadAtRuntime: true,
     },
-    ...(options.native ? { native: options.native } : {}),
-    ...(options.membersAreImplicitlyInScope !== undefined
-      ? { membersAreImplicitlyInScope: options.membersAreImplicitlyInScope }
-      : {}),
   };
 }
 
@@ -312,21 +205,6 @@ export function cFamilyIsDeclarationName(node: SyntaxNodeLike): boolean {
   return isSpecifierNameField(node, ["enumerator", "preproc_def", "preproc_function_def"]);
 }
 
-/**
- * Container-walk classification shared by C and C++: a name inside a function body is a
- * function, one inside a declaration with a function declarator is a function, and
- * `typedef int (*Comparator)(int, int);` wraps the typedef name in a declarator chain, so the
- * direct-parent checks above cannot see it.
- */
-export function cFamilyContainerClassifyDefinition(node: SyntaxNodeLike): string {
-  const container = findAncestor(node, cFamilyContainerTypes);
-  if (container?.type === "function_definition") return "function";
-  if (container?.type === "declaration" && isFunctionDeclarator(node)) return "function";
-  if (container?.type === "field_declaration" && isFunctionDeclarator(node)) return "function";
-  if (container?.type === "type_definition") return "type";
-  return "variable";
-}
-
 function resolveDeclaratorRoot(ancestor: SyntaxNodeLike): SyntaxNodeLike | null {
   let declaratorNode = ancestor.childForFieldName("declarator");
   if (!declaratorNode) return null;
@@ -347,14 +225,4 @@ export function isInAncestorDeclarator(node: SyntaxNodeLike, ancestorTypes: Set<
   const declaratorNode = resolveDeclaratorRoot(ancestor);
   if (!declaratorNode) return false;
   return isWithin(node, declaratorNode);
-}
-
-export function isFunctionDeclarator(node: SyntaxNodeLike): boolean {
-  let current: SyntaxNodeLike | null = node.parent;
-  while (current) {
-    if (current.type === "function_declarator") return true;
-    if (cFamilyContainerTypes.has(current.type)) return false;
-    current = current.parent;
-  }
-  return false;
 }

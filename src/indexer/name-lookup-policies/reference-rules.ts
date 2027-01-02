@@ -1,4 +1,3 @@
-import { cReferenceHooks, cppReferenceHooks } from "./c-family-references.js";
 import { phpReferenceHooks } from "./php-references.js";
 import { rubyReferenceHooks } from "./ruby-references.js";
 import { scssReferenceHooks } from "./scss-references.js";
@@ -7,8 +6,8 @@ import type { ImportNameHooks, ReferenceHooks } from "../name-resolution-types.j
 
 const NO_REFERENCE_RULES: ReferenceHooks = {};
 const REFERENCE_RULES: Readonly<Record<string, ReferenceHooks>> = {
-  c: cReferenceHooks,
-  cpp: cppReferenceHooks,
+  c: { callableEquivalence: true },
+  cpp: { callableEquivalence: true },
   php: phpReferenceHooks,
   ruby: rubyReferenceHooks,
   scss: scssReferenceHooks,

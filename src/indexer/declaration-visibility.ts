@@ -59,8 +59,6 @@ const C_FAMILY_ROW: DeclarationVisibilityRow = {
 
 /** Languages that can hide a declaration. The Rust engine lists the exports of most: what is missing there is hidden. */
 const HIDES_DECLARATIONS: Readonly<Record<string, true>> = {
-  c: true,
-  cpp: true,
   csharp: true,
   java: true,
   kotlin: true,

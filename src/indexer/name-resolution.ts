@@ -10,8 +10,6 @@ import { declaresMembers } from "../graphs/symbol-graph-detailed/receiver-calls.
 
 import {
   memberAcceptsCallAt,
-  resolveCppImplicitMember,
-  resolveCppMemberInitializer,
   resolveImplicitSelfMember,
   resolveSwiftNestedTypePath,
   memberLookupDeps,
@@ -102,8 +100,6 @@ export function resolveBareName(use: BareNameUse, jvmTypeOnly = false): NameReso
 export type SettleNameOptions = {
   /** The graph records no edge when the member a call names cannot accept its argument count. */
   requireAcceptedArity?: boolean;
-  /** Resolves included C/C++ star candidates; navigation owns this recovery. */
-  recoverIncludedStar?: (lookupName: string, cNamespace: "tag" | "ordinary" | undefined) => Promise<GoToResult | null>;
   /**
    * Resolves the callee of a call, as go-to-definition resolves it. Swift proves the type of an argument such as
    * `.none` from that callee's declaration; without it every such callee is unresolved.
@@ -158,24 +154,9 @@ export async function settleNameResolution(
 ): Promise<GoToResult | null> {
   let current = resolution;
   while (current?.status === "deferred") {
-    const { request, fallback, hidden } = current;
-    const { index, mod, node, name, parsed } = use;
-    if (request.kind === "cpp-implicit-member") {
-      const member = await resolveCppImplicitMember(
-        index,
-        mod,
-        node,
-        name,
-        parsed,
-        use.scopeIndex,
-        options.requireAcceptedArity,
-      );
-      if (member) return okGoToResult(index, member, { resolution: "member-access", confidence: "high" });
-      if (member === null) return hidden ?? null;
-    } else if (request.kind === "cpp-member-initializer") {
-      const member = await resolveCppMemberInitializer(index, mod, node, name, parsed);
-      if (member) return okGoToResult(index, member, { resolution: "member-access", confidence: "high" });
-    } else if (request.kind === "implicit-self-member") {
+    const { request, fallback } = current;
+    const { index, mod, node, parsed } = use;
+    if (request.kind === "implicit-self-member") {
       const member = await resolveImplicitSelfMember(index, mod, node, request.lookupName, parsed);
       // The graph records no edge for a call its target cannot accept, and does not fall back.
       if (
@@ -199,15 +180,12 @@ export async function settleNameResolution(
         named?.status === "ok" &&
         (await fallbackPolicy.staticFallbackFits?.(index, named.definition, node, memberLookupDeps));
       if (named?.status === "ok" && fitsUse) return named;
-    } else if (request.kind === "swift-nested-type") {
+    } else {
       const owner = await resolvePositionedName(index, mod, parsed, use.scopeIndex, request.root, true);
       // An imported module is a definition too, but only a type can hold a nested type.
       const isType = owner && declaresMembers(owner);
       const nested = isType && (await resolveSwiftNestedTypePath(index, owner, request.names, mod.file));
       if (nested) return okGoToResult(index, nested, { resolution: "member-access", confidence: "medium" });
-    } else {
-      const recovered = await options.recoverIncludedStar?.(request.lookupName, request.cNamespace);
-      if (recovered) return recovered;
     }
     current = fallback;
   }

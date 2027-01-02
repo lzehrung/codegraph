@@ -64,14 +64,7 @@ export function computeApiSurface(mod: ModuleIndex, projectRoot: string): string
   for (const entry of mod.exports) {
     if (entry.type === "local") {
       hasLocalExport = true;
-      parts.push([
-        "l",
-        entry.exportedAs,
-        entry.target.kind,
-        entry.target.isMember ? 1 : 0,
-        entry.target.cTag ?? 0,
-        entry.mechanism ?? 0,
-      ]);
+      parts.push(["l", entry.exportedAs, entry.target.kind, entry.target.isMember ? 1 : 0, entry.mechanism ?? 0]);
       continue;
     }
     parts.push([
@@ -86,7 +79,7 @@ export function computeApiSurface(mod: ModuleIndex, projectRoot: string): string
   // A star import of a file without local exports binds its locals instead.
   if (!hasLocalExport) {
     for (const local of mod.locals) {
-      parts.push(["f", local.localName, local.kind, local.isMember ? 1 : 0, local.cTag ?? 0]);
+      parts.push(["f", local.localName, local.kind, local.isMember ? 1 : 0]);
     }
   }
   const digest = crypto.createHash("sha1").update(JSON.stringify(parts)).digest("hex");
@@ -102,12 +95,6 @@ export function publicSurfaceSignature(
 ): string | undefined {
   if (publicSurfaceKind(file, languageExtensions) === "content") return undefined;
   return computeApiSurface(mod, projectRoot);
-}
-
-function sameNames(left: readonly string[] | undefined, right: readonly string[] | undefined): boolean {
-  if (left === right) return true;
-  if (!left || !right || left.length !== right.length) return false;
-  return left.every((name, index) => name === right[index]);
 }
 
 function declarationImportNames(mod: ModuleIndex, support: LanguageSupport): Set<string> {
@@ -144,11 +131,7 @@ export function declarationNameChanges(
   const specialized = indexLanguagePolicyFor(support.id).publicSurface?.declarationNameChanges?.(previous, current);
   if (specialized !== undefined) return specialized ?? undefined;
   const changes = emptyDeclarationNameChanges();
-  if (
-    previous &&
-    sameNames(previous.declaredContainers, current.declaredContainers) &&
-    computeApiSurface(previous, projectRoot) === computeApiSurface(current, projectRoot)
-  ) {
+  if (previous && computeApiSurface(previous, projectRoot) === computeApiSurface(current, projectRoot)) {
     return undefined;
   }
   const currentNames = declarationImportNames(current, support);
@@ -264,13 +247,10 @@ export function declarationImportRecheck(
   const resolved = typeof binding.resolved === "string";
   if (resolved && !changes.added.size) return "none";
   const policy = indexLanguagePolicyFor(support.id).publicSurface;
-  const specialized = policy?.recheck?.(binding, support, changes);
-  if (specialized !== undefined) return specialized;
   const normalize = policy?.normalizeImportName;
   const specifier = normalize
     ? normalize(binding.from, support)
     : (support.normalizeIdentifier?.(binding.from) ?? binding.from);
-  if (policy?.acceptSpecifier && !policy.acceptSpecifier(specifier)) return "none";
   if (resolved) {
     return resolvedBindingNamesAddedDeclaration(binding, specifier, support, changes.added, policy)
       ? "reextract"

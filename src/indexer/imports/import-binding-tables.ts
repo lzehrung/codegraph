@@ -182,35 +182,14 @@ function appendSwiftImplicitBinding(
   }
 }
 
-function appendIncludeStarImplicitBinding(
-  context: LanguageSpecificImportContext,
-  { from, resolved, typeOnly, includeForm }: ImplicitImportBindingArgs,
-): void {
-  context.pushBinding({
-    kind: "star",
-    from,
-    resolved,
-    typeOnly,
-    ...(includeForm ? { includeForm } : {}),
-  });
-}
-
 const RUST_ENGINE = "The Rust engine reads this language; `engine/text.ts` gives the imports of a single file.";
 const STYLESHEET_OMITTED = "Style language; import bindings are graph-only stylesheet specifiers, not this registry.";
-const INCLUDE_STATEMENT_OMITTED =
-  "C/C++ #include bindings are implicit star imports from native captures; there is no statement parser override.";
 
 export const IMPORT_BINDING_ROWS: Record<string, ImportBindingRow> = {
   adoc: { omittedReason: "AsciiDoc document format; embedded code blocks parse as their own language." },
   astro: { omittedReason: "Astro document format; scripts parse as js/ts and templates as html." },
-  c: {
-    appendImplicit: appendIncludeStarImplicitBinding,
-    statementOmittedReason: INCLUDE_STATEMENT_OMITTED,
-  },
-  cpp: {
-    appendImplicit: appendIncludeStarImplicitBinding,
-    statementOmittedReason: INCLUDE_STATEMENT_OMITTED,
-  },
+  c: { omittedReason: RUST_ENGINE },
+  cpp: { omittedReason: RUST_ENGINE },
   css: {
     statementOmittedReason: STYLESHEET_OMITTED,
     implicitOmittedReason: STYLESHEET_OMITTED,

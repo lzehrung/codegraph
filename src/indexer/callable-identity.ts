@@ -7,12 +7,6 @@ import {
 import type { SyntaxNodeLike } from "../languages/types.js";
 import type { Range } from "../types.js";
 import type { CallableIdentityArgs, CallableIdentityPolicy } from "./callable-identity-policy-types.js";
-import {
-  cppCallableHasInternalLinkage,
-  cppCallableIsDefinition,
-  cppCallableOwnerPath,
-  cppCallableSignatureForNode,
-} from "./cpp-callables.js";
 
 function callableDeclaration(node: SyntaxNodeLike | undefined): SyntaxNodeLike | undefined {
   for (let current = node; current; current = current.parent ?? undefined) {
@@ -25,7 +19,7 @@ function callableDeclaration(node: SyntaxNodeLike | undefined): SyntaxNodeLike |
 /** Only syntax and the declaring file are known here; imports and using-directives remain query-time facts. */
 export function callableIdentityForDeclaration(
   args: CallableIdentityArgs,
-  { keyShape, declarationParameters }: CallableIdentityPolicy,
+  { declarationParameters }: CallableIdentityPolicy,
 ): CallableIdentity {
   const { file, name, range, languageId, source, node } = args;
   const declaration = callableDeclaration(node);
@@ -38,23 +32,6 @@ export function callableIdentityForDeclaration(
     arity,
     ...(facts?.unboundArity ? { unboundArity: facts.unboundArity } : {}),
   };
-  if (keyShape === "file-name" || keyShape === "qualified-signature") {
-    const signature = node ? cppCallableSignatureForNode(node, arity) : null;
-    const owner = keyShape === "qualified-signature" && node ? cppCallableOwnerPath(node) : "";
-    let key = uniqueKey;
-    if (keyShape === "file-name") key = `${file}\0${name}`;
-    else if (signature) {
-      const qualifiedSignature = `${owner}\0${name}\0${signature}`;
-      key = node && cppCallableHasInternalLinkage(node) ? `${file}\0${qualifiedSignature}` : qualifiedSignature;
-    }
-    return {
-      ...base,
-      owner,
-      key,
-      ...(signature ? { signature } : {}),
-      definition: !!node && cppCallableIsDefinition(node),
-    };
-  }
   if (declaration && declarationParameters) {
     const parameters = declarationParameters(declaration);
     if (parameters) return { ...base, owner: "", key: uniqueKey, swiftParameters: parameters };

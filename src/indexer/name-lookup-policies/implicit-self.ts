@@ -62,10 +62,10 @@ function bindsTypeMethod({ closestBinding, use }: NameLookupState): boolean {
 
 /** An overload name at its declaration resolves to itself, not a later same-scope declaration. */
 function ownOverloadDeclaration({ use, closestBinding }: NameLookupState): GoToResult | undefined {
-  const { node, file, parsed } = use;
+  const { node, file } = use;
   for (let binding = closestBinding; binding; binding = binding.earlierSameScope ?? null) {
     if (binding.node?.startIndex !== node.startIndex || binding.node.endIndex !== node.endIndex) continue;
-    const own = definitionForBinding(binding, file, node, parsed.sup, parsed.source, parsed.tree);
+    const own = definitionForBinding(binding, file);
     return own ? okGoToResult(use.index, own, { resolution: "exact", confidence: "high" }) : undefined;
   }
   return undefined;

@@ -65,8 +65,6 @@ export type PackageSyntax = Readonly<{
 }>;
 
 export type ImportResolutionRow = {
-  /** A header without a mapped extension can belong to the language, which only its text tells. */
-  hasUnmappedHeaders?: true;
   /** Why the language has none of these resolution capabilities. */
   omittedReason?: string;
   /** Package syntax; absent keeps the generic unit behavior. */
@@ -128,12 +126,10 @@ export const IMPORT_RESOLUTION_ROWS: Record<string, ImportResolutionRow> = {
       "Include paths use the default path separator and match the header file stem.",
   },
   cpp: {
-    hasUnmappedHeaders: true,
-    resolvesImportsFromDeclarations: true,
+    resolvesImportsFromDeclarationsOmittedReason: READ_BY_THE_RUST_ENGINE,
     implicitCompilationUnitOmittedReason:
       "Each translation unit is one file; a cross-file name arrives through an include or module import.",
-    externalSpecifierResolutionOmittedReason:
-      "Includes use the default path separator; named modules re-resolve from declaration history, not an extension rule.",
+    externalSpecifierResolutionOmittedReason: READ_BY_THE_RUST_ENGINE,
   },
   css: { omittedReason: STYLESHEET_OMITTED },
   csharp: {

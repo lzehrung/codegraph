@@ -321,12 +321,22 @@ type EngineReferencesOptions = NewNameOptions & {
   includeCounterpart?: (definition: SymbolDef, origin: SymbolDef) => void;
 };
 
-/** The other declarations of the same thing, such as the prototype in a header or the parts of a type. Nothing for a file of the TypeScript engine. */
+/**
+ * The other declarations of the same thing, such as the prototype in a header or the parts of a type. Nothing for a
+ * file of the TypeScript engine.
+ */
 export function engineCounterparts(index: ProjectIndex, def: SymbolDef): SymbolDef[] | undefined {
   const target = requestedTarget(index, { def });
   if (!target) return undefined;
   const { view } = target.owned;
   return target.isModule ? [] : twinsOf(view, view.generation.references(target.file, target.decl));
+}
+
+/** Whether a definition is one of the places that open a namespace. */
+export function opensNamespace(index: ProjectIndex, def: SymbolDef): boolean {
+  const target = requestedTarget(index, { def });
+  if (!target || target.isModule) return false;
+  return target.owned.view.declarationsOf(target.file).isNamespace(target.decl);
 }
 
 function twinsOf(view: EngineView, found: EngineReferences): SymbolDef[] {

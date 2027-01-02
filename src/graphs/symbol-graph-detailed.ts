@@ -9,7 +9,6 @@ import {
   type NameResolution,
 } from "../indexer/name-resolution.js";
 import { definitionWithoutDeferredSteps } from "../indexer/name-resolution-types.js";
-import { recoverIncludedCallableStar } from "../indexer/navigation.js";
 import { isGeneratedMember } from "../languages/generated-members.js";
 import { isUnsupportedParserInputError } from "../languages/file-prep.js";
 import { supportForFileWithoutHeaderSample, type LanguageSupport } from "../languages.js";
@@ -18,7 +17,6 @@ import type { SyntaxNodeLike } from "../languages/types.js";
 import { logWithLevel, type LogLevel } from "../logging.js";
 import { assertNativeRequiredAvailable, isNativeRequiredUnavailableError } from "../native/tree-sitter-native.js";
 
-import { cppEquivalentCallableBindings } from "../indexer/cpp-callables.js";
 import { resolveExport } from "../indexer/navigation-resolve.js";
 import { isModuleNameCandidate } from "../indexer/name-lookup-policies/imports.js";
 import { languageHasDeclarationVisibility } from "../indexer/declaration-visibility.js";
@@ -35,7 +33,6 @@ import { findClosestScopeBinding } from "../indexer/scope-lookup.js";
 import { memberLookupPolicyFor, type MemberLookupPolicy } from "../indexer/member-lookup-policies/index.js";
 import { MEMBER_ACCESS_ROWS } from "../util/member-access-tables.js";
 import { graphRulesFor } from "../indexer/member-lookup-policies/graph-rules.js";
-import type { GraphHooks } from "../indexer/member-lookup-policies/types.js";
 import { type ParsedFileContext } from "../indexer/parse-context.js";
 import {
   assertQuerySourceForIndex,
@@ -46,7 +43,6 @@ import {
 
 import { getCallableArityProfile, type CallableIdentity } from "../languages/callable-arity.js";
 import { SymbolKind, type ModuleIndex, type ProjectIndex, type SymbolDef } from "../indexer/types.js";
-import type { Binding } from "../indexer/scope-types.js";
 import type { FileId } from "../types.js";
 import { fileIdentityKey, normalizePath } from "../util/paths.js";
 import { foldPhpIdentifierCase } from "../util/identifiers.js";
@@ -94,64 +90,6 @@ export type DetailedSymbolGraph = SymbolGraph & {
   limits?: { edges: number };
   omittedCounts?: { edges: number };
 };
-
-const CPP_CLASS_DECLARATION_TYPES = new Set(["class_specifier", "struct_specifier", "union_specifier"]);
-
-function symbolDefForBinding(moduleEntry: ModuleIndex, binding: Binding): SymbolDef | null {
-  const bindingRange = binding.def;
-  if (!bindingRange) return null;
-  return (
-    moduleEntry.locals.find(
-      (candidate) =>
-        candidate.kind === SymbolKind.Function &&
-        candidate.range.start.index === bindingRange.start.index &&
-        candidate.range.end.index === bindingRange.end.index,
-    ) ?? null
-  );
-}
-
-function recordCallableDeclarationAliases(
-  moduleEntry: ModuleIndex,
-  bindingGroups: GraphHooks["callableBindingGroups"],
-  bindings: readonly Binding[],
-  unit: FileUnitWriter,
-): void {
-  const recordGroup = (group: readonly Binding[]): void => {
-    if (group.length < 2) return;
-    const canonicalBinding = group.find((binding) => !binding.callable?.definition) ?? group[0]!;
-    const canonicalDef = symbolDefForBinding(moduleEntry, canonicalBinding);
-    if (!canonicalDef) return;
-    const canonicalId = defNodeId(canonicalDef);
-    for (const binding of group) {
-      const def = symbolDefForBinding(moduleEntry, binding);
-      if (!def) continue;
-      const id = defNodeId(def);
-      if (id !== canonicalId) unit.setNodeAlias(id, canonicalId);
-    }
-  };
-
-  if (bindingGroups === "canonical-name") {
-    const byName = new Map<string, Binding[]>();
-    for (const binding of bindings) {
-      if (binding.kind !== "function" || !binding.def) continue;
-      const key = binding.callable?.key ?? binding.canonicalName;
-      const group = byName.get(key) ?? [];
-      group.push(binding);
-      byName.set(key, group);
-    }
-    for (const group of byName.values()) recordGroup(group);
-    return;
-  }
-  if (bindingGroups !== "equivalent-signature") return;
-
-  const handled = new Set<Binding>();
-  for (const binding of bindings) {
-    if (binding.kind !== "function" || handled.has(binding)) continue;
-    const group = cppEquivalentCallableBindings(binding);
-    for (const candidate of group) handled.add(candidate);
-    recordGroup(group);
-  }
-}
 
 /**
  * The indexed symbol a definition names (with its member metadata), or null when the lexical
@@ -361,9 +299,6 @@ async function buildDetailedGraph(
     // never fall back to its locals exposes no local that its exports do not name.
     if (languageId && languageHasDeclarationVisibility(languageId)) return null;
     const fileKey = typeof file === "string" ? fileIdentityKey(file) : null;
-    const localFallbackClosed =
-      !!fileKey && memberPoliciesByFile.get(fileKey)?.graph?.aliasExportOptions?.allowLocalFallback === false;
-    if (localFallbackClosed) return null;
 
     const moduleEntry = fileKey ? index.byFile.get(fileKey) : undefined;
     const lastName = names[0];
@@ -559,7 +494,6 @@ async function buildDetailedGraph(
           return true;
         }
       : undefined,
-    undefined,
     phpAbstractTraitMembers,
     phpAdaptedTraitMembers,
     phpUnprovenTraitOwners,
@@ -764,13 +698,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     moduleEntry,
     inputs.resolveExportFrom,
   );
-  const aliasExportOptions = graphRules.aliasExportOptions;
-  if (aliasExportOptions) {
-    for (const [alias, def] of [...aliasToTargetDef]) {
-      const exported = resolveExport(index, def.file, alias, aliasExportOptions);
-      if (exported?.kind !== "resolved") aliasToTargetDef.delete(alias);
-    }
-  }
   debug?.lap("aliases");
   const specialized = SPECIALIZED_EDGE_PASSES[sup.id];
   const callerContextRules = inputs.membersOnly ? undefined : (specialized ?? COMMON_CALLER_CONTEXT_SYNTAX);
@@ -823,9 +750,7 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   });
   const { memberExpressionType, optionalMemberTypes, propertyIdentifierTypes, resolveMemberChainTarget } =
     memberResolver;
-
-  recordCallableDeclarationAliases(moduleEntry, graphRules.callableBindingGroups, scopeIndex.all, unit);
-  // Files the shared name lookup reads synchronously for this module (imports, C++ includes).
+  // Files the shared name lookup reads synchronously for this module (imports).
   const parsedForResolution = new Map<string, ParsedFileContext>([[fileIdentityKey(file), { source: src, tree, sup }]]);
   for (const preload of nameResolutionPreloadFiles(index, moduleEntry, sup.id)) {
     const key = fileIdentityKey(preload);
@@ -886,8 +811,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     const settled = await settleNameResolution(bareNameUse(name, node), resolution, {
       // A member that cannot accept the call's argument count gets no edge and no fallback.
       requireAcceptedArity: true,
-      recoverIncludedStar: (lookupName, cNamespace) =>
-        recoverIncludedCallableStar(index, moduleEntry, sup.id, lookupName, cNamespace, node, src),
       resolveCallee: resolveLambdaCallee,
     });
     return indexedOrNull(settled?.status === "ok" ? settled.definition : null);
@@ -919,17 +842,13 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     tree,
     moduleEntry,
     scopeIndex,
-    callableBindingGroups: graphRules.callableBindingGroups,
     namedNodeTypes: graphRules.namedNodeTypes,
     abstractMemberOwnerType: graphRules.abstractMemberOwnerType,
     memberVisibility: graphRules.memberVisibility,
     ignoredBaseSpecifierTypes: graphRules.ignoredBaseSpecifierTypes,
-    preservedBaseSpecifierTypes: graphRules.preservedBaseSpecifierTypes,
     invalidClassHeritage: graphRules.invalidClassHeritage,
     callableNameForm: graphRules.callableNameForm,
-    scopePathType: graphRules.scopePathType,
     membersNeedReceiver: graphRules.membersNeedReceiver,
-    memberOwnerSyntax: graphRules.memberOwnerSyntax,
     qualifiedTypeChains: graphRules.qualifiedTypeChains,
     positionedAliasProof: graphRules.positionedAliasProof,
     typeCallsInstantiate: graphRules.typeCallsInstantiate,
@@ -952,13 +871,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     moduleAliasIsUnshadowed: unshadowedModuleAlias,
     resolveExportFrom: inputs.resolveExportFrom,
     resolveMemberChainTarget,
-    cppDeclaresClass: (def: SymbolDef): boolean => {
-      const parsed = parsedForResolution.get(fileIdentityKey(def.file));
-      if (!parsed) return false;
-      const start = def.range.start.index ?? 0;
-      const nameNode = parsed.tree.rootNode.descendantForIndex(start, def.range.end.index ?? start);
-      return CPP_CLASS_DECLARATION_TYPES.has(nameNode.parent?.type ?? "");
-    },
     resolveWrittenOwner: (receiver: SyntaxNodeLike, node: SyntaxNodeLike, construction?: SyntaxNodeLike) =>
       resolveWrittenReceiverOwner(
         {
@@ -1001,7 +913,7 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
           if (lexicalBinding) {
             return lexicalBinding({
               scopeBindingIsImport: () => !!findClosestScopeBinding(scopeIndex, name, expression, sup)?.import,
-              binding: () => findClosestBinding(scopeIndex, moduleEntry.file, name, expression, sup, src, tree),
+              binding: () => findClosestBinding(scopeIndex, moduleEntry.file, name, expression, sup),
             });
           }
           // The receiver lookup selects the alias in scope itself.

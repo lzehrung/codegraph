@@ -595,14 +595,7 @@ function projectedViewBytes(parsed: ParsedFileContext): number {
 function scopeIndexBytes(scope: ScopeIndex): number {
   let occurrenceCount = 0;
   for (const binding of scope.all) occurrenceCount += binding.occurrences.length;
-  return (
-    256 +
-    scope.allScopes.length * 256 +
-    scope.all.length * 512 +
-    occurrenceCount * 128 +
-    scope.bindings.size * 64 +
-    scope.cppQualifiedFunctionBindings.size * 64
-  );
+  return 256 + scope.allScopes.length * 256 + scope.all.length * 512 + occurrenceCount * 128 + scope.bindings.size * 64;
 }
 
 function touchEntry(cache: QuerySyntaxCache, fileKey: string, entry: CachedParsedContext): void {

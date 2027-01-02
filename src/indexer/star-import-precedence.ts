@@ -37,8 +37,6 @@ export type StarImportPrecedence = "last-wins" | "explicit-beats-star" | "ambigu
 export const STAR_IMPORT_PRECEDENCE: Readonly<Record<string, StarImportPrecedence>> = {
   python: "last-wins",
   ruby: "ambiguous",
-  c: "ambiguous",
-  cpp: "ambiguous",
   php: "ambiguous",
   go: "ambiguous",
   swift: "ambiguous",
@@ -206,7 +204,6 @@ export function resolveStarImportedDefinition(
   imp: ImportBinding,
   name: string,
   languageId: string,
-  cNamespace?: "tag" | "ordinary",
   argumentCount?: number,
   isCallableUse = argumentCount !== undefined,
   typeOnly = false,
@@ -214,7 +211,6 @@ export function resolveStarImportedDefinition(
   if (imp.kind !== "star") return null;
   const rules = importNamePolicyFor(languageId).star;
   const result = resolveImported(index, imp, name, {
-    ...(cNamespace ? { cNamespace } : {}),
     ...(argumentCount !== undefined ? { argumentCount } : {}),
     ...(isCallableUse ? { isCallableUse } : {}),
     ...(typeOnly ? { typeOnly } : {}),

@@ -137,7 +137,6 @@ function expandedImportKey(binding: ImportBinding): string | null {
       typeOnly,
       binding.local,
       binding.imported,
-      binding.cNamespace,
       binding.jvmTypeOwnerStartIndex,
       binding.jvmStaticWildcardName,
     ]);
@@ -244,18 +243,12 @@ function starImportExpansion(
         typeOwnerStartIndex,
         staticOnDemand,
       );
-      // Header files default to C in filename-only lookup. Only extracted C tags prove the namespace split.
-      const hasCTagExports = exportedSymbols.some(({ symbol }) => Boolean(symbol.cTag));
       const seen = new Set<string>();
       for (const { name, symbol } of exportedSymbols) {
         if (packageFiles && symbol.javaPackagePrivate && !imp.jvmSamePackage) continue;
         if (staticOnDemand && symbol.javaPackagePrivate && !imp.jvmSamePackage) continue;
-        let namespace: "tag" | "ordinary" | undefined;
-        if (symbol.cTag) namespace = "tag";
-        else if (hasCTagExports) namespace = "ordinary";
-        const symbolKey = namespace ? `${name}\0${namespace}` : name;
-        if (!name || seen.has(symbolKey)) continue;
-        seen.add(symbolKey);
+        if (!name || seen.has(name)) continue;
+        seen.add(name);
         const treatAsNamespace = targetRules?.namespaceKinds?.[symbol.kind];
         const expandedImport: ImportBinding = treatAsNamespace
           ? {
@@ -272,7 +265,6 @@ function starImportExpansion(
               imported: name,
               from: imp.from,
               resolved: targetFile,
-              ...(namespace ? { cNamespace: namespace } : {}),
               ...(imp.typeOnly !== undefined ? { typeOnly: imp.typeOnly } : {}),
               ...(staticOnDemand && typeOwnerStartIndex !== undefined
                 ? { jvmTypeOwnerStartIndex: typeOwnerStartIndex }

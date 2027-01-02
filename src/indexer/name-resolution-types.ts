@@ -2,7 +2,7 @@
  * Types and small result helpers for shared bare-name lookup and its per-language policies.
  * A leaf module, so policies and member navigation can use them without a cycle.
  */
-import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
+import type { SyntaxNodeLike } from "../languages/types.js";
 import type { FileId, Range } from "../types.js";
 import type { ParsedFileContext } from "./parse-context.js";
 import type { ParsedFileProvider } from "./parsed-cache.js";
@@ -10,14 +10,9 @@ import type { Binding, ScopeIndex } from "./scope-types.js";
 import type { GoToResult, ModuleIndex, ProjectIndex, ReferenceCoverage, SymbolDef } from "./types.js";
 import type { ImportNameRules } from "./import-name-types.js";
 import type { NamedImportStage } from "./name-import-stage-types.js";
-import type { ParameterReferenceScanFilter } from "./reference-scan-types.js";
 
 /** A lookup step that needs async member resolution before its answer is known. */
 export type DeferredNameRequest =
-  /** A C++ constructor initializer names a direct field, never a parameter in scope. */
-  | { kind: "cpp-member-initializer" }
-  /** Inside a C++ member function, a member of its class (or a proven base) hides a namespace-scope name. */
-  | { kind: "cpp-implicit-member" }
   /** A member of the enclosing type, found through `this`/`self`. */
   | { kind: "implicit-self-member"; lookupName: string }
   /** A later segment of a dotted Swift type (`Base` in `Other.Base`) names a type nested in the segments before it. */
@@ -26,9 +21,7 @@ export type DeferredNameRequest =
    * A leading-dot Swift name needs its contextual type. Without one, only a static member the bare-name lookup finds
    * (`staticFallback`) stays the answer.
    */
-  | { kind: "swift-enum-case"; staticFallback: NameResolution | null }
-  /** Several included C/C++ declarations that may be one callable. */
-  | { kind: "c-included-star"; lookupName: string; cNamespace: "tag" | "ordinary" | undefined };
+  | { kind: "swift-enum-case"; staticFallback: NameResolution | null };
 
 export type NameResolution =
   | GoToResult
@@ -59,9 +52,6 @@ export function definitionWithoutDeferredSteps(resolution: NameResolution | null
   return current?.status === "ok" ? current.definition : null;
 }
 
-/** Include positions depend on the index and the use tree. Do not carry them to another query. */
-export type CppIncludeOffsetMemo = WeakMap<SyntaxTreeLike, ReadonlyMap<string, number>>;
-
 export type BareNameUse = {
   index: ProjectIndex;
   mod: ModuleIndex;
@@ -69,7 +59,6 @@ export type BareNameUse = {
   parsed: ParsedFileContext;
   scopeIndex: ScopeIndex;
   files: ParsedFileProvider;
-  cppIncludeOffsets?: CppIncludeOffsetMemo | undefined;
   node: SyntaxNodeLike;
   name: string;
   /** PHP import role at the use, when the caller knows it. */
@@ -121,7 +110,6 @@ export type ReferenceHooks = Readonly<{
     parsed: ParsedFileContext,
     canonicalName: string,
     symbolKind: string | undefined,
-    filter: ParameterReferenceScanFilter | undefined,
     importDeclarationKeys: ReadonlySet<string>,
     collection: NamedNodeReferenceCollection,
     rangeKey: (range: Range) => string,
@@ -160,27 +148,12 @@ export type ReferenceHooks = Readonly<{
   occurrenceTokenTypes?: readonly string[];
   /** A declaration no other file can name, even if the language allows a same-spelled use there. */
   occurrenceFileLocal?: (node: SyntaxNodeLike, parsed: ParsedFileContext, module: ModuleIndex) => boolean;
-  /** A local or parameter receiver is not a module, and selector syntax cannot invoke a free function. */
-  occurrenceLocalSelector?: true;
-  callableVerification?: "all" | "binding-collisions";
-  callableEquivalence?: Readonly<{
-    links: "includes" | "qualified-owners";
-  }>;
-  includedCallableMissReason?: string;
+  /** A function can have a prototype and a body in different places, which are one thing all the same. */
+  callableEquivalence?: true;
   memberDefinition?: Readonly<{
     functionType: string;
     containerTypes: Readonly<Record<string, true>>;
   }>;
-  /**
-   * Struct, union and enum tags are names apart from ordinary names: a definition is referenced only in its own
-   * namespace, and an export lookup in a namespace also walks the files the starting file includes.
-   */
-  separateTagNamespace?: true;
-  /**
-   * A same-named export that structurally reaches the definition makes an import a candidate even when export
-   * resolution names another overload; goto still proves each use.
-   */
-  structuralOverloadExports?: true;
   /** A project-wide constant: search by the terminal name and verify uses against all its openings. */
   projectConstant?: (definition: SymbolDef, parsed: ParsedFileContext) => SyntaxNodeLike | undefined;
   /**
@@ -242,8 +215,6 @@ export type NameLookupPolicy = {
   onUnboundLocal?(state: NameLookupState): NameResolution | null | undefined;
   /** No lexical hit, before cross-module lookup (visible C++ callables, `using namespace`). */
   beforeCrossModule?(state: NameLookupState): NameResolution | null | undefined;
-  /** C ordinary versus tag namespace. */
-  cNamespace?(node: SyntaxNodeLike): "tag" | "ordinary" | undefined;
   /** Adjusts the cross-module result (arity, roles, member precedence, deferred recovery). */
   afterCrossModule?(state: NameLookupState, resolved: GoToResult | null): NameResolution | null | undefined;
   /** Whether a file import alias remains visible at this use, after lexical shadowing. */

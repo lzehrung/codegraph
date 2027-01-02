@@ -571,7 +571,6 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
     mod.imports.every(hasValidImportBindingRanges) &&
     Array.isArray(mod.locals) &&
     mod.locals.every(hasValidCallableSymbol) &&
-    (mod.cppNamespaceUsingDirectiveAbsent === undefined || typeof mod.cppNamespaceUsingDirectiveAbsent === "boolean") &&
     (mod.goBuildTag === undefined || typeof mod.goBuildTag === "string") &&
     isOptionalInheritedMethodFacts(mod.inheritedMethodOwners) &&
     isOptionalPythonStarNames(mod.pythonStarNames) &&

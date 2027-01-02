@@ -1,7 +1,4 @@
 import type { IndexLanguagePolicy, ScopeManifestGroup } from "../language-hook-types.js";
-import { cDeclarations, cFamilyModule } from "./c-family-index.js";
-import { cppDeclarations } from "./cpp-export-index.js";
-import { cppModule, cppPublicSurface } from "./cpp-index.js";
 import { phpDeclarations, phpPublicSurface } from "./php-index.js";
 import { phpModule } from "./php-preparation-index.js";
 import { rubyDeclarations } from "./ruby-export-index.js";
@@ -10,8 +7,6 @@ import { swiftDeclarations } from "./swift-index.js";
 
 const NO_POLICY: IndexLanguagePolicy = {};
 const POLICIES: Readonly<Record<string, IndexLanguagePolicy>> = {
-  c: { module: cFamilyModule, declarations: cDeclarations },
-  cpp: { module: cppModule, declarations: cppDeclarations, publicSurface: cppPublicSurface },
   php: { module: phpModule, declarations: phpDeclarations, publicSurface: phpPublicSurface },
   ruby: { declarations: rubyDeclarations },
   sql: { module: sqlModule },

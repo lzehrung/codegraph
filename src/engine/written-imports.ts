@@ -9,7 +9,7 @@ import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { Range } from "../types.js";
 import { toRange, unquote } from "../util/ast.js";
 import { normalizeCsharpIdentifier } from "../util/identifiers.js";
-import type { ModuleSpecifier } from "../util/specifiers.js";
+import { cFamilyImportFormFromText, type ModuleSpecifier } from "../util/specifiers.js";
 
 export type WrittenImport = {
   /** How it is listed as a dependency. Nothing for one that names no file, such as `extern alias`. */
@@ -323,8 +323,34 @@ function zigImports(tree: SyntaxTreeLike): WrittenImport[] {
   return found;
 }
 
+/** What an `#include` or an `import` of C++ names: a text, a macro that stands for one, or a module. */
+const C_INCLUDED: Readonly<Record<string, true>> = {
+  identifier: true,
+  module_name: true,
+  string_literal: true,
+  system_lib_string: true,
+};
+
+function cImports(tree: SyntaxTreeLike): WrittenImport[] {
+  const found: WrittenImport[] = [];
+  const pending = [tree.rootNode as SyntaxNodeLike];
+  for (let node = pending.pop(); node; node = pending.pop()) {
+    if (node.type !== "preproc_include" && node.type !== "import_declaration") {
+      pending.push(...node.namedChildren.toReversed());
+      continue;
+    }
+    const included = node.namedChildren.find((child) => C_INCLUDED[child.type]);
+    if (!included) continue;
+    const includeForm = cFamilyImportFormFromText(node.text, included.text);
+    found.push({ specifier: { spec: unquote(included.text), ...(includeForm ? { includeForm } : {}) } });
+  }
+  return found;
+}
+
 /** The languages for which the index of the engine does not say all that the library lists for a text. */
 export const WRITTEN_IMPORTS: Readonly<Partial<Record<string, ImportReader>>> = {
+  c: cImports,
+  cpp: cImports,
   csharp: csharpImports,
   java: jvmImports,
   kotlin: jvmImports,

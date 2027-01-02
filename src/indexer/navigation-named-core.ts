@@ -117,7 +117,7 @@ function firstLocalExportNamed(
 export function namedImportStage(rules: NamedImportRules): NamedImportStage {
   const scopeRow = rules.scopeRow;
   const typeOnlyUseRow = rules.typeOnlyUses ? scopeRow : undefined;
-  return (index, mod, file, support, name, cNamespace, referenceIndex, callSite) => {
+  return (index, mod, file, support, name, referenceIndex, callSite) => {
     const callArgumentCount = callSite
       ? explicitCallArgumentCount(support.id, callSite.source, callSite.node)
       : undefined;
@@ -133,18 +133,15 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
     const normalizedName = support.normalizeIdentifier(name);
     const lookupImports = mod.imports;
     const requiresExplicitReceiver = !support.membersAreImplicitlyInScope;
-    const directExport =
-      requiresExplicitReceiver && !rules.splitExportNamespaces
-        ? firstLocalExportNamed(mod.exports, support.normalizeIdentifier, normalizedName)
-        : undefined;
-    const exportLookupSeparator = rules.exportLookupSeparator;
-    const skipsExportLookup = !!exportLookupSeparator && !name.includes(exportLookupSeparator);
+    const directExport = requiresExplicitReceiver
+      ? firstLocalExportNamed(mod.exports, support.normalizeIdentifier, normalizedName)
+      : undefined;
     let hit: ResolvedExport | null = null;
     const precedence = starImportPrecedence(support.id);
     const matchesExplicitBinding = (imp: ImportBinding): boolean => {
       if (isExpandedStarBinding(imp, mod.imports)) return false;
       if (imp.kind === "default") return support.normalizeIdentifier(imp.local) === normalizedName;
-      if (imp.kind === "named") return !imp.cNamespace && support.normalizeIdentifier(imp.local) === normalizedName;
+      if (imp.kind === "named") return support.normalizeIdentifier(imp.local) === normalizedName;
       return imp.kind === "namespace" && support.normalizeIdentifier(imp.localNS) === normalizedName;
     };
     // Explicit-beats-star languages: an explicit import, then the compilation unit (Java and
@@ -152,16 +149,13 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
     // until explicit imports have had a chance to win and must still beat star imports. In Rust a
     // `use` and a same-named local item are a compile error, so the order changes nothing there.
     const deferCompilationUnitPeers = precedence === "explicit-beats-star";
-    if (!skipsExportLookup) {
-      if (directExport) {
-        hit = { kind: "resolved", def: directExport };
-      } else if (!deferCompilationUnitPeers) {
-        hit = resolveExport(index, file, name, {
-          allowLocalFallback: support.membersAreImplicitlyInScope,
-          ...(cNamespace ? { cNamespace } : {}),
-          ...arityOptions,
-        });
-      }
+    if (directExport) {
+      hit = { kind: "resolved", def: directExport };
+    } else if (!deferCompilationUnitPeers) {
+      hit = resolveExport(index, file, name, {
+        allowLocalFallback: support.membersAreImplicitlyInScope,
+        ...arityOptions,
+      });
     }
     // An import this file also exports (`import { X } from "./x"; export { X }`) stays the binding in force at its own
     // uses: the clause forwards that binding without declaring a name, so the import answers.
@@ -185,13 +179,9 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
       !fileScopeDefinitionCoversUse(support.id, hit.def.range, referenceIndex, hit.def.kind);
     if (hit?.kind === "resolved" && (!requiresExplicitReceiver || !hit.def.isMember)) {
       if (declarationOutOfScope) return null;
-      const importedFrom =
-        rules.crossFileExportsAreImports && fileIdentityKey(file) !== fileIdentityKey(hit.def.file)
-          ? hit.def.file
-          : undefined;
       return okGoToResult(index, hit.def, {
-        via: { exportedName: name, ...(importedFrom ? { importedFrom } : {}) },
-        resolution: importedFrom ? "import" : "exact",
+        via: { exportedName: name },
+        resolution: "exact",
         confidence: "high",
       });
     }
@@ -248,7 +238,6 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
           }
         } else {
           result = resolveImported(index, imp, imp.imported, {
-            ...(cNamespace ? { cNamespace } : {}),
             ...arityOptions,
           });
         }
@@ -268,7 +257,6 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
           imp,
           name,
           support.id,
-          cNamespace,
           argumentCount,
           isCallableUse,
           arityOptions.typeOnly,
@@ -316,7 +304,6 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
           continue;
         }
         const result = resolveImported(index, imp, imp.imported, {
-          ...(cNamespace ? { cNamespace } : {}),
           ...arityOptions,
         });
         if (result && !("namespace" in result)) {

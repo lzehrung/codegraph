@@ -53,9 +53,6 @@ export function scopeIndexWithImports(
   }
   const bindings = new Map<string, Binding[]>();
   for (const [name, group] of scope.bindings) bindings.set(name, groupOf(group));
-  const cppQualifiedFunctionBindings = new Map<string, Binding[]>();
-  for (const [name, group] of scope.cppQualifiedFunctionBindings)
-    cppQualifiedFunctionBindings.set(name, groupOf(group));
   const all = scope.all.map(copyOf);
   // Linking can reach bindings no collection lists, which then join `copied` and are linked in turn.
   for (let at = 0; at < copied.length; at += 1) {
@@ -69,5 +66,5 @@ export function scopeIndexWithImports(
     if (!replacement) return undefined;
     copy.import = replacement;
   }
-  return { ...scope, bindings, all, allScopes: [...scopes.values()], cppQualifiedFunctionBindings };
+  return { ...scope, bindings, all, allScopes: [...scopes.values()] };
 }

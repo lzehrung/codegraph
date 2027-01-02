@@ -4,15 +4,11 @@
  * language id inside a consumer, so go-to-definition, references, and the graph answer the same way. A language
  * without special rules has an empty policy.
  */
-import { cFieldArgumentUnproven, cFieldReferenceSyntax } from "./c-references.js";
-import { resolveCFieldAccess } from "./c-receiver.js";
-import { cppUnprovenDeclarationCounterpart } from "../navigation-cpp.js";
 import { externalSupertypeRenames, outsideContract } from "./external-supertype-rename.js";
 import { phpMemberLookupPolicy } from "./php.js";
 import { rubyMemberLookupPolicy } from "./ruby.js";
 import { swiftMemberLookupPolicy } from "./swift.js";
 import { outsideSupertype } from "./typescript-supertypes.js";
-import { cppQualifiedOwner, cppValueMemberBody } from "./cpp-receiver.js";
 import { goCallableDeclarationPairs } from "./go-owner.js";
 import { graphRulesFor } from "./graph-rules.js";
 import { SymbolKind } from "../types.js";
@@ -50,32 +46,9 @@ const supertypeContract: MemberLookupPolicy["engineContract"] = async (index, ta
 };
 
 export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>> = {
-  c: {
-    graph: graphRulesFor("c"),
-    functionPointerFields: true,
-    receiverResolution: { resolveAccess: resolveCFieldAccess },
-    receiverReferenceSyntax: cFieldReferenceSyntax,
-    unprovenReference: cFieldArgumentUnproven,
-    engineFindsRelatives: true,
-  },
+  c: { engineFindsRelatives: true },
   csharp: { engineFindsRelatives: true },
-  cpp: {
-    dottedCallsUseMemberLookup: true,
-    receiverDeclaredTypeSurvivesAssignment: true,
-    receiverResolution: {
-      construction: { scopePathTypes: true },
-      access: { scopedMemberType: "qualified_identifier", writtenMemberTypes: true },
-    },
-    ownerResolution: {
-      lookup: { hierarchy: true },
-      valueMemberBody: cppValueMemberBody,
-      qualified: cppQualifiedOwner,
-      heritage: { scopePaths: true },
-    },
-    declarationCounterpart: cppUnprovenDeclarationCounterpart,
-    engineFindsRelatives: true,
-    graph: graphRulesFor("cpp"),
-  },
+  cpp: { engineFindsRelatives: true },
   go: { callableDeclarationPairs: goCallableDeclarationPairs, engineContract: interfaceContract },
   js: { engineFindsRelatives: true, engineContract: supertypeContract },
   ts: { engineFindsRelatives: true, engineContract: supertypeContract },

@@ -11,15 +11,13 @@ import {
   type NativeCapture,
   type NativeQueryResults,
 } from "../native/tree-sitter-native.js";
-import { maskJsLikeCommentsAndStrings } from "../util/comments.js";
 import { isCommentNode, sliceText, toRange, unquote } from "../util/ast.js";
 import { callableIdentityForDeclaration, callableIdentityForGeneratedMember } from "./callable-identity.js";
 import { indexLanguagePolicyFor } from "./index-language-policies/index.js";
-import type { DeclarationHooks } from "./language-hook-types.js";
 import { callableIdentityPolicyFor } from "./callable-identity-policies/index.js";
 import { bindingKindToSymbolKind } from "./declarations.js";
 import { buildScopeIndexFromSource } from "./scope.js";
-import { isTypeParameterName, scopeNodesFor } from "./scope-nodes.js";
+import { scopeNodesFor } from "./scope-nodes.js";
 import { SymbolKind } from "./types.js";
 import type { LanguageSupport } from "../languages.js";
 import { isPythonInstanceAttributeDeclaration } from "../languages/definitions/python.js";
@@ -29,7 +27,6 @@ import type { ExportEntry, ImportBinding, ModuleIndex, SymbolDef } from "./types
 import type { CallableIdentity } from "../languages/callable-arity.js";
 import type { Range } from "../types.js";
 
-import { XID_IDENTIFIER_SOURCE } from "../util/identifiers.js";
 import { isExportedDeclaration } from "./declaration-visibility.js";
 
 /**
@@ -54,15 +51,10 @@ function nameWithinField(scope: SyntaxNodeLike, field: string, name: SyntaxNodeL
  * syntax its declarator, declare it in the scope around it, and a declaration that the language binds outside a scope
  * (a Python assignment expression in a comprehension) skips that scope.
  */
-function isFunctionScopedDeclaration(
-  support: LanguageSupport,
-  name: SyntaxNodeLike,
-  declarationOutsideScope: ((name: SyntaxNodeLike, scope: SyntaxNodeLike) => boolean) | undefined,
-): boolean {
+function isFunctionScopedDeclaration(support: LanguageSupport, name: SyntaxNodeLike): boolean {
   for (let scope = name.parent; scope; scope = scope.parent) {
     if (!support.createsFunctionScope(scope)) continue;
-    if (nameWithinField(scope, "name", name) || nameWithinField(scope, "declarator", name)) continue;
-    if (declarationOutsideScope?.(name, scope)) continue;
+    if (nameWithinField(scope, "name", name)) continue;
     return true;
   }
   return false;
@@ -142,86 +134,19 @@ function isTypeMemberDeclaration(
   return false;
 }
 
-const C_DECLARATOR_IDENTIFIER_PATTERN = new RegExp(`^${XID_IDENTIFIER_SOURCE}`, "u");
-const C_DECLARATOR_QUALIFIER_PATTERN = /^(?:const|volatile|restrict|_Atomic)\b/;
-
-function cDeclaratorDeclaredName(text: string): { name: string; start: number; end: number } | undefined {
-  const masked = maskJsLikeCommentsAndStrings(text);
-  let index = 0;
-  while (index < masked.length) {
-    if (/[\s(*&]/.test(masked[index]!)) {
-      index += 1;
-      continue;
-    }
-    const rest = masked.slice(index);
-    const qualifier = C_DECLARATOR_QUALIFIER_PATTERN.exec(rest);
-    if (qualifier) {
-      index += qualifier[0].length;
-      continue;
-    }
-    const ident = C_DECLARATOR_IDENTIFIER_PATTERN.exec(rest);
-    if (!ident || rest.slice(ident[0].length).trimStart().startsWith("::")) return undefined;
-    return { name: ident[0], start: index, end: index + ident[0].length };
-  }
-  return undefined;
-}
-
-function declaratorNameNode(node: SyntaxNodeLike | undefined, recoverPrefix = false): SyntaxNodeLike | undefined {
-  let current = node;
-  while (current) {
-    if (current.type === "identifier" || current.type === "type_identifier" || current.type === "field_identifier") {
-      return current;
-    }
-    const next = current.childForFieldName("declarator");
-    if (next) {
-      current = next;
-    } else if (current.type === "parenthesized_declarator") {
-      current = current.namedChildren.find((child, position, siblings) => {
-        if (child.type === "comment") return false;
-        // The pointer declarator can survive a recovered calling-convention prefix.
-        const prefix = recoverPrefix && child.type === "ERROR" && siblings[position + 1]?.type === "pointer_declarator";
-        return !prefix;
-      });
-    } else {
-      return undefined;
-    }
-  }
-  return undefined;
-}
-
 function localExportDedupeKey(entry: Extract<ExportEntry, { type: "local" }>): string {
   return `${entry.exportedAs}\0${entry.target.localName}\0${entry.target.range.start.index ?? 0}\0${entry.target.range.end.index ?? 0}`;
 }
 
-function dedupeExportEntries(entries: ExportEntry[], policy: DeclarationHooks | undefined): ExportEntry[] {
-  const seen = new Map<string, number>();
-  const out: ExportEntry[] = [];
-  const keyForLocal = policy?.localExportKey ?? localExportDedupeKey;
-  const preferredTagRole = policy?.preferredTagRole;
-  for (const entry of entries) {
-    if (entry.type !== "local") {
-      out.push(entry);
-      continue;
-    }
-    const key = keyForLocal(entry);
-    const previousIndex = seen.get(key);
-    if (previousIndex !== undefined) {
-      const previous = out[previousIndex];
-      if (
-        preferredTagRole &&
-        entry.target.cTag === preferredTagRole &&
-        previous?.type === "local" &&
-        previous.target.cTag &&
-        previous.target.cTag !== preferredTagRole
-      ) {
-        out[previousIndex] = entry;
-      }
-      continue;
-    }
-    seen.set(key, out.length);
-    out.push(entry);
-  }
-  return out;
+function dedupeExportEntries(entries: ExportEntry[]): ExportEntry[] {
+  const seen = new Set<string>();
+  return entries.filter((entry) => {
+    if (entry.type !== "local") return true;
+    const key = localExportDedupeKey(entry);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 export function collectLocalsAndExportsFromSource(
@@ -247,10 +172,8 @@ export function collectLocalsAndExportsFromSource(
   const scopeRow = scopeNodesFor(support.id);
   const acceptLocalCapture = scopeRow.acceptLocalCapture;
   const declarationPolicy = indexLanguagePolicyFor(support.id).declarations;
-  const recoverDeclaratorPrefix = declarationPolicy?.recoverPointerDeclaratorPrefix;
   const acceptCandidateName = declarationPolicy?.acceptCandidateName;
   const qualifyExport = declarationPolicy?.qualifyExport;
-  const alternateExportName = declarationPolicy?.alternateExportName;
   const normalizeDocstringLine = (line: string) => line.replace(/^\s*(?:\/\/\/?\s?|#\s?)/, "").replace(/^\s*\*\s?/, "");
 
   const extractLeadingDocstring = (node: SyntaxNodeLike | null): string | undefined => {
@@ -312,25 +235,6 @@ export function collectLocalsAndExportsFromSource(
     return 1 + count;
   };
 
-  const positionForIndex = (index: number): { line: number; column: number; index: number } => {
-    let line = 1;
-    let lineStart = 0;
-    for (let offset = 0; offset < index && offset < source.length; offset += 1) {
-      if (source.charCodeAt(offset) === 10) {
-        line += 1;
-        lineStart = offset + 1;
-      }
-    }
-    return { line, column: index - lineStart + 1, index };
-  };
-
-  const rangeFromOffsets = (start: number, end: number): Range => ({
-    start: positionForIndex(start),
-    end: positionForIndex(end),
-  });
-
-  const declarationOutsideScope = scopeNodesFor(support.id).declarationOutsideScope;
-
   const buildSymbolDef = (
     localName: string,
     kind: SymbolKind,
@@ -383,13 +287,8 @@ export function collectLocalsAndExportsFromSource(
       base.isMember = true;
     }
     if (structuralProperty) base.structuralProperty = true;
-    if (node && declarationPolicy?.tagRole) {
-      const tagRole = declarationPolicy.tagRole(node);
-      if (tagRole) base.cTag = tagRole;
-    }
     if (node && declarationPolicy?.extensionOwner?.(node)) base.swiftExtensionOwner = true;
-    if (kind === SymbolKind.TypeAlias && node && isTypeParameterName(support.id, node)) base.typeParameter = true;
-    if (node && isFunctionScopedDeclaration(support, node, declarationOutsideScope)) base.functionScoped = true;
+    if (node && isFunctionScopedDeclaration(support, node)) base.functionScoped = true;
     if (docstring) base.docstring = docstring;
     if (lineSpan) base.lineSpan = lineSpan;
     if (typeof complexity === "number") base.complexity = complexity;
@@ -518,8 +417,7 @@ export function collectLocalsAndExportsFromSource(
             continue;
           }
           const candidate = capture.name === "candidate_name";
-          const wrappedField = capture.name === "field_declarator";
-          if (capture.name !== "name" && capture.name !== "declarator" && !wrappedField && !candidate) continue;
+          if (capture.name !== "name" && !candidate) continue;
           const nativeRange = rangeFromNativeCapture(capture, ensureByteIndexMap());
           const node =
             enrichmentTree?.rootNode.descendantForIndex(nativeRange.start.index ?? 0, nativeRange.end.index ?? 0) ??
@@ -528,27 +426,7 @@ export function collectLocalsAndExportsFromSource(
           if (node && acceptLocalCapture && !acceptLocalCapture(node)) {
             continue;
           }
-          if (capture.name === "declarator" || wrappedField) {
-            const namedNode = declaratorNameNode(node, recoverDeclaratorPrefix);
-            if (namedNode) {
-              pushLocal(namedNode.text, classifyLocalCapture(namedNode), toRange(namedNode), namedNode);
-            } else if (!wrappedField) {
-              const extracted = cDeclaratorDeclaredName(capture.text);
-              if (!extracted) continue;
-              if (capture.nodeType === "identifier" || capture.nodeType === "type_identifier") {
-                pushLocal(capture.text, SymbolKind.TypeAlias, nativeRange);
-              } else {
-                pushLocal(
-                  extracted.name,
-                  SymbolKind.TypeAlias,
-                  rangeFromOffsets(
-                    (nativeRange.start.index ?? 0) + extracted.start,
-                    (nativeRange.start.index ?? 0) + extracted.end,
-                  ),
-                );
-              }
-            }
-          } else if (node && declarationPolicy?.promotedProperties?.parameter?.(node)) {
+          if (node && declarationPolicy?.promotedProperties?.parameter?.(node)) {
             const promoted = declarationPolicy.promotedProperties.variable(node, source);
             if (promoted) {
               pushLocal(sliceText(promoted, source), SymbolKind.Variable, toRange(promoted), promoted);
@@ -594,13 +472,6 @@ export function collectLocalsAndExportsFromSource(
       return treeForEnrichment.rootNode.descendantForIndex(range.start.index ?? 0, range.end.index ?? 0) ?? undefined;
     };
 
-    const excludedCaptures: NativeCapture[] = [];
-    for (const match of matches) {
-      for (const capture of match.captures) {
-        if (capture.name === "export_scope" || capture.name === "private_declaration") excludedCaptures.push(capture);
-      }
-    }
-
     const isInBlockedExportScope = (name: SyntaxNodeLike | null | undefined): boolean => {
       for (let current = name?.parent; current; current = current.parent) {
         const ancestor = current;
@@ -609,14 +480,8 @@ export function collectLocalsAndExportsFromSource(
       return false;
     };
 
-    // Native scope captures preserve C/C++ exclusions without an enrichment tree.
-    const isOutsideModuleScope = (capture: NativeCapture | undefined): boolean => {
-      if (!capture || !support.exportScopeBlockers.length) return false;
-      if (isInBlockedExportScope(nodeForCapture(capture))) return true;
-      return excludedCaptures.some(
-        (scope) => capture.start.index >= scope.start.index && capture.end.index <= scope.end.index,
-      );
-    };
+    const isOutsideModuleScope = (capture: NativeCapture | undefined): boolean =>
+      !!capture && !!support.exportScopeBlockers.length && isInBlockedExportScope(nodeForCapture(capture));
 
     for (const match of matches) {
       const map = capturesByName(match);
@@ -641,27 +506,14 @@ export function collectLocalsAndExportsFromSource(
         continue;
       }
       const candidate = map["candidate_name"];
-      const nameCapture = map["name"] ?? map["declarator"] ?? candidate;
+      const nameCapture = map["name"] ?? candidate;
       if (nameCapture) {
         if (isOutsideModuleScope(nameCapture)) continue;
         const visibilityNameNode = nodeForCapture(nameCapture);
         if (candidate && (!visibilityNameNode || !acceptCandidateName?.(visibilityNameNode))) continue;
         if (visibilityNameNode && !isExportedDeclaration(support.id, visibilityNameNode)) continue;
-        let nameText = nameCapture.text;
-        let nameRange = rangeFromNativeCapture(nameCapture, ensureByteIndexMap());
-        if (map["declarator"]) {
-          const namedNode = declaratorNameNode(visibilityNameNode, recoverDeclaratorPrefix);
-          if (namedNode) {
-            nameText = namedNode.text;
-            nameRange = toRange(namedNode);
-          } else {
-            const extracted = cDeclaratorDeclaredName(nameCapture.text);
-            if (!extracted) continue;
-            nameText = extracted.name;
-            const captureStart = nameRange.start.index ?? 0;
-            nameRange = rangeFromOffsets(captureStart + extracted.start, captureStart + extracted.end);
-          }
-        }
+        const nameText = nameCapture.text;
+        const nameRange = rangeFromNativeCapture(nameCapture, ensureByteIndexMap());
         if (!nameText) continue;
         let local = locals.find(
           (def) =>
@@ -678,11 +530,6 @@ export function collectLocalsAndExportsFromSource(
           const entry: ExportEntry = { type: "local", exportedAs: nameText, target: local };
           if (visibilityNameNode) qualifyExport?.(visibilityNameNode, source, entry);
           exports.push(entry);
-          const exportedName = entry.exportedAs;
-          if (alternateExportName && visibilityNameNode && exportedName !== nameText) {
-            const visibleAs = alternateExportName(visibilityNameNode, source, nameText);
-            if (visibleAs !== exportedName) exports.push({ type: "local", exportedAs: visibleAs, target: local });
-          }
         }
         continue;
       }
@@ -696,11 +543,6 @@ export function collectLocalsAndExportsFromSource(
     } catch (error) {
       if (isNativeRequiredUnavailableError(error)) throw error;
     }
-  }
-
-  const completeUsingExports = declarationPolicy?.completeUsingExports;
-  if (completeUsingExports) {
-    completeUsingExports(ensureTree(), source, imports, exports, support, matchesExportScopeBlocker);
   }
 
   // Type-body names are native captures, not lexical declarations or independent exports.
@@ -719,10 +561,9 @@ export function collectLocalsAndExportsFromSource(
       }
     }
   }
-  callableIdentityPolicy.completeLocals?.(file, locals);
   return {
     file,
-    exports: dedupeExportEntries(exports, declarationPolicy),
+    exports: dedupeExportEntries(exports),
     imports,
     locals,
     ...(tree && support.capturesDocstrings ? { docstringsChecked: true } : {}),

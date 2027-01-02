@@ -311,24 +311,6 @@ export const PARAMETER_LIST_NODE_TYPES: Record<string, true> = {
 };
 
 /**
- * C/C++ trailing parameter-list markers that accept zero or more arguments and so are not fixed
- * positional parameters. tree-sitter-c spells a bare `...` as a named `variadic_parameter`;
- * tree-sitter-cpp spells a parameter pack `T... name` as `variadic_parameter_declaration` (its
- * bare `...` is an unnamed token the parser already omits from the named children). Go's
- * `variadic_parameter_declaration` shares the C++ name but is a different language's rest form,
- * so callers gate on the C/C++ language ids.
- */
-const VARIADIC_PARAMETER_MARKER_TYPES: Record<string, true> = {
-  variadic_parameter: true,
-  variadic_parameter_declaration: true,
-};
-
-/** Whether a parameter node is a C/C++ variadic marker rather than a fixed positional parameter. */
-export function isVariadicParameterMarker(node: SyntaxNodeLike): boolean {
-  return !!VARIADIC_PARAMETER_MARKER_TYPES[node.type];
-}
-
-/**
  * Positional parameter count of a member/function declaration node, or undefined when the node
  * declares no parameter list. A direct-parameter shape distinguishes a zero-parameter declaration
  * from an unknown shape; callers select the shapes before walking declarations.

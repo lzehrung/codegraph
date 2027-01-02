@@ -39,7 +39,7 @@ export function withoutFurtherParts(index: ProjectIndex, candidates: readonly Sy
 
 export const CSHARP_IMPORT_NAME_RULES: ImportNameRules = {
   namespaceLookup: { separator: ".", globalPrefix: "global::", coalesce: withoutFurtherParts },
-  resolveTarget(index, imp, targetFile, exportedName, options, _namespace, deps) {
+  resolveTarget(index, imp, targetFile, exportedName, options, deps) {
     const lookupName = csharpImportLookupName(imp, exportedName);
     if (imp.kind === "star") return deps.resolveCsharpNamespaceImport(index, imp, targetFile, lookupName, options);
     const hit = deps.resolveExport(index, targetFile, lookupName, options);

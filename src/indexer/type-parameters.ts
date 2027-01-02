@@ -20,12 +20,6 @@ function isNameNode(node: SyntaxNodeLike): boolean {
 
 /** Generic parameter names; C++ also has template value parameters. */
 export function declaredNameNodes(parameter: SyntaxNodeLike): SyntaxNodeLike[] {
-  if (parameter.type === "template_template_parameter_declaration") {
-    return parameter.namedChildren
-      .filter((child) => child.type === "type_parameter_declaration")
-      .flatMap((child) => declaredNameNodes(child));
-  }
-  if (parameter.type === "type_parameter_declaration") return parameter.namedChildren.filter(isNameNode);
   const declarator = parameter.childForFieldName("declarator");
   if (declarator) {
     let current: SyntaxNodeLike | null = declarator;
@@ -33,13 +27,6 @@ export function declaredNameNodes(parameter: SyntaxNodeLike): SyntaxNodeLike[] {
       if (isNameNode(current)) return [current];
       current = current.childForFieldName("declarator") ?? current.namedChildren[0] ?? null;
     }
-    return [];
-  }
-  if (
-    parameter.type === "parameter_declaration" ||
-    parameter.type === "optional_parameter_declaration" ||
-    parameter.type === "variadic_parameter_declaration"
-  ) {
     return [];
   }
   const name = parameter.namedChildren.find(isNameNode) ?? parameter.childForFieldName("name");

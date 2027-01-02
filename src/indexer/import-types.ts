@@ -149,7 +149,7 @@ export function phpNamedImportRole(binding: ImportBinding): "class" | "function"
  * C include namespace. Bindings with neither keep the plain `import` segment.
  */
 export function importIdRoleSegment(binding: Extract<ImportBinding, { kind: "named" }>): string | undefined {
-  return phpNamedImportRole(binding) ?? binding.cNamespace;
+  return phpNamedImportRole(binding);
 }
 
 /** Use the caller's normalized file path and keep PHP import roles and C namespaces distinct. */

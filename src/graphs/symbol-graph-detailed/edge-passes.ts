@@ -11,15 +11,6 @@ import {
   isSwiftFileHiddenSharedOwnerMember,
 } from "../../indexer/declaration-visibility.js";
 import {
-  cppCallIsInFunctionBody,
-  cppLocalQualifiedMemberContainer,
-  cppParameterDeclarationName,
-  cppQualifiedCalleeName,
-  resolveCppQualifiedMemberContainer,
-} from "../../indexer/navigation-cpp.js";
-import { resolveCppPositionedType } from "../../indexer/name-lookup-policies/c-family.js";
-import {
-  cppQualifiedInstanceOwner,
   isDirectKeywordMemberDeclaration,
   memberAcceptsCallAt,
   memberLookupDeps,
@@ -106,7 +97,6 @@ import {
   constructionTypeName,
   declarationIsStaticEquivalent,
   declarationNodeIsStatic,
-  cppQualifiedNameSegments,
   declaredSupertypeKind,
   declaresMembers,
   isAnonymousMemberContainer,
@@ -121,10 +111,6 @@ import {
   type MemberArityRange,
   type ReceiverProof,
 } from "./receiver-calls.js";
-import {
-  cppOutOfLineOwnerPath,
-  cppOutOfLineMemberDeclarationNode,
-} from "../../indexer/member-lookup-policies/cpp-receiver.js";
 import type { ReceiverBinding, ReceiverMemberScope } from "./receiver-types.js";
 
 type EdgePassContext = ReceiverSyntaxContext & {
@@ -134,17 +120,13 @@ type EdgePassContext = ReceiverSyntaxContext & {
   tree: SyntaxTreeLike;
   moduleEntry: ModuleIndex;
   scopeIndex: ScopeIndex;
-  callableBindingGroups: GraphHooks["callableBindingGroups"];
   namedNodeTypes: GraphHooks["namedNodeTypes"];
   abstractMemberOwnerType: string | undefined;
   memberVisibility: GraphHooks["memberVisibility"];
   ignoredBaseSpecifierTypes: GraphHooks["ignoredBaseSpecifierTypes"];
-  preservedBaseSpecifierTypes: GraphHooks["preservedBaseSpecifierTypes"];
   invalidClassHeritage: GraphHooks["invalidClassHeritage"];
   callableNameForm: GraphHooks["callableNameForm"];
-  scopePathType: GraphHooks["scopePathType"];
   membersNeedReceiver: GraphHooks["membersNeedReceiver"];
-  memberOwnerSyntax: GraphHooks["memberOwnerSyntax"];
   qualifiedTypeChains: GraphHooks["qualifiedTypeChains"];
   positionedAliasProof: GraphHooks["positionedAliasProof"];
   typeCallsInstantiate: GraphHooks["typeCallsInstantiate"];
@@ -182,8 +164,6 @@ type EdgePassContext = ReceiverSyntaxContext & {
     node: SyntaxNodeLike,
     construction?: SyntaxNodeLike,
   ) => Promise<SymbolDef | null | undefined>;
-  /** Whether a C++ definition declares a class, struct, or union (not a namespace). */
-  cppDeclaresClass: (def: SymbolDef) => boolean;
   /**
    * Memoized shared-owner peer defs, keyed by owner file and container span. The map is
    * shared across the per-file passes, so the owner file must stay in the key: two files
@@ -220,22 +200,6 @@ function markMemberArity(context: EdgePassContext, id: string, declarationNode: 
   context.unit.setMemberArity(id, arity);
 }
 
-function mergeCppCallableShapes(...defs: Array<SymbolDef | undefined>): MemberArityRange | undefined {
-  let merged: MemberArityRange | undefined;
-  for (const def of defs) {
-    const arity = def?.callable?.arity;
-    if (!arity) continue;
-    if (!merged) {
-      merged = { min: arity.minArgs, max: arity.maxArgs };
-      continue;
-    }
-    merged.min = Math.min(merged.min, arity.minArgs);
-    if (merged.max === null || arity.maxArgs === null) merged.max = null;
-    else merged.max = Math.max(merged.max, arity.maxArgs);
-  }
-  return merged;
-}
-
 /** The member call form determines whether a declared receiver takes an argument. */
 function acceptedMemberArityRange(context: EdgePassContext, def: SymbolDef): MemberArityRange | undefined {
   if (!supportsReceiverMemberOverloads(context.sup.id)) return undefined;
@@ -247,16 +211,12 @@ function acceptedMemberArityRange(context: EdgePassContext, def: SymbolDef): Mem
 
 function recordMemberLookupIdentity(
   context: EdgePassContext,
-  definitionId: string,
   memberId: string,
   memberScope: ReceiverMemberScope,
   arityRange: MemberArityRange | undefined,
 ): void {
-  context.unit.setReceiverMemberScope(definitionId, memberScope);
-  if (memberId !== definitionId) context.unit.setReceiverMemberScope(memberId, memberScope);
-  if (!arityRange) return;
-  context.unit.setReceiverMemberArity(definitionId, arityRange);
-  if (memberId !== definitionId) context.unit.setReceiverMemberArity(memberId, arityRange);
+  context.unit.setReceiverMemberScope(memberId, memberScope);
+  if (arityRange) context.unit.setReceiverMemberArity(memberId, arityRange);
 }
 
 function recordDefEdge(
@@ -266,10 +226,6 @@ function recordDefEdge(
   label: string,
   siteNode?: SyntaxNodeLike,
 ): void {
-  // A recovered C++ initializer (`FMT_CONSTEXPR T(const U& v) : value(v) {}`) can parse as a call outside any function
-  // body. Such a call never calls a data member.
-  const cppDataMember = !!context.scopePathType && target.isMember && target.kind === SymbolKind.Variable;
-  if (label === "calls" && cppDataMember && siteNode && !cppCallIsInFunctionBody(siteNode)) return;
   const toId = ensureNode(context, target);
   context.unit.recordEdge(
     fromId,
@@ -296,16 +252,6 @@ function tryResolveNode(
   label: string,
   resolution?: NameResolution | null,
 ): boolean {
-  const scopePathType = context.scopePathType;
-  if (scopePathType && node.type === scopePathType) {
-    const name = cppQualifiedNameSegments(node, context.source).join("::");
-    const target = context.resolveIdentifier(name, node);
-    if (target) {
-      recordDefEdge(context, fromId, target, label, node);
-      return true;
-    }
-    return false;
-  }
   if (
     isIdentifierType(context.sup, node.type) ||
     node.type === "type_identifier" ||
@@ -371,27 +317,10 @@ export async function emitMemberOwnershipEdges(
 ): Promise<void> {
   const abstractMemberOwnerType = context.abstractMemberOwnerType;
   const memberVisibility = context.memberVisibility;
-  const mergeCallableDeclarations = context.callableBindingGroups === "equivalent-signature";
   for (const fn of functionNodes) {
-    const owner = await memberOwner(context, fn, classNodes);
+    const owner = memberOwner(context, fn, classNodes);
     if (!owner) continue;
-    const outOfLineDeclaration = owner.cppOutOfLine
-      ? await cppOutOfLineMemberDeclaration(context, fn, owner.def)
-      : null;
-    const definitionId = ensureNode(context, fn.def);
-    let memberDef = fn.def;
-    if (outOfLineDeclaration) {
-      const declarationModule = context.index.byFile.get(fileIdentityKey(owner.def.file));
-      const declarationDef = declarationModule?.locals.find(
-        (candidate) =>
-          candidate.localName === fn.def.localName &&
-          candidate.kind === fn.def.kind &&
-          candidate.range.start.index === outOfLineDeclaration.nameNode.startIndex &&
-          candidate.range.end.index === outOfLineDeclaration.nameNode.endIndex,
-      );
-      if (declarationDef) memberDef = declarationDef;
-    }
-    const memberId = ensureNode(context, memberDef);
+    const memberId = ensureNode(context, fn.def);
     if (
       abstractMemberOwnerType &&
       owner.container?.type === abstractMemberOwnerType &&
@@ -399,36 +328,19 @@ export async function emitMemberOwnershipEdges(
     ) {
       context.unit.addPhpAbstractTraitMember(memberId);
     }
-    if (definitionId !== memberId) context.unit.setNodeAlias(definitionId, memberId);
     if (memberVisibility) {
-      const declarationNode = outOfLineDeclaration?.node ?? fn.node;
       const hidden =
         memberVisibility === "file-hidden"
-          ? isSwiftFileHiddenSharedOwnerMember(context.sup.id, declarationNode)
-          : !isExportedDeclaration(context.sup.id, declarationNode);
-      if (hidden) {
-        context.unit.addFileHiddenMember(memberId);
-        if (definitionId !== memberId) context.unit.addFileHiddenMember(definitionId);
-      }
+          ? isSwiftFileHiddenSharedOwnerMember(context.sup.id, fn.node)
+          : !isExportedDeclaration(context.sup.id, fn.node);
+      if (hidden) context.unit.addFileHiddenMember(memberId);
     }
-    markImplementationTarget(
-      context,
-      memberId,
-      outOfLineDeclaration?.node ?? fn.node,
-      outOfLineDeclaration?.source ?? context.source,
-      fn.def,
-    );
-    const arityNode = outOfLineDeclaration?.node ?? fn.node;
-    markMemberArity(context, definitionId, arityNode);
-    if (memberId !== definitionId) markMemberArity(context, memberId, arityNode);
-    const memberScope = memberScopeForDefinition(context, fn, owner.cppOutOfLine, outOfLineDeclaration);
-    const outOfLineMember = outOfLineDeclaration ? memberDef : undefined;
-    const arityRange = mergeCallableDeclarations
-      ? mergeCppCallableShapes(fn.def, outOfLineMember)
-      : acceptedMemberArityRange(context, memberDef);
-    recordMemberLookupIdentity(context, definitionId, memberId, memberScope, arityRange);
-    recordDefEdge(context, definitionId, owner.def, "member_of");
-    await emitSharedOwnerMembershipEdges(context, owner, definitionId, fn.node);
+    markImplementationTarget(context, memberId, fn.node, context.source, fn.def);
+    markMemberArity(context, memberId, fn.node);
+    const arityRange = acceptedMemberArityRange(context, fn.def);
+    recordMemberLookupIdentity(context, memberId, memberScopeForDefinition(context, fn), arityRange);
+    recordDefEdge(context, memberId, owner.def, "member_of");
+    await emitSharedOwnerMembershipEdges(context, owner, memberId, fn.node);
   }
 }
 
@@ -513,34 +425,24 @@ async function emitSharedOwnerMembershipEdges(
   }
 }
 
-function memberScopeForDefinition(
-  context: EdgePassContext,
-  fn: DetailedFunctionNode,
-  cppOutOfLine: boolean,
-  outOfLineDeclaration: MemberDeclarationSource | null,
-): ReceiverMemberScope {
-  if (outOfLineDeclaration) {
-    return declarationNodeIsStatic(outOfLineDeclaration.node, outOfLineDeclaration.source) ? "static" : "instance";
-  }
-  if (cppOutOfLine) return "any";
+function memberScopeForDefinition(context: EdgePassContext, fn: DetailedFunctionNode): ReceiverMemberScope {
   // Kotlin has no `static` keyword; a member of a `companion object` or a named `object`
   // declaration is the language's static-equivalent mechanism (reachable as `Outer.member()`).
   if (declarationIsStaticEquivalent(context.sup.id, fn.node)) return "static";
   return declarationNodeIsStatic(fn.node, context.source) ? "static" : "instance";
 }
 
-type MemberOwner = { def: SymbolDef; container: SyntaxNodeLike | null; cppOutOfLine: boolean };
+type MemberOwner = { def: SymbolDef; container: SyntaxNodeLike | null };
 
 /** Peer owner defs sharing one type identity, with the container's Swift extension kind. */
 export type SharedOwnerPeer = { def: SymbolDef; isExtension: boolean; visibleMemberIds?: string[] };
 
-/** Lexical type body, or the named owner of a member outside of it. */
-async function memberOwner(
+/** The type whose body holds a member. */
+function memberOwner(
   context: EdgePassContext,
   fn: DetailedFunctionNode,
   classNodes: DetailedClassNode[],
-): Promise<MemberOwner | null> {
-  const ownerSyntax = context.memberOwnerSyntax;
+): MemberOwner | null {
   const owners = classNodes
     .filter(
       (candidate) => candidate.node.startIndex <= fn.node.startIndex && candidate.node.endIndex >= fn.node.endIndex,
@@ -548,40 +450,9 @@ async function memberOwner(
     .sort((left, right) => left.node.endIndex - left.node.startIndex - (right.node.endIndex - right.node.startIndex));
   if (owners[0]?.def) {
     if (!isDirectKeywordMemberDeclaration(fn.node, owners[0].node, context.sup.id)) return null;
-    return { def: owners[0].def, container: owners[0].node, cppOutOfLine: false };
+    return { def: owners[0].def, container: owners[0].node };
   }
-  if (ownerSyntax === "qualified-declarator") {
-    const ownerPath = cppOutOfLineOwnerPath(fn.node, context.source, context.sup, receiverSyntaxDeps);
-    const def = ownerPath
-      ? await resolveCppQualifiedMemberContainer(context.index, context.moduleEntry, ownerPath, context.loadParsedFile)
-      : null;
-    return def ? { def, container: null, cppOutOfLine: true } : null;
-  }
-  if (ownerSyntax !== "assigned-struct") return null;
   return null;
-}
-
-type MemberDeclarationSource = { node: SyntaxNodeLike; nameNode: SyntaxNodeLike; source: string };
-
-async function cppOutOfLineMemberDeclaration(
-  context: EdgePassContext,
-  fn: DetailedFunctionNode,
-  ownerDef: SymbolDef,
-): Promise<MemberDeclarationSource | null> {
-  const parsed = await context.loadParsedFile(ownerDef.file);
-  const startIndex = ownerDef.range.start.index;
-  const endIndex = ownerDef.range.end.index;
-  if (!parsed || startIndex === undefined || endIndex === undefined) return null;
-  const ownerNameNode = parsed.tree.rootNode.descendantForIndex(startIndex, endIndex);
-  const declaration = cppOutOfLineMemberDeclarationNode(
-    fn.node,
-    fn.def.localName,
-    ownerNameNode,
-    parsed.source,
-    context.sup,
-    receiverSyntaxDeps,
-  );
-  return declaration ? { node: declaration.node, nameNode: declaration.nameNode, source: parsed.source } : null;
 }
 
 /** Type-like defs only, so a PHP `use function` alias cannot steal `Example::m()`. */
@@ -891,7 +762,6 @@ export async function emitFunctionBodyEdges(
   { functionNodes, namedBodies, unownedCallSites }: DetailedDeclarationPassResult,
 ): Promise<void> {
   const scopeRow = scopeNodesFor(context.sup.id);
-  const isAliasDeclarationName = context.policy?.graph?.declarationShapes?.isAliasDeclarationName;
   const specialized = SPECIALIZED_EDGE_PASSES[context.sup.id];
   const caseInsensitiveCallableNames = context.callableNameForm === "case-folded";
   const normalizeCallableName = context.callableNameForm === "normalized" ? context.sup.normalizeIdentifier : undefined;
@@ -907,7 +777,6 @@ export async function emitFunctionBodyEdges(
     }
   }
   const positionedAliasProof = context.positionedAliasProof;
-  const typeScopedCalls = !!context.scopePathType;
   let deferredSpecializedCalls: Array<() => Promise<void>> | undefined;
   const qualifiedConstructionTargets: Array<{
     fromId: string;
@@ -970,19 +839,10 @@ export async function emitFunctionBodyEdges(
       resolution: NameResolution;
       target: SymbolDef;
     }> = [];
-    const qualifiedCppCalls: Array<{
-      fromId: string;
-      node: SyntaxNodeLike;
-      access: ReceiverCallAccess;
-      target: SymbolDef | null;
-      ownerPath: string[];
-      localOwner?: SymbolDef;
-      instanceOnly?: true;
-    }> = [];
 
     const recordAliasUse = (node: SyntaxNodeLike, fromId: string): void => {
       if (context.membersOnly || !isIdentifierType(context.sup, node.type)) return;
-      if (!isAliasDeclarationName && isDeclaredNameNode(context.sup, scopeRow, node)) return;
+      if (isDeclaredNameNode(context.sup, node)) return;
       const name = sliceText(node, context.source);
       if (phpAliasNames) {
         const parent = node.parent;
@@ -1023,13 +883,6 @@ export async function emitFunctionBodyEdges(
         return;
       }
       if (seenAliases.has(nameKey) || (tableDef && scopeRow.nonLexicalUse?.(node))) return;
-      if (tableDef && typeScopedCalls) {
-        // A parameter hides a same-named declaration from an included header in its function, and its own name is
-        // no use of that declaration.
-        const binding = findClosestScopeBinding(context.scopeIndex, name, node, context.sup);
-        const declared = binding?.kind === "param" ? binding.def?.start.index : undefined;
-        if (declared !== undefined && (declared < node.startIndex || cppParameterDeclarationName(node))) return;
-      }
       let positionedResolution: NameResolution | null | undefined;
       const expressionAlias = positionedAliasProof && node.parent?.type !== "user_type";
       if (tableDef && expressionAlias) {
@@ -1078,7 +931,6 @@ export async function emitFunctionBodyEdges(
         }
       }
       if (!target) return;
-      if (isAliasDeclarationName?.(node, context.moduleEntry.parseErrorRanges, target.kind)) return;
       seenAliases.add(nameKey);
       recordDefEdge(context, fromId, target, "uses");
     };
@@ -1214,9 +1066,7 @@ export async function emitFunctionBodyEdges(
     const resolveCallTarget = (node: SyntaxNodeLike, callee: SyntaxNodeLike | null, fromId: string): void => {
       const access = receiverCallAccess(context.sup, node, callee);
       if (access) {
-        const typeScopedCall =
-          typeScopedCalls && context.source.slice(access.receiver.endIndex, access.property.startIndex).includes("::");
-        if (dottedCallsUseMemberLookup && !typeScopedCall) {
+        if (dottedCallsUseMemberLookup) {
           if (dottedCallsUseMemberLookup === "receivers") {
             if (tryResolveChain(context, access.accessNode, fromId, "calls")) return;
             const specializedCall = specialized?.onReceiverCall?.(context, access, fromId, hasLexicalBinding, node);
@@ -1226,20 +1076,6 @@ export async function emitFunctionBodyEdges(
             }
           }
           if (!specialized?.skipsReceiverCall?.(context, access)) dottedReceiverCalls.push({ fromId, access });
-          return;
-        }
-        if (typeScopedCall) {
-          const qualifiedName = cppQualifiedNameSegments(access.accessNode, context.source).join("::");
-          const qualifiedTarget = context.resolveIdentifier(qualifiedName, access.property);
-          // Whether the owner is a class, and whether the caller has an implicit `this` of that class,
-          // needs the exact qualified path, so the decision waits until the function body is walked.
-          qualifiedCppCalls.push({
-            fromId,
-            node,
-            access,
-            target: qualifiedTarget,
-            ownerPath: qualifiedName.split("::").slice(0, -1),
-          });
           return;
         }
         if (specialized?.skipsReceiverCall?.(context, access)) return;
@@ -1316,35 +1152,6 @@ export async function emitFunctionBodyEdges(
         return;
       }
       if (!callee) return;
-      if (callee.type === context.scopePathType) {
-        // A nested C++ path's name field is another path, not the member token that receiverCallAccess needs.
-        const receiver = callee.childForFieldName("scope");
-        const property = receiver ? cppQualifiedCalleeName(callee) : null;
-        if (receiver && property) {
-          const ownerPath = cppQualifiedNameSegments(callee, context.source).slice(0, -1);
-          const localOwner = cppLocalQualifiedMemberContainer(
-            context.moduleEntry,
-            callee,
-            ownerPath,
-            context.scopeIndex,
-            context,
-          );
-          if (localOwner === null) return;
-          if (localOwner || ownerPath.length > 1) {
-            // Keep existing namespace-call answers and sites; a missing target may need an implicit receiver.
-            if (!localOwner && tryResolveNode(context, callee, fromId, "calls")) return;
-            qualifiedCppCalls.push({
-              fromId,
-              node,
-              access: { accessNode: callee, receiver, property },
-              target: null,
-              ownerPath,
-              ...(localOwner ? { localOwner } : { instanceOnly: true }),
-            });
-            return;
-          }
-        }
-      }
       // A name whose lookup waits on an async member step (implicit `this`/`self`, C++ out-of-line
       // owners, included C/C++ declarations) settles after the walk exactly as navigation does.
       const phpNamespaceCall = roleQualifiedImports && isPhpQualifiedReferenceNode(callee);
@@ -1456,56 +1263,6 @@ export async function emitFunctionBodyEdges(
       if (!target || defNodeId(target) !== defNodeId(use.target)) continue;
       seenAliases.add(nameKey);
       recordDefEdge(context, rootId!, target, "uses");
-    }
-    for (const call of qualifiedCppCalls) {
-      const localOwner =
-        call.localOwner ??
-        cppLocalQualifiedMemberContainer(
-          context.moduleEntry,
-          call.access.accessNode,
-          call.ownerPath,
-          context.scopeIndex,
-          context,
-        );
-      if (localOwner === null) continue;
-      const exactOwner =
-        localOwner ??
-        (call.ownerPath.length
-          ? await resolveCppQualifiedMemberContainer(
-              context.index,
-              context.moduleEntry,
-              call.ownerPath,
-              context.loadParsedFile,
-            )
-          : null);
-      const instanceOwner = await cppQualifiedInstanceOwner(
-        context.index,
-        context.moduleEntry,
-        call.access.accessNode,
-        context,
-        context.scopeIndex,
-        exactOwner,
-        call.ownerPath,
-      );
-      if (call.instanceOnly && !instanceOwner) continue;
-      const owner = instanceOwner ?? exactOwner;
-      if (!owner) {
-        // A namespace (or no) qualifier names the free function directly.
-        if (call.target) recordDefEdge(context, call.fromId, call.target, "calls", call.access.property);
-        continue;
-      }
-      if (instanceOwner && call.target && instanceOwner === exactOwner && !localOwner) {
-        recordDefEdge(context, call.fromId, call.target, "calls", call.access.property);
-      } else {
-        const memberScope = instanceOwner ? "any" : "static";
-        recordReceiverCall(
-          call.fromId,
-          call.node,
-          call.access,
-          memberScope,
-          instanceOwner || localOwner ? { kind: "exact-owner", definition: owner, memberScope } : undefined,
-        );
-      }
     }
   }
   if (deferredSpecializedCalls) {
@@ -1631,15 +1388,10 @@ function collectBaseSpecifierIdentifiers(
   sup: LanguageSupport,
   out: SyntaxNodeLike[],
   ignoredTypes: GraphHooks["ignoredBaseSpecifierTypes"],
-  preservedTypes: GraphHooks["preservedBaseSpecifierTypes"],
 ): void {
   if (isUnprovenHeritageExpression(node)) return;
   if (isNonBaseHeritageArgument(node)) return;
   if (ignoredTypes?.[node.type]) return;
-  if (preservedTypes?.[node.type]) {
-    out.push(node);
-    return;
-  }
   const narrowed = narrowBaseSpecifierNode(node);
   if (isUnprovenHeritageExpression(narrowed)) return;
   if (isMemberAccessBase(sup, narrowed)) {
@@ -1651,7 +1403,7 @@ function collectBaseSpecifierIdentifiers(
     return;
   }
   for (const child of narrowed.namedChildren ?? []) {
-    collectBaseSpecifierIdentifiers(child, sup, out, ignoredTypes, preservedTypes);
+    collectBaseSpecifierIdentifiers(child, sup, out, ignoredTypes);
   }
 }
 
@@ -1758,10 +1510,6 @@ async function resolveQualifiedPathBase(
 }
 
 async function resolveBaseSpecifier(context: EdgePassContext, identifier: SyntaxNodeLike): Promise<SymbolDef | null> {
-  const scopePathType = context.scopePathType;
-  if (scopePathType && identifier.type === scopePathType) {
-    return await resolveCppPositionedType(context.index, context.moduleEntry, context, context.scopeIndex, identifier);
-  }
   if (isMemberAccessBase(context.sup, identifier)) return await resolveQualifiedPathBase(context, identifier);
   return await resolveBareBase(context, identifier);
 }
@@ -1778,13 +1526,7 @@ async function recordIdentifierRelations(
   extensionNominal?: SymbolDef | null,
 ): Promise<void> {
   const identifiers: SyntaxNodeLike[] = [];
-  collectBaseSpecifierIdentifiers(
-    container,
-    context.sup,
-    identifiers,
-    context.ignoredBaseSpecifierTypes,
-    context.preservedBaseSpecifierTypes,
-  );
+  collectBaseSpecifierIdentifiers(container, context.sup, identifiers, context.ignoredBaseSpecifierTypes);
   const seen = new Set<string>();
   // A base that names a typealias is the declaration the alias provably reaches, and that declaration's kind decides
   // whether the clause conforms to it.

@@ -1,10 +1,10 @@
 import type { LanguageSupport } from "../languages.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { NativeQueryResults } from "../native/contracts.js";
-import type { Edge, FileId } from "../types.js";
+import type { FileId } from "../types.js";
 import type { PreparedFileContextWithWorkerBloomFilter } from "./build-file-types.js";
 import type { PublicSurfaceHooks } from "./public-surface-types.js";
-import type { BuildOptions, ExportEntry, ImportBinding, ModuleIndex, SymbolDef } from "./types.js";
+import type { BuildOptions, ExportEntry, ImportBinding, ModuleIndex } from "./types.js";
 
 /**
  * One nearest-manifest lookup that a language's import resolution makes from each file's directory: the nearest
@@ -29,10 +29,6 @@ export type ModuleIndexHooks = Readonly<{
    * govern it, and a warm build extracts the files below a manifest again when it is edited, added, or deleted.
    */
   scopeManifests?: readonly ScopeManifestGroup[];
-  /** Per-file declarations that imports can name independently of a file stem. */
-  declaredContainers?: (source: string) => string[];
-  /** Whether an occurrence must be re-extracted because its stored edge lacks resolution inputs. */
-  specifierNeedsSource?: (edge: Edge, projectRoot: string) => boolean;
   /**
    * The cached `importers` of the language that an added file of the language joins without a specifier or edge
    * naming it, such as a file a manifest imports into every source it governs. A warm build extracts them again.
@@ -74,28 +70,13 @@ export type ModuleIndexHooks = Readonly<{
 
 /** Capture supplements, declaration facts, and export completion for one language. */
 export type DeclarationHooks = Readonly<{
-  /** Key and replacement role for duplicate local export declarations. */
-  localExportKey?: (entry: Extract<ExportEntry, { type: "local" }>) => string;
   preferredTagRole?: "declaration";
   /** Proof for shallow @candidate_name matches. `native.queryWithoutTree` serves a file without a projected tree. */
   acceptCandidateName?: (node: SyntaxNodeLike) => boolean;
   /** Owns a nonlexical member name captured separately from ordinary locals and exports. */
   memberName?: (capture: SyntaxNodeLike) => SyntaxNodeLike | null;
-  /** The projected pointer declarator survives an unparsed calling-convention prefix. */
-  recoverPointerDeclaratorPrefix?: true;
   /** Qualify an extracted export and, when distinct, add a second visible spelling. */
   qualifyExport?: (node: SyntaxNodeLike, source: string, entry: Extract<ExportEntry, { type: "local" }>) => void;
-  alternateExportName?: (node: SyntaxNodeLike, source: string, name: string) => string;
-  /** Complete syntax-specific export declarations once the native export query has run. */
-  completeUsingExports?: (
-    tree: SyntaxTreeLike | null,
-    source: string,
-    imports: ImportBinding[],
-    exports: ExportEntry[],
-    support: LanguageSupport,
-    matchesBlocker: (node: SyntaxNodeLike, blocker: string) => boolean,
-  ) => void;
-  tagRole?: (name: SyntaxNodeLike) => SymbolDef["cTag"];
   extensionOwner?: (name: SyntaxNodeLike) => SyntaxNodeLike | null;
   promotedProperties?: {
     parameter?: (node: SyntaxNodeLike) => SyntaxNodeLike | null;

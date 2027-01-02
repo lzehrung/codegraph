@@ -1,5 +1,5 @@
 import type { LanguageSupport } from "../languages.js";
-import type { ImportBinding, ModuleIndex } from "./types.js";
+import type { ModuleIndex } from "./types.js";
 
 export type PublicSurfaceKind = "api" | "content";
 
@@ -33,12 +33,6 @@ export type PublicSurfaceHooks = Readonly<{
     previous: ModuleIndex | undefined,
     current: ModuleIndex,
   ) => DeclarationNameChanges | null | undefined;
-  recheck?: (
-    binding: ImportBinding,
-    support: LanguageSupport,
-    changes: DeclarationNameChanges,
-  ) => DeclarationImportRecheck | undefined;
-  acceptSpecifier?: (specifier: string) => boolean;
   remainingSpecifierMatches?: (specifier: string, names: ReadonlySet<string>) => boolean;
   resolvedBindingNamesAdded?: (specifier: string, names: ReadonlySet<string>) => boolean;
   declarationCertaintyChanged?: (changes: DeclarationNameChanges) => boolean;

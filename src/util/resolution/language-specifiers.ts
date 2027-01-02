@@ -1,5 +1,5 @@
-import type { SpecifierTargetPolicy } from "./language-policy-types.js";
 import { C_SPECIFIER_POLICY, CPP_SPECIFIER_POLICY } from "./c-family-specifiers.js";
+import type { SpecifierTargetPolicy } from "./language-policy-types.js";
 import { RUBY_SPECIFIER_POLICY } from "./namespace-specifiers.js";
 import { GO_SPECIFIER_POLICY, PHP_SPECIFIER_POLICY, PYTHON_SPECIFIER_POLICY } from "./package-specifiers.js";
 

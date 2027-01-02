@@ -14,7 +14,7 @@ export function resolveScopedName(
   jvmTypeOnly = false,
 ): NameResolution | null {
   const { index, mod, file, parsed, scopeIndex, node } = use;
-  const { sup, source, tree } = parsed;
+  const { sup, source } = parsed;
   const lookupName = policy.lookupName?.(use) ?? use.name;
   const early = policy.beforeLexical?.(use, lookupName, resolveName);
   if (early !== undefined) return early;
@@ -34,7 +34,7 @@ export function resolveScopedName(
     const beforeLocal = policy.beforeLocal?.(state);
     if (beforeLocal !== undefined) return beforeLocal;
     const { closestBinding } = state;
-    const local = closestBinding ? definitionForBinding(closestBinding, file, node, sup, source, tree, row) : null;
+    const local = closestBinding ? definitionForBinding(closestBinding, file) : null;
     if (local) {
       const adjusted = policy.onLocal?.(state, local);
       if (adjusted !== undefined) return adjusted;
@@ -52,7 +52,6 @@ export function resolveScopedName(
       file,
       sup,
       lookupName,
-      policy.cNamespace?.(node),
       node.startIndex,
       { node, source, ...(jvmTypeOnly ? { typeOnly: true } : {}) },
       scopeIndex,

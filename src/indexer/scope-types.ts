@@ -5,19 +5,8 @@ import type { CallableIdentity } from "../languages/callable-arity.js";
 
 /** Special same-scope binding behavior; absent fields preserve the generic scope walk. */
 export type ScopeBindingRules = Readonly<{
-  functionRedeclarations?: "shared-occurrences" | "overload-group";
-  usesTagNamespace?: boolean;
-  qualifiedFunctionNames?: boolean;
   variablePrefix?: string;
   implicitReceiverName?: string;
-  /** Function declarations under these parents bind outside the type-parameter scope. */
-  functionOutsideTypeScopeParents?: ReadonlySet<string>;
-  /** Nested type scopes keyed by node type and constrained by their parent's node type. */
-  nestedTypeScopeParents?: Readonly<Record<string, string>>;
-  /** A declaration-shaped name that is instead a use. */
-  declarationNameIsUse?: (node: SyntaxNodeLike) => boolean;
-  /** Member-access property names do not bind lexically. */
-  nonLexicalMemberAccess?: true;
   /** A special use that bypasses lexical lookup. */
   nonLexicalUse?: (node: SyntaxNodeLike) => boolean;
   /** Class declarations carrying this keyword do not declare a new class binding. */
@@ -131,6 +120,7 @@ export type ScopeIndex = {
   bindings: Map<string, Binding[]>;
   all: Binding[];
   allScopes: Scope[];
+  /** @deprecated Always empty, since the Rust engine reads C++. */
   cppQualifiedFunctionBindings: Map<string, Binding[]>;
   /**
    * Whether a call in this file may generate methods (Ruby `attr_reader :name`), so uses of the generated names must

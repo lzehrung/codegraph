@@ -24,7 +24,6 @@ import {
 } from "./types.js";
 import { importNamePolicyFor, isModuleNameCandidate } from "./name-lookup-policies/imports.js";
 import { selectFunctionOverloadByArity } from "./name-lookup-policies/jvm-imports.js";
-import { IMPORT_RESOLUTION_ROWS } from "./import-resolution-tables.js";
 import { isJvmLanguage } from "../util/syntax-tree.js";
 import type { ImportNameDeps, ImportNameResolutionOptions, ImportNameRules } from "./import-name-types.js";
 
@@ -244,12 +243,10 @@ function resolveImplicitUnitExport(
   index: ProjectIndex,
   file: FileId,
   exportedName: string,
-  matchesOptions: (def: SymbolDef, namespace: ResolveExportOptions["cNamespace"]) => boolean,
-  namespace: ResolveExportOptions["cNamespace"],
+  matchesOptions: (def: SymbolDef) => boolean,
 ): SymbolDef | "ambiguous" | null {
-  // Only the implicit compilation-unit languages have bare-name unit visibility. C and C++
-  // keep their include-scope tag precedence and PHP its case-folded namespaces; the unit
-  // lookup must not preempt those established fallbacks.
+  // Only the implicit compilation-unit languages have bare-name unit visibility. PHP keeps
+  // its case-folded namespaces, which the unit lookup must not preempt.
   const languageId = supportForFileWithoutHeaderSample(file, index.languageExtensions)?.id;
   if (!languageId || !IMPLICIT_UNIT_LANGUAGES[languageId]) return null;
   const imports =
@@ -261,7 +258,7 @@ function resolveImplicitUnitExport(
     const names = moduleNameLookup(index, peerFile);
     if (!names) continue;
     for (const target of names.localExports.get(names.normalizeIdentifier(exportedName)) ?? []) {
-      if (!target.isMember && matchesOptions(target, namespace)) candidates.push(target);
+      if (!target.isMember && matchesOptions(target)) candidates.push(target);
     }
   }
   const matches = distinctDefinitions(index, candidates);
@@ -323,16 +320,13 @@ export function resolveExport(
   let cycleCuts = 0;
   // Ambiguity is not absence: a sibling export must never turn a conflict into a unique target.
   type ExportResolution = ResolvedExport | "ambiguous" | null;
-  const matchesOptions = (def: SymbolDef, namespace: ResolveExportOptions["cNamespace"]): boolean =>
-    (!opts?.preferredKind || def.kind === opts.preferredKind) &&
-    (!opts?.typeOnly || declaresMemberKind(def)) &&
-    (namespace === undefined || (def.cTag ? "tag" : "ordinary") === namespace);
+  const matchesOptions = (def: SymbolDef): boolean =>
+    (!opts?.preferredKind || def.kind === opts.preferredKind) && (!opts?.typeOnly || declaresMemberKind(def));
   const allowLocalFallback = opts?.allowLocalFallback ?? true;
 
   function resolveFromFile(
     fileInner: FileId,
     name: string,
-    namespace = opts?.cNamespace,
     allowCurrentLocalFallback = allowLocalFallback,
     isRoot = false,
     fromStar = false,
@@ -366,7 +360,6 @@ export function resolveExport(
     // own tables. That costs less to recompute than to cache, and one entry per module and absent name
     // is what made the cache grow with the project. Unit languages search their peers, so they keep theirs.
     if (
-      !namespace &&
       !(languageId && IMPLICIT_UNIT_LANGUAGES[languageId]) &&
       !names.hasExportStar &&
       !names.localExports.has(canonicalName) &&
@@ -379,7 +372,7 @@ export function resolveExport(
     const argumentCountKey = opts?.argumentCount === undefined ? "" : String(opts.argumentCount);
     // The current file's export-only mode and the enclosing lookup's fallback mode are separate:
     // a Python star excludes private locals, but an explicit re-export can still name one.
-    const key = `${names.id}|${opts?.preferredKind ?? ""}|${opts?.typeOnly ? 1 : 0}|${namespace ?? ""}|${allowLocalFallback ? 1 : 0}|${allowCurrentLocalFallback ? 1 : 0}|${""}|${argumentCountKey}|${names.normalizeIdentifier(name)}`;
+    const key = `${names.id}|${opts?.preferredKind ?? ""}|${opts?.typeOnly ? 1 : 0}|${allowLocalFallback ? 1 : 0}|${allowCurrentLocalFallback ? 1 : 0}|${""}|${argumentCountKey}|${names.normalizeIdentifier(name)}`;
     const cached = index.exportCache.get(key);
     if (cached !== undefined) return cached;
     // A root answer is safe for the same top-level query even when its walk cut a cycle.
@@ -405,13 +398,7 @@ export function resolveExport(
       return result;
     };
 
-    const implicitUnitExport = resolveImplicitUnitExport(
-      index,
-      normalizedFile,
-      canonicalName,
-      matchesOptions,
-      namespace,
-    );
+    const implicitUnitExport = resolveImplicitUnitExport(index, normalizedFile, canonicalName, matchesOptions);
     if (implicitUnitExport === "ambiguous") return remember(implicitUnitExport);
     if (implicitUnitExport) {
       const result: ResolvedExport = { kind: "resolved", def: implicitUnitExport };
@@ -421,7 +408,7 @@ export function resolveExport(
     const exported: SymbolDef[] = [];
     for (const target of names.localExports.get(canonicalName) ?? []) {
       if (
-        matchesOptions(target, namespace) &&
+        matchesOptions(target) &&
         isModuleNameCandidate(target, languageId) &&
         // Nested types resolve through their owner, not as bare namespace names.
         (!filtersUseNamespace || !target.isMember)
@@ -430,34 +417,6 @@ export function resolveExport(
       }
     }
     const localCandidates = distinctDefinitions(index, exported);
-    // A bodyless C tag use can introduce an incomplete tag, but must reuse a tag
-    // already brought into scope by an include. Do not let that use hide its header.
-    if (
-      namespace &&
-      (!localCandidates.length ||
-        localCandidates.every((candidate) => candidate.cTag === "reference" || candidate.cTag === "forward"))
-    ) {
-      const included: ResolvedExport[] = [];
-      for (const imp of moduleEntry.imports) {
-        if (typeof imp.resolved !== "string") continue;
-        if (imp.kind !== "star" && !(imp.kind === "named" && imp.local === name)) continue;
-        if (imp.kind === "named" && (imp.cNamespace ?? "ordinary") !== namespace) continue;
-        const downstream = resolveFromFile(imp.resolved, imp.kind === "named" ? imp.imported : name, namespace);
-        if (downstream === "ambiguous") {
-          // C include lookup retains its existing declaration recovery: an unresolved
-          // intermediate header must not hide another included definition.
-          if (importRules.includedAmbiguity === "continue") continue;
-          return remember("ambiguous");
-        }
-        if (downstream && !included.some((candidate) => sameResolvedExport(index, candidate, downstream))) {
-          included.push(downstream);
-        }
-      }
-      if (included.length) {
-        const result = included.length === 1 ? included[0]! : "ambiguous";
-        return remember(result);
-      }
-    }
     if (localCandidates.length === 1) {
       const target = localCandidates[0]!;
       const result: ResolvedExport = { kind: "resolved", def: target };
@@ -495,14 +454,13 @@ export function resolveExport(
       let downstream = resolveFromFile(
         entry.fromModule,
         entry.sourceSpecifier || canonicalName,
-        namespace,
         !exactReexportSource && allowLocalFallback,
       );
       // A qualified using target cannot fall back to an unrelated bare export. An ES named
       // re-export likewise names its source spelling, not another export with its alias.
       const mayTryBareName =
         !explicitExportsTakePrecedence && !exactReexportSource && !entry.sourceSpecifier.includes("::");
-      if (!downstream && mayTryBareName) downstream = resolveFromFile(entry.fromModule, canonicalName, namespace);
+      if (!downstream && mayTryBareName) downstream = resolveFromFile(entry.fromModule, canonicalName);
       if (downstream === "ambiguous") return remember("ambiguous");
       if (downstream && !reexportCandidates.some((candidate) => sameResolvedExport(index, candidate, downstream))) {
         reexportCandidates.push(downstream);
@@ -519,14 +477,14 @@ export function resolveExport(
       for (let entryIndex = moduleEntry.exports.length - 1; entryIndex >= 0; entryIndex -= 1) {
         const entry = moduleEntry.exports[entryIndex]!;
         if (entry.type !== "exportStar") continue;
-        const downstream = resolveFromFile(entry.fromModule, canonicalName, namespace, false, false, true);
+        const downstream = resolveFromFile(entry.fromModule, canonicalName, false, false, true);
         if (downstream) return remember(downstream);
       }
     } else {
       const starCandidates: ResolvedExport[] = [];
       for (const entry of moduleEntry.exports) {
         if (entry.type !== "exportStar") continue;
-        const downstream = resolveFromFile(entry.fromModule, canonicalName, namespace);
+        const downstream = resolveFromFile(entry.fromModule, canonicalName);
         if (downstream === "ambiguous") return remember("ambiguous");
         if (downstream && !starCandidates.some((candidate) => sameResolvedExport(index, candidate, downstream))) {
           starCandidates.push(downstream);
@@ -556,7 +514,7 @@ export function resolveExport(
         ) {
           continue;
         }
-        if (matchesOptions(local, namespace)) localDeclarations.push(local);
+        if (matchesOptions(local)) localDeclarations.push(local);
       }
     }
     // The exports leave out hidden C# types of the file, so all parts of an `internal partial` type land here.
@@ -576,7 +534,7 @@ export function resolveExport(
 
   activeExportLookups += 1;
   try {
-    const result = resolveFromFile(file, exportedName, opts?.cNamespace, allowLocalFallback, true, opts?.starImport);
+    const result = resolveFromFile(file, exportedName, allowLocalFallback, true, opts?.starImport);
     return result === "ambiguous" ? null : result;
   } finally {
     activeExportLookups -= 1;
@@ -692,7 +650,6 @@ function hasExportLookupContext(opts: ResolveExportOptions | undefined): boolean
   if (!opts) return false;
   return (
     opts.preferredKind !== undefined ||
-    opts.cNamespace !== undefined ||
     opts.argumentCount !== undefined ||
     opts.isCallableUse !== undefined ||
     opts.typeOnly !== undefined ||
@@ -851,10 +808,7 @@ function resolveJvmPackageExport(
   files: readonly FileId[],
   name: string,
   argumentCount?: number,
-  importerLanguageId?: "java" | "kotlin",
   samePackage?: boolean,
-  incomplete = false,
-  isCallableUse = argumentCount !== undefined,
   typeOnly = false,
 ): SymbolDef | null {
   const visible: SymbolDef[] = [];
@@ -874,15 +828,6 @@ function resolveJvmPackageExport(
     }
   }
   const candidates = distinctDefinitions(index, visible);
-  // An unread declaration can overload any Kotlin call or callable reference, including a class name with a factory
-  // function. Class type navigation remains safe: another class cannot redeclare the proven type.
-  const importerSyntax = importerLanguageId ? IMPORT_RESOLUTION_ROWS[importerLanguageId]?.packageSyntax : undefined;
-  if (
-    incomplete &&
-    importerSyntax?.importKind !== "type" &&
-    (isCallableUse || candidates.some((candidate) => candidate.kind === SymbolKind.Function))
-  )
-    return null;
   if (candidates.length === 1) return candidates[0]!;
   return argumentCount === undefined ? null : selectFunctionOverloadByArity(candidates, argumentCount);
 }
@@ -909,10 +854,7 @@ export function resolveImported(
       imp.jvmPackageFiles,
       exportedName,
       opts?.argumentCount,
-      undefined,
       imp.jvmSamePackage,
-      undefined,
-      opts?.isCallableUse ?? opts?.argumentCount !== undefined,
       opts?.typeOnly,
     );
   }
@@ -965,22 +907,12 @@ export function resolveImported(
     }
     return match ?? null;
   }
-  const namespace = opts?.cNamespace ?? (imp.kind === "named" ? imp.cNamespace : undefined);
-  if (opts?.cNamespace && imp.kind === "named" && (imp.cNamespace ?? "ordinary") !== opts.cNamespace) return null;
 
   const importRules =
     moduleNameLookups.get(index)?.byFile.get(fileIdentityKey(targetFile))?.imports ??
     importNamePolicyFor(supportForFileWithoutHeaderSample(targetFile, index.languageExtensions)?.id);
   if (importRules.resolveTarget) {
-    const specialized = importRules.resolveTarget(
-      index,
-      imp,
-      targetFile,
-      exportedName,
-      opts,
-      namespace,
-      IMPORT_NAME_DEPS,
-    );
+    const specialized = importRules.resolveTarget(index, imp, targetFile, exportedName, opts, IMPORT_NAME_DEPS);
     if (specialized !== undefined) return specialized;
   }
   const lookupName = importRules.aliasKey?.(exportedName) ?? exportedName;
@@ -990,7 +922,6 @@ export function resolveImported(
     : resolveExport(index, targetFile, lookupName, {
         ...opts,
         ...(imp.kind === "star" && importRules.starExpansion?.allowsName ? { starImport: true } : {}),
-        ...(namespace ? { cNamespace: namespace } : {}),
       });
   if (hit?.kind === "resolved") {
     if (imp.kind === "named" && hit.def.javaPackagePrivate && !imp.jvmSamePackage) return null;

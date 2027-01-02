@@ -15,12 +15,6 @@
  */
 
 import type { SyntaxNodeLike } from "../languages/types.js";
-import { cFieldSelector } from "../languages/definitions/c.js";
-import {
-  CPP_RANGE_BINDING_PARENTS,
-  cppMemberInitializerName,
-  cppRangeBindingVisibleAt,
-} from "../languages/definitions/cpp.js";
 
 import type { Range } from "../types.js";
 import { fieldIncludesNode } from "../util/ast.js";
@@ -42,11 +36,6 @@ import {
 import { SymbolKind } from "./types.js";
 import type { Binding, Scope, ScopeBindingRules, ScopeIndex, ScopeLookup, ScopeNameReadWalk } from "./scope-types.js";
 import {
-  cppDeclarationOutsidePrototype,
-  cppTypeUseSkipsBinding,
-  isCppTemplateArgumentName,
-} from "./scope-binding-policies/cpp-binding.js";
-import {
   isSwiftCaptureBindingName,
   isSwiftCaptureRead,
   isSwiftVariableBindingName,
@@ -66,11 +55,6 @@ export type ScopeNodeRow = {
   bindingRules?: ScopeBindingRules;
   /** Reject a language-specific nonbinding name in native captures and lexical declarations. */
   acceptLocalCapture?: (name: SyntaxNodeLike) => boolean;
-  /**
-   * A declaration in this scope's outer-evaluated expression, or one the language binds outside the scope (a Python
-   * assignment expression in a comprehension), belongs in the enclosing scope instead.
-   */
-  declarationOutsideScope?: (name: SyntaxNodeLike, scope: SyntaxNodeLike) => boolean;
   /** Node types whose `name` field is registered in the enclosing scope before the body scope is pushed. */
   functionNameTypes?: ReadonlySet<string>;
   /**
@@ -85,17 +69,11 @@ export type ScopeNodeRow = {
   classNameTypes?: ReadonlySet<string>;
   /** Node types whose `name` field is registered as a type. */
   typeNameTypes?: ReadonlySet<string>;
-  /** Node types that push a dedicated scope for the type parameters they declare. */
-  typeScopeTypes?: ReadonlySet<string>;
   /** Node types whose member names become module-level extra bindings instead of lexical bindings. */
   enumMemberTypes?: ReadonlySet<string>;
-  /** Enum-member node types registered in the current scope instead of as extra bindings. */
-  enumMemberLocalTypes?: ReadonlySet<string>;
   patternBindingVisibleAt?: (declaration: SyntaxNodeLike, use: SyntaxNodeLike) => boolean;
   /** Exhaustive declaration parents that the visibility hook can hide; absent means every binding needs it. */
   conditionalBindingParents?: ReadonlySet<string>;
-  /** Node types that introduce type parameters (including defaulted and variadic forms). */
-  typeParameterTypes?: ReadonlySet<string>;
   /** Special type-position predicate; absent falls back to the type-only node tables. */
   typeOnlyName?: (node: SyntaxNodeLike) => boolean;
   /**
@@ -103,8 +81,6 @@ export type ScopeNodeRow = {
    * enclosing name, never a name the pattern binds (ECMAScript `a = K` in a parameter or destructuring pattern).
    */
   patternDefaultValueFields?: Readonly<Record<string, string>>;
-  /** Non-type parameter declarations in a C++ template list (not function parameters). */
-  templateValueParameterTypes?: ReadonlySet<string>;
   /** Node types the variable-declaration walker inspects. */
   variableDeclarationTypes?: ReadonlySet<string>;
   /** Child node types that carry the declared name inside a variable declaration. */
@@ -117,25 +93,15 @@ export type ScopeNodeRow = {
   explicitMethodCallTypes?: ReadonlySet<string>;
   /** A command-call shape whose method token is proven to read a local instead (Ruby operands). */
   explicitCallReadsLocal?: (node: SyntaxNodeLike) => boolean;
-  /** Pattern nodes whose type field, and parameter default-value field, contain reads rather than names. */
-  destructuringTypeFieldTypes?: ReadonlySet<string>;
   /** Node types that count as member functions when they nest inside a member container. */
   memberFunctionTypes?: ReadonlySet<string>;
   /** Node types that make a nested function a member rather than a file-scope declaration. */
   memberContainerTypes?: ReadonlySet<string>;
-  /** Node types whose body is a member scope rather than an ordinary block (C++ classes). */
-  memberScopeTypes?: ReadonlySet<string>;
   /** Child node types skipped when they hold the name or parameters of a name-registering node,
    * or repeat a parent identifier's spelling (PHP `variable_name > name`). */
   childSkipNameTypes?: ReadonlySet<string>;
   /** Node types that are the file root, so no block scope is pushed for them. */
   moduleRootTypes?: ReadonlySet<string>;
-  /** Scoped-enum rule: an enumerator under one of these declarations whose text matches
-   * `scopedKeywordPattern` is scoped to its enum and does not bind a file-scope name (C++). */
-  scopedEnum?: {
-    enumDeclarationTypes: ReadonlySet<string>;
-    scopedKeywordPattern: RegExp;
-  };
   /**
    * Scope kinds whose bindings cover the whole scope, including uses that textually precede
    * the declaration. JS `let`/`const` still name the inner binding from the start of the block
@@ -182,8 +148,6 @@ export type ScopeNodeRow = {
   memberSelectorAt?: (node: SyntaxNodeLike) => boolean;
   /** Receiver fields distinguish receiverless calls and type/namespace segments of a qualified value path. */
   memberSelectorReceiverFields?: Readonly<Record<string, string>>;
-  /** Whether a selector rejects this lexical binding; member declarations can share a binding kind with locals. */
-  memberSelectorRejectsBinding?: (binding: Pick<Binding, "kind" | "node">) => boolean;
   /**
    * Skip this same-scope binding because the use reads another namespace. Lookup then continues to
    * the earlier binding of that name, and a use seen before the matching declaration stays queued.
@@ -207,7 +171,6 @@ export type ScopeNodeRow = {
 };
 
 const WHOLE_FILE_SCOPE: ReadonlySet<Scope["kind"]> = new Set(["module"]);
-const CPP_MEMBER_SCOPE: ReadonlySet<Scope["kind"]> = new Set(["member"]);
 /**
  * Kotlin user_type names occupy the type namespace, including qualified and nested type arguments. A Swift
  * extension header names the type it extends, so a same-named function or variable cannot bind it. A row's
@@ -311,16 +274,6 @@ export function bindingCoversUse(
   return defIndex === undefined || defIndex <= useStartIndex;
 }
 
-const C_SCOPE_NODES: ScopeNodeRow = {
-  parameterParents: new Set(["parameter_declaration"]),
-  functionNameTypes: new Set(["function_definition"]),
-  typeNameTypes: new Set(["enum_specifier"]),
-  enumMemberTypes: new Set(["enumerator"]),
-  enumMemberLocalTypes: new Set(["enumerator"]),
-  destructuringTypeFieldTypes: new Set(["parameter_declaration"]),
-  childSkipNameTypes: new Set(["identifier", "type_identifier"]),
-};
-
 const DOCUMENT_SCOPE_NODES: ScopeNodeRow = {};
 
 const STYLE_SCOPE_NODES: ScopeNodeRow = {
@@ -364,75 +317,6 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
       "trait_declaration",
       "enum_declaration",
     ]),
-  },
-  c: {
-    ...C_SCOPE_NODES,
-    bindingRules: { functionRedeclarations: "shared-occurrences", usesTagNamespace: true },
-    memberSelectorAt: cFieldSelector,
-  },
-  cpp: {
-    ...C_SCOPE_NODES,
-    variableDeclarationTypes: new Set(["field_declaration"]),
-    acceptLocalCapture: (name) => {
-      if (name.type !== "type_identifier") return true;
-      const parent = name.parent;
-      const headName = parent?.type === "template_type" ? parent : name;
-      const ownerType = (headName === name ? parent : headName.parent)?.type;
-      if (ownerType !== "class_specifier" && ownerType !== "struct_specifier" && ownerType !== "union_specifier")
-        return true;
-      // A skipped preprocessor directive can make the real class name look like an attribute macro.
-      let recovered = false;
-      for (let sibling = headName.previousNamedSibling; sibling; sibling = sibling.previousNamedSibling) {
-        if (sibling.type === "attribute_macro" && recovered) return false;
-        if (sibling.type === "ERROR") recovered = true;
-      }
-      return true;
-    },
-    bindingRules: {
-      functionRedeclarations: "overload-group",
-      qualifiedFunctionNames: true,
-      functionOutsideTypeScopeParents: new Set(["template_declaration"]),
-      nestedTypeScopeParents: { template_parameter_list: "template_template_parameter_declaration" },
-      declarationNameIsUse: isCppTemplateArgumentName,
-      nonLexicalMemberAccess: true,
-    },
-    declarationOutsideScope: cppDeclarationOutsidePrototype,
-    nonLexicalUse: cppMemberInitializerName,
-    namespaceHidesBinding: (_row, binding, use) => cppTypeUseSkipsBinding(binding, use),
-    memberSelectorAt(node) {
-      const parent = node.parent;
-      if (parent?.type !== "field_expression" || !fieldIncludesNode(parent, "field", node)) return false;
-      // The right operand of .* and ->* is a lexical expression, not a member name.
-      const operator = parent.childForFieldName("operator")?.type;
-      return operator === "." || operator === "->";
-    },
-    memberSelectorRejectsBinding: (binding) => binding.kind === "param",
-    conditionalBindingParents: CPP_RANGE_BINDING_PARENTS,
-    patternBindingVisibleAt: cppRangeBindingVisibleAt,
-    parameterParents: new Set([
-      "parameter_declaration",
-      "optional_parameter_declaration",
-      "variadic_parameter_declaration",
-    ]),
-    memberScopeTypes: new Set(["field_declaration_list"]),
-    // The template's own name remains in its enclosing scope; only its parameters stay here.
-    typeScopeTypes: new Set(["template_declaration"]),
-    wholeScopeKinds: CPP_MEMBER_SCOPE,
-    typeParameterTypes: new Set([
-      "type_parameter_declaration",
-      "optional_type_parameter_declaration",
-      "variadic_type_parameter_declaration",
-    ]),
-    templateValueParameterTypes: new Set([
-      "parameter_declaration",
-      "optional_parameter_declaration",
-      "variadic_parameter_declaration",
-    ]),
-    destructuringTypeFieldTypes: new Set(["parameter_declaration", "variadic_parameter_declaration"]),
-    scopedEnum: {
-      enumDeclarationTypes: new Set(["enum_specifier"]),
-      scopedKeywordPattern: /^\s*enum\s+(?:class|struct)\b/,
-    },
   },
   swift: {
     bindingRules: {
@@ -572,18 +456,6 @@ export function scopeNodesFor(languageId: string): ScopeNodeRow {
   return SCOPE_NODE_ROWS[languageId] ?? EMPTY_SCOPE_NODES;
 }
 
-/** Whether `node` is the name a generic type-parameter declaration introduces. */
-export function isTypeParameterName(languageId: string, node: SyntaxNodeLike): boolean {
-  return isTypeParameterNameIn(scopeNodesFor(languageId), node);
-}
-
-function isTypeParameterNameIn(row: ScopeNodeRow, node: SyntaxNodeLike): boolean {
-  const typeParameterTypes = row.typeParameterTypes;
-  const parentType = node.parent?.type;
-  if (!parentType || !typeParameterTypes) return false;
-  return typeParameterTypes.has(parentType);
-}
-
 /** Preserve sigils on variable nodes so they cannot collide with import, type, or function names. */
 export function scopeIdentifierKey(
   row: ScopeNodeRow,
@@ -605,11 +477,9 @@ export function scopeIdentifierKey(
  */
 export function isDeclaredNameNode(
   support: { isDeclarationName: (node: SyntaxNodeLike) => boolean },
-  row: ScopeNodeRow,
   node: SyntaxNodeLike,
 ): boolean {
   if (!support.isDeclarationName(node)) return false;
-  if (row.bindingRules?.declarationNameIsUse?.(node)) return false;
   return true;
 }
 
@@ -636,23 +506,6 @@ export function isNonLexicalValueUse(row: ScopeNodeRow, useNode: SyntaxNodeLike)
   return fieldIncludesNode(parent, field, useNode);
 }
 
-/** Namespace qualifier fields apply to every nonterminal segment of a qualified path. */
-function isValuePathQualifier(row: ScopeNodeRow, useNode: SyntaxNodeLike): boolean {
-  const qualifierFields = row.memberSelectorReceiverFields;
-  if (!qualifierFields) return false;
-  let segment = useNode;
-  for (let path = segment.parent; path; path = path.parent) {
-    if (!row.memberSelectorParentTypes?.has(path.type) || !qualifierFields[path.type]) return false;
-    const nameField = row.memberSelectorFields?.[path.type];
-    if (nameField && fieldIncludesNode(path, nameField, segment)) {
-      segment = path;
-      continue;
-    }
-    return true;
-  }
-  return false;
-}
-
 /** One selector decision for both scope occurrences and lexical name resolution. */
 export function rejectsLexicalBindingAtSelector(
   row: ScopeNodeRow,
@@ -660,10 +513,7 @@ export function rejectsLexicalBindingAtSelector(
   useNode: SyntaxNodeLike,
 ): boolean {
   if (!isNonLexicalValueUse(row, useNode)) return false;
-  if (!binding) return !row.memberSelectorRejectsBinding;
-  if (!isValueNamespaceBinding(binding)) return false;
-  if (isValuePathQualifier(row, useNode)) return true;
-  return row.memberSelectorRejectsBinding?.(binding) ?? true;
+  return !binding || isValueNamespaceBinding(binding);
 }
 
 /** Python function signatures use enclosing scopes; class bodies are not closures for nested runtime scopes. */

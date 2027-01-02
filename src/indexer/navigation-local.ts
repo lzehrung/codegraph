@@ -2,9 +2,6 @@ import { scopesOfText } from "../engine/text.js";
 import type { LanguageSupport } from "../languages.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { FileId } from "../types.js";
-import { cppSelectCallableBinding } from "./cpp-callables.js";
-import { cTagRole } from "../languages/definitions/c.js";
-import { scopeNodesFor, type ScopeNodeRow } from "./scope-nodes.js";
 import { buildScopeIndexFromSource, type Binding, type ScopeIndex } from "./scope.js";
 import { findClosestScopeBinding } from "./scope-lookup.js";
 import { cachedParsedContextForIndexSync, cachedScopeIndexForIndex, retainScopeIndexForIndex } from "./parsed-cache.js";
@@ -109,40 +106,14 @@ export function findClosestBinding(
   bindingName: string,
   currentNode: SyntaxNodeLike,
   support: LanguageSupport,
-  source?: string,
-  tree?: SyntaxTreeLike,
 ): SymbolDef | null {
   const binding = findClosestScopeBinding(scopeIndex, bindingName, currentNode, support);
-  return binding ? definitionForBinding(binding, file, currentNode, support, source, tree) : null;
+  return binding ? definitionForBinding(binding, file) : null;
 }
 
-/** The definition a scope binding names at a use, choosing C++ overloads by arity. */
-export function definitionForBinding(
-  binding: Binding,
-  file: FileId,
-  currentNode: SyntaxNodeLike,
-  support: LanguageSupport,
-  source?: string,
-  tree?: SyntaxTreeLike,
-  selectedRow?: ScopeNodeRow,
-): SymbolDef | null {
+/** The definition that a scope binding names. */
+export function definitionForBinding(binding: Binding, file: FileId): SymbolDef | null {
   if (!binding.def) return null;
-  const row = selectedRow ?? scopeNodesFor(support.id);
-  const callableGrouping = row.bindingRules?.functionRedeclarations;
-  if (callableGrouping === "overload-group" && binding.kind === "function" && source) {
-    const collisions = binding.sameScopeFunctionBindings ?? [binding];
-    if (collisions.length > 1 || binding.callable?.signature) {
-      const selected = cppSelectCallableBinding(collisions, currentNode, source, file, file);
-      if (!selected?.def) return null;
-      return {
-        file,
-        localName: selected.name,
-        kind: SymbolKind.Function,
-        range: selected.def,
-        ...(selected.callable ? { callable: selected.callable } : {}),
-      };
-    }
-  }
   let kind = SymbolKind.Variable;
   if (binding.kind === "function") {
     kind = SymbolKind.Function;
@@ -152,13 +123,11 @@ export function definitionForBinding(
     kind = SymbolKind.TypeAlias;
   }
   const range = binding.def;
-  const tagRole = row.bindingRules?.usesTagNamespace && binding.node ? cTagRole(binding.node) : undefined;
   return {
     file,
     localName: binding.name,
     kind,
     range,
     ...(binding.callable ? { callable: binding.callable } : {}),
-    ...(tagRole ? { cTag: tagRole } : {}),
   };
 }

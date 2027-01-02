@@ -51,8 +51,3 @@ export type LanguageSpecificImportContext = ImportBindingSink & {
   onDegraded?: ImportDegradedHook;
   getBindings: () => ImportBinding[];
 };
-
-/** The file an import binding resolved to, or `undefined` when it resolved to an external name or was not resolved. */
-export function resolvedImportFile(binding: ImportBinding): string | undefined {
-  return typeof binding.resolved === "string" ? binding.resolved : undefined;
-}

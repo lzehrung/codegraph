@@ -1,11 +1,8 @@
 import type { CallableIdentityPolicy } from "../callable-identity-policy-types.js";
-import { cCallableIdentityPolicy, cppCallableIdentityPolicy } from "./c-family-index.js";
 import { swiftCallableIdentityPolicy } from "./swift-index.js";
 
 const NO_POLICY: CallableIdentityPolicy = {};
 const POLICIES: Readonly<Record<string, CallableIdentityPolicy>> = {
-  c: cCallableIdentityPolicy,
-  cpp: cppCallableIdentityPolicy,
   swift: swiftCallableIdentityPolicy,
 };
 

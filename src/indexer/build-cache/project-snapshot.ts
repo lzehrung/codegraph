@@ -1536,7 +1536,6 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
     moduleIndex.imports.every(isImportBinding) &&
     Array.isArray(moduleIndex.exports) &&
     moduleIndex.exports.every(isExportEntry) &&
-    isOptionalBoolean(moduleIndex.cppNamespaceUsingDirectiveAbsent) &&
     (moduleIndex.goBuildTag === undefined || typeof moduleIndex.goBuildTag === "string") &&
     isOptionalInheritedMethodFacts(moduleIndex.inheritedMethodOwners) &&
     isOptionalPythonStarNames(moduleIndex.pythonStarNames) &&
@@ -1559,10 +1558,6 @@ function isSymbolDef(value: unknown): value is SymbolDef {
     (symbol.kind === SymbolKind.Function
       ? isCallableIdentity(symbol.callable)
       : symbol.callable === undefined || isCallableIdentity(symbol.callable)) &&
-    (symbol.cTag === undefined ||
-      symbol.cTag === "declaration" ||
-      symbol.cTag === "forward" ||
-      symbol.cTag === "reference") &&
     isOptionalBoolean(symbol.javaPackagePrivate) &&
     isOptionalBoolean(symbol.javaProtectedMember) &&
     (symbol.jvmTypeOwnerStartIndex === undefined || typeof symbol.jvmTypeOwnerStartIndex === "number") &&
@@ -1602,7 +1597,6 @@ function isImportBinding(value: unknown): value is ImportBinding {
       (binding.jvmTypeOwnerStartIndex === undefined || typeof binding.jvmTypeOwnerStartIndex === "number") &&
       (binding.jvmStaticWildcardName === undefined || typeof binding.jvmStaticWildcardName === "string") &&
       isOptionalBoolean(binding.jvmSamePackage) &&
-      (binding.cNamespace === undefined || binding.cNamespace === "tag" || binding.cNamespace === "ordinary") &&
       (binding.phpImportType === undefined ||
         binding.phpImportType === "class" ||
         binding.phpImportType === "function" ||

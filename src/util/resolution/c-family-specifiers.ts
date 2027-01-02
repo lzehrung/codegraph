@@ -60,11 +60,8 @@ async function resolveInclude(
   return undefined;
 }
 
-export const C_SPECIFIER_POLICY: SpecifierTargetPolicy = {
-  resolveImport: resolveInclude,
-  resolve: (file, specifier, metadata, deps, policy) =>
-    deps.resolveLanguageImportTargets(file, specifier, "c", metadata, policy),
-};
+/** Where an include leads that the engine finds in no listed file, such as to a header that Git ignores. */
+export const C_SPECIFIER_POLICY: SpecifierTargetPolicy = { resolveImport: resolveInclude };
 
 export const CPP_SPECIFIER_POLICY: SpecifierTargetPolicy = {
   async resolveImport(projectRoot, fromFile, spec, options, deps) {
@@ -75,6 +72,4 @@ export const CPP_SPECIFIER_POLICY: SpecifierTargetPolicy = {
     if (isCppNamedModuleSpecifier(spec)) return { external: spec };
     return undefined;
   },
-  resolve: (file, specifier, metadata, deps, policy) =>
-    deps.resolveLanguageImportTargets(file, specifier, "cpp", metadata, policy),
 };

@@ -16,7 +16,6 @@ const TYPESCRIPT_IMPORT_RULES: ImportNameRules = {
 };
 
 const RULES: Readonly<Record<string, ImportNameRules>> = {
-  c: { includedAmbiguity: "continue" },
   csharp: CSHARP_IMPORT_NAME_RULES,
   css: STYLESHEET_RULES,
   go: {

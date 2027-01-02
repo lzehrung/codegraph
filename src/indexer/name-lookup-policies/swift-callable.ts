@@ -87,7 +87,7 @@ export function swiftFreeCallableLookup(
   const candidates: SymbolDef[] = [];
   const addBindingGroup = (start: Binding | undefined): void => {
     for (let binding = start; binding?.kind === "function"; binding = binding.earlierSameScope) {
-      const definition = definitionForBinding(binding, file, node, parsed.sup, parsed.source, parsed.tree);
+      const definition = definitionForBinding(binding, file);
       if (definition) candidates.push(definition);
     }
   };

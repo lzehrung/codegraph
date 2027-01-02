@@ -110,11 +110,6 @@ export type MemberAccessRow = {
    * access for an unresolved receiver, as it does a name that is the access's own child.
    */
   memberNameWrapperType?: string;
-  /**
-   * Goto reports a member of an unresolved receiver as not found instead of reading it as a bare name, as in every
-   * language with receiver keywords, though this language has none.
-   */
-  unresolvedMemberMiss?: true;
   /** Identifiers that name the type declaring the calling member. */
   receiverKeywords?: ReceiverKeywords;
   /**
@@ -140,19 +135,6 @@ export type MemberAccessRow = {
   memberCallNamesFreeFunctionOmittedReason?: string;
 };
 
-/** C models dotted access as `field_expression`; C++ also exposes scoped `qualified_identifier`. */
-const C_FIELD_ACCESS_SHAPE: MemberAccessShape = {
-  nodeTypes: ["field_expression"],
-  object: { field: "argument", fallbackIndex: 0 },
-  property: { field: "field", fallbackIndex: 2 },
-};
-
-const CPP_QUALIFIED_ACCESS_SHAPE: MemberAccessShape = {
-  nodeTypes: ["qualified_identifier"],
-  object: { field: "scope", fallbackIndex: 0 },
-  property: { field: "name", fallbackIndex: 2 },
-};
-
 const READ_BY_THE_RUST_ENGINE = "The Rust engine reads what stands before and behind a dot.";
 
 const THIS_SUPER_RECEIVERS: ReceiverKeywords = { own: ["this"], instanceOwn: ["this"], supertype: ["super"] };
@@ -164,16 +146,14 @@ export const MEMBER_ACCESS_ROWS: Record<string, MemberAccessRow> = {
   adoc: { omittedReason: "AsciiDoc document format; embedded code blocks parse as their own language." },
   astro: { omittedReason: "Astro document format; scripts parse as js/ts and templates as html." },
   c: {
-    memberAccessShapes: [C_FIELD_ACCESS_SHAPE],
+    memberAccessOmittedReason: READ_BY_THE_RUST_ENGINE,
     receiverKeywordsOmittedReason:
       "C has no receiver keyword; member access always names an explicit object or pointer.",
     memberCallNamesFreeFunctionOmittedReason: "A member expression names a field of an object, not a free function.",
-    unresolvedMemberMiss: true,
   },
   cpp: {
-    memberAccessShapes: [C_FIELD_ACCESS_SHAPE, CPP_QUALIFIED_ACCESS_SHAPE],
+    memberAccessOmittedReason: READ_BY_THE_RUST_ENGINE,
     receiverKeywords: { own: ["this"], instanceOwn: ["this"], supertype: [] },
-    receiverAncestry: { clauses: [{ nodeType: "base_class_clause", relation: "extends" }] },
     memberCallNamesFreeFunctionOmittedReason:
       "A member call on an object or parameter cannot name a namespace free function.",
   },

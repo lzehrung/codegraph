@@ -1,5 +1,4 @@
 import type { LanguageSupport } from "../languages.js";
-import { cScopeName, cTagRole } from "../languages/definitions/c.js";
 import type { SyntaxNodeLike } from "../languages/types.js";
 import {
   bindingCoversUse,
@@ -23,9 +22,7 @@ export function findClosestScopeBinding(
   jvmTypeOnly = false,
 ): Binding | null {
   const row = scopeNodesFor(support.id);
-  const canonicalName = scopeIdentifierKey(row, bindingName, currentNode, support.normalizeIdentifier);
-  const normalizedName =
-    row.bindingRules?.usesTagNamespace && cTagRole(currentNode) ? cScopeName(canonicalName, "tag") : canonicalName;
+  const normalizedName = scopeIdentifierKey(row, bindingName, currentNode, support.normalizeIdentifier);
   let currentScope = closestContainingScope(scopeIndex, currentNode);
 
   const methodCall = isExplicitMethodCall(row, currentNode);

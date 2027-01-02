@@ -6,29 +6,17 @@ import type { MemberAccessRow } from "../../util/member-access-tables.js";
 import type { FileId, Range } from "../../types.js";
 import type { RenameObstacle } from "../../engine/navigation.js";
 import type { MemberScope, MemberSelectionOptions } from "../member-selection-types.js";
-import type { ImportNameResolutionOptions } from "../import-name-types.js";
 import type { ParsedFileContext } from "../parse-context.js";
 import type { ScopeIndex } from "../scope-types.js";
-import type { ParameterReferenceScanFilter } from "../reference-scan-types.js";
-import type {
-  GoToResult,
-  ModuleIndex,
-  ParseErrorRange,
-  ProjectIndex,
-  Reference,
-  SymbolDef,
-  SymbolKind,
-} from "../types.js";
+import type { ModuleIndex, ProjectIndex, Reference, SymbolDef } from "../types.js";
 import type { SharedOwnerRules } from "./owner-identity-types.js";
 import type { ImplicitReceiverRules } from "./receiver-syntax-types.js";
 import type { PhpObjectCreationKeyword } from "./receiver-operation-types.js";
 type BoundedReceiverReferences = {
   keys: ReadonlySet<string>;
-  findUnprovenFile?(this: void): FileId | undefined | Promise<FileId | undefined>;
 };
 
 export type ReceiverReferenceScan = {
-  additionalSites?: ParameterReferenceScanFilter;
   candidates(
     index: ProjectIndex,
     definition: SymbolDef,
@@ -84,11 +72,6 @@ export type MemberLookupDeps = {
     externalBaseOmits?: ExternalBaseOmits,
     memberUse?: MemberUse,
   ): Promise<ReceiverTypeMember>;
-  resolveQualifiedCppOwner(
-    index: ProjectIndex,
-    module: ModuleIndex,
-    path: readonly string[],
-  ): Promise<SymbolDef | null>;
   getScopeIndex(
     index: ProjectIndex,
     module: ModuleIndex,
@@ -233,8 +216,6 @@ export type ReceiverAccessContext = {
  * local, expression, and named lookup.
  */
 export type ReceiverConstructionRules = Readonly<{
-  /** A scope path (`a::B`) names the owner the qualified owner lookup proves, before any other lookup. */
-  scopePathTypes?: true;
   /** The type resolves through the namespace symbol table before any other lookup. */
   namespaceSymbolTypes?: true;
 }>;
@@ -252,17 +233,6 @@ export type AccessTraversalRules = Readonly<{
   typeFileMembers?: true;
   /** A property access of this node type inside a trait may name a property that a class using the trait declares. */
   traitPropertyAccessType?: string;
-  /**
-   * A scope-qualified member of this node type (`Owner::member`) resolves on the owner its qualifier names. Goto at a
-   * name inside nested paths reads the outermost one, which resolves as a qualified name when its owner is no type.
-   */
-  scopedMemberType?: string;
-  /**
-   * A receiver the declaration lookups leave untyped has the class written for it: `this`, a data member named through
-   * the implicit `this`, a variable, a dereference or subscript of a pointer or array, or a data member chain. The
-   * access must match the written pointer levels (`->` needs a pointer).
-   */
-  writtenMemberTypes?: true;
 }>;
 
 /** An extension belongs to the call site's scope, not the nominal receiver's member table. */
@@ -288,9 +258,6 @@ export type ReceiverHooks = Readonly<{
   extensions?: ReceiverExtensionRules;
   construction?: ReceiverConstructionRules;
   access?: AccessTraversalRules;
-  resolveAccess?: (
-    context: ReceiverAccessContext,
-  ) => GoToResult | null | undefined | Promise<GoToResult | null | undefined>;
 }>;
 
 type OwnerMemberHidden = (useFile: string, member: SymbolDef, context: ParsedFileContext) => boolean;
@@ -347,8 +314,6 @@ export type OwnerHooks = Readonly<{
   aliasesReachDeclarations?: true;
   /** How a base clause spells its bases, where the grammar departs from the generic name and member-access walk. */
   heritage?: Readonly<{
-    /** Base lists hold scope paths (`a::B`) behind access and `virtual` specifiers; each path names a qualified owner. */
-    scopePaths?: true;
     /** Node type of a base spelled as a constant path (`Outer::Base`), read through the lexical constant scopes. */
     constantPathType?: string;
   }>;
@@ -376,25 +341,16 @@ export type GraphHookContext = {
 
 /** Language-specific graph facts at declaration, owner, and resolved-call events. */
 export type GraphHooks = Readonly<{
-  callableBindingGroups?: "canonical-name" | "equivalent-signature";
   callableNameForm?: "case-folded" | "normalized";
-  aliasExportOptions?: ImportNameResolutionOptions;
   /** The import resolver enforces this language's member visibility, so a named import of its declarations uses it. */
   importResolverVisibility?: true;
   namedNodeTypes?: Readonly<Record<string, true>>;
   abstractMemberOwnerType?: string;
   memberVisibility?: "file-hidden" | "not-exported";
   ignoredBaseSpecifierTypes?: Readonly<Record<string, true>>;
-  preservedBaseSpecifierTypes?: Readonly<Record<string, true>>;
   invalidClassHeritage?: (declaration: SyntaxNodeLike) => boolean;
   /** Declaration-only grammar shapes, selected before the graph's syntax traversal. */
   declarationShapes?: Readonly<{
-    /** Exact declaration-name proof for the detailed graph's resolved alias uses. */
-    isAliasDeclarationName?: (
-      node: SyntaxNodeLike,
-      errors: readonly ParseErrorRange[] | undefined,
-      targetKind: SymbolKind,
-    ) => boolean;
     assignedFactoryType?: Readonly<{
       assignmentType: string;
       targetType: string;
@@ -403,22 +359,10 @@ export type GraphHooks = Readonly<{
       methodName: string;
     }>;
   }>;
-  /**
-   * Node type of a scope path (`ns::Type::name`). The shared lookup resolves one by its joined segments, a base spelled
-   * with one names the owner the qualified-owner lookup proves, and a call whose callee carries a `::` qualifier names a
-   * type-scoped member or a free function.
-   */
-  scopePathType?: string;
   /** A member is never called by its bare name, even inside its own type: the call needs a receiver (`Self.helper()`). */
   membersNeedReceiver?: true;
   /** A selector whose proven member is recorded as a detailed uses edge, not a call target. */
   memberReadSelector?: (node: SyntaxNodeLike) => boolean;
-  /**
-   * Where a member declared outside its type's own body names its owner: a qualified declarator (`void T::m()`), an
-   * extension receiver (`fun T.m()`), the self type of an `impl` block, or the declaration a struct body is assigned to
-   * (`const T = struct { ... }`).
-   */
-  memberOwnerSyntax?: "qualified-declarator" | "extension-receiver" | "impl-self-type" | "assigned-struct";
   /** A qualified type name (`pkg.Type{}`, `ns.Type{}`) names the declaration its member chain reaches. */
   qualifiedTypeChains?: true;
   /**
@@ -604,11 +548,6 @@ export type MemberLookupPolicy = {
   unprovenMembersRespectReceiverProof?: boolean;
   /** Whether an unplaced use can name the target. */
   unprovenReferenceCandidate?(node: SyntaxNodeLike, definitionName: SyntaxNodeLike): boolean;
-  /**
-   * A function's name inside a struct field declaration names a function-pointer field, not the function, so a
-   * reference scan of a free function skips it.
-   */
-  functionPointerFields?: true;
   /** The enum case or static member a leading-dot use selects in the type `target` names (or in the type around a node). */
   contextualMember?(
     index: ProjectIndex,
@@ -734,7 +673,6 @@ export type ReceiverSyntaxDeps = {
   sameSyntaxNode(left: SyntaxNodeLike | null, right: SyntaxNodeLike): boolean;
   constructorNameNode(node: SyntaxNodeLike, support: LanguageSupport): SyntaxNodeLike | null;
   nearestMemberContainer(node: SyntaxNodeLike): SyntaxNodeLike | null;
-  qualifiedNameSegments(node: SyntaxNodeLike, source: string): string[];
   declarationMemberArity(node: SyntaxNodeLike, shapes?: GraphParameterShapes): number | undefined;
   findFirstNodeByType(node: SyntaxNodeLike, type: string): SyntaxNodeLike | null;
   isIdentifierType(support: LanguageSupport, type: string): boolean;

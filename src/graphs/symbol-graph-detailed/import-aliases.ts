@@ -28,15 +28,6 @@ function targetModuleForImport(index: ProjectIndex, imp: ImportBinding): ModuleI
   return targetFile ? index.byFile.get(fileIdentityKey(targetFile)) : undefined;
 }
 
-/**
- * A C/C++ `#include` expands into named bindings tagged with `cNamespace`. They are the only
- * way a C file names header declarations, and their tag/ordinary split needs the namespace-aware
- * lookup below, so they are resolved as ordinary bindings rather than as star-only names.
- */
-function isCIncludeBinding(imp: ImportBinding): boolean {
-  return imp.kind === "named" && !!imp.cNamespace;
-}
-
 function explicitBindingLocalName(imp: ImportBinding): string | undefined {
   if (imp.kind === "namespace") return imp.localNS;
   if (imp.kind === "named" || imp.kind === "default") return imp.local;
@@ -53,7 +44,7 @@ function explicitBindingLocalName(imp: ImportBinding): string | undefined {
 function starReachableNames(moduleEntry: ModuleIndex): Set<string> {
   const names = new Set<string>();
   for (const imp of moduleEntry.imports) {
-    if (isCIncludeBinding(imp) || !isExpandedStarBinding(imp, moduleEntry.imports)) continue;
+    if (!isExpandedStarBinding(imp, moduleEntry.imports)) continue;
     if (imp.kind === "named") names.add(imp.local);
     else if (imp.kind === "namespace") names.add(imp.localNS);
   }
@@ -77,7 +68,7 @@ export function buildImportAliasMaps(
     // Resolving those here would let whichever copy this array places last silently overwrite
     // an explicit import, regardless of source order or the language's star precedence;
     // star-only names are resolved separately below instead.
-    if (!isCIncludeBinding(imp) && isExpandedStarBinding(imp, moduleEntry.imports)) return;
+    if (isExpandedStarBinding(imp, moduleEntry.imports)) return;
     const bindingName = explicitBindingLocalName(imp);
     // C# `@B` and `B` are one binding name, so both reach the same entry; see `aliasKey`.
     const key = bindingName === undefined ? undefined : aliasKey(bindingName);
@@ -94,15 +85,6 @@ export function buildImportAliasMaps(
     const targetFile = typeof imp.resolved === "string" ? normalizePath(imp.resolved) : undefined;
     if (!targetModule || !targetFile) return;
     if (imp.kind === "named") {
-      if (imp.cNamespace) {
-        // This map resolves expression names, not C tag-form type references.
-        if (imp.cNamespace === "tag") return;
-        const resolved = resolveImported(index, imp, imp.imported, { allowLocalFallback: false });
-        if (resolved && !("namespace" in resolved)) {
-          aliasToTargetDef.set(key, resolved);
-        }
-        return;
-      }
       if (languageHasDeclarationVisibility(languageId)) {
         // Navigation only admits declarations exported by the imported module. The raw
         // locals also contain private Rust/JVM names and names in other C# namespaces.

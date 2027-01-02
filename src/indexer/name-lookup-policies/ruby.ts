@@ -135,7 +135,7 @@ function ownTypeMethod({ use, closestBinding }: NameLookupState): NameResolution
     if (rubyMethodIsPendingAt(declaration, use.node)) continue;
     if (!selfHas(declaration)) continue;
     if (binding.generatedOwner && !sup.generatedMemberVisibleAt?.(binding.generatedOwner, use.node)) continue;
-    const own = definitionForBinding(binding, use.file, use.node, sup, use.parsed.source, use.parsed.tree);
+    const own = definitionForBinding(binding, use.file);
     return own ? okGoToResult(use.index, own, { resolution: "exact", confidence: "high" }) : undefined;
   }
   if (!closestIsOwned) return undefined;

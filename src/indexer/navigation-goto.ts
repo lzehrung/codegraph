@@ -54,8 +54,6 @@ import {
 import {
   classifyReceiver,
   constructionTypeFromBinding,
-  receiverSyntaxDeps,
-  cppQualifiedNameSegments,
   declarationIsStaticEquivalent,
   declarationNodeIsStatic,
   declaredTypeNameNode,
@@ -70,7 +68,6 @@ import {
   TRANSPARENT_MEMBER_CONTAINER_TYPES,
   unwrapNamedType,
 } from "../graphs/symbol-graph-detailed/receiver-calls.js";
-import { cppOutOfLineOwnerPath } from "./member-lookup-policies/cpp-receiver.js";
 import { followSwiftAlias, swiftNestedType } from "./member-lookup-policies/swift-type-names.js";
 import { swiftExtensionOwnerType } from "../util/swift-tree.js";
 import type { ReceiverBinding, ReceiverMemberScope } from "../graphs/symbol-graph-detailed/receiver-types.js";
@@ -91,23 +88,9 @@ import {
   UNINDEXED_PHP_TRAIT_REASON,
   INAPPLICABLE_RECEIVER_MEMBER_REASON,
   RECEIVER_CYCLE_REASON,
-  UNRESOLVED_QUALIFIED_TYPE_REASON,
 } from "./ambiguous-resolution.js";
 import { type ScopeIndex } from "./scope.js";
 import { scopeNodesFor } from "./scope-nodes.js";
-import {
-  cppCompleteClass,
-  cppEnclosingFunctionDefinition,
-  cppFunctionHasImplicitThis,
-  cppLambdaCaptureBinds,
-  cppLocalQualifiedMemberContainer,
-  cppMemberFunctionOwner,
-  cppNameMayNameImplicitMember,
-  cppQualifierNamesTypeAlias,
-  cppUsingDeclarationTarget,
-  resolveCppQualifiedMemberContainer,
-} from "./navigation-cpp.js";
-import { resolveCppPositionedType } from "./name-lookup-policies/c-family.js";
 import { okGoToResult } from "./navigation-provenance.js";
 import {
   findPhpImportAlias,
@@ -404,7 +387,6 @@ export const memberLookupDeps: MemberLookupDeps = {
   memberContainerForDefinition,
   declarationReaches,
   findReceiverTypeMember,
-  resolveQualifiedCppOwner: resolveCppQualifiedMemberContainer,
   getScopeIndex: (index, mod, source, sup, tree) => getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree),
   nameNodeForDef: (context, def) => nameNodeForDef(context, def),
   sameParameterTypes: (index, left, right) => sameParameterTypes(index, left, right),
@@ -788,16 +770,6 @@ export async function resolveMemberAccessDefinition(
   const traversal = lookupPolicy?.receiverResolution?.access;
   const ensureScopeIndex = (): ScopeIndex =>
     ownedScopeIndex ?? getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree);
-  const resolveAccess = lookupPolicy?.receiverResolution?.resolveAccess;
-  if (resolveAccess) {
-    const pending = resolveAccess({
-      ...params,
-      deps: memberLookupDeps,
-      resolveWrittenOwner: (receiver) => resolveWrittenReceiverOwner(params, receiver),
-    });
-    const result = pending instanceof Promise ? await pending : pending;
-    if (result !== undefined) return result;
-  }
   if (traversal?.constantPaths && node.type === "constant" && node.parent?.type === "scope_resolution") {
     return rubyConstantResult(index, mod, node);
   }
@@ -932,7 +904,7 @@ export async function resolveMemberAccessDefinition(
           if (nestedMember) return { kind: "resolved", def: nestedMember };
           if (typeFileMembers && declaresMembers(base.def)) {
             const sameFileUse = fileIdentityKey(base.def.file) === fileIdentityKey(mod.file) ? subProp : undefined;
-            const memberDef = await resolveMemberDefinitionForBase(index, base.def, memberName, undefined, sameFileUse);
+            const memberDef = await resolveMemberDefinitionForBase(index, base.def, memberName, sameFileUse);
             if (memberDef) return { kind: "resolved", def: memberDef };
             const localHit = resolveExport(index, base.def.file, memberName);
             if (localHit && (await isTypeFileMemberExport(index, base.def, localHit))) return localHit;
@@ -1066,28 +1038,6 @@ export async function resolveMemberAccessDefinition(
           return okGoToResult(index, composedProperty, { resolution: "member-access", confidence: "medium" });
         }
       }
-      const outOfLineOwnerPath = cppOutOfLineOwnerPath(node, source, sup, receiverSyntaxDeps);
-      const outOfLineOwner = outOfLineOwnerPath
-        ? await resolveCppQualifiedMemberContainer(index, mod, outOfLineOwnerPath)
-        : null;
-      if (outOfLineOwner) {
-        const outOfLineMember = await resolveKeywordReceiverMember(
-          index,
-          mod,
-          node,
-          member,
-          keywordScope,
-          false,
-          getCallArgumentCount({ languageId: sup.id, source, call: memberNode.parent ?? memberNode }) ?? undefined,
-          outOfLineOwner,
-        );
-        if (outOfLineMember) {
-          return okGoToResult(index, outOfLineMember, {
-            resolution: "exact",
-            confidence: "high",
-          });
-        }
-      }
       // A failed `self` lookup is not a license to bind an unrelated same-file
       // extension member by its bare name (including an unproven where clause).
       const ownMissReason = lookupPolicy?.receiverResolution?.ownMemberMissReason;
@@ -1116,67 +1066,7 @@ export async function resolveMemberAccessDefinition(
         confidence: "medium",
       });
     }
-
-    const scopedMemberType = traversal?.scopedMemberType;
-    if (scopedMemberType && memberNode.type === scopedMemberType) {
-      // `a::C::run` nests `C::run` inside `a::(...)`; only the outermost node carries the full owner.
-      let outermost = memberNode;
-      while (outermost.parent?.type === scopedMemberType) outermost = outermost.parent;
-      // The declarator of an out-of-line definition (`int Box<T>::f() {}`) names the declaration
-      // itself, not a member call; the declaration lookup below resolves it.
-      if (outermost.parent?.type === "function_declarator") return null;
-      const qualified = cppQualifiedNameSegments(outermost, source);
-      const ownerPath = qualified.slice(0, -1);
-      const localOwner = cppLocalQualifiedMemberContainer(mod, outermost, ownerPath, ensureScopeIndex(), params);
-      if (localOwner === null) return { status: "not_found", reason: "No matching C++ local member owner" };
-      const exactOwner = localOwner ?? (await resolveCppQualifiedMemberContainer(index, mod, ownerPath));
-      const instanceOwner = await cppQualifiedInstanceOwner(
-        index,
-        mod,
-        outermost,
-        params,
-        ensureScopeIndex(),
-        exactOwner,
-        ownerPath,
-      );
-      const owner = instanceOwner ?? exactOwner;
-      if (owner) {
-        const knownArgumentCount =
-          getCallArgumentCount({ languageId: sup.id, source, call: memberNode.parent ?? memberNode }) ?? undefined;
-        const memberScope = instanceOwner ? "any" : "static";
-        const memberDef = await resolveKeywordReceiverMember(
-          index,
-          mod,
-          node,
-          member,
-          memberScope,
-          false,
-          knownArgumentCount,
-          owner,
-        );
-        return memberDef
-          ? okGoToResult(index, memberDef, { resolution: "member-access", confidence: "high" })
-          : { status: "not_found", reason: "No matching C++ static member definition" };
-      }
-      const qualifier = ownerPath.length === 1 ? outermost.childForFieldName("scope") : null;
-      if (qualifier) {
-        const scope = ensureScopeIndex();
-        const binding = findClosestScopeBinding(scope, qualifier.text, qualifier, sup);
-        // A using-declaration or a type alias may name an indexed type, even when this qualified access cannot place
-        // its member. Do not treat this as an excluded reference, or read the last segment as a member of this class.
-        const namesType =
-          (binding && cppUsingDeclarationTarget(binding, source)) ||
-          (await cppQualifierNamesTypeAlias(index, mod, qualifier, binding, { source, tree, sup }, scope));
-        if (namesType) return { status: "not_found", reason: UNRESOLVED_QUALIFIED_TYPE_REASON };
-      }
-      // A qualifier that is not a class (a namespace) names a free function, which the qualified
-      // function lookup resolves; the short name must not be read as a same-named class receiver.
-      return null;
-    }
     let receiver: ResolvedReceiverDefinition | null;
-    const ownerReport = syntax.policy?.receiverResolution?.construction?.scopePathTypes
-      ? { ambiguous: false }
-      : undefined;
     if (written) {
       receiver = { def: written, memberScope: "instance" };
     } else if (
@@ -1201,10 +1091,8 @@ export async function resolveMemberAccessDefinition(
         resolvedReceiver,
         tree,
         loadParsedFile,
-        ownerReport,
       );
     }
-    if (ownerReport?.ambiguous) return { status: "not_found", reason: AMBIGUOUS_RECEIVER_MEMBER_REASON };
 
     if (receiver) {
       const objDef = receiver.def;
@@ -1510,22 +1398,6 @@ function isSimpleTypeNameNode(node: SyntaxNodeLike, sup: LanguageSupport): boole
   return isReceiverNameNode(sup, node.type) || node.type === "type_identifier" || node.type === "name";
 }
 
-function parseCppBaseType(node: SyntaxNodeLike, source: string): { base: string; path: string[] } | null {
-  let current = node;
-  while (
-    current.type === "base_class_clause" ||
-    current.type === "access_specifier" ||
-    current.type === "virtual_specifier" ||
-    current.type === "type_descriptor"
-  ) {
-    const nested = current.namedChildren.at(-1);
-    if (!nested || nested.id === current.id) break;
-    current = nested;
-  }
-  const names = cppQualifiedNameSegments(current, source);
-  return names.length ? { base: names[0]!, path: names.slice(1) } : null;
-}
-
 /**
  * The names a qualified base spells, root first: `other` and `Base` for Python `other.Base`, `Outer`, `Inner`, and `Tool`
  * for Ruby `Outer::Inner::Tool`, `pkg` and `Base` for Go `pkg.Base`. Null when the spelling is no path of plain names
@@ -1562,7 +1434,6 @@ function collectDeclaredBaseTypes(
   const policy = selectedPolicy ?? memberLookupPolicyFor(sup.id);
   const ownerRules = policy.ownerResolution;
   const ignoredBaseTypes = policy.graph?.ignoredBaseSpecifierTypes;
-  const scopePathBases = !!ownerRules?.heritage?.scopePaths;
   const constantPathType = ownerRules?.heritage?.constantPathType;
   const bases: DeclaredBaseType[] = [];
   const seen = new Set<string>();
@@ -1612,21 +1483,6 @@ function collectDeclaredBaseTypes(
     // A computed heritage expression can name the runtime base factory rather than a class.
     // Its descendants do not prove an inheritance edge.
     if (isUnprovenHeritageExpression(core)) return;
-    if (scopePathBases && core.type === "base_class_clause") {
-      for (const child of core.namedChildren) {
-        if (child.type === "access_specifier" || child.type === "virtual_specifier") continue;
-        collectType(child);
-      }
-      return;
-    }
-    if (scopePathBases) {
-      const qualified = parseCppBaseType(core, source);
-      if (qualified) {
-        if (qualified.path.length) addQualified(qualified.base, qualified.path, core);
-        else addSimple(qualified.base, core);
-        return;
-      }
-    }
     if (constantPathType && (core.type === constantPathType || core.type === "constant")) {
       const reference = readRubyConstantReference(core, index);
       if (!reference) {
@@ -1869,13 +1725,6 @@ async function resolveDeclaredBase(
     const constant = resolveRubyConstantReference(index, mod, base.reference);
     return constant ? asMemberContainer(index, constant) : undefined;
   }
-  if (ownerRules?.heritage?.scopePaths) {
-    const { source, tree } = parsed;
-    const specifier = base.kind === "simple" ? tree.rootNode.descendantForIndex(base.at, base.at) : base.node;
-    const scope = getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree);
-    const positioned = await resolveCppPositionedType(index, mod, parsed, scope, specifier);
-    return positioned ? asMemberContainer(index, positioned) : undefined;
-  }
   if (resolvePositionedName) {
     const name = base.kind === "simple" ? parsed.tree.rootNode.descendantForIndex(base.at, base.at) : base.node;
     const scope = getOrBuildScopeIndex(index, mod.file, parsed.source, sup, mod, parsed.tree);
@@ -2044,8 +1893,7 @@ export async function declarationReaches(
     const { context, container } = ref;
     const { source, sup } = context;
     const policy = memberLookupPolicyFor(sup.id);
-    const incompleteCppOwner = policy.ownerResolution?.heritage?.scopePaths && !container.childForFieldName("body");
-    if (incompleteCppOwner || containerHeritageIsUnproven(container, source, sup)) {
+    if (containerHeritageIsUnproven(container, source, sup)) {
       unknown = true;
       return false;
     }
@@ -2207,7 +2055,6 @@ async function baseRefsFromContainer(
   };
   const namedImports = namedImportStageFor(sup.id);
   const namespaceClassNames = !!memberPolicy?.namespaceClassNames;
-  const scopePathBases = !!ownerRules?.heritage?.scopePaths;
   const aliasesReachDeclarations = !!ownerRules?.aliasesReachDeclarations;
   const reportBase = (base: Exclude<DeclaredBaseType, { kind: "unproven" }>, bound = false): void => {
     if (!unresolved) return;
@@ -2230,12 +2077,6 @@ async function baseRefsFromContainer(
         const baseNode = tree.rootNode.descendantForIndex(base.at, base.at + base.name.length);
         def = resolvePhpNamespaceSymbol(index, source, tree, baseNode, base.name, mod.imports, "class") ?? undefined;
       }
-    } else if (scopePathBases) {
-      def = await resolveDeclaredBase(index, mod, parsed, base, ownerRules);
-      if (!def) {
-        reportBase(base, false);
-        continue;
-      }
     } else if (base.kind === "simple") {
       def = resolveNamedMemberContainer(index, mod, base.name, normalize);
     } else if (base.kind === "ruby-constant") {
@@ -2247,7 +2088,7 @@ async function baseRefsFromContainer(
       });
     }
     if (!def && base.kind === "simple" && !namespaceClassNames) {
-      const named = namedImports(index, mod, mod.file, sup, base.name, undefined, container.startIndex);
+      const named = namedImports(index, mod, mod.file, sup, base.name, container.startIndex);
       if (named?.status === "ok") def = asMemberContainer(index, named.definition);
     }
     if (def && aliasesReachDeclarations) def = await swiftBaseDeclaration(index, def);
@@ -2751,22 +2592,13 @@ export async function sameParameterTypes(index: ProjectIndex, left: SymbolDef, r
     if (!rightContext || !leftModule || !rightModule) return false;
     rightNamedImports ??= namedImportStageFor(rightContext.sup.id);
     // Resolve at each declaration so a C# spelling reads its own namespace region.
-    const leftType = leftNamedImports(
-      index,
-      leftModule,
-      left.file,
-      leftContext.sup,
-      base,
-      undefined,
-      left.range.start.index,
-    );
+    const leftType = leftNamedImports(index, leftModule, left.file, leftContext.sup, base, left.range.start.index);
     const rightType = rightNamedImports(
       index,
       rightModule,
       right.file,
       rightContext.sup,
       base,
-      undefined,
       right.range.start.index,
     );
     if (leftType?.status !== "ok" && rightType?.status !== "ok") {
@@ -2822,7 +2654,6 @@ export async function resolveImplicitSelfMember(
       policy,
       argumentCount,
       kotlinReference,
-      undefined,
     );
     if (resolved !== undefined) return resolved;
     const container = nearestMemberContainer(anchor);
@@ -2874,14 +2705,12 @@ async function resolveImplicitSelfAt(
   policy: MemberLookupPolicy,
   argumentCount: number | undefined,
   kotlinReference = false,
-  memberRoot = false,
 ): Promise<SymbolDef | null | undefined> {
   const memberScope: ReceiverMemberScope = "any";
   const report = { named: false, ambiguous: false };
   let memberUse: MemberUse | undefined;
   const policyUse = policy.useOf?.(anchor);
-  if (memberRoot) memberUse = "value";
-  else if (policyUse) memberUse = policyUse;
+  if (policyUse) memberUse = policyUse;
   else if (!kotlinReference) memberUse = "call";
   const member = await resolveKeywordReceiverMember(
     index,
@@ -2971,279 +2800,7 @@ async function isUninheritedPrivateMember(
   return !!parsed && !!nameNode && isPrivateDeclaration(parsed.sup.id, nameNode);
 }
 
-/** The qualifier's type, if this call can name one of its instance members through the implicit `this`. */
-export async function cppQualifiedInstanceOwner(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  use: SyntaxNodeLike,
-  parsed: ParsedFileContext,
-  scope: ScopeIndex,
-  exactOwner: SymbolDef | null,
-  ownerPath: readonly string[],
-): Promise<SymbolDef | null> {
-  const { source, sup } = parsed;
-  const definition = cppEnclosingFunctionDefinition(use);
-  if (!definition) return null;
-  const enclosingDef = await cppMemberFunctionOwner(index, mod, use, parsed, scope);
-  if (!(await cppFunctionHasImplicitThis(index, mod, definition, source, sup, undefined, enclosingDef ?? undefined)))
-    return null;
-  const enclosing = enclosingDef
-    ? await keywordClassRefFromDef(index, enclosingDef)
-    : await keywordClassRefFromNode(index, mod, definition);
-  if (!enclosing) return null;
-  let positioned: SymbolDef | null = null;
-  if (enclosing.container.namedChildren.some((child) => child.type === "base_class_clause")) {
-    const qualifier = use.childForFieldName("scope");
-    if (ownerPath.length === 1 && qualifier) {
-      positioned = await resolveCppPositionedType(index, mod, parsed, scope, qualifier);
-    } else if (ownerPath.length > 1) {
-      positioned = await resolveCppQualifiedMemberContainer(index, mod, ownerPath, undefined, {
-        node: use,
-        parsed,
-        scope,
-        report: undefined,
-      });
-    }
-  }
-  const owner = positioned && positioned.kind === SymbolKind.Class ? positioned : exactOwner;
-  if (!owner) return null;
-  const target = await keywordClassRefFromDef(index, owner);
-  if (!target) return null;
-  const targetKey = keywordContainerKey(target.file, target.container);
-  const visited = new Set<string>();
-  let level: KeywordClassRef[] = [enclosing];
-  for (let depth = 0; depth < RECEIVER_HIERARCHY_DEPTH && level.length; depth += 1) {
-    const next: KeywordClassRef[] = [];
-    for (const candidate of level) {
-      const key = keywordContainerKey(candidate.file, candidate.container);
-      if (key === targetKey) return owner;
-      if (visited.has(key)) continue;
-      visited.add(key);
-      next.push(...(await keywordBaseRefs(index, candidate, false)));
-    }
-    level = next;
-  }
-  return null;
-}
-
-/** A member initializer can name an own data member, but not an inherited field. */
-export async function resolveCppMemberInitializer(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  node: SyntaxNodeLike,
-  name: string,
-  parsed: ParsedFileContext,
-): Promise<SymbolDef | null> {
-  const ownerPath = cppOutOfLineOwnerPath(node, parsed.source, parsed.sup, receiverSyntaxDeps);
-  let ref: KeywordClassRef | null;
-  if (ownerPath) {
-    const owner = await resolveCppQualifiedMemberContainer(index, mod, ownerPath);
-    ref = owner && (await keywordClassRefFromDef(index, owner));
-  } else {
-    const container = findEnclosingClassContainer(node);
-    ref = container && { file: mod.file, container, context: parsed, module: mod };
-  }
-  if (!ref) return null;
-  const matches = findDirectLocalsWithinNode(
-    ref.module.locals,
-    name,
-    ref.container,
-    ref.context,
-    ref.context.sup.normalizeIdentifier,
-    (candidate) => candidate.kind === SymbolKind.Variable && !!candidate.isMember,
-  );
-  return matches.length === 1 ? matches[0]! : null;
-}
-
-/**
- * Proven member that a bare name inside a C++ member function names through the implicit `this`: a call, or a value
- * such as a data member. `null` means a member hides the name without being its target; `undefined` leaves the name
- * to the namespace lookup.
- */
-export async function resolveCppImplicitMember(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  node: SyntaxNodeLike,
-  name: string,
-  parsed: ParsedFileContext,
-  scope: ScopeIndex,
-  requireAcceptedArity = false,
-): Promise<SymbolDef | null | undefined> {
-  const owner = await cppMemberFunctionOwner(index, mod, node, parsed, scope);
-  if (!owner) return undefined;
-  if (node.parent?.type !== "call_expression" || node.parent.childForFieldName("function")?.id !== node.id) {
-    const report: KeywordMemberReport = { named: false, ambiguous: false };
-    const value = await resolveKeywordReceiverMember(
-      index,
-      mod,
-      node,
-      name,
-      "any",
-      false,
-      undefined,
-      owner,
-      report,
-      "value",
-    );
-    return value ?? (report.named ? null : undefined);
-  }
-  const { source, sup } = parsed;
-  const argumentCount = getCallArgumentCount({ languageId: sup.id, source, call: node.parent }) ?? undefined;
-  const enclosingFunction = cppEnclosingFunctionDefinition(node);
-  const memberScope =
-    enclosingFunction &&
-    (await cppFunctionHasImplicitThis(index, mod, enclosingFunction, source, sup, undefined, owner))
-      ? "any"
-      : "static";
-  const matching = await resolveKeywordReceiverMember(index, mod, node, name, memberScope, false, argumentCount, owner);
-  // A class member hides a same-named global even when this call cannot accept its arity. The
-  // only member is still the call's target for navigation; an ambiguous overload set is not.
-  const member =
-    matching ??
-    (argumentCount === undefined
-      ? undefined
-      : await resolveKeywordReceiverMember(index, mod, node, name, memberScope, false, undefined, owner));
-  if (!member) {
-    // In a static member function, an instance member still hides a same-named global: the call
-    // is ill-formed, so neither consumer may fall back to the global.
-    const hidden =
-      memberScope === "static" &&
-      (await resolveKeywordReceiverMember(index, mod, node, name, "any", false, undefined, owner));
-    return hidden ? null : undefined;
-  }
-  // The call graph records no edge for a call its target cannot accept. `null` means a member hides
-  // the name but is not the call's target, so no consumer may fall back to a same-named free function.
-  const rejected =
-    requireAcceptedArity &&
-    argumentCount !== undefined &&
-    !receiverMemberAcceptsArgumentCount(index, member, argumentCount);
-  return rejected ? null : member;
-}
-
 export { supportsReceiverMemberNavigation } from "../util/member-access-tables.js";
-
-/** A C++ receiver's class and the pointer or array levels its written declarations put above it. */
-type CppWrittenType = { owner: SymbolDef; depth: number };
-
-/** Declarations whose `type` field writes the type of the declarators they hold. */
-const CPP_TYPED_DECLARATIONS: Readonly<Record<string, true>> = {
-  field_declaration: true,
-  declaration: true,
-  parameter_declaration: true,
-  optional_parameter_declaration: true,
-  for_range_loop: true,
-};
-const CPP_CLASS_TYPE_NAMES: Readonly<Record<string, true>> = {
-  type_identifier: true,
-  qualified_identifier: true,
-  template_type: true,
-};
-
-/**
- * The class that the declaration of a C++ variable, parameter, or data member writes for `name`, with the pointer and
- * array levels of its declarator, as the module `use` that reads its members sees it. A function pointer, a
- * placeholder (`auto`), and a type parameter name no class.
- */
-async function cppDeclaredType(
-  index: ProjectIndex,
-  use: ModuleIndex,
-  file: SymbolDef["file"],
-  name: SyntaxNodeLike,
-  report: { ambiguous: boolean } | undefined,
-): Promise<CppWrittenType | null> {
-  let depth = 0;
-  let declaration = name.parent;
-  for (; declaration && !CPP_TYPED_DECLARATIONS[declaration.type]; declaration = declaration.parent) {
-    if (declaration.type === "pointer_declarator" || declaration.type === "array_declarator") depth += 1;
-    else if (declaration.type !== "reference_declarator" && declaration.type !== "init_declarator") return null;
-  }
-  const type = declaration?.childForFieldName("type");
-  const module = index.byFile.get(fileIdentityKey(file));
-  if (!type || !CPP_CLASS_TYPE_NAMES[type.type] || !module) return null;
-  const parsed = await ensureParsedContextForIndex(index, file);
-  const { source, sup, tree } = parsed;
-  const path = cppQualifiedNameSegments(type, source);
-  if (bindsTypeParameter(path[0] ?? "", type, source, sup)) return null;
-  const scope = getOrBuildScopeIndex(index, file, source, sup, module, tree);
-  const declared = await resolveCppQualifiedMemberContainer(index, module, path, undefined, {
-    node: type,
-    parsed,
-    scope,
-    report,
-  });
-  const owner = declared && (await cppCompleteClass(index, use, declared));
-  return owner ? { owner, depth } : null;
-}
-
-/** The written type of a C++ data member that a member lookup found, as the module `use` sees it. */
-async function cppMemberType(
-  index: ProjectIndex,
-  use: ModuleIndex,
-  member: SymbolDef,
-  report: { ambiguous: boolean } | undefined,
-): Promise<CppWrittenType | null> {
-  if (member.kind !== SymbolKind.Variable) return null;
-  const name = nameNodeForDef(await ensureParsedContextForIndex(index, member.file), member);
-  return name ? cppDeclaredType(index, use, member.file, name, report) : null;
-}
-
-/** The pointer levels a C++ member access needs on its object: one through `->`, none through `.`. */
-function cppAccessDepth(access: SyntaxNodeLike): number {
-  return access.childForFieldName("operator")?.type === "->" ? 1 : 0;
-}
-
-/**
- * The class a C++ receiver expression has by written declarations alone: `this`, a data member named through the
- * implicit `this`, a variable, `*e` and `e[i]` on a pointer or array, and data member chains (`e.m`, `e->m`). Calls,
- * casts, overloaded operators, and the element types of template instances stay unproven.
- */
-async function cppReceiverType(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  expr: SyntaxNodeLike,
-  parsed: ParsedFileContext,
-  scope: ScopeIndex,
-  report: { ambiguous: boolean } | undefined,
-): Promise<CppWrittenType | null> {
-  const { source } = parsed;
-  const typeOf = (node: SyntaxNodeLike | null): Promise<CppWrittenType | null> =>
-    node ? cppReceiverType(index, mod, node, parsed, scope, report) : Promise.resolve(null);
-  switch (expr.type) {
-    case "this": {
-      const owner = await cppMemberFunctionOwner(index, mod, expr, parsed, scope);
-      return owner && { owner, depth: 1 };
-    }
-    case "parenthesized_expression":
-      return expr.namedChildren.length === 1 ? typeOf(expr.namedChildren[0]!) : null;
-    case "pointer_expression":
-    case "subscript_expression": {
-      if (expr.type === "pointer_expression" && expr.childForFieldName("operator")?.type !== "*") return null;
-      const type = await typeOf(expr.childForFieldName("argument"));
-      return type && type.depth > 0 ? { owner: type.owner, depth: type.depth - 1 } : null;
-    }
-    case "field_expression": {
-      const type = await typeOf(expr.childForFieldName("argument"));
-      const field = expr.childForFieldName("field");
-      if (!type || !field || type.depth !== cppAccessDepth(expr)) return null;
-      const name = sliceText(field, source);
-      const member = await resolveKeywordReceiverMember(index, mod, field, name, "any", false, undefined, type.owner);
-      return member ? cppMemberType(index, mod, member, report) : null;
-    }
-    case "identifier": {
-      const name = sliceText(expr, source);
-      if (cppLambdaCaptureBinds(expr, parsed)) return null;
-      const binding = findClosestScopeBinding(scope, name, expr, parsed.sup);
-      const nested = !!binding && scope.allScopes[0]?.map.get(binding.canonicalName) !== binding;
-      if (!nested && cppNameMayNameImplicitMember(expr, parsed)) {
-        const member = await resolveCppImplicitMember(index, mod, expr, name, parsed, scope);
-        if (member !== undefined) return member && cppMemberType(index, mod, member, report);
-      }
-      return binding?.node ? cppDeclaredType(index, mod, mod.file, binding.node, report) : null;
-    }
-    default:
-      return null;
-  }
-}
 
 type ResolvedReceiverDefinition = {
   def: SymbolDef;
@@ -3380,7 +2937,6 @@ async function resolveReceiverDefinition(
   resolvedDirect?: ResolvedExport | null,
   tree?: SyntaxTreeLike,
   loadParsedFile?: PythonParsedFileLoader,
-  ownerReport?: { ambiguous: boolean },
 ): Promise<ResolvedReceiverDefinition | null> {
   const direct = resolvedDirect === undefined ? await resolveExpression(obj) : resolvedDirect;
   const receiver =
@@ -3405,15 +2961,6 @@ async function resolveReceiverDefinition(
   // C++: `this`, a data member named through the implicit `this`, and member chains have the class their declarations
   // write. A class object used with `->` overloads the operator, so its member names no member of that class.
   // The generic classifier can recover an assignment target as a type. Read the declarator, not the assignment.
-  const mayHaveWrittenType =
-    receiver.kind === "unknown" || (receiver.kind === "named-type" && receiver.proof === "declared-type");
-  if (tree && syntax.policy?.receiverResolution?.access?.writtenMemberTypes && mayHaveWrittenType) {
-    const written = await cppReceiverType(index, mod, obj, { source, tree, sup }, getScopeIndex(), ownerReport);
-    if (written) {
-      const fits = !!obj.parent && written.depth === cppAccessDepth(obj.parent);
-      return fits ? { def: written.owner, memberScope: "instance" } : null;
-    }
-  }
   if (supportsDeclaredFieldChains(sup.id) && isMemberAccessNode(sup, obj)) {
     const directType = direct?.kind === "resolved" ? asMemberContainer(index, direct.def) : undefined;
     if (!directType) {
@@ -3483,18 +3030,6 @@ async function resolveReceiverDefinition(
       const result = await resolveExpression(constructor);
       const def = result?.kind === "resolved" ? asMemberContainer(index, result.def) : undefined;
       return def ? { def, memberScope: "instance" } : null;
-    }
-    if (construction?.scopePathTypes) {
-      if (!tree || bindsTypeParameter(sliceText(constructor, source), constructor, source, sup)) return null;
-      const ownerPath = cppQualifiedNameSegments(constructor, source);
-      const def = await resolveCppQualifiedMemberContainer(index, mod, ownerPath, undefined, {
-        node: constructor,
-        parsed: { source, tree, sup },
-        scope: getScopeIndex(),
-        report: ownerReport,
-      });
-      // An inline `struct { ... } v` writes its type as a body, not as a path.
-      return def ? { def, memberScope: "instance" } : valueBodyReceiver(index, syntax, direct);
     }
     if (construction?.namespaceSymbolTypes) {
       const parsed = await ensureParsedContextForIndex(index, mod.file);
@@ -3582,12 +3117,9 @@ async function reachableThroughTypeName(index: ProjectIndex, def: SymbolDef): Pr
 }
 
 /**
- * A member declared directly in the type `baseDef` names (`Util.Two`), including the other parts
- * of a C# partial type, or inherited through it. Same-named overloads are narrowed to members a
- * type name reaches (static members and nested types) when the base is a type, then chosen by
- * the call's argument count; without a count, or when several accept it, the lookup is
- * ambiguous. A sole reachable candidate is kept even when the count does not fit, as for other
- * calls; the graph records no edge for it. A language that keeps one of several same-named
+ * A member declared directly in the type `baseDef` names (`Util.Two`), or inherited through it.
+ * Same-named overloads are narrowed to members a type name reaches (static members and nested
+ * types) when the base is a type; when several are left, the lookup is ambiguous. A language that keeps one of several same-named
  * declarations narrows them through its policy first (Ruby keeps the last class method), given
  * the member's name at `sameFileUse` when the use is in the type's own file.
  */
@@ -3595,7 +3127,6 @@ async function resolveMemberDefinitionForBase(
   index: ProjectIndex,
   baseDef: SymbolDef,
   member: string,
-  knownArgumentCount?: number,
   sameFileUse?: SyntaxNodeLike,
 ): Promise<SymbolDef | undefined> {
   const targetContext = await ensureParsedContextForIndex(index, baseDef.file);
@@ -3629,7 +3160,7 @@ async function resolveMemberDefinitionForBase(
     }
     const selected = selectMember([baseDef], indexedMemberModel(index, reachable, languageId), {
       name: member,
-      argumentCount: knownArgumentCount ?? null,
+      argumentCount: null,
       scope: "any",
       useFile: baseDef.file,
       caseInsensitiveCallableNames: !!memberPolicy.selection?.caseInsensitiveCallableNames,

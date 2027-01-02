@@ -98,7 +98,7 @@ async function* conflictsInFile(
   const holderOf = (node: SyntaxNodeLike, name = node.text): Scope | undefined => {
     if (!types.has(node.type) || isMemberPosition(sup, node)) return undefined;
     const binding = findClosestScopeBinding(scopes, name, node, sup);
-    if (!binding && isDeclaredNameNode(sup, row, node)) return undefined;
+    if (!binding && isDeclaredNameNode(sup, node)) return undefined;
     for (let scope = closestContainingScope(scopes, node); scope && binding; scope = scope.parent) {
       let held = scope.map.get(binding.canonicalName);
       while (held && held !== binding) held = held.earlierSameScope;

@@ -7,13 +7,12 @@ import type {
 import { findClosestScopeBinding } from "../../indexer/scope-lookup.js";
 import { scopeNodesFor } from "../../indexer/scope-nodes.js";
 import type { ScopeIndex } from "../../indexer/scope-types.js";
-import { findCommentEnd } from "../../impact/call-compatibility/text-scanner.js";
 import { selectMember, type MemberModel, type MemberSelection } from "../../indexer/member-selection.js";
 import { SymbolKind, type ModuleIndex, type SymbolDef } from "../../indexer/types.js";
 import type { LanguageSupport } from "../../languages.js";
 import type { CallableIdentity } from "../../languages/callable-arity.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
-import { isCommentNode, rootNodeOf, sliceText } from "../../util/ast.js";
+import { rootNodeOf, sliceText } from "../../util/ast.js";
 import { foldPhpIdentifierCase, XID_IDENTIFIER_SOURCE } from "../../util/identifiers.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { rubyConstructorMayBeCustom } from "../../util/ruby-tree.js";
@@ -39,7 +38,6 @@ import type { ReceiverBinding, ReceiverMemberScope, ReceiverProperty } from "./r
 export const receiverSyntaxDeps: ReceiverSyntaxDeps = {
   constructorNameNode,
   nearestMemberContainer,
-  qualifiedNameSegments: cppQualifiedNameSegments,
   declarationMemberArity,
   findFirstNodeByType,
   isIdentifierType,
@@ -76,7 +74,6 @@ export type ReceiverCallCandidate = {
 
 /** Languages whose grammar distinguishes static members from instance members. */
 const STATIC_MEMBER_LANGUAGES: Record<string, true> = {
-  cpp: true,
   js: true,
   php: true,
   ruby: true,
@@ -86,7 +83,6 @@ const STATIC_MEMBER_LANGUAGES: Record<string, true> = {
 };
 
 const MEMBER_OVERLOAD_LANGUAGE_IDS: Record<string, true> = {
-  cpp: true,
   swift: true,
   ts: true,
   tsx: true,
@@ -388,7 +384,6 @@ const LANGUAGE_CONSTRUCTION_FORMS: Record<
     rubyNew?: true;
   }
 > = {
-  cpp: { newExpression: true },
   go: { compositeLiteral: true },
   js: { newExpression: true },
   php: { newExpression: true },
@@ -471,7 +466,7 @@ type BindingProof =
  */
 function bindingIdentifier(node: SyntaxNodeLike, sup: LanguageSupport): SyntaxNodeLike | null {
   const named = node.childForFieldName("name") ?? node.childForFieldName("pattern");
-  if (named && (isReceiverNameNode(sup, named.type) || named.type === "field_identifier")) {
+  if (named && isReceiverNameNode(sup, named.type)) {
     return named;
   }
   if (node.type === "assignment" || node.type === "assignment_expression") {
@@ -484,7 +479,7 @@ function bindingIdentifier(node: SyntaxNodeLike, sup: LanguageSupport): SyntaxNo
   }
   let current = node.childForFieldName("declarator");
   while (current) {
-    if (isReceiverNameNode(sup, current.type) || current.type === "field_identifier") {
+    if (isReceiverNameNode(sup, current.type)) {
       return current;
     }
     const nested = current.childForFieldName("declarator");
@@ -492,9 +487,7 @@ function bindingIdentifier(node: SyntaxNodeLike, sup: LanguageSupport): SyntaxNo
       current = nested;
       continue;
     }
-    return (
-      current.namedChildren.find((child) => child.type === "identifier" || child.type === "field_identifier") ?? null
-    );
+    return current.namedChildren.find((child) => child.type === "identifier") ?? null;
   }
   // A declaration's `type` field names its type, never the variable it declares (C# `Widget w;`). Only a declarator that
   // spells its own declared type (`Widget Widget;`, which C# lets name the type as well) binds that name for a receiver.
@@ -502,9 +495,7 @@ function bindingIdentifier(node: SyntaxNodeLike, sup: LanguageSupport): SyntaxNo
   const sameNamed = declaredType ? undefined : null;
   if (sameNamed) return sameNamed;
   const identifiers = node.namedChildren.filter(
-    (child) =>
-      (isReceiverNameNode(sup, child.type) || child.type === "field_identifier") &&
-      !sameSyntaxNode(declaredType, child),
+    (child) => isReceiverNameNode(sup, child.type) && !sameSyntaxNode(declaredType, child),
   );
   if (identifiers.length === 0) return null;
   // `let name = Type;` / `var name = Type{}` put the binding first and the type second.
@@ -714,7 +705,7 @@ export function constructionTypeName(
 ): SyntaxNodeLike | null {
   const forms = LANGUAGE_CONSTRUCTION_FORMS[sup.id];
   if (!forms) return null;
-  if (forms.newExpression && (expr.type === "new_expression" || expr.type === "object_creation_expression")) {
+  if (forms.newExpression && expr.type === "object_creation_expression") {
     return constructorNameNode(expr, sup);
   }
   if (forms.rubyNew && expr.type === "call") {
@@ -1006,37 +997,6 @@ export function receiverConstructorExpression(
   return receiverEvidenceMatchesScope(evidence.declaration, obj, sup, scopeIndex) ? evidence.typeNode : null;
 }
 
-/** Identifier segments in a C++ qualified name, excluding template arguments. */
-export function cppQualifiedNameSegments(node: SyntaxNodeLike, source: string): string[] {
-  return cppQualifiedTextSegments(sliceText(node, source));
-}
-
-/** `::`-separated segments of a C++ qualified name, ignoring `::` inside template arguments and dropping them. */
-export function cppQualifiedTextSegments(text: string): string[] {
-  const segments: string[] = [];
-  let segmentStart = 0;
-  let templateDepth = 0;
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    if (char === "<") {
-      templateDepth += 1;
-      continue;
-    }
-    if (char === ">") {
-      templateDepth = Math.max(0, templateDepth - 1);
-      continue;
-    }
-    if (char !== ":" || text[index + 1] !== ":" || templateDepth !== 0) continue;
-    const segment = text.slice(segmentStart, index).trim();
-    if (segment) segments.push(segment.replace(/<.*$/u, "").trim());
-    segmentStart = index + 2;
-    index += 1;
-  }
-  const finalSegment = text.slice(segmentStart).trim();
-  if (finalSegment) segments.push(finalSegment.replace(/<.*$/u, "").trim());
-  return segments.filter(Boolean);
-}
-
 function sameSyntaxNode(left: SyntaxNodeLike | null, right: SyntaxNodeLike): boolean {
   if (!left) return false;
   if (left.id !== undefined && right.id !== undefined) return left.id === right.id;
@@ -1053,7 +1013,7 @@ export function nodeDeclaresStatic(node: SyntaxNodeLike, source: string): boolea
     const modifier = node.child(0)?.type;
     return modifier === "static" || modifier === "class";
   }
-  if (node.type === "storage_class_specifier" || node.type === "modifier") {
+  if (node.type === "modifier") {
     return sliceText(node, source).trim() === "static";
   }
   if (node.type === "class") {
@@ -1252,176 +1212,6 @@ export function nearestMemberContainer(node: SyntaxNodeLike): SyntaxNodeLike | n
   return null;
 }
 
-/** Positional argument count of a call, including Kotlin/Swift trailing lambdas. */
-export function callArgumentCount(callNode: SyntaxNodeLike, source: string): number | null {
-  // Kotlin wraps `pick(1) { }` in an outer call node whose only other child is the
-  // callee call; the trailing lambda belongs to the inner call's argument list.
-  let scope = callNode;
-  for (let wrapper = trailingLambdaWrapper(scope); wrapper; wrapper = trailingLambdaWrapper(scope)) {
-    scope = wrapper;
-  }
-
-  let argumentNode: SyntaxNodeLike | null =
-    callNode.childForFieldName("arguments") ??
-    callNode.childForFieldName("argument_list") ??
-    (callNode.namedChildren ?? []).find((child) => CALL_ARGUMENT_NODE_TYPES[child.type]) ??
-    null;
-  if (argumentNode?.type === "call_suffix") {
-    argumentNode = (argumentNode.namedChildren ?? []).find((child) => child.type === "value_arguments") ?? null;
-  }
-  if (!argumentNode) {
-    // Swift allows a call suffix with only a trailing lambda (`pick { }`), and Kotlin
-    // `pick { }` keeps the lambda directly on the call node: no argument list exists.
-    const suffix = (callNode.namedChildren ?? []).find((child) => child.type === "call_suffix");
-    return ((suffix ?? scope).namedChildren ?? []).filter(
-      (child) => TRAILING_LAMBDA_NODE_TYPES[child.type] && child.startIndex >= callNode.startIndex,
-    ).length;
-  }
-
-  let count = (argumentNode.namedChildren ?? []).filter((argument) => !isCommentNode(argument)).length;
-  const trailingEnd = argumentNode.parent?.type === "call_suffix" ? argumentNode.parent.endIndex : scope.endIndex;
-  if (trailingEnd > argumentNode.endIndex && containsTrailingLambdaNode(scope, argumentNode.endIndex, trailingEnd)) {
-    const trailing = countTrailingClosureArguments(source.slice(argumentNode.endIndex, trailingEnd));
-    // A null scan means the trailing-closure count is unknown, so the whole call
-    // arity is unknown rather than the parenthesized count alone.
-    if (trailing === null) return null;
-    count += trailing;
-  }
-  return count;
-}
-
-/** Trailing lambda nodes across the supported grammars. */
-const TRAILING_LAMBDA_NODE_TYPES: Record<string, true> = {
-  annotated_lambda: true, // Kotlin wraps the lambda on the outer call node.
-  lambda_literal: true, // Swift keeps trailing lambdas inside `call_suffix`.
-};
-
-/** Call nodes that can wrap a callee call plus a Kotlin trailing lambda. */
-const TRAILING_LAMBDA_WRAPPER_TYPES: Record<string, true> = {
-  call: true,
-  call_expression: true,
-};
-
-/**
- * The outer call node attaching a trailing lambda to `node`, or null. The wrapper
- * never carries its own argument list, which distinguishes it from a chained call.
- */
-function trailingLambdaWrapper(node: SyntaxNodeLike): SyntaxNodeLike | null {
-  const parent = node.parent;
-  if (!parent || !TRAILING_LAMBDA_WRAPPER_TYPES[parent.type]) return null;
-  const children = parent.namedChildren ?? [];
-  if (children.some((child) => CALL_ARGUMENT_NODE_TYPES[child.type])) return null;
-  return children.some((child) => TRAILING_LAMBDA_NODE_TYPES[child.type]) ? parent : null;
-}
-
-/** Whether a trailing lambda node overlaps `[start, end)` anywhere under `node`. */
-function containsTrailingLambdaNode(node: SyntaxNodeLike, start: number, end: number): boolean {
-  for (const child of node.namedChildren ?? []) {
-    if (child.endIndex <= start || child.startIndex >= end) continue;
-    if (TRAILING_LAMBDA_NODE_TYPES[child.type]) return true;
-    if (containsTrailingLambdaNode(child, start, end)) return true;
-  }
-  return false;
-}
-
-/** End index after a Swift trailing-closure label and its colon, or null when absent. */
-function trailingClosureLabelEnd(text: string, startIndex: number): number | null {
-  if (text[startIndex] === "`") {
-    const escapedEnd = text.indexOf("`", startIndex + 1);
-    if (escapedEnd < 0 || text[escapedEnd + 1] !== ":") return null;
-    return escapedEnd + 2;
-  }
-  const identifier = /^[_\p{ID_Start}][_\p{ID_Continue}]*/u.exec(text.slice(startIndex));
-  if (!identifier) return null;
-  const colonIndex = startIndex + identifier[0].length;
-  return text[colonIndex] === ":" ? colonIndex + 1 : null;
-}
-
-/**
- * Counts the top-level `{ ... }` blocks in trailing call text, one per trailing
- * closure, or null when the text is not a well-formed trailing-closure run.
- * Shared with call-compatibility extraction so both paths count identically.
- */
-export function countTrailingClosureArguments(text: string): number | null {
-  let startIndex = 0;
-  let count = 0;
-
-  while (startIndex < text.length) {
-    while (/\s/.test(text[startIndex] ?? "")) {
-      startIndex += 1;
-    }
-    if (startIndex === text.length) {
-      return count;
-    }
-    if (text[startIndex] !== "{") {
-      const labelEnd = trailingClosureLabelEnd(text, startIndex);
-      if (labelEnd === null) return null;
-      startIndex = labelEnd;
-      while (/\s/.test(text[startIndex] ?? "")) {
-        startIndex += 1;
-      }
-      if (text[startIndex] !== "{") return null;
-    }
-
-    let braceDepth = 0;
-    let quote: string | null = null;
-    let escaped = false;
-    let closed = false;
-    for (let index = startIndex; index < text.length; index += 1) {
-      const char = text[index];
-      if (quote) {
-        if (escaped) {
-          escaped = false;
-          continue;
-        }
-        if (char === "\\") {
-          escaped = true;
-          continue;
-        }
-        if (char === quote) {
-          quote = null;
-        }
-        continue;
-      }
-
-      const commentEnd = findCommentEnd(text, index);
-      if (commentEnd !== null) {
-        if (commentEnd < 0) {
-          return null;
-        }
-        index = commentEnd - 1;
-        continue;
-      }
-
-      if (char === '"' || char === "'" || char === "`") {
-        quote = char;
-        continue;
-      }
-      if (char === "{") {
-        braceDepth += 1;
-        continue;
-      }
-      if (char === "}") {
-        braceDepth -= 1;
-        if (braceDepth < 0) {
-          return null;
-        }
-        if (!braceDepth) {
-          startIndex = index + 1;
-          count += 1;
-          closed = true;
-          break;
-        }
-      }
-    }
-    if (!closed) {
-      return null;
-    }
-  }
-
-  return count;
-}
-
 function loadSource(file: string, cache: Map<string, string>): string {
   const cached = cache.get(file);
   if (cached !== undefined) return cached;
@@ -1561,7 +1351,6 @@ export function emitReceiverCallEdges(
   callableIdentities: ReadonlyMap<string, CallableIdentity> = new Map(),
   overridingSignatures?: ReadonlyMap<string, ReadonlySet<string>>,
   isReceiverMemberVisible?: (memberId: string, useFile: string, candidate: ReceiverCallCandidate) => boolean,
-  acceptsCallShape?: (targetId: string, candidate: ReceiverCallCandidate) => boolean,
   phpAbstractTraitMembers?: ReadonlySet<string>,
   phpAdaptedTraitMembers?: ReadonlyMap<string, ReadonlySet<string>>,
   phpUnprovenTraitOwners?: ReadonlySet<string>,
@@ -1664,9 +1453,6 @@ export function emitReceiverCallEdges(
       canonicalMemberId(id, nodeAliases),
     callable: (id) => (graph.nodes.get(id)?.kind === "function" ? facts.get(id) : undefined),
     invocationArity: (id) => receiverProperties.get(canonicalMemberId(id, nodeAliases))?.invocationArity,
-    ...(acceptsCallShape
-      ? { acceptsCall: (id: string) => acceptsCallShape(canonicalMemberId(id, nodeAliases), activeCandidate) }
-      : {}),
     scope: (id) => memberScopes.get(id) ?? memberScopes.get(canonicalMemberId(id, nodeAliases)) ?? "any",
     visible: (id, useFile) => {
       const canonicalId = canonicalMemberId(id, nodeAliases);
@@ -1697,7 +1483,7 @@ export function emitReceiverCallEdges(
   // The graph's PHP owner/composition facts are immutable. Repeated call shapes
   // in a class share the selector's precedence/adaptation walk, not a new rule.
   // Site-dependent callbacks must still run selection independently.
-  const cachePhpLookups = hasPhpTraitCalls && !isReceiverMemberVisible && !acceptsCallShape;
+  const cachePhpLookups = hasPhpTraitCalls && !isReceiverMemberVisible;
   const phpLookupsByOwner = cachePhpLookups ? new Map<string, Map<string, MemberSelection<string>>>() : undefined;
   for (const candidate of candidates) {
     const siteKey = callSiteKey(candidate.callerId, candidate.site);
