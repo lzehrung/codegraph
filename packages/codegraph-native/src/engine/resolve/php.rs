@@ -5,6 +5,7 @@
 //! | one declaration in the project | that one, if an autoloader or the file itself gets there |
 //! | one that only some way through the code makes | that one, and nobody knows whether it is there |
 //! | several | the one of a file that is required here, or the one that the nearest `composer.json` leads to, or nobody knows |
+//! | one or more where no autoloader looks, and no file where it does | the only one: something else has loaded the file |
 //! | none | something of a library or of the language, or a mistake: nobody here can tell |
 //!
 //! A function or a constant that a namespace does not have is the one without a namespace.
@@ -26,6 +27,8 @@ pub(crate) struct Memory {
     global: OnceCell<HashedMap<Name, Name>>,
     /// What a class has under a name for the code of a class.
     pub(super) members: RefCell<HashMap<(ThingKey, Name, Option<ThingKey>, bool), Said>>,
+    /// The full names of types as the file writes them.
+    spelled: OnceCell<HashedMap<Name, Box<str>>>,
     /// The files that this one reads itself.
     included: OnceCell<HashSet<FileId>>,
 }
@@ -97,10 +100,45 @@ impl<'g> Resolver<'g> {
             loads != Loads::No
         });
         match known[..] {
-            [] => Said::Unread(Reason::MissingModule),
-            [only] if is_sure && !marks::chosen(only.flags) => Said::Here(self.found(&only)),
+            [] => self.php_beside(from, name),
+            [only] if is_sure && (!marks::chosen(only.flags) || marks::is_spare(only.flags)) => Said::Here(self.found(&only)),
             [only] => Said::Perhaps(self.found(&only)),
             _ if let Some(near) = self.php_nearest(from, &known, name) => Said::Here(self.found(near)),
+            _ => Said::Here(self.at_most(known.iter().map(|each| each.symbol), Reason::SeveralMembers)),
+        }
+    }
+
+    /// A class beside the one that has the name of their file. The autoloader never looks for it there, but it is there as soon
+    /// as something has loaded the file. If a file stands where the autoloader looks, PHP reads that one.
+    fn php_beside(&self, from: FileId, name: Name) -> Said {
+        let unread = Said::Unread(Reason::MissingModule);
+        let spelled = self.memory.php.spelled.get_or_init(|| {
+            let types = self.facts.imports.iter().filter(|(_, import)| !import.by_require());
+            types.map(|(_, import)| (Name::new(&Room::Type.full(&import.from)), import.from.clone())).collect()
+        });
+        let Some(full) = spelled.get(&name).filter(|_| from == self.file) else { return unread };
+        let known = self.reader.names(self.unit, Meaning::VALUE, name).found;
+        let files = known.iter().map(|each| each.symbol.file).chain([from]);
+        let manifests = files.flat_map(|file| self.reader.build_manifests(file, MANIFEST));
+        let mut is_led = false;
+        for place in manifests.filter_map(|(_, manifest)| match manifest {
+            Manifest::Composer(composer) => Some(composer.short_places(full)),
+            _ => None,
+        }).flatten() {
+            if self.reader.standing(&place).is_some() {
+                return unread;
+            }
+            self.sought.borrow_mut().push((place.into(), "".into(), 0));
+            is_led = true;
+        }
+        match known[..] {
+            _ if !is_led => unread,
+            [only] if !marks::chosen(only.flags) => Said::Here(self.found(&only)),
+            [only] => Said::Perhaps(self.found(&only)),
+            _ if self.reader.is_trusting => {
+                let first = known.iter().min_by_key(|each| self.reader.path_of(each.symbol.file));
+                first.map_or(unread, |first| Said::Here(self.found(first)))
+            }
             _ => Said::Here(self.at_most(known.iter().map(|each| each.symbol), Reason::SeveralMembers)),
         }
     }

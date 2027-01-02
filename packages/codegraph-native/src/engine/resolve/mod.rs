@@ -400,6 +400,8 @@ pub(crate) struct Resolver<'g> {
     /// See [`Self::bases`], for a language in which nearly every name asks the same types.
     known_bases: RefCell<HashedMap<ThingKey, Rc<[FoundBase<'g>]>>>,
     depth: Cell<u32>,
+    /// How often a question had no answer because it came back to itself or went too far.
+    cuts: Cell<u32>,
     /// See [`FileResults::unfit`].
     unfit: RefCell<Vec<UseId>>,
 }
@@ -663,6 +665,7 @@ impl<'g> Resolver<'g> {
             own_bases: OnceCell::new(),
             known_bases: RefCell::default(),
             depth: Cell::new(0),
+            cuts: Cell::new(0),
         }
     }
 
@@ -678,6 +681,7 @@ impl<'g> Resolver<'g> {
 
     fn resolve(&self, id: UseId) -> Resolution {
         if let Some(Some(known)) = self.uses.borrow().get(id.index()) {
+            self.cuts.set(self.cuts.get() + u32::from(*known == Resolution::Unresolved(Reason::TooFar)));
             return *known;
         }
         // Whoever comes back here while the answer is being worked out must not run in a circle.
@@ -1063,6 +1067,7 @@ impl<'g> Resolver<'g> {
     /// Runs `step` unless the chain that led here is already too long.
     fn bounded<T>(&self, otherwise: T, step: impl FnOnce() -> T) -> T {
         if self.depth.get() >= MAX_STEPS {
+            self.cuts.set(self.cuts.get() + 1);
             return otherwise;
         }
         self.depth.set(self.depth.get() + 1);

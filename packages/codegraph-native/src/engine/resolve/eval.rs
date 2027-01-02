@@ -16,6 +16,7 @@ impl<'g> Resolver<'g> {
     pub(super) fn eval(&self, at: Written<'g>) -> Ty<'g> {
         let key = at.id();
         if let Some(known) = self.terms.borrow().get(&key) {
+            self.cuts.set(self.cuts.get() + u32::from(known.is_none()));
             return known.clone().unwrap_or(Ty::Unknown);
         }
         self.terms.borrow_mut().insert(key, None);
@@ -51,6 +52,8 @@ impl<'g> Resolver<'g> {
                 };
                 if changes { Ty::Unknown } else { self.eval(at.at(value)) }
             }
+            Term::Passed { call, argument, .. } if self.can_rewrite(at, call, argument) => Ty::Unknown,
+            Term::Passed { value, .. } => self.eval(at.at(value)),
             Term::Receiver { method, value } => {
                 if self.receiver_is_borrowed(at, method) {
                     Ty::Unknown

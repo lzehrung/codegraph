@@ -88,6 +88,10 @@ pub(super) struct Space {
 
 impl Space {
     /// The full name of something that is declared here.
+    pub(super) fn is_global(&self) -> bool {
+        self.name.is_empty()
+    }
+
     pub(super) fn own(&self, name: &str) -> String {
         if self.name.is_empty() {
             name.into()

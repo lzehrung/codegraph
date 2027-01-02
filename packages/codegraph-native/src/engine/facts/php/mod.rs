@@ -25,6 +25,14 @@ use crate::engine::name::{HashedMap, HashedSet};
 /// for itself also where another file declares one of the same name.
 const TOP: TypePath = OWN_FILE;
 
+/// The value of an argument without a label.
+fn unnamed(argument: Node) -> Option<Node> {
+    first_part(argument).filter(|_| argument.child_by_field_name("name").is_none())
+}
+
+/// No project has more folders in each other than this.
+const MOST_STEPS: usize = 64;
+
 pub(crate) const NOT_NAMES: &[&str] = &[
     "*_modifier", "text", "php_tag", "php_end_tag", "string_content", "escape_sequence", "heredoc_start", "heredoc_end",
     "nowdoc_string", "integer", "float", "boolean", "null", "primitive_type", "bottom_type", "cast_type", "operation",
@@ -157,6 +165,8 @@ struct Frame<'s> {
     this: Option<TypePath>,
     /// The variables whose type nobody knows at some place.
     untyped: HashedMap<DeclId, DeclId>,
+    /// The call that gets the variable at a place, and as which argument.
+    handed: HashedMap<usize, (TermId, u32)>,
     open: Vec<Open<'s>>,
 }
 
@@ -283,6 +293,7 @@ impl<'s> Php<'_, 's> {
             is_file: true,
             this: None,
             untyped: HashedMap::default(),
+            handed: HashedMap::default(),
             open: Vec::new(),
         }));
         for statement in statements {
@@ -334,6 +345,18 @@ impl<'s> Php<'_, 's> {
                 && around.parent().is_none_or(|next| next.kind() != "namespace_definition")
     }
 
+    /// Whether the code around the place runs unless the function is there already.
+    fn is_spare(&self, node: Node) -> bool {
+        let block = node.parent().filter(|around| matches!(around.kind(), "compound_statement" | "colon_block"));
+        let Some(test) = block.unwrap_or(node).parent().filter(|around| around.kind() == "if_statement") else { return false };
+        let negated = test.child_by_field_name("condition").and_then(first_part).filter(|inner| {
+            inner.child_by_field_name("operator").is_some_and(|sign| sign.kind() == "!")
+        });
+        let called = negated.and_then(|inner| inner.child_by_field_name("argument")?.child_by_field_name("function"));
+        let is_asked = |name: Node| self.b.text(name).trim_start_matches('\\').eq_ignore_ascii_case("function_exists");
+        self.frames.iter().all(|frame| frame.is_file) && called.is_some_and(is_asked)
+    }
+
     /// Declares a name that is known by a key, and by its plain word in a text that nobody can read.
     fn declare(
         &mut self,
@@ -366,6 +389,9 @@ impl<'s> Php<'_, 's> {
         let mut flags = Properties::from(Flags::EXPORTED);
         if self.is_chosen(around) {
             flags |= marks::CHOSEN;
+        }
+        if room == Room::Function && !self.space.is_global() && self.is_spare(around) {
+            flags |= marks::SPARE;
         }
         // Everybody can name it once the function around it has run, but the file does not offer it.
         if self.frames.iter().any(|frame| !frame.is_file) {
@@ -610,28 +636,56 @@ impl<'s> Php<'_, 's> {
     fn include(&mut self, node: Node) {
         let Some(path) = first_part(node) else { return };
         // `__DIR__ . "/kit.php"`
-        let is_dir = |part: Option<Node>| part.is_some_and(|part| self.b.text(part).eq_ignore_ascii_case("__DIR__"));
         let is_joined = path.kind() == "binary_expression"
-            && is_dir(path.child_by_field_name("left"))
             && path.child_by_field_name("operator").is_some_and(|sign| sign.kind() == ".");
+        let start = path.child_by_field_name("left").filter(|_| is_joined);
+        let steps = start.and_then(|start| self.steps_up(start));
         let text = if is_joined { path.child_by_field_name("right") } else { Some(path) };
         let text = text.filter(|text| matches!(text.kind(), "string" | "encapsed_string"));
         let word = text.filter(|text| text_in(self.b.source, *text).is_some()).and_then(first_part);
-        let Some(word) = word else {
+        // Without a slash the text is the end of the name of a folder.
+        let is_path = |word: &Node| !is_joined || steps.is_some() && self.b.text(*word).starts_with('/');
+        let Some(word) = word.filter(is_path) else {
             let import = Import { way: Way::Require, ..Import::new("".into(), ImportKind::Around, self.b.scope()) };
             self.b.facts.imports.push(import);
             return self.children(node);
         };
-        if is_joined {
-            if let Some(dir) = path.child_by_field_name("left") {
-                self.node(dir);
-            }
+        if let Some(start) = start {
+            self.node(start);
         }
         let written = self.b.text(word);
-        let from = if is_joined { format!("./{}", written.trim_start_matches('/')) } else { written.into() };
+        let from = match (steps, written.trim_start_matches('/')) {
+            (None, _) => written.into(),
+            (Some(1), below) if !below.starts_with("../") => format!("./{below}"),
+            (Some(steps), below) => format!("{}{below}", "../".repeat(steps - 1)),
+        };
         let import = Import { way: Way::Require, ..Import::new(from.into(), ImportKind::Star, self.b.scope()) };
         let id = self.b.import(import);
         self.b.add_use(word, Place::Address(Some(id)), Usage::Read);
+    }
+
+    /// How many folders a path stands above the file itself: one for `__DIR__`, two for `dirname(dirname(__FILE__))`.
+    /// Nothing if it is no folder, or if somebody else says where it is: `ABSPATH`.
+    fn steps_up(&self, path: Node) -> Option<usize> {
+        let (mut path, mut steps) = (path, 0_usize);
+        while path.kind() == "function_call_expression" {
+            let name = self.b.text(path.child_by_field_name("function")?);
+            let mut arguments = parts(path.child_by_field_name("arguments")?);
+            if !name.trim_start_matches('\\').eq_ignore_ascii_case("dirname") {
+                return None;
+            }
+            path = unnamed(arguments.next()?)?;
+            steps = steps.checked_add(match arguments.next() {
+                Some(count) => self.b.text(unnamed(count)?).parse().ok().filter(|count| *count > 0)?,
+                None => 1,
+            })?;
+        }
+        match &*self.b.text(path).to_ascii_uppercase() {
+            "__DIR__" => steps.checked_add(1),
+            "__FILE__" => Some(steps),
+            _ => None,
+        }
+        .filter(|steps| (1..=MOST_STEPS).contains(steps))
     }
 
     /// Takes note of what a text can name, and reads the code in its holes.
@@ -753,6 +807,9 @@ impl<'s> Php<'_, 's> {
                     self.b.facts.also.push((id, itself));
                     if let Some(mark) = mark {
                         self.b.facts.decls[id].flags |= mark;
+                    }
+                    if parts(node).any(|part| part.kind() == "abstract_modifier") {
+                        self.b.facts.decls[id].flags |= Flags::OVERRIDABLE;
                     }
                     decl = Some(id);
                 }
@@ -941,6 +998,7 @@ impl<'s> Php<'_, 's> {
                     is_file: false,
                     this,
                     untyped: HashedMap::default(),
+                    handed: HashedMap::default(),
                     open: Vec::new(),
                 });
             }
@@ -1006,6 +1064,8 @@ impl<'s> Php<'_, 's> {
                 _ if is_optional => Marks::OPTIONAL,
                 () => Marks::default(),
             };
+            let is_shared = parts(each).any(|part| matches!(part.kind(), "reference_modifier" | "by_ref"));
+            let marks = if is_shared { marks | Marks::SHARED } else { marks };
             params.push((ty, Tag { label: Some(label), parameter: declared, marks }));
             is_open |= is_many;
             if !is_many && !is_optional {

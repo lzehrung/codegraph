@@ -22,9 +22,10 @@ pub(super) struct Write {
     pub is_statement: bool,
     /// What it holds then, once the rules have read that.
     pub value: Option<TermId>,
-    /// The variable with just that value, as a reader sees it, and where nothing else can have changed it.
+    /// The variable with just that value, as a reader sees it.
     pub narrowed: Option<DeclId>,
-    pub settled: Option<DeclId>,
+    /// The value, and the variable with it, after each of the calls that the variable was handed to since.
+    pub settled: Vec<(TermId, Option<DeclId>)>,
 }
 
 /// What one function says about its variables.
@@ -42,7 +43,7 @@ pub(super) struct Slots<'s> {
     /// Whether the code of another file runs with the variables of this function.
     pub has_include: bool,
     /// The places that hand a variable to a function, which can take it by reference and change it.
-    passes: HashedMap<&'s str, Vec<usize>>,
+    pub passes: HashedMap<&'s str, Vec<usize>>,
     /// Those with a second name, or with a value from another call of the function: `&$row`, `static $row`.
     shared: HashedSet<&'s str>,
     loops: Vec<Range<usize>>,
@@ -73,26 +74,22 @@ impl<'s> Slots<'s> {
         self.shared.contains(name) || self.passes.get(name).is_some_and(|passes| passes[0] < at)
     }
 
-    /// Whether the value that a write gives is certainly the one at a place behind it in the same block.
-    pub(super) fn is_settled(&self, name: &str, write: &Write, at: usize) -> bool {
+    /// The calls that get the variable between a write and a place behind it in the same block. Nothing if something else can
+    /// have given it another value.
+    pub(super) fn passes_since(&self, name: &str, write: &Write, at: usize) -> Option<Range<usize>> {
         if self.is_computed || self.has_include || self.has_jumps || self.shared.contains(name) {
-            return false;
+            return None;
         }
         let passes = self.passes.get(name).map_or(&[][..], |passes| &passes[..]);
-        let next = passes.partition_point(|pass| *pass < write.from);
-        if passes.get(next).is_some_and(|pass| *pass < at) {
-            return false;
-        }
         // What stands further down runs before the place if a loop comes back to it, and not to the write.
-        let writes = self.writes.get(name).into_iter().flatten().rev().take_while(|other| other.from > at);
-        let mut later = writes.map(|other| other.at).chain(passes[next..].iter().copied()).peekable();
-        if later.peek().is_none() {
-            return true;
-        }
-        let later: Vec<_> = later.collect();
         let first = self.loops.partition_point(|each| each.start < write.at);
         let around = self.loops[first..].iter().take_while(|each| each.start < at).find(|each| each.contains(&at));
-        around.is_none_or(|around| !later.iter().any(|other| around.contains(other)))
+        let mut later = self.writes.get(name).into_iter().flatten().rev().take_while(|other| other.from > at);
+        if around.is_some_and(|around| later.any(|other| around.contains(&other.at))) {
+            return None;
+        }
+        let end = around.map_or(at, |around| around.end);
+        Some(passes.partition_point(|pass| *pass < write.from)..passes.partition_point(|pass| *pass < end))
     }
 
     /// Reads the code of one function, or what stands outside of all of them.
@@ -121,7 +118,7 @@ struct Scan<'s> {
 
 impl<'s> Scan<'s> {
     fn write(&mut self, node: Node, from: usize, block: &Range<usize>, is_statement: bool) {
-        let write = Write { at: node.start_byte(), from, block: block.clone(), is_statement, value: None, narrowed: None, settled: None };
+        let write = Write { at: node.start_byte(), from, block: block.clone(), is_statement, value: None, narrowed: None, settled: Vec::new() };
         self.slots.writes.entry(plain(self.source, node)).or_default().push(write);
     }
 

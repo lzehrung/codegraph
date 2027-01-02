@@ -288,6 +288,11 @@ impl<'f> Printer<'f> {
                 self.name(call);
                 self.term(value);
             }
+            Term::Passed { call, argument, value } => {
+                self.add(argument);
+                self.term(call);
+                self.term(value);
+            }
             Term::Receiver { method, value } => {
                 let method = &self.facts.decls[method];
                 self.add((method.container, self.facts.name(method.name), method.stable));

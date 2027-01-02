@@ -1,5 +1,6 @@
 //! What the values in an expression are, and which variable each name means.
 
+use super::slots::Write;
 use super::*;
 
 impl<'s> Php<'_, 's> {
@@ -95,10 +96,15 @@ impl<'s> Php<'_, 's> {
         let (at, last) = last.filter(|(_, last)| last.block.contains(&open.at) && (behind == 1 || last.is_statement))?;
         let value = last.value?;
         // Any function can change a variable of the file.
-        let is_known = last.is_statement && !frame.is_file && !open.is_passed && frame.slots.is_settled(open.name, last, open.at);
+        let is_known = last.is_statement && !frame.is_file && !open.is_passed;
+        let since = if is_known { frame.slots.passes_since(open.name, last, open.at) } else { None };
         let last = &mut frame.slots.writes.get_mut(open.name)?[at];
-        if is_known {
-            return Some(*last.settled.get_or_insert_with(|| again(self.b, decl, value)));
+        if let Some(since) = since {
+            let passes = frame.slots.passes.get(open.name).map_or(&[][..], |passes| &passes[since]);
+            let calls = passes.iter().map(|pass| frame.handed.get(pass).copied());
+            if let Some(settled) = settled(self.b, decl, last, value, calls) {
+                return Some(settled);
+            }
         }
         let value = self.b.facts.terms[value];
         Some(*last.narrowed.get_or_insert_with(|| narrowed(self.b, decl, value)))
@@ -216,6 +222,9 @@ impl<'s> Php<'_, 's> {
                     self.children(part);
                 } else {
                     term = self.node(part);
+                    if let Some(frame) = self.frames.last_mut().filter(|_| part.kind() == "variable_name") {
+                        frame.handed.insert(part.start_byte(), (call, given.len() as u32));
+                    }
                 }
             }
             given.push((term, tag));
@@ -336,6 +345,30 @@ fn narrowed(b: &mut Builder, decl: DeclId, value: Term) -> DeclId {
     let open = b.term(Term::Unknown);
     b.facts.hints.push((open, value));
     again(b, decl, open)
+}
+
+/// The variable with the value of a write, after all of these calls got it. Nothing if nobody has read one of them.
+fn settled(
+    b: &mut Builder,
+    decl: DeclId,
+    write: &mut Write,
+    value: TermId,
+    calls: impl ExactSizeIterator<Item = Option<(TermId, u32)>>,
+) -> Option<DeclId> {
+    let count = calls.len();
+    if write.settled.is_empty() {
+        write.settled.push((value, None));
+    }
+    for call in calls.skip(write.settled.len() - 1) {
+        let ((call, argument), value) = (call?, write.settled.last()?.0);
+        let term = b.term(Term::Passed { call, argument, value });
+        // A reader takes it for what it was.
+        let first = b.facts.terms[write.settled[0].0];
+        b.facts.hints.push((term, first));
+        write.settled.push((term, None));
+    }
+    let (value, known) = &mut write.settled[count];
+    Some(*known.get_or_insert_with(|| again(b, decl, *value)))
 }
 
 /// The variable once more, with a value.

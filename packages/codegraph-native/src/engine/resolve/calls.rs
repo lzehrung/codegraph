@@ -26,7 +26,7 @@ pub(crate) fn fit(args: &[Tag<Name, u64>], params: &[Tag<Name, u64>]) -> Option<
                 own.or_else(|| around.find(|at| params[*at].marks.has(Marks::ANY_NAME)))?
             }
             None if is_behind => params.len().checked_sub(1)?,
-            None => (next..params.len()).find(|at| !params[*at].marks.has(by_label))?,
+            None => (next..params.len()).find(|at| !params[*at].marks.has(by_label) || params[*at].marks.has(Marks::MANY))?,
         };
         if arg.marks.has(Marks::PLACE) != params[at].marks.has(Marks::PLACE) {
             return None;
@@ -49,6 +49,8 @@ pub(super) struct Matches<'g> {
     functions: Vec<Vec<Option<(Tag<Name, u64>, Written<'g>)>>>,
     /// What else can be called: something from outside, a type whose constructor nobody here wrote, or what nobody knows.
     others: Vec<Ty<'g>>,
+    /// Whether the question what it calls came back to itself.
+    is_cut: bool,
 }
 
 impl<'g> Resolver<'g> {
@@ -95,13 +97,45 @@ impl<'g> Resolver<'g> {
         is_opened.then(|| self.per_build(each.into_iter().map(|ty| ty.unwrap_or(Ty::Unknown)).collect()))
     }
 
+    /// Whether a call can give a variable another value that it gets as an argument. Of a function that nobody here has read,
+    /// nobody expects that it puts another object in the place of a new one.
+    pub(super) fn can_rewrite(&self, at: Written<'g>, call: TermId, argument: u32) -> bool {
+        if !at.is_own() {
+            return true;
+        }
+        let matches = self.matches(call);
+        let takes_it = |taken: &Vec<Option<(Tag<_, _>, _)>>| {
+            taken[argument as usize].as_ref().is_none_or(|(tag, _)| tag.marks.has(Marks::SHARED))
+        };
+        if matches.is_cut || matches.functions.iter().any(takes_it) {
+            return true;
+        }
+        if matches.others.is_empty() {
+            return matches.functions.is_empty();
+        }
+        !matches!(at.hinted(), Term::Construct(..)) || self.may_share(at.at(call))
+    }
+
+    /// Whether one of the functions takes a variable that a call can mean, because only some way through the code makes them.
+    fn may_share(&self, call: Written<'g>) -> bool {
+        let Term::Call { callee, .. } = call.term() else { return false };
+        let Term::Name(id) = call.at(callee).term() else { return false };
+        let (Resolution::Several(set) | Resolution::OneOf(set)) = self.meaning(call, id) else { return false };
+        let targets = self.sets.borrow()[set as usize].targets.clone();
+        let mut items = targets.iter().filter_map(|target| self.item_behind(Resolution::from(*target)));
+        items.any(|item| {
+            let params = item.signature.map(|id| tagged(item.place, item.place.signature(id).params));
+            params.is_some_and(|params| params.iter().any(|tag| tag.marks.has(Marks::SHARED)))
+        })
+    }
+
     /// Matches a call of this file with each function that it can mean, once for all of its arguments.
     fn matches(&self, call: TermId) -> Rc<Matches<'g>> {
         if let Some(known) = self.calls.borrow().get(&call) {
             return Rc::clone(known);
         }
         let mut found = Matches::default();
-        let at = self.own(call);
+        let (at, cuts) = (self.own(call), self.cuts.get());
         let called = match at.term() {
             Term::Call { callee, args } => Some((callee, args, self.eval(at.at(callee)))),
             Term::Construct(of, args) => Some((of, args, self.eval_value(at.at(of)).as_written())),
@@ -124,6 +158,7 @@ impl<'g> Resolver<'g> {
                 found.others.push(Ty::Unknown);
             }
         }
+        found.is_cut = self.cuts.get() != cuts;
         let found = Rc::new(found);
         self.calls.borrow_mut().insert(call, Rc::clone(&found));
         found

@@ -683,6 +683,8 @@ impl Marks {
     pub(crate) const ANY_TYPE: Self = Self(1 << 7);
     /// The parameters must repeat the components of their enclosing type.
     pub(crate) const REPEATS: Self = Self(1 << 8);
+    /// The function gets the variable of the caller, and no mark at the call says so: `&$rows`.
+    pub(crate) const SHARED: Self = Self(1 << 9);
 
     pub(crate) fn has(self, mark: Self) -> bool {
         self.0 & mark.0 != 0
@@ -796,6 +798,8 @@ pub(crate) enum Term {
     },
     /// A local keeps its type unless the call can bind the name anew.
     After { call: UseId, value: TermId },
+    /// A local that a call gets as an argument. It keeps its value unless the function takes the variable itself.
+    Passed { call: TermId, argument: u32, value: TermId },
     /// A qualified selector: the named contract and the expression supplying the receiver.
     Dispatch(TermId, TermId),
     /// The namespace with this path, in whichever files its parts stand.

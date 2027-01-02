@@ -102,13 +102,19 @@ fn an_autoloader_finds_only_what_it_looks_for() {
     let other = "<?php\nnamespace App;\nclass Lost {}\n";
     let user = "<?php\nnamespace App;\nnew Row; new Beside; new Lost; new Boot; run();\n";
     let boot = "<?php\nnamespace App;\nclass Boot {}\nfunction run() {}\n";
-    let files =
-        [("composer.json", manifest), ("src/Row.php", row), ("old/Lost.php", other), ("boot.php", boot), ("src/User.php", user)];
+    let files = [
+        ("composer.json", manifest),
+        ("src/Row.php", row),
+        ("src/Lost.php", "<?php\n"),
+        ("old/Lost.php", other),
+        ("boot.php", boot),
+        ("src/User.php", user),
+    ];
     check(
         &files,
         &[
             ("new |Row", "", "class |Row"),
-            ("new |Beside", "MissingModule", ""),
+            ("new |Beside", "", "class |Beside"),
             ("new |Lost", "MissingModule", ""),
             ("new |Boot", "", "class |Boot"),
             ("|run()", "", "function |run"),
@@ -414,8 +420,7 @@ fn a_local_value_is_certain_as_long_as_nothing_can_change_it() {
         ("$row = new Row; $other = $row; $other->read();", true),
         ("$row = new Row; return fn() => $row->read();", true),
         ("$row = new Row; return function () use ($row) { $row->read(); };", true),
-        ("$row = new Row; take($row); $row->read();", false),
-        ("$row = new Row; while ($any) { $row->read(); take($row); }", false),
+        ("$row = new Row; while ($any) { $row->read(); $row = take($row); }", false),
         ("$row = new Row; while ($any) { $row->read(); $row = new Other; }", false),
         ("$row = new Row; $second = &$row; $second = new Other; $row->read();", false),
         ("$row = new Row; $change = function () use (&$row) { $row = new Other; }; $change(); $row->read();", false),
@@ -428,6 +433,145 @@ fn a_local_value_is_certain_as_long_as_nothing_can_change_it() {
         let text = format!("<?php\n{kit}function go($any) {{ {code} }}\n");
         let sites = listed(&[("a.php", &text)], "a.php", "class Row { public function |read").0;
         assert_eq!(sites == 1, is_certain, "{code}");
+    }
+}
+
+#[test]
+fn an_object_keeps_its_class_unless_a_function_takes_its_variable() {
+    let kit = "
+class Row { public function read() {} public function swap(Row &$row) {} }
+class Kept { public function __construct(Row $row) {} public function keep($one, Row $row) {} static function all(Row ...$rows) {} }
+class Swapped { public function __construct(Row &$row) {} public function swap($one, Row &$row) {} static function all(Row &...$rows) {} }
+class Both extends Swapped {}
+class Far extends Library {}
+function keep(Row $row) {}
+function swap(Row &$row) {}
+if (!function_exists('maybe')) { function maybe(Row &$row) {} }
+";
+    for (code, is_certain) in [
+        ("keep($row);", true),
+        ("swap($row);", false),
+        ("maybe($row);", false),
+        ("$kept->keep(1, $row);", true),
+        ("$kept->keep(row: $row, one: 1);", true),
+        ("$swapped->swap(1, $row);", false),
+        ("$swapped->swap($row, 1);", true),
+        ("$swapped->swap(row: $row, one: 1);", false),
+        ("$both->swap(1, $row);", false),
+        ("Kept::all(1, $row); new Kept($row);", true),
+        ("Swapped::all(1, $row);", false),
+        ("new Swapped($row);", false),
+        ("new Both($row);", false),
+        ("keep($row); swap($row); keep($row);", false),
+        // Nobody here has read these.
+        ("var_dump($row); $any->go($row); $any($row); new Far($row); new \\Lib\\Box($row); Far::go($row);", true),
+        // The call stands further down, and a loop comes back from there.
+        ("while ($any) { $row->read(); keep($row); }", true),
+        ("while ($any) { $row->read(); swap($row); }", false),
+        ("while ($any) { $row->read(); $row->swap($row); }", false),
+        ("foreach ($any as $one) { $any->go($row); $row->read(); $any = new Swapped($row); }", false),
+    ] {
+        let of = if code.contains("$row->read()") { "" } else { "$row->read();" };
+        let text = format!("<?php{kit}function go($any, Kept $kept, Swapped $swapped, Both $both) {{ $row = new Row; {code} {of} }}\n");
+        let files = [("a.php", text.as_str())];
+        let (sites, is_complete) = listed(&files, "a.php", "class Row { public function |read");
+        assert_eq!((sites == 1, is_complete), (is_certain, is_certain), "{code}");
+        check(&files, &[("$row->|read", if is_certain { "" } else { "likely" }, "class Row { public function |read")]);
+    }
+    // What another function made can be something else as soon as an unknown one has the variable.
+    for (code, is_certain) in [("keep($row);", true), ("var_dump($row);", false)] {
+        let text = format!("<?php{kit}function make(): Row {{ return new Row; }}\nfunction go() {{ $row = make(); {code} $row->read(); }}\n");
+        let sites = listed(&[("a.php", &text)], "a.php", "class Row { public function |read").0;
+        assert_eq!(sites == 1, is_certain, "{code}");
+    }
+}
+
+#[test]
+fn a_class_can_stand_beside_the_one_with_the_name_of_the_file() {
+    let manifest = r#"{ "autoload": { "psr-4": { "App\\": "src/" }, "psr-0": { "Old_": "old/" } } }"#;
+    let factory = "<?php\nnamespace App;\nclass Factory {}\nclass Spy { public function read() {} }\nif ($any) { class Maybe {} }\n";
+    let user = "<?php\nnamespace App\\Sub;\nuse App\\{Spy, Maybe};\nuse Lib\\Far;\nuse Old_\\Row;\nnew Spy; new Maybe; new Far; new Row;\n";
+    let other = "<?php\nnamespace Lib;\nclass Far {}\n";
+    let old = "<?php\nnamespace Old_;\nclass Row {}\n";
+    let beside = "<?php\nnamespace App;\nfunction go() { (new Spy)->read(); }\n";
+    let files = [
+        ("composer.json", manifest),
+        ("src/Factory.php", factory),
+        ("src/Sub/user.php", user),
+        ("src/beside.php", beside),
+        ("lib/Far.php", other),
+        ("old/Row.php", old),
+    ];
+    let open = |files: &[(&str, &str)], path: &str, text: &str, quote: &str| {
+        ask(&Fixture::new(files).now(), path, text, quote)
+    };
+    let declared = |files: &[(&str, &str)], quote: &str| open(files, "src/Factory.php", factory, quote);
+    for (path, text, quote) in [("src/Sub/user.php", user, "{|Spy"), ("src/Sub/user.php", user, "new |Spy"), ("src/beside.php", beside, "new |Spy")] {
+        assert_eq!(open(&files, path, text, quote), declared(&files, "class |Spy"), "{quote}");
+    }
+    assert_eq!(open(&files, "src/beside.php", beside, "->|read"), declared(&files, "function |read"));
+    for quote in ["new |Maybe", "new |Far", "new |Row"] {
+        let class = format!("class {}", &quote[4..]);
+        let found = [("src/Factory.php", factory), ("lib/Far.php", other), ("old/Row.php", old)];
+        let own = found.iter().find(|(_, text)| text.contains(&class.replace('|', ""))).unwrap();
+        assert_ne!(open(&files, "src/Sub/user.php", user, quote), open(&files, own.0, own.1, &class), "{quote}");
+    }
+    // Composer reads the file at the place of the name, whatever it declares.
+    for (text, is_there) in [("<?php\n", false), ("<?php\nnamespace App;\nclass Spy {}\n", true)] {
+        let files: Vec<_> = files.iter().copied().chain([("src/Spy.php", text)]).collect();
+        let found = open(&files, "src/Sub/user.php", user, "new |Spy");
+        assert_ne!(found, declared(&files, "class |Spy"));
+        assert!(!is_there || found == open(&files, "src/Spy.php", text, "class |Spy"), "{found:?}");
+    }
+}
+
+#[test]
+fn a_function_that_makes_room_for_another_one_is_the_one_that_a_namespace_has() {
+    let kit = |space: &str, test: &str| format!("<?php\n{space}{test} {{ function info() {{}} }}\n");
+    let user = "<?php\nnamespace App;\n\\App\\info();\ninfo();\n";
+    for (space, test, is_certain) in [
+        ("namespace App;\n", "if (!\\function_exists('App\\info'))", true),
+        ("namespace App;\n", "if (! FUNCTION_EXISTS(__NAMESPACE__ . '\\info'))", true),
+        ("namespace App;\n", "if (function_exists('App\\info'))", false),
+        ("namespace App;\n", "if (!class_exists('App\\info'))", false),
+        ("namespace App;\n", "function make()", false),
+        ("", "if (!function_exists('info'))", false),
+    ] {
+        let kit = kit(space, test);
+        let files = [("kit.php", kit.as_str()), ("user.php", user)];
+        check(&files, &[("\n|info()", if is_certain { "" } else { "likely" }, "function |info")]);
+        // Two of them: nobody knows which one comes first.
+        let now = Fixture::new(&[files[0], ("other.php", kit.as_str()), files[1]]).now();
+        assert_ne!(ask(&now, "user.php", user, "\n|info()"), ask(&now, "kit.php", &kit, "function |info"), "{test}");
+    }
+}
+
+#[test]
+fn a_path_can_start_at_a_folder_above() {
+    let kit = "<?php\nfunction run() {}\n";
+    for (path, is_read) in [
+        ("dirname(__DIR__) . '/kit.php'", true),
+        ("\\DIRNAME(__dir__, 1) . \"/kit.php\"", true),
+        ("dirname(__FILE__) . '/../kit.php'", true),
+        ("dirname(dirname(__FILE__)) . '/kit.php'", true),
+        ("dirname(__DIR__, 2) . '/app/kit.php'", true),
+        ("dirname(dirname(__DIR__, 1)) . '/app/kit.php'", true),
+        ("dirname(__DIR__) . '/gone.php'", false),
+        ("dirname(__DIR__, 2) . '/kit.php'", false),
+        ("dirname(__DIR__, $up) . '/kit.php'", false),
+        ("dirname(__DIR__, 0) . '/kit.php'", false),
+        ("dirname($any) . '/../kit.php'", false),
+        ("basename(__DIR__) . '/../kit.php'", false),
+        ("dirname(__DIR__) . 'kit.php'", false),
+        ("__FILE__ . '/kit.php'", false),
+        ("ABSPATH . '../kit.php'", false),
+    ] {
+        let user = format!("<?php\nrequire_once {path};\nrun();\n");
+        // The other one makes the name ambiguous unless the path says which of them it is.
+        let files = [("app/kit.php", kit), ("other/kit.php", kit), ("app/web/user.php", user.as_str())];
+        let now = Fixture::new(&files).now();
+        let found = ask(&now, "app/web/user.php", &user, "|run()");
+        assert_eq!(found == ask(&now, "app/kit.php", kit, "function |run"), is_read, "{path}: {found:?}");
     }
 }
 

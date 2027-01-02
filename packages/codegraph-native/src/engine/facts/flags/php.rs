@@ -7,4 +7,6 @@ own_flags! {
     /// A trait. Its code runs in the classes that use it.
     TRAIT = 2 => is_trait,
     ENUM = 3 => is_enum,
+    /// Only declared if nothing else has: `if (!function_exists('App\read')) { ... }`. Whoever calls it gets it or that one.
+    SPARE = 4 => is_spare,
 }

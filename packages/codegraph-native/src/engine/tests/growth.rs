@@ -774,7 +774,14 @@ fn twice_as_much_php_takes_at_most_twice_as_many_lookups() {
         let lines: String = (0..n).map(line).collect();
         vec![file("a.php", &format!("<?php\nclass Row {{ function read() {{}} }}\nfunction go($any, $name) {{ {lines} }}\n"))]
     };
-    let inputs: [&dyn Fn(usize) -> Files; 3] = [&files, &above, &code];
+    // Each use of the variable comes behind one call more that got it, and in the loop behind all of them.
+    let passed = |n| -> Files {
+        let lines = "$one->read(); take($one); $any->go($one); ".repeat(n);
+        let all = format!("$one = new Row; {lines} while ($any) {{ {lines} }}");
+        let kit = "class Row { function read() {} }\nfunction take(Row $row) {}\n";
+        vec![file("a.php", &format!("<?php\n{kit}function go($any) {{ {all} }}\n"))]
+    };
+    let inputs: [&dyn Fn(usize) -> Files; 4] = [&files, &above, &code, &passed];
     for (at, input) in inputs.into_iter().enumerate() {
         let cost = |n| {
             let files = input(n);

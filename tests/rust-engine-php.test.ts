@@ -22,7 +22,9 @@ import {
   __setNativeTreeSitterBindingForTests,
   loadBinding,
 } from "../src/native/runtime.js";
+import { findImplementations } from "../src/indexer/type-hierarchy.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
+import { captureCli } from "./helpers/cli.js";
 import { createTempProjectRoot, tryCreateDirectorySymlink, tryCreateFileSymlink } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
 import {
@@ -273,5 +275,99 @@ describe("PHP in the Rust engine", () => {
       "function take",
       "class Row",
     ]);
+  });
+
+  /** The files that a file depends on, as paths below the root or names of what is outside. */
+  const edgesOf = (index: ProjectIndex, from: string): string[] => {
+    const own = index.graph.edges.filter((edge) => normalizePath(path.relative(root, edge.from)) === from);
+    return own.map(({ to }) => (to.type === "file" ? normalizePath(path.relative(root, to.path)) : to.name)).sort();
+  };
+
+  it("finds what extends an abstract class, also through a class between", async () => {
+    await writeFiles(root, {
+      "src/Pass.php": "<?php\nnamespace App;\nabstract class Pass {}\nclass Plain {}\n",
+      "src/passes.php":
+        "<?php\nnamespace App;\nabstract class Mid extends Pass {}\nclass One extends Pass {}\nclass Two extends Mid {}\nclass Other extends Plain {}\n",
+    });
+    const index = await buildProjectIndex(root, BUILD);
+    const graph = await buildSymbolGraphDetailed(index);
+    const namesBelow = (name: string): string[] | string => {
+      const type = [...graph.nodes.values()].find((node) => node.name === name && node.kind === "class")!;
+      const found = findImplementations(index, graph, type.id);
+      return found.status === "ok"
+        ? found.implementations.map(({ symbolId }) => graph.nodes.get(symbolId)?.name ?? symbolId).sort()
+        : found.status;
+    };
+    expect(namesBelow("Pass")).toEqual(["Mid", "One", "Two"]);
+    expect(namesBelow("Plain")).toBe("unsupported_target");
+    const shown = await captureCli(["implementations", "src/Pass.php:3:16", "--root", root, "--cache", "off"]);
+    for (const name of ["Mid", "One", "Two"]) expect(shown.stdout).toContain(name);
+  });
+
+  it("follows a path that starts at a folder above, also once its file is there", async () => {
+    const load = (path: string): string => `<?php\nrequire_once ${path};\nhelper();\n`;
+    await writeFiles(root, {
+      "web/a.php": load("dirname(__DIR__) . '/lib/kit.php'"),
+      "web/b.php": load("dirname(dirname(__FILE__)) . '/lib/kit.php'"),
+      "web/c.php": load("dirname(__DIR__) . '/vendor/autoload.php'"),
+      "web/d.php": load("ABSPATH . 'lib/kit.php'"),
+      "other/kit.php": "<?php\nfunction helper() {}\n",
+    });
+    const options: BuildOptions = { ...BUILD, cache: "disk" };
+    const look = async (index: ProjectIndex): Promise<string[]> =>
+      await Promise.all(
+        ["a", "b", "c", "d"].map(async (name) => {
+          const file = `web/${name}.php`;
+          return [...edgesOf(index, file), ">", await targetOf(index, file, 3, "helper")].join(" ");
+        }),
+      );
+    const before = await look(await buildProjectIndexIncremental(root, options));
+    expect(before.map((each) => each.split(" > ")[0])).toEqual([
+      "../lib/kit.php other/kit.php",
+      "../lib/kit.php other/kit.php",
+      "../vendor/autoload.php other/kit.php",
+      "other/kit.php",
+    ]);
+    await writeFiles(root, { "lib/kit.php": "<?php\nfunction helper() {}\n" });
+    const after = await look(await buildProjectIndexIncremental(root, options));
+    expect(after.slice(0, 2)).toEqual(["lib/kit.php > lib/kit.php:2", "lib/kit.php > lib/kit.php:2"]);
+    expect(after).toEqual(await look(await buildProjectIndex(root, BUILD)));
+  });
+
+  it("finds a class beside the one with the name of the file, and a function that makes room for another", async () => {
+    await writeFiles(root, {
+      "src/Factory.php": "<?php\nnamespace App;\nclass Factory {}\nclass Spy {}\n",
+      "src/info.php": "<?php\nnamespace App;\nif (!\\function_exists('App\\info')) {\n  function info() {}\n}\n",
+      "src/Sub/use.php": "<?php\nnamespace App\\Sub;\nuse App\\Spy;\nfunction spied() { return Spy::class; }\n",
+      "src/shell.php": "<?php\nnamespace App;\nfunction shell() { \\App\\info(); }\n",
+    });
+    const index = await buildProjectIndex(root, BUILD);
+    expect(await targetOf(index, "src/Sub/use.php", 3, "Spy")).toBe("src/Factory.php:4");
+    expect(edgesOf(index, "src/Sub/use.php")).toEqual(["src/Factory.php"]);
+    expect(edgesOf(index, "src/shell.php")).toEqual(["src/info.php"]);
+    const { nodes, edges } = await buildSymbolGraphDetailed(index);
+    const named = edges.map(({ from, label, to }) => `${nodes.get(from)?.name} ${label} ${nodes.get(to)?.name}`);
+    expect(named).toEqual(expect.arrayContaining(["spied uses Spy", "shell calls info"]));
+    // Of two nobody knows which one is loaded first.
+    await writeFiles(root, { "src/Other.php": "<?php\nnamespace App;\nclass Other {}\nclass Spy {}\n" });
+    const both = await buildProjectIndex(root, BUILD);
+    const column = "use App\\Spy;".indexOf("Spy") + 1;
+    const found = await goToDefinition(both, { file: at("src/Sub/use.php"), line: 3, column });
+    if (found.status !== "ok") throw new Error(found.reason);
+    expect([path.basename(found.definition.file), found.provenance?.confidence]).toEqual(["Factory.php", "low"]);
+  });
+
+  it("keeps the class of an object that a function gets, unless the function takes the variable", async () => {
+    const kit = "class User { public function save() {} }\nclass Hasher { public function hash(User $user) {} }\n";
+    const use = (call: string): string =>
+      `function go(Hasher $hasher) { $user = new User(); ${call} $user->save(); }\n`;
+    const save = [{ file: "kit.php", line: 2, token: "save" }];
+    for (const call of ["$hasher->hash($user);", "var_dump($user);", "(new \\Lib\\Box($user))->open();"]) {
+      const [list] = await listsOf({ "kit.php": `<?php\n${kit}${use(call)}` }, save);
+      expect(list, call).toMatch(/^complete safe kit\.php:2:\d+ kit\.php:4:\d+$/);
+    }
+    const swapped = kit.replace("User $user", "User &$user");
+    const [list] = await listsOf({ "kit.php": `<?php\n${swapped}${use("$hasher->hash($user);")}` }, save);
+    expect(list).toMatch(/^partial unsafe kit\.php:2:\d+$/);
   });
 });

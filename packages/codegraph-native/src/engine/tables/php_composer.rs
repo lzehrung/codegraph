@@ -107,13 +107,19 @@ impl Composer {
         }
     }
 
+    /// The files in which the autoloader looks for a class whose name starts with what stands for a directory.
+    pub(crate) fn short_places<'c>(&'c self, full: &'c str) -> impl Iterator<Item = String> + 'c {
+        let short = self.short.iter().filter_map(|(start, each)| Some((full.strip_prefix(&**start)?.replace('\\', "/"), each)));
+        short.flat_map(|(rest, each)| each.iter().map(move |directory| format!("{directory}/{rest}.php")))
+    }
+
     /// The files in which the autoloader looks for a class, the best place first.
     pub(crate) fn places<'c>(&'c self, full: &'c str) -> impl Iterator<Item = String> + 'c {
-        let short = self.short.iter().filter_map(|(start, each)| Some((full.strip_prefix(&**start)?.replace('\\', "/"), each)));
         let (space, class) = full.rfind('\\').map_or(("", full), |at| full.split_at(at + 1));
         let whole = format!("{}{}", space.replace('\\', "/"), class.replace('_', "/"));
         let whole = self.whole.iter().filter(|(start, _)| full.starts_with(&**start)).map(move |(_, each)| (whole.clone(), each));
-        short.chain(whole).flat_map(|(rest, each)| each.iter().map(move |directory| format!("{directory}/{rest}.php")))
+        let whole = whole.flat_map(|(rest, each)| each.iter().map(move |directory| format!("{directory}/{rest}.php")));
+        self.short_places(full).chain(whole)
     }
 }
 
