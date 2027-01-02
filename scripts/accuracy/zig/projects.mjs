@@ -16,6 +16,8 @@ import pins from "./corpus.json" with { type: "json" };
 
 export const ANSWERS = path.join(REPO, "tests/accuracy/zig/answers");
 const isZig = (file) => file.endsWith(".zig");
+// The edge areas that only a newer compiler than the stable one reads.
+const TOOLCHAINS = { "grammar-forms": "development" };
 const fixture = (dir) => readFixture(dir, trackedFiles(dir, isZig));
 const compare = ([a], [b]) => (a < b ? -1 : Number(a > b));
 
@@ -93,7 +95,11 @@ export async function projects(directory, only = "all") {
     const sample = "tests/languages/samples";
     const areas = Map.groupBy(trackedFiles(edge, isZig), (file) => file.slice(edge.length + 1).split("/")[0]);
     const small = [
-      ...[...areas].map(([area, files]) => ({ id: `edge-${area}`, files: readFixture(`${edge}/${area}`, files) })),
+      ...[...areas].map(([area, files]) => ({
+        id: `edge-${area}`,
+        files: readFixture(`${edge}/${area}`, files),
+        toolchain: TOOLCHAINS[area],
+      })),
       { id: "samples", files: fixture("tests/samples/zig") },
       { id: "language-sample", files: readFixture(sample, [`${sample}/zig.sample.zig`]) },
       { id: "graph-parity", files: fixture("tests/samples/graph-navigation-parity/zig-bare-member") },
