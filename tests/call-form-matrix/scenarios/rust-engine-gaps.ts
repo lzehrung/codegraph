@@ -95,7 +95,7 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
   "php/two-meanings": {
     frequency: "everyday",
     reason: "The property is read on a value at the top of the file, which makes the use likely.",
-    failures: ["cautious: references prop: misses u", "cautious: rename prop to title: says unsafe"],
+    failures: ["cautious: references prop: says partial", "cautious: rename prop to title: says unsafe"],
   },
   "php/two-spellings": {
     frequency: "everyday",
@@ -118,8 +118,8 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
       "cautious: graph u1: no call edge",
       "cautious: graph u2: no call edge",
       "cautious: graph u3: no call edge",
-      "cautious: references mix: misses u1",
-      "cautious: references st: misses u2, u3",
+      "cautious: references mix: says partial",
+      "cautious: references st: says partial",
       "cautious: rename mix to write: says unsafe",
       "cautious: rename st to name: says unsafe",
     ],
@@ -130,8 +130,8 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
     failures: [
       "cautious: graph u1: no call edge",
       "cautious: graph u2: no call edge",
-      "cautious: references fn: misses u1",
-      "cautious: references other: misses u2",
+      "cautious: references fn: says partial",
+      "cautious: references other: says partial",
       "cautious: rename fn to cost: says unsafe",
     ],
   },

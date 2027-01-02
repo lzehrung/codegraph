@@ -345,14 +345,8 @@ const definition: LanguageTestDefinition = {
           column: 7,
           references: [
             { file: "legacy/Tools/Box.php", line: 5 },
-            ...byEngine(
-              "a PHP class beside the place of the autoloader",
-              [
-                { file: "composer-psr0-consumer.php", line: 3 },
-                { file: "composer-psr0-consumer.php", line: 5 },
-              ],
-              [],
-            ),
+            { file: "composer-psr0-consumer.php", line: 3 },
+            { file: "composer-psr0-consumer.php", line: 5 },
           ],
         },
         {
@@ -373,14 +367,8 @@ const definition: LanguageTestDefinition = {
           column: 7,
           references: [
             { file: "dev-legacy/Tools/Box.php", line: 5 },
-            ...byEngine(
-              "a PHP class beside the place of the autoloader",
-              [
-                { file: "composer-dev-psr0-consumer.php", line: 3 },
-                { file: "composer-dev-psr0-consumer.php", line: 5 },
-              ],
-              [],
-            ),
+            { file: "composer-dev-psr0-consumer.php", line: 3 },
+            { file: "composer-dev-psr0-consumer.php", line: 5 },
           ],
         },
         {
@@ -941,7 +929,7 @@ describe("PHP import symbol namespaces", () => {
         propertyRefs.references
           .filter((ref) => fileIdentityKey(ref.file) === fileIdentityKey(consumerFile))
           .map((ref) => ref.range.start.line),
-      ).toEqual(byEngine("a PHP call at the top of a file", [12], []));
+      ).toEqual([12]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -2254,9 +2242,8 @@ describe("PHP trait composition", () => {
       const property = { file: paths["record.php"]!, line: 5, column: columnOf(recordLines, 5, "$name") };
       const decoyProperty = { file: paths["decoy.php"]!, line: 3, column: columnOf(decoyLines, 3, "$name") };
       const objectProperty = { file: paths["record.php"]!, line: 6, column: columnOf(recordLines, 6, "name") };
-      const isFollowed = byEngine("a PHP trait that uses what its class has", true, false);
       const referenceSites = [
-        ...(isFollowed ? [`${normalizePath(paths["trait.php"]!)}:4:${traitProperty.column}`] : []),
+        `${normalizePath(paths["trait.php"]!)}:4:${traitProperty.column}`,
         `${normalizePath(paths["record.php"]!)}:5:${property.column}`,
         `${normalizePath(paths["record.php"]!)}:6:${objectProperty.column}`,
       ].sort();
@@ -2265,7 +2252,7 @@ describe("PHP trait composition", () => {
       const reopenedDisk = await buildProjectIndex(root, { cache: "disk", threads: 1 });
       for (const index of [cold, firstDisk, reopenedDisk]) {
         const target = await goToDefinition(index, traitProperty);
-        expect(target.status).toBe(isFollowed ? "ok" : "not_found");
+        expect(target.status).toBe("ok");
         if (target.status === "ok") {
           expect(normalizePath(target.definition.file)).toBe(normalizePath(property.file));
           expect(target.definition.range.start.line).toBe(property.line);
@@ -2273,7 +2260,9 @@ describe("PHP trait composition", () => {
         const references = await findReferences(index, property);
         expect(references.status).toBe("ok");
         if (references.status !== "ok") throw new Error("Expected promoted property references");
-        expect(references.referenceCoverage?.state).toBe(isFollowed ? "complete" : "partial");
+        expect(references.referenceCoverage?.state).toBe(
+          byEngine("a PHP trait that uses what its class has", "complete", "partial"),
+        );
         expect(
           references.references
             .map((reference) => {

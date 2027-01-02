@@ -93,7 +93,7 @@ export const ENGINE_DIFFERENCES = table({
     rust: {
       gotos: ["Row.php:2:22"],
       kinds: ["function"],
-      references: ["partial Row.php:2:22"],
+      references: ["partial Row.php:2:22 Row.php:4:36"],
       safe: [false],
       calls: [],
     },
@@ -230,15 +230,27 @@ export const ENGINE_DIFFERENCES = table({
     rust: { gotos: ["not_found"], kinds: ["not_found"], references: [], safe: [], calls: [] },
   },
   "a PHP trait that uses what its class has": {
-    why: "Another class can take the trait as well, and no line of the trait says what it has to have then.",
+    why: "Another class can take the trait as well, and its code runs for that one too. So the use is likely, and its list keeps the doubt.",
     files: {
       "Row.php":
         "<?php\ntrait Named { function go() { return $this->title; } }\nclass Row {\n  use Named;\n  function __construct(private string $title) {}\n}\n",
     },
     uses: [{ file: "Row.php", line: 2, token: "title" }],
-    declarations: [],
-    typescript: { gotos: ["Row.php:5:39"], kinds: ["variable"], references: [], safe: [], calls: [] },
-    rust: { gotos: ["not_found"], kinds: ["not_found"], references: [], safe: [], calls: [] },
+    declarations: [{ file: "Row.php", line: 5, token: "$title" }],
+    typescript: {
+      gotos: ["Row.php:5:39"],
+      kinds: ["variable"],
+      references: ["complete Row.php:2:45 Row.php:5:39"],
+      safe: [false],
+      calls: [],
+    },
+    rust: {
+      gotos: ["Row.php:5:39"],
+      kinds: ["variable"],
+      references: ["partial Row.php:2:45 Row.php:5:39"],
+      safe: [false],
+      calls: [],
+    },
   },
   "an argument that PHP passes by name": {
     why: "The label names the parameter of the function that runs, so it is a use of the parameter.",
@@ -278,7 +290,7 @@ export const ENGINE_DIFFERENCES = table({
     rust: {
       gotos: ["Row.php:2:22"],
       kinds: ["function"],
-      references: ["partial Row.php:2:22"],
+      references: ["partial Row.php:2:22 Row.php:4:7"],
       safe: [false],
       calls: [],
     },

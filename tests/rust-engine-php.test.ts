@@ -392,6 +392,35 @@ describe("PHP in the Rust engine", () => {
     }
     const swapped = kit.replace("User $user", "User &$user");
     const [list] = await listsOf({ "kit.php": `<?php\n${swapped}${use("$hasher->hash($user);")}` }, save);
-    expect(list).toMatch(/^partial unsafe kit\.php:2:\d+$/);
+    expect(list).toMatch(/^partial unsafe kit\.php:2:\d+ kit\.php:4:\d+$/);
+  });
+
+  it("shows what most likely is a use, and leaves it out of the edits and the call graph", async () => {
+    await writeFiles(root, {
+      "src/Named.php": "<?php\nnamespace App;\ntrait Named {\n  function label() { return $this->tail(); }\n}\n",
+      "src/Host.php": "<?php\nnamespace App;\nclass Host {\n  use Named;\n  function tail() {}\n}\n",
+    });
+    const index = await buildProjectIndex(root, BUILD);
+    expect(await targetOf(index, "src/Named.php", 4, "tail")).toBe("src/Host.php:5");
+    const tail = index.byFile.get(fileIdentityKey(at("src/Host.php")))!.locals.find((def) => def.localName === "tail")!;
+    const uses = await findReferences(index, { def: tail });
+    if (uses.status !== "ok") throw new Error(uses.reason);
+    expect(uses.referenceCoverage.state).toBe("partial");
+    const shown = uses.references.map(({ file, provenance }) => `${path.basename(file)} ${provenance?.confidence}`);
+    expect(shown.sort()).toEqual(["Host.php undefined", "Named.php low"]);
+    const graph = await buildSymbolGraphDetailed(index);
+    expect(
+      graph.edges.filter(({ from, label }) => label === "calls" && graph.nodes.get(from)?.name === "label"),
+    ).toEqual([]);
+    const asked = ["rename-preview", "src/Host.php:5:12", "end_of", "--root", root, "--json", "--cache", "off"];
+    const preview = JSON.parse((await captureCli(asked)).stdout) as {
+      safe: boolean;
+      edits: { file: string }[];
+      unsafeSites: { location: { file: string; range: { start: { line: number } } } }[];
+    };
+    expect(preview.safe).toBe(false);
+    expect(preview.edits.map(({ file }) => file)).toEqual(["src/Host.php"]);
+    const open = preview.unsafeSites.map(({ location }) => `${location.file}:${location.range.start.line}`);
+    expect(open).toContain("src/Named.php:4");
   });
 });

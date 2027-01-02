@@ -17,7 +17,8 @@ use std::sync::LazyLock;
 
 use super::*;
 use crate::engine::facts::flags::ruby as marks;
-use crate::engine::facts::ruby::{below, below_unnamed, given_by, handed_to, headed, of_main, sent_to, read_from, CLASS_METHODS};
+use crate::engine::facts::below;
+use crate::engine::facts::ruby::{below_unnamed, given_by, handed_to, headed, of_main, sent_to, read_from, CLASS_METHODS};
 use crate::engine::facts::{is_own_file, name_in, of_values, path_of, ROOT_PATH};
 use crate::engine::name::{names, HashedSet};
 use crate::engine::tables::{directory_of, join, Candidates, FoundBase, Item};
@@ -897,7 +898,7 @@ impl<'g> Resolver<'g> {
         let mut next = 0;
         while let Some(&(key, symbol, depth)) = found.get(next) {
             next += 1;
-            let path = self.item_of(symbol).map_or_else(|| below_unnamed(symbol.stable), |item| self::below(item.name));
+            let path = self.item_of(symbol).map_or_else(|| below_unnamed(symbol.stable), |item| below(item.name));
             let Some(rows) = self.type_key(symbol.file, path) else { continue };
             for base in self.bases(rows) {
                 let Term::Dispatch(above, heir) = base.written.term() else { continue };

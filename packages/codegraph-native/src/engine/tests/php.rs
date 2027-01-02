@@ -3,7 +3,7 @@
 use super::likely::check;
 use super::stored::{kept, reopen};
 use super::support::{ask, declared_in, everything, uses_of, Fixture};
-use crate::engine::answers::{rename_references, Purpose};
+use crate::engine::answers::{rename_references, How, Purpose};
 use crate::engine::facts::ImportKind;
 
 /// The places that a list of the quoted declaration has, and whether nothing is missing.
@@ -12,6 +12,7 @@ fn listed(files: &[(&str, &str)], path: &str, quote: &str) -> (usize, bool) {
     let text = files.iter().find(|(each, _)| *each == path).unwrap().1;
     let target = declared_in(&now, path, text, quote);
     let found = crate::engine::answers::references(&now, target, Purpose::Read, 1);
+    assert!(!found.is_complete() || found.sites.iter().all(|site| site.how != How::Likely), "{quote}");
     (found.sites.len(), found.is_complete())
 }
 
@@ -430,8 +431,8 @@ fn a_local_value_is_certain_as_long_as_nothing_can_change_it() {
         ("$row = new Row; return function () use ($row) { take($row); $row->read(); };", false),
     ] {
         let text = format!("<?php\n{kit}function go($any) {{ {code} }}\n");
-        let sites = listed(&[("a.php", &text)], "a.php", "class Row { public function |read").0;
-        assert_eq!(sites == 1, is_certain, "{code}");
+        let is_complete = listed(&[("a.php", &text)], "a.php", "class Row { public function |read").1;
+        assert_eq!(is_complete, is_certain, "{code}");
     }
 }
 
@@ -474,14 +475,15 @@ if (!function_exists('maybe')) { function maybe(Row &$row) {} }
         let text = format!("<?php{kit}function go($any, Kept $kept, Swapped $swapped, Both $both) {{ $row = new Row; {code} {of} }}\n");
         let files = [("a.php", text.as_str())];
         let (sites, is_complete) = listed(&files, "a.php", "class Row { public function |read");
-        assert_eq!((sites == 1, is_complete), (is_certain, is_certain), "{code}");
+        // A likely use stands in the list as well, and keeps it open.
+        assert_eq!((sites, is_complete), (1, is_certain), "{code}");
         check(&files, &[("$row->|read", if is_certain { "" } else { "likely" }, "class Row { public function |read")]);
     }
     // What another function made can be something else as soon as an unknown one has the variable.
     for (code, is_certain) in [("keep($row);", true), ("var_dump($row);", false)] {
         let text = format!("<?php{kit}function make(): Row {{ return new Row; }}\nfunction go() {{ $row = make(); {code} $row->read(); }}\n");
-        let sites = listed(&[("a.php", &text)], "a.php", "class Row { public function |read").0;
-        assert_eq!(sites == 1, is_certain, "{code}");
+        let is_complete = listed(&[("a.php", &text)], "a.php", "class Row { public function |read").1;
+        assert_eq!(is_complete, is_certain, "{code}");
     }
 }
 
@@ -965,4 +967,53 @@ fn a_clause_for_a_namespace_leads_to_no_file() {
     let named: Vec<_> = kinds.filter(|(_, is_around)| !is_around).map(|(from, _)| from).collect();
     // The classes behind the two namespaces are needed, and so is the one that has its own clause.
     assert_eq!(named, ["App\\Kit\\Row", "App\\Kit\\Row", "Far\\Lib\\Tool"]);
+}
+
+#[test]
+fn the_code_of_a_trait_asks_the_classes_that_take_it() {
+    let code = "$this->name; $this->suffix(); self::UNIT; static::make();";
+    let named = format!("<?php\nnamespace Lib;\ntrait Named {{ public function label() {{ {code} $any->name; }} }}\n");
+    let members = "public $name; private function suffix() {} const UNIT = 1; static function make() {}";
+    let row = format!("<?php\nnamespace App;\nuse Lib\\Named as Label;\nclass Row {{ use Label; {members} }}\n");
+    let asked = [
+        ("$this->|name", "|$name"),
+        ("$this->|suffix", "function |suffix"),
+        ("self::|UNIT", "const |UNIT"),
+        ("static::|make", "function |make"),
+    ];
+    // Another class of the same members that does not take the trait is no answer.
+    let decoy = format!("<?php\nnamespace App;\nclass Apart {{ {members} }}\n");
+    let heir = "<?php\nnamespace App;\nclass Line { use Between; }\ntrait Between { use \\Lib\\Named; }\n";
+    let below = "<?php\nnamespace App;\nclass Low extends Row { use \\Lib\\Named; }\n";
+    for other in ["<?php\n", &decoy, heir, below] {
+        let files = [("row.php", &*row), ("other.php", other), ("named.php", &*named)];
+        for (quote, declared) in asked {
+            check(&files, &[(quote, "likely", declared)]);
+            let (sites, is_complete) = listed(&files, "row.php", declared);
+            assert!(sites == 1 && !is_complete, "{declared} beside {other}: {sites}");
+            // A new name is refused, and only goes to what is certain.
+            let now = Fixture::new(&files).now();
+            let renamed = rename_references(&now, declared_in(&now, "row.php", &row, declared), "other", 1);
+            assert!(renamed.sites.is_empty() && !renamed.is_complete(), "{declared} beside {other}");
+        }
+        check(&files, &[("$any->|name", "UnknownReceiver", "")]);
+    }
+    // Nobody knows for which of two classes the code runs.
+    let second = format!("<?php\nnamespace App;\nclass Second {{ use \\Lib\\Named; {members} }}\n");
+    let files = [("row.php", &*row), ("second.php", &*second), ("named.php", &*named)];
+    for (quote, declared) in asked {
+        check(&files, &[(quote, "MayBeHidden", "")]);
+        assert_eq!(listed(&files, "row.php", declared), (0, false), "{declared}");
+    }
+    // A class that takes the trait later changes the answer.
+    let mut project = Fixture::new(&[("row.php", &*row), ("named.php", &*named)]);
+    let now = project.edit("second.php", Some(&second));
+    assert_ne!(everything(&now), everything(&Fixture::new(&[("row.php", &*row), ("named.php", &*named)]).now()));
+    assert_eq!(everything(&now), everything(&project.fresh()));
+    let now = project.edit("second.php", None);
+    assert_eq!(everything(&now), everything(&project.fresh()));
+    // What the trait has itself comes first, and so does what it asks for.
+    let own = named.replace("trait Named {", "trait Named { public $name; abstract function suffix();");
+    let files = [("row.php", &*row), ("named.php", &*own)];
+    check(&files, &[("$this->|name", "", "public |$name; abstract"), ("$this->|suffix", "", "abstract function |suffix")]);
 }

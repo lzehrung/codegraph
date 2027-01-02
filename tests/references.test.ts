@@ -3833,7 +3833,7 @@ describe("Find References", () => {
           [
             9,
             "$name",
-            [...byEngine("a PHP trait that uses what its class has", ["app.php:6"], []), "app.php:9"],
+            ["app.php:6", "app.php:9"],
             byEngine("a PHP trait that uses what its class has", "complete", "partial"),
           ],
         ] as const) {
@@ -7790,7 +7790,7 @@ describe("Find References: PHP trait case-insensitivity", () => {
           result.references
             .filter((ref) => fileIdentityKey(ref.file) === fileIdentityKey(consumer))
             .map((ref) => ref.range.start.line),
-        ).toEqual(byEngine("a PHP call at the top of a file", [5], []));
+        ).toEqual([5]);
         expect(result.referenceCoverage.state).toBe(byEngine("a PHP call at the top of a file", "complete", "partial"));
       }
     } finally {
@@ -8157,7 +8157,7 @@ describe("Find References: PHP method case-insensitivity", () => {
       const index = await createTestIndexFromFiles(root, [file]);
       await testFindReferences(index, file, 6, tokenColumn(lines[5]!, "run"), [
         { file, line: 6, column: tokenColumn(lines[5]!, "run") },
-        ...byEngine("a PHP call at the top of a file", [{ file, line: 10, column: tokenColumn(lines[9]!, "RUN") }], []),
+        { file, line: 10, column: tokenColumn(lines[9]!, "RUN") },
       ]);
     } finally {
       await fsp.rm(root, { recursive: true, force: true });
@@ -10064,16 +10064,10 @@ describe("PHP path-fallback import references", () => {
           const result = await findReferences(restored, { file: owner, line: 3, column });
           expect(result.status).toBe("ok");
           if (result.status !== "ok") throw new Error("Expected restored PHP import references");
-          if (
-            mapping === "psr0" &&
-            form.role === "class" &&
-            byEngine("a PHP class beside the place of the autoloader", false, true)
-          ) {
-            expect(result.referenceCoverage.state).toBe("partial");
-            expect(result.references).toHaveLength(1);
-            return;
-          }
-          expect(result.referenceCoverage.state).toBe("complete");
+          // Composer looks elsewhere for this one, so its uses are only likely.
+          const isBeside = mapping === "psr0" && form.role === "class";
+          const beside = byEngine("a PHP class beside the place of the autoloader", "complete", "partial");
+          expect(result.referenceCoverage.state).toBe(isBeside ? beside : "complete");
           expect(
             result.references
               .filter((site) => fileIdentityKey(site.file) === fileIdentityKey(consumer))

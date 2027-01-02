@@ -200,8 +200,9 @@ describe("declaration-order visibility", () => {
       expect(later.status).toBe("ok");
       if (later.status === "ok") expect(later.definition.range.start.line).toBe(3);
       const refs = await findReferences(index, { file, line: 3, column: columnOf(source, 3, "$value") });
-      expect(referenceLines(refs)).toEqual([3, 4]);
-      if (refs.status === "ok") expect(refs.references.map((ref) => ref.range.start.column)).toEqual([1, 6]);
+      expect(referenceLines(refs)).toEqual(byEngine("a PHP variable", [3, 4], [2, 3, 4]));
+      const columns = byEngine("a PHP variable", [1, 6], [6, 1, 6]);
+      if (refs.status === "ok") expect(refs.references.map((ref) => ref.range.start.column)).toEqual(columns);
       const functionUse = await goToDefinition(index, { file, line: 5, column: columnOf(source, 5, "later") });
       expect(functionUse.status).toBe("ok");
       if (functionUse.status === "ok") expect(functionUse.definition.range.start.line).toBe(6);
@@ -226,7 +227,7 @@ describe("declaration-order visibility", () => {
       expect(assigned.status).toBe("ok");
       if (assigned.status === "ok") expect(assigned.definition.range.start.line).toBe(4);
       const variableRefs = await findReferences(index, { file, line: 4, column: columnOf(source, 4, "$widget") });
-      expect(referenceLines(variableRefs)).toEqual([4, 5]);
+      expect(referenceLines(variableRefs)).toEqual(byEngine("a PHP variable", [4, 5], [3, 4, 5]));
       const classUse = await goToDefinition(index, { file, line: 6, column: columnOf(source, 6, "widget") });
       expect(classUse.status).toBe("ok");
       if (classUse.status === "ok") expect(classUse.definition.range.start.line).toBe(2);

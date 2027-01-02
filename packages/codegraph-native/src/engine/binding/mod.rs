@@ -136,7 +136,7 @@ pub struct EngineReferences {
 }
 
 /// How many ways there are to reach a declaration.
-const LIKELY: u32 = answers::How::Tentative as u32 + 1;
+const LIKELY: u32 = answers::How::Likely as u32 + 1;
 
 /// A bug in the engine must surface as an error of this one call, never as a crash of the process.
 fn guarded<T>(work: impl FnOnce() -> T) -> Result<T> {

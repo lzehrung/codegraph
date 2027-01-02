@@ -270,7 +270,7 @@ goto members/model.php:5:7 "HasLabel" -> ok members/model.php:5:7-5:15 class "Ha
 goto members/model.php:8:21 "label" -> ok members/model.php:8:21-8:26 function "label" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto members/model.php:8:46 "$this" -> not_found "No name to resolve at position"
 goto members/model.php:8:47 "this" -> not_found "No name to resolve at position"
-goto members/model.php:8:53 "name" -> not_found "The type has no such member"
+goto members/model.php:8:53 "name" -> ok members/model.php:24:47-24:52 variable "$name" prov={"backend":"native","confidence":"low","resolution":"member-access"}
 goto namespaces/decoy/Gadget.php:2:11 "Other" -> ok namespaces/decoy/Gadget.php:2:11-2:16 type "Other" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespaces/decoy/Gadget.php:5:7 "Gadget" -> ok namespaces/decoy/Gadget.php:5:7-5:13 class "Gadget" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto namespaces/decoy/Gadget.php:7:21 "name" -> ok namespaces/decoy/Gadget.php:7:21-7:25 function "name" prov={"backend":"native","confidence":"high","resolution":"exact"}
@@ -815,8 +815,9 @@ ref members/model.php:20:7-20:13 class "Record" -> members/model.php:28:20-28:26
 ref members/model.php:20:7-20:13 class "Record" -> members/model.php:32:21-32:25 order=2
 ref members/model.php:20:7-20:13 class "Record" -> members/model.php:35:27-35:33 order=3
 ref members/model.php:24:21-24:32 function "__construct" -> members/model.php:24:21-24:32 order=0
-ref members/model.php:24:47-24:52 variable "$name" -> members/model.php:24:47-24:52 order=0
-ref members/model.php:24:47-24:52 variable "$name" -> members/model.php:36:24-36:28 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref members/model.php:24:47-24:52 variable "$name" -> members/model.php:24:47-24:52 order=1
+ref members/model.php:24:47-24:52 variable "$name" -> members/model.php:36:24-36:28 order=2 prov={"backend":"native","confidence":"high","resolution":"member-access"}
+ref members/model.php:24:47-24:52 variable "$name" -> members/model.php:8:53-8:57 order=0 prov={"backend":"native","confidence":"low"}
 ref members/model.php:24:66-24:72 variable "$count" -> members/model.php:24:66-24:72 order=0
 ref members/model.php:24:66-24:72 variable "$count" -> members/model.php:37:25-37:30 order=1 prov={"backend":"native","confidence":"high","resolution":"member-access"}
 ref members/model.php:26:21-26:29 function "describe" -> members/model.php:26:21-26:29 order=0
@@ -1177,7 +1178,7 @@ refs members/model.php:14:28-14:35 function "factory" -> ok members/model.php:14
 refs members/model.php:17:24-17:33 function "inherited" -> ok members/model.php:17:24-17:33 function "inherited" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs members/model.php:20:7-20:13 class "Record" -> ok members/model.php:20:7-20:13 class "Record" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=4 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs members/model.php:24:21-24:32 function "__construct" -> ok members/model.php:24:21-24:32 function "__construct" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=["members/model.php"] at=members/model.php:24:21-24:32 count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
-refs members/model.php:24:47-24:52 variable "$name" -> ok members/model.php:24:47-24:52 variable "$name" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=["members/model.php"] at=members/model.php:8:53-8:57 count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
+refs members/model.php:24:47-24:52 variable "$name" -> ok members/model.php:24:47-24:52 variable "$name" coverage=partial scope=indexed_candidates reasons=["unaccounted_occurrence"] affected=["members/model.php"] at=members/model.php:8:53-8:57 count=3 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs members/model.php:24:66-24:72 variable "$count" -> ok members/model.php:24:66-24:72 variable "$count" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs members/model.php:26:21-26:29 function "describe" -> ok members/model.php:26:21-26:29 function "describe" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=1 prov={"backend":"native","confidence":"high","resolution":"exact"}
 refs members/model.php:28:9-28:13 variable "$obj" -> ok members/model.php:28:9-28:13 variable "$obj" coverage=complete scope=indexed_candidates reasons=[] affected=[] count=2 prov={"backend":"native","confidence":"high","resolution":"exact"}

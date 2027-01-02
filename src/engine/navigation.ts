@@ -38,6 +38,7 @@ const PROVENANCE: readonly ResolutionProvenance[] = [
   createNavigationProvenance("import-star", "high"),
   createNavigationProvenance("member-access", "high"),
   createNavigationProvenance("exact", "medium"),
+  { backend: "native", confidence: "low" },
 ];
 
 /** The `kind` of an answer that is a whole module. */
