@@ -399,7 +399,7 @@ pub(super) fn listed_as(generation: &Generation, found: &References) -> Vec<Stri
 pub(super) fn depends(project: &Fixture, path: &str) -> Vec<String> {
     let now = project.now();
     let file = file_id(&now, path);
-    let mut found = dependencies(&now, &[file], 1);
+    let mut found = dependencies(&now, &[file], true, 1);
     let each = found.remove(&file).unwrap().into_iter().map(|each| {
         let target = match each.target {
             ImportTarget::File(file) => now.file(file).path["/p/".len()..].to_string(),

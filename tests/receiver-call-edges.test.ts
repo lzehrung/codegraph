@@ -1564,6 +1564,7 @@ nativeDescribe("receiver method call edge language parity", () => {
   });
 
   it("records a Ruby super call on the proven superclass, not a mixin of the same name", async () => {
+    useTypeScriptEngine("a Ruby method above or below");
     const files: Record<string, string> = {
       "same.rb": [
         "module RbGreets",

@@ -293,6 +293,7 @@ pub(crate) enum Unnamed {
     Arrow,
     Lambda,
     Closure,
+    /// A Ruby block or a Zig test body.
     Block,
 }
 
@@ -504,6 +505,8 @@ pub(crate) enum Usage {
     Write,
     /// Called with this many arguments; nothing when a spread hides the number.
     Call(Option<u16>),
+    /// Named by a word that says something of the function and does not run it: `private :size`.
+    Named,
     Construct(Option<u16>),
     /// A record literal constructs a value but names a type.
     Literal,
@@ -588,8 +591,17 @@ pub(crate) struct Use {
     pub opened: Option<ScopeId>,
     /// Whether a space, a tab or a quote stands directly before the token. Its first role says so.
     pub is_spaced: bool,
+    pub manner: Manner,
+}
+
+/// How a use stands in its text, where that says more than its place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Manner {
+    Plain,
     /// The syntax is plausible but may be interpreted by an unread construct.
-    pub tentative: bool,
+    Tentative,
+    /// Nothing but the word of a call, so that a variable of the name would take its place.
+    Alone,
 }
 
 impl Use {
@@ -1385,7 +1397,8 @@ impl FileFacts {
 
     /// The innermost function around a scope, which has no name if [`Self::enclosing_function`] finds nothing.
     pub(crate) fn unnamed_function(&self, scope: ScopeId) -> Option<&Scope> {
-        self.scopes_from(scope).map(|(_, each)| each).find(|each| each.kind == ScopeKind::Function)
+        let mut around = self.scopes_from(scope).map(|(_, each)| each);
+        around.find(|each| each.kind == ScopeKind::Function || each.unnamed != Unnamed::Function)
     }
 
     /// The open scopes between a name and what the file binds it to, from the inside out.

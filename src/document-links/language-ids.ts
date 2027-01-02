@@ -12,6 +12,7 @@ export const GRAPH_ONLY_LANGUAGE_IDS = new Set([
   "rst",
   "adoc",
   "dotnet-markup",
+  "ruby-template",
   "terraform-values",
 ]);
 

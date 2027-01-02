@@ -1,5 +1,5 @@
 use super::{qualifier, Declared, How, ModuleName, Through};
-use crate::engine::facts::{DeclId, ExportTarget, FileFacts, Flags, ImportKind, Lexical, Opening, Place, UseId};
+use crate::engine::facts::{DeclId, ExportTarget, FileFacts, Flags, ImportKind, Lexical, Manner, Opening, Place, UseId};
 use crate::engine::generation::{Generation, Outcome};
 use crate::engine::resolve::{self, FileResults, ImportTarget, Module, Reason, Resolution, Target};
 use crate::engine::rules::{DeclRole, Sharing};
@@ -100,7 +100,7 @@ pub(crate) fn definition(generation: &Generation, file: FileId, line: u32, colum
     let module = ModuleName::all(file, facts, results, id).first().copied();
     if let Some(module) = module.filter(|_| !matches!(shown, Some(Target::Declaration(_)))) {
         let is_way = |way: &Taken| module.import.is_none() && way.from != module.file;
-        let how = if facts.uses[id].tentative { How::Tentative } else { How::Exact };
+        let how = if facts.uses[id].manner == Manner::Tentative { How::Tentative } else { How::Exact };
         return Answer::Module(module, how, taken(generation, file, facts, id).filter(is_way));
     }
     // A local implementation can illustrate a member declared outside the project, but is not its declaration.

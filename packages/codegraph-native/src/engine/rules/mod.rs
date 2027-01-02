@@ -208,6 +208,8 @@ pub(crate) enum DeclRole {
 /// A declaration's listing can differ from how its name is resolved.
 pub(crate) struct DeclPresentation {
     pub kind: DeclKind,
+    /// What belongs to the name and stands apart from its token, or nowhere: `=` of `def size=(value)`.
+    pub ending: &'static str,
     pub expression_local: bool,
     pub own: u16,
 }
@@ -342,6 +344,9 @@ pub(crate) struct Rules {
     /// Does a file depend on another one because a use of its means this declaration there? A part of a namespace says nothing
     /// about what is taken from it.
     pub depends: fn(&FileFacts, &FileResults, UseId, &Decl) -> bool,
+    /// Whether that only makes edges between files, and nothing that the module of a file shows. To work it out takes the
+    /// meaning of every name, so whoever has the edges already leaves it out.
+    pub depends_silently: bool,
     /// Where do functions of one name overload each other, if at all?
     pub overloads: Option<OverloadOwner>,
     /// Which files that nobody lists could stand behind a path in an import, with a suffix of its ends, although none of
@@ -432,6 +437,7 @@ impl Rules {
         new_name_obstacle: |_, _, _, _, _| None,
         parted: None,
         depends: is_no_namespace,
+        depends_silently: false,
         overloads: None,
         files_behind: |_, _, _| Vec::new(),
         held: None,

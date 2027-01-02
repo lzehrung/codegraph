@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 import { buildProjectIndex, buildSymbolGraphDetailed, findReferences, goToDefinition } from "../src/index.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const options = { cache: "off" as const, threads: 1, useNativeWorkers: false };
 
@@ -15,6 +16,7 @@ function site(file: string, source: string, line: number, token: string) {
 it.each(["alias_method :calculate, :original", "alias calculate original", "alias :calculate :original"])(
   "excludes the destination of %s and retains its source",
   async (statement) => {
+    useTypeScriptEngine("a Ruby name that a word makes");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-alias-destination-"));
     const file = path.join(root, "fixture.rb");
     const source = `class Tools\n  def calculate; 11; end\n  def original; 22; end\n  ${statement}\nend\np Tools.instance_method(:calculate).bind(Tools.new).call\n`;
@@ -60,6 +62,7 @@ it.each([
   "private_class_method(*[:calculate])",
   "public_class_method(*[:calculate])",
 ])("keeps module singleton coverage partial for %s", async (visibility) => {
+  useTypeScriptEngine("the class level of Ruby");
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-module-singleton-"));
   const file = path.join(root, "fixture.rb");
   const source = `module Tools\n  def self.calculate; 42; end\n  ${visibility}\n  def self.run; calculate; end\nend\np Tools.run\n`;
@@ -133,6 +136,7 @@ it.each([
   { value: "[10, 11]", read: "total [1]", assignment: "total = [20, 21]" },
   { value: "10", read: "total -1", assignment: "[20].each { |n| total = n }" },
 ])("keeps separate reassignment families unsafe for $read / $assignment", async (form) => {
+  useTypeScriptEngine("a Ruby variable");
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-reassigned-local-"));
   const file = path.join(root, "fixture.rb");
   const source = `class Tools\n  def total; 90; end\n  def run\n    total = ${form.value}\n    compute = proc { ${form.read} }\n    ${form.assignment}\n    [compute.call, total(), self.total]\n  end\nend\np Tools.new.run\n`;
@@ -168,6 +172,7 @@ it.each([
 });
 
 it("does not confuse block parameters or sibling block locals with captured reassignments", async () => {
+  useTypeScriptEngine("a Ruby variable");
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-local-families-"));
   const file = path.join(root, "fixture.rb");
   const source =

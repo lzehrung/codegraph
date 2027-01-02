@@ -13,9 +13,9 @@ pub(super) fn makes_class(source: &str, call: Node) -> bool {
 }
 
 /// Whether a definition always runs, and not only in one branch.
-fn is_plain(definition: Node) -> bool {
+pub(super) fn is_plain(definition: Node) -> bool {
     let around = definition.parent().map_or("", |parent| parent.kind());
-    matches!(around, "body_statement" | "block_body" | "program" | "argument_list")
+    matches!(around, "body_statement" | "block_body" | "program" | "argument_list" | "method" | "singleton_method")
 }
 
 /// Where the name of a module or a constant is declared.
@@ -35,7 +35,13 @@ impl Ruby<'_, '_, '_> {
             let name = node.child_by_field_name("name").filter(|name| name.kind() == "constant")?;
             let before = node.child_by_field_name("scope");
             let container = before.map_or(Some(ROOT_PATH), |before| self.path_in(own, before));
-            before.map(|before| self.node(before));
+            let written = before.map(|before| self.node(before));
+            if let (Some(container), Some(written)) = (container, written) {
+                // The text alone does not say which module that is.
+                let here = self.b.term(Term::Space(container));
+                let both = self.b.term(Term::Dispatch(written, here));
+                self.b.base(headed(Name::new(self.b.text(name))), BaseKind::Reads, both, None);
+            }
             (name, container.unwrap_or_else(|| self.b.unnamed_path()))
         } else {
             (node, own)
@@ -98,6 +104,10 @@ impl Ruby<'_, '_, '_> {
             // What such a class does not have itself it asks of the object that it stands for.
             let stands_for = matches!(self.b.text(base).trim_start_matches("::"), "Delegator" | "SimpleDelegator");
             self.base(path, BaseKind::Extends, Some(base), if stands_for { Builder::unknown() } else { term });
+            if self.b.text(base).trim_start_matches("::") == "BasicObject" {
+                let bare = self.b.term(Term::Inline(path));
+                self.b.base(path, BaseKind::Reads, bare, None);
+            }
         }
         let scope = self.body_scope(node, path, Some(decl));
         self.b.facts.scopes[scope].opening = {
@@ -134,28 +144,37 @@ impl Ruby<'_, '_, '_> {
         self.b.enter(ScopeKind::Block, self.b.span(node));
         let outer = self.stand_for(Around { is_for_includers: false, ..around });
         self.b.enter_value(around.class);
+        let mode = std::mem::take(&mut self.mode);
         self.field(node, "body");
+        self.mode = mode;
         self.end_texts(node.end_byte());
         self.b.leave_container();
         self.around = outer;
         self.b.stand_in(code);
     }
 
-    /// `class << self`. The one of another object is a class without a name, which has more than stands here.
+    /// `class << self`, which has constants of its own. The one of another object is a class without a name, which has more
+    /// than stands here.
     pub(super) fn singleton_class(&mut self, node: Node) {
         let Some(of) = node.child_by_field_name("value") else { return };
-        let is_own = of.kind() == "self" && self.around.itself == Itself::Class;
         self.node(of);
-        if !is_own && of.kind() != "self" {
-            self.change(of, None);
+        let itself = Itself::Class;
+        let is_own = of.kind() == "self" && self.around.itself == Itself::Class;
+        let named = if is_own { Some(self.around.class) } else { self.named_class(Some(of)) };
+        if let Some(class) = named {
+            let path = of_values(path_of(class, Name::new("<<self")));
+            let decl = self.b.facts.scopes[self.around.home].decl.filter(|_| is_own);
+            let home = self.body_scope(node, path, decl);
+            let whole = self.b.term(Term::This { class: path, instance: false });
+            self.b.facts.scopes[home].opening = Some(Opening::MembersOf(whole));
+            return self.body(node, home, Around { class, home, nesting: home, itself, is_body: true, is_meta: true, ..self.around });
         }
-        if is_own {
-            return self.body(node, self.around.home, Around { is_body: true, is_meta: true, ..self.around });
+        if of.kind() != "self" {
+            self.change(of, None);
         }
         let class = self.b.unnamed_path();
         self.base(class, BaseKind::Extends, None, Builder::unknown());
         let home = self.body_scope(node, class, None);
-        let itself = Itself::Class;
         self.body(node, home, Around { class, home, itself, is_body: true, is_meta: false, is_group: false, ..self.around });
     }
 
@@ -184,10 +203,12 @@ impl Ruby<'_, '_, '_> {
         let fields = matches!(made, "Struct" | "Data").then(|| made::fields(made == "Struct"));
         let holder = fields.map(|_| self.body_scope(node, path, decl));
         for (at, each) in node.child_by_field_name("arguments").into_iter().flat_map(parts).enumerate() {
-            if let (Some(fields), Some(home), "simple_symbol") = (fields, holder, each.kind()) {
+            // `Struct.new("Box", :size)` starts with the name of the class.
+            let is_field = made::is_name(&each) && (at > 0 || made == "Data" || each.kind() != "string");
+            if let (Some(fields), Some(home), true) = (fields, holder, is_field) {
                 let inside = Around { class: path, home, is_meta: false, ..self.around };
                 let around = std::mem::replace(&mut self.around, inside);
-                self.made(each, fields, None);
+                self.made(each, fields, made::More::default());
                 self.around = around;
                 continue;
             }
@@ -207,7 +228,10 @@ impl Ruby<'_, '_, '_> {
                 is_group: false,
                 ..self.around
             };
+            let is_loose = self.is_loose || decl.is_none() && self.b.text(node).trim_start_matches("::").starts_with("Module");
+            let outer = std::mem::replace(&mut self.is_loose, is_loose);
             self.block(block, around, None);
+            self.is_loose = outer;
         }
         self.b.term(Term::Inline(path))
     }
@@ -220,13 +244,13 @@ impl Ruby<'_, '_, '_> {
             if part.kind() == "global_variable" || !is_known && is_new {
                 self.unknown(part);
             } else if !is_known {
-                self.called(part, Builder::unknown(), Usage::Call(None));
+                self.called(part, Builder::unknown(), Usage::Named);
             } else if is_new {
                 let (token, name) = self.method_name(part);
                 let second = self.define(token, name, false, is_plain(node));
                 self.b.facts.decls[second].flags |= marks::SECOND;
             } else {
-                self.names_method(part, self.around.is_meta);
+                self.copies_method(part);
             }
         }
     }
@@ -296,12 +320,16 @@ impl Ruby<'_, '_, '_> {
         if let Some(word) = word.map(|word| self.b.name(word)) {
             self.b.facts.also.push((decl, word));
         }
+        let parameters = node.child_by_field_name("parameters");
+        let is_hook = is_of_class && matches!(text, "included" | "prepended" | "append_features" | "prepend_features");
+        let includer = parameters.and_then(first_part).filter(|first| is_hook && first.kind() == "identifier");
+        let outer_includer = std::mem::replace(&mut self.includer, includer.map(|name| self.b.text(name)));
         let outer_hands_on = std::mem::take(&mut self.hands_on);
         let outer_hands_to = std::mem::take(&mut self.hands_to);
         let outer_passes_all = std::mem::take(&mut self.passes_all);
         self.b.enter_value(self.b.facts.decls[decl].path);
-        self.parameters(node.child_by_field_name("parameters"));
-        self.b.facts.decls[decl].signature = self.keywords(node.child_by_field_name("parameters"));
+        self.parameters(parameters);
+        self.b.facts.decls[decl].signature = self.keywords(parameters);
         let outer_ends = std::mem::take(&mut self.ends);
         let last = match node.child_by_field_name("body") {
             Some(body) => {
@@ -317,6 +345,7 @@ impl Ruby<'_, '_, '_> {
             Some(signature) => self.b.facts.signatures[signature].results = self.b.list(&[value]),
             None => self.b.facts.decls[decl].typing = Typing::Value(value),
         }
+        self.includer = outer_includer;
         let hands_to = std::mem::replace(&mut self.hands_to, outer_hands_to);
         if std::mem::replace(&mut self.hands_on, outer_hands_on) {
             self.b.facts.decls[decl].flags |= marks::HANDS_ON;

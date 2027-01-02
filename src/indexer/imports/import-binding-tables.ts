@@ -701,6 +701,7 @@ export const IMPORT_BINDING_ROWS: Record<string, ImportBindingRow> = {
   },
   go: { omittedReason: RUST_ENGINE },
   "dotnet-markup": { omittedReason: "Razor and XAML document format; nothing parses the C# in it." },
+  "ruby-template": { omittedReason: "Templates such as ERB; nothing parses the Ruby in them." },
   "terraform-values": { omittedReason: "Terraform variable values; nothing parses them." },
   hbs: { omittedReason: "Handlebars document format; embedded scripts parse as their own language." },
   html: {

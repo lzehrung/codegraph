@@ -172,8 +172,8 @@ describe("engine conformance", () => {
 
   it("hydrates a closed disk generation from its own manifest before querying it", async () => {
     const root = await mkTmpDir("cg-record-reopen-");
-    const file = path.join(root, "lib.rb");
-    fs.writeFileSync(file, "class Value\nend\n");
+    const file = path.join(root, "lib.php");
+    fs.writeFileSync(file, "<?php\nclass Value {}\n");
     const trace = createCapture([root]);
     trace.begin("test", "direct snapshot reopen");
     const options = { cache: "disk", threads: 1 } as const;
@@ -192,7 +192,7 @@ describe("engine conformance", () => {
     const reopened = await trace.invoke("tryLoadProjectIndexSnapshot", args, () =>
       tryLoadProjectIndexSnapshot(...args),
     );
-    const request = { file, line: 1, column: 7 };
+    const request = { file, line: 2, column: 7 };
     const answer = await trace.invoke("goToDefinition", [reopened.index, request], () =>
       goToDefinition(reopened.index, request),
     );

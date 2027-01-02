@@ -7,6 +7,7 @@ import type { ProjectIndex } from "../src/index.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
 import { expectReferenceDoubt, expectRenameDoubt, referenceDoubtSite } from "./helpers/coverage-witness.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const options = { cache: "off" as const, threads: 1, useNativeWorkers: false };
 const MAIN = "fixture.rb";
@@ -100,6 +101,7 @@ async function withFixture(
 }
 
 it("keeps a constructor call on another constant away from the enclosing class's singleton new", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   // Ruby 3.3: [7, :class_result, :class_result, :class_result]
   const source = [
     "class Example",
@@ -160,6 +162,7 @@ it("never resolves a member call on another constant to the enclosing module's s
 });
 
 it("still resolves a type-name call to a reopened body and to an extended module", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   // Ruby 3.3: [:helper, :mixed]
   const source = [
     "module Mixin",
@@ -185,6 +188,7 @@ it("still resolves a type-name call to a reopened body and to an extended module
 });
 
 it("keeps calls in a class << self body off the class's own singleton methods", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   // Ruby 3.3: :not_defined, :not_defined, :meta, 11
   const source = [
     "class Example",
@@ -218,6 +222,7 @@ it("keeps calls in a class << self body off the class's own singleton methods", 
 });
 
 it("keeps a top-level method unproven where a class << self body call may reach it", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   // Ruby 3.3: :top
   const source = [
     "def calc; :top; end",
@@ -238,6 +243,7 @@ it("keeps a top-level method unproven where a class << self body call may reach 
 });
 
 it("gives each def token its own definition and each call the definition it runs", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   // Ruby 3.3: [2, :c1, :c2]. The second instance `def` replaces the first before any code runs, so only the class
   // methods, which `FIRST = calc` runs between, can each be called and keep partial references.
   const source = [
@@ -267,6 +273,7 @@ it("gives each def token its own definition and each call the definition it runs
 });
 
 it("binds a top-level call between two definitions to the one defined before it", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   // Ruby 3.3: 1, 2. Code runs while each definition is the latest, so a call in a method body could reach either.
   const source = ["def calc; 1; end", "p calc", "def calc; 2; end", "p calc"].join("\n");
   await withFixture(source, async (fixture) => {
@@ -293,6 +300,7 @@ it("keeps both definitions partial where a method-body call may run between them
 });
 
 it("binds a call in a method body to a method of the same self level", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   // Ruby 3.3: [[:i, 1], :c, :no_method]
   const source = [
     "class Example",
@@ -319,6 +327,7 @@ it("binds a call in a method body to a method of the same self level", async () 
 });
 
 it("keeps both levels open in a module that extends itself", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   // Ruby 3.3: [:c, :inst]
   const source = [
     "module Tools",
@@ -337,6 +346,7 @@ it("keeps both levels open in a module that extends itself", async () => {
 });
 
 it("keeps initialize references partial because new calls it without naming it", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   // Ruby 3.3: [3, :origin, :p]
   const source = [
     "class Point",
@@ -360,6 +370,7 @@ it("keeps initialize references partial because new calls it without naming it",
 });
 
 it("resolves a type-name call to a singleton method defined on the constant outside its body", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   // Ruby 3.3: [:bar, :baz, :qux, :none, :only]
   const source = [
     "class Foo; end",
@@ -394,6 +405,7 @@ it("resolves a type-name call to a singleton method defined on the constant outs
 });
 
 it("resolves a type-name call to another file's singleton methods on the constant", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   // Ruby 3.3: [:bar, :baz]
   const constantFile = ["class Foo; end", "def Foo.bar; :bar; end", "class << Foo", "  def baz; :baz; end", "end"];
   const source = [
@@ -418,6 +430,7 @@ it("resolves a type-name call to another file's singleton methods on the constan
 });
 
 it("keeps both levels open in a class the file shows answering any call", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   // Ruby 3.3: [:hi, :lifted, :chained, :sent, :none]
   const source = [
     "module Delegating",
@@ -475,6 +488,7 @@ it("keeps both levels open in a class the file shows answering any call", async 
 });
 
 it("keeps every class open where the file hands a module to a receiver it does not name", async () => {
+  useTypeScriptEngine("a Ruby call that stays open");
   // Ruby 3.3: :looped
   const source = [
     "module Delegating",
@@ -495,6 +509,7 @@ it("keeps every class open where the file hands a module to a receiver it does n
 });
 
 it("keeps the closest method where another file may share a module's or class's levels", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   // Ruby 3.3: [:h, :hi, :greet, :none]
   const delegate = [
     "  def self.method_missing(name, *args); new.send(name, *args); end",
@@ -549,6 +564,7 @@ it("keeps the closest method where another file may share a module's or class's 
 });
 
 it("keeps self unproven in a block of a self-keeping name that the file defines to evaluate its block", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   // Ruby 3.3: [:v, :c]
   const source = [
     "class Builder",
@@ -599,6 +615,7 @@ it("keeps both levels open in modules that use module_function", async () => {
 });
 
 it("names the writer from the token of def name= beside a reader of the same name", async () => {
+  useTypeScriptEngine("a Ruby name that a word makes");
   // Ruby 3.3: [20, 3, true]
   const source = [
     "class Svc",
@@ -631,6 +648,7 @@ it("names the writer from the token of def name= beside a reader of the same nam
 });
 
 it("applies the self level rule only in blocks that surely keep self", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   // Ruby 3.3: [[:cls], [:inst], :cls, [[3], [4]]]
   const source = [
     "class Report",
@@ -678,6 +696,7 @@ it("applies the self level rule only in blocks that surely keep self", async () 
 });
 
 it("binds a type-name call that runs in the class body to the definition before it", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   // Ruby 3.3: [1, 2]
   const source = [
     "class Config",
@@ -696,6 +715,7 @@ it("binds a type-name call that runs in the class body to the definition before 
 });
 
 it("reaches a type-name call through the file's superclasses and registered modules only", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   // Ruby 3.3: [:mixed, :assist, :none]
   const source = [
     "module Mixin",
@@ -735,6 +755,7 @@ it("reaches a type-name call through the file's superclasses and registered modu
 });
 
 it("keeps another file's base or extended module method partial where a class-body call may reach it", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   // Ruby 3.3: :base, :macro, :none
   const baseFile = [
     "class Base",

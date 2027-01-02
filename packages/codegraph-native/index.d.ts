@@ -27,9 +27,10 @@ export declare class EngineGeneration {
   beside(files: Array<string>, closed: Array<string>, manifests: Array<EngineManifest>): EngineGeneration | null
   /**
    * The contents of the module index of these files, without what their declarations say, and without the files that
-   * say what they said in `base`. Those that spell `word` get a mark.
+   * say what they said in `base`. Those that spell `word` get a mark. Without `has_edges` the dependencies that only the
+   * file graph shows are missing.
    */
-  modules(files: Uint32Array, word: string, base?: EngineGeneration | undefined | null): ModuleColumns
+  modules(files: Uint32Array, word: string, hasEdges: boolean, base?: EngineGeneration | undefined | null): ModuleColumns
   /** The declarations of these files and what they export. */
   declarations(files: Uint32Array): DeclarationColumns
   /** The scopes of a file with what they bind. Nothing for a file without facts. */
@@ -217,14 +218,12 @@ export interface GlobColumns {
  * 0 when the edge has no site. Flags: 1 for overridable, 2 for a callable field (the target of a call or the member).
  * `calls`: [file, range of the origin, origin, to file, to declaration, range of the call] for calls outside any named
  * function. The origin is 0 for the module, or the kind of a function without a name plus one.
- * `joined`: [file, declaration, file, declaration] for each that only announces something, and what stands for it.
  *
  * A range is [line, column, index] of its start and then of its end.
  */
 export interface GraphColumns {
   edges: Uint32Array
   calls: Uint32Array
-  joined: Uint32Array
 }
 
 /**

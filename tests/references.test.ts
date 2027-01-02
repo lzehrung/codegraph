@@ -11382,6 +11382,7 @@ describe("Swift and Java reference coverage", () => {
 
 describe("Ruby member names, generated accessors, and writer calls", () => {
   it("lists the exact sites of ? and ! names, attr_* accessors, and writers beside same-named decoys", async () => {
+    useTypeScriptEngine("a Ruby name that a word makes");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-members-references-"));
     try {
       const paths = await writeFixtureFiles(root, RUBY_MEMBER_SOURCES);
@@ -11395,6 +11396,7 @@ describe("Ruby member names, generated accessors, and writer calls", () => {
 
 describe("Ruby generated methods outside their own class", () => {
   it("lists only the sites inside the owner, wrapped attr macros and nested calls included, and reports the coverage a same-shaped def does", async () => {
+    useTypeScriptEngine("a Ruby call on a known value");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-scope-references-"));
     try {
       const paths = await writeFixtureFiles(root, RUBY_SCOPE_SOURCES);
@@ -11408,6 +11410,7 @@ describe("Ruby generated methods outside their own class", () => {
 
 describe("Ruby suffixed names used from a file that does not require the declaring file", () => {
   it("includes ?, !, and = calls but not the plain name", async () => {
+    useTypeScriptEngine("a Ruby name that a word makes");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-suffix-references-"));
     try {
       const paths = await writeFixtureFiles(root, RUBY_SUFFIX_SOURCES);

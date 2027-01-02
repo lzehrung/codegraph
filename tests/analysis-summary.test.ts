@@ -21,7 +21,7 @@ import * as filePrep from "../src/languages/file-prep.js";
 import * as nativeCaptures from "../src/indexer/imports/native-captures.js";
 import { __resetNativeTreeSitterBindingForTests } from "../src/native/tree-sitter-native.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
-import { cacheFolder } from "./helpers/engine.js";
+import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { failNativeExtractionFor, failNativeTreeReconstructionFor } from "./helpers/native-tree.js";
 
@@ -249,6 +249,7 @@ describe("analysis summary", () => {
   });
 
   it("keeps a file counted as parser-degraded when its syntax tree could not be rebuilt and a rebuild reuses its module", async () => {
+    useTypeScriptEngine("parser fault injection");
     const root = await createProject("cg-analysis-parser-degraded-", {
       "src/treeless.rb": "# treelessMarker\nclass Example\nend\n",
       "src/small.ts": "export const small = 1;\n",
@@ -334,6 +335,7 @@ describe("analysis summary", () => {
       },
     ],
   ])("reports degradation when %s and checks it again on rebuild", async (_title, scenario) => {
+    useTypeScriptEngine("parser fault injection");
     const root = await createProject("cg-analysis-parser-degraded-sites-", {
       [scenario.degradedFile]: scenario.source,
       "src/small.ts": "export const small = 1;\n",
@@ -374,6 +376,7 @@ describe("analysis summary", () => {
   });
 
   it("keeps a file counted as degraded when its import captures fail and a rebuild reuses its module", async () => {
+    useTypeScriptEngine("parser fault injection");
     const root = await createProject("cg-analysis-partial-extraction-", {
       [BROKEN_RUBY]: `# ${RUBY_MARKER}\n${RUBY_SOURCE}`,
       "src/helper.rb": "class Helper\nend\n",
@@ -437,6 +440,7 @@ describe("analysis summary", () => {
   });
 
   it("counts an oversized file and a file with failed imports as two skipped files when a rebuild reuses them", async () => {
+    useTypeScriptEngine("parser fault injection");
     const root = await createProject("cg-analysis-mixed-failure-", {
       "src/big.ts": oversizedSource(),
       [BROKEN_RUBY]: `# ${RUBY_MARKER}\n${RUBY_SOURCE}`,
@@ -515,6 +519,7 @@ describe("analysis summary", () => {
   it.each(["incremental", "full"] as const)(
     "keeps a cached file counted as degraded when processing it fails (%s build), instead of restoring its old module",
     async (failingBuild) => {
+      useTypeScriptEngine("parser fault injection");
       const root = await createProject("cg-analysis-failed-file-", {
         "src/flaky.rb": "class Before\nend\n",
         "src/small.ts": "export const small = 1;\n",

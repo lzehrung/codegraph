@@ -62,7 +62,7 @@ use super::facts::{
 };
 use super::name::{hash_of, HashedMap, Name};
 use super::rules::{At, Memory, Reach, Relation, Rules, Sharing};
-use super::tables::{FileId, Found, KeyHash, Passes, PathKey, Reader, Reads, Symbol, ThingKey, UnitId, Written};
+use super::tables::{FileId, Found, FoundBase, KeyHash, Passes, PathKey, Reader, Reads, Symbol, ThingKey, UnitId, Written};
 use super::work::{count, Work};
 #[cfg(test)]
 pub(crate) use calls::fit;
@@ -395,6 +395,8 @@ pub(crate) struct Resolver<'g> {
     reached: RefCell<Vec<FileId>>,
     /// What the file itself writes about where its types get further members from.
     own_bases: OnceCell<HashedMap<ThingKey, Vec<&'g Base>>>,
+    /// See [`Self::bases`], for a language in which nearly every name asks the same types.
+    known_bases: RefCell<HashedMap<ThingKey, Rc<[FoundBase<'g>]>>>,
     depth: Cell<u32>,
     /// See [`FileResults::unfit`].
     unfit: RefCell<Vec<UseId>>,
@@ -656,6 +658,7 @@ impl<'g> Resolver<'g> {
             sought: RefCell::default(),
             reached: RefCell::default(),
             own_bases: OnceCell::new(),
+            known_bases: RefCell::default(),
             depth: Cell::new(0),
         }
     }

@@ -61,7 +61,7 @@ afterEach(() => {
 /** The index of the project with some of the families on trial. */
 async function build(trials: string, opts: BuildOptions = {}, engine = "rust"): Promise<ProjectIndex> {
   vi.stubEnv("CODEGRAPH_ENGINE", engine);
-  for (const name of ["RUBY", "SQL", "SCSS", "SWIFT", "PHP"])
+  for (const name of ["SQL", "SCSS", "SWIFT", "PHP"])
     vi.stubEnv(`CODEGRAPH_RUST_${name}`, trials.includes(name) ? "1" : "");
   return await buildProjectIndex(root, { ...BUILD, ...opts });
 }
@@ -89,14 +89,14 @@ describe("a language on trial in the Rust engine", () => {
     const engines = async (trials: string, engine?: string): Promise<unknown> =>
       enginesOf(await build(trials, {}, engine));
     const old = "typescript";
-    const today = { [ruby]: old, [cpp]: "rust", [sql]: old, scss: old, swift: old, php: old, [go]: "rust" };
+    const today = { [ruby]: "rust", [cpp]: "rust", [sql]: old, scss: old, swift: old, php: old, [go]: "rust" };
     expect(await engines("")).toEqual(today);
-    expect(await engines("RUBY")).toEqual({ ...today, [ruby]: "rust" });
     expect(await engines("SQL")).toEqual({ ...today, [sql]: "rust" });
     expect(await engines("SCSS")).toEqual({ ...today, scss: "rust" });
     expect(await engines("SWIFT")).toEqual({ ...today, swift: "rust" });
     expect(await engines("PHP")).toEqual({ ...today, php: "rust" });
-    expect(await engines("RUBY SQL SCSS SWIFT PHP", "typescript")).toMatchObject({ ...today, [cpp]: old, [go]: "rust" });
+    const older = { ...today, [ruby]: old, [cpp]: old };
+    expect(await engines("SQL SCSS SWIFT PHP", "typescript")).toMatchObject(older);
   });
 
   it.each([
@@ -307,8 +307,7 @@ describe("a language on trial in the Rust engine", () => {
   });
 
   it("answers what its rules can prove, and changes no answer of the other languages", async () => {
-    const [today, trial] = [await build(""), await build("RUBY")];
-    // Ruby finds constants, variables and the methods of an object that the code names.
+    const [today, trial] = [await build(""), await build("SWIFT")];
     const asked = [
       ["use.rb", 2, "Box", "box.rb:1"],
       ["box.rb", 3, "size", "box.rb:2"],
@@ -588,17 +587,36 @@ describe("a language on trial in the Rust engine", () => {
     expect(table.unsafeSites.map(({ provenance }) => provenance.reason).join()).toContain("database");
   });
 
+  it("reads PHP scripts without an ending, and finds classes where Composer looks for them", async () => {
+    const trial = await build("PHP");
+    expect(await targetOf(trial, "src/go.php", 3, "read")).toBe("src/Row.php:5");
+    expect(await targetOf(trial, "bin/tool", 4, "read")).toBe("src/Row.php:5");
+    expect(trial.byFile.has(fileIdentityKey(at("bin/other")))).toBe(false);
+    const read = trial.byFile.get(fileIdentityKey(at("src/Row.php")))!.locals.find((def) => def.localName === "read")!;
+    const uses = await findReferences(trial, { def: read });
+    if (uses.status !== "ok") throw new Error(uses.reason);
+    expect(uses.references.map(({ file, range }) => `${path.basename(file)}:${range.start.line}`)).toEqual(
+      expect.arrayContaining(["Row.php:5", "go.php:3", "tool:4"]),
+    );
+
+    await fsp.writeFile(at("composer.json"), '{"autoload": {"psr-4": {"Other\\\\": "src/"}}}\n');
+    const moved = await build("PHP");
+    expect(await targetOf(moved, "src/go.php", 3, "Row")).toBe("not_found");
+    const today = await build("");
+    expect(today.byFile.has(fileIdentityKey(at("bin/tool")))).toBe(false);
+  });
+
   it("neither takes nor leaves a stored index of the usual rules", async () => {
     const stored: BuildOptions = { cache: "disk" };
     for (const engine of ["rust", "typescript", "rust", "typescript", "rust"]) {
-      const index = await build("RUBY", stored, engine);
-      // The Rust engine lists `@size` nowhere yet, and today's rules do not know it.
+      const index = await build(engine === "rust" ? "SWIFT" : "", stored, engine);
+      expect(namesIn(index, "Book.swift"), `Swift with "${engine}"`).toContain("Book");
       expect(namesIn(index, "box.rb"), `Ruby with "${engine}"`).toContain("Box");
       expect(namesIn(index, "row.c"), `C with "${engine}"`).toEqual(expect.arrayContaining(["width", "by"]));
     }
     // A header can become C++ with an edit.
     await fsp.writeFile(at("row.h"), "class Row { public: int width(); };\n");
-    const index = await build("RUBY", stored);
+    const index = await build("SWIFT", stored);
     expect(await targetOf(index, "row.c", 3, "width")).toBe("row.c:2");
     expect(await targetOf(index, "app.go", 5, "size")).toBe("app.go:3");
   });

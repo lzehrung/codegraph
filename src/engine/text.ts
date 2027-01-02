@@ -64,7 +64,7 @@ function readText(file: string, source: string, language: string, writtenSpecifi
   const files = generation.files();
   let row: EngineModule | undefined;
   decodeModules(
-    generation.modules(files, ""),
+    generation.modules(files, "", true),
     () => file,
     (_, decoded) => (row = decoded),
     writtenSpecifiers,

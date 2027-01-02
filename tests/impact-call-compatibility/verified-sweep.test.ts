@@ -9,6 +9,7 @@ import type { ChangedSymbol, ImpactDiagnostics } from "../../src/impact/types.js
 import type * as Navigation from "../../src/indexer/navigation.js";
 import type * as ParsedCache from "../../src/indexer/parsed-cache.js";
 import type { ProjectIndex } from "../../src/indexer/types.js";
+import { useTypeScriptEngine } from "../helpers/engine.js";
 
 const parseRequests = vi.hoisted(() => [] as string[]);
 
@@ -259,6 +260,7 @@ describe("verified callsite sweeps", () => {
   });
 
   it("still searches a file whose filter stores the callee name only in pieces", async () => {
+    useTypeScriptEngine("snapshot files");
     const root = await fsp.mkdtemp(path.join(os.tmpdir(), "dg-call-compat-sweep-ruby-"));
     roots.push(root);
     await fsp.writeFile(path.join(root, "api.rb"), "def valid?(a, b)\n  a && b\nend\n", "utf8");

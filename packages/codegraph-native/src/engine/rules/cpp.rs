@@ -14,6 +14,7 @@ pub(super) static RULES: Rules = Rules {
     // Lists have no word for a namespace.
     presentation: Some(|decl| super::DeclPresentation {
         kind: if decl.kind == DeclKind::Namespace { DeclKind::Class } else { decl.kind },
+        ending: "",
         expression_local: false,
         own: 0,
     }),

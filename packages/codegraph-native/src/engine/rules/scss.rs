@@ -15,6 +15,7 @@ pub(super) static RULES: Rules = Rules {
     // The public outline has always listed stylesheet selectors as variables.
     presentation: Some(|decl| super::DeclPresentation {
         kind: if decl.kind == crate::engine::facts::DeclKind::Class { crate::engine::facts::DeclKind::Variable } else { decl.kind },
+        ending: "",
         expression_local: false,
         own: 0,
     }),
