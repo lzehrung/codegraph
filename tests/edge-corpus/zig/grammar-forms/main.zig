@@ -21,10 +21,10 @@ const Flags = bitpack struct(u32) { // @def Flags
 fn split(hash: u64, loc: SmallLoc) u32 { // @goto SmallLoc @ref SmallLoc
     const halves: bitpack struct {
         fingerprint: u32,
-        index: u32, // @def index
+        index: u32,
     } = @bitCast(hash);
     const flags: Flags = .{ .async = true }; // @goto Flags @ref Flags @goto asyncField @ref asyncField
-    const data: Data = .{ .node = halves.index }; // @goto Data @ref Data @goto node @ref node @goto index @ref index
+    const data: Data = .{ .node = halves.index }; // @goto Data @ref Data @goto node @ref node
     if (flags.async) return data.node; // @goto asyncField @ref asyncField @goto node @ref node
     return loc.length(); // @goto length @ref length
 }
