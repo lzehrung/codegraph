@@ -80,8 +80,15 @@ export type CallerContextCall = {
 export type SymbolGraph = {
   nodes: Map<string, SymbolNode>;
   edges: SymbolEdge[];
+  /** The node that stands for a declaration without one: C and C++ can declare one thing in several places. */
+  nodeAliases?: ReadonlyMap<string, string>;
   callerContextCalls?: CallerContextCall[];
 };
+
+/** The id of the node that stands for a declaration: its own, or that of another declaration of the same thing. */
+export function standingNodeId(graph: SymbolGraph, id: string): string {
+  return graph.nodes.has(id) ? id : (graph.nodeAliases?.get(id) ?? id);
+}
 
 export type BuildSymbolGraphOptions = {
   files?: Set<FileId>;

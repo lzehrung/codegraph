@@ -83,76 +83,110 @@ symbol arity-receiver/box.tsx::accepted@1:48 -[member_of]-> arity-receiver/box.t
 symbol arity-receiver/box.tsx::rejected@1:86 -[calls]-> arity-receiver/box.tsx::target@1:16 site=1:111
 symbol arity-receiver/box.tsx::rejected@1:86 -[member_of]-> arity-receiver/box.tsx::BoxTsx@1:7
 symbol arity-receiver/box.tsx::target@1:16 -[member_of]-> arity-receiver/box.tsx::BoxTsx@1:7
+symbol cpp-function-pointer/ops.c::go@3:6 -[uses]-> cpp-function-pointer/ops.c::Ops@2:8
 symbol cpp-function-pointer/ops.c::go@3:6 -[uses]-> cpp-function-pointer/ops.c::run@2:21 site=3:31
-symbol cpp-header-call-c/add.c::add@import -[add]-> cpp-header-call-c/api.h::add@1:5
-symbol cpp-header-call-c/main.c::add@import -[add]-> cpp-header-call-c/api.h::add@1:5
-symbol cpp-header-call-c/main.c::add@import -[add]-> cpp-header-call-c/internal.h::add@1:5
-symbol cpp-header-call-c/main.c::run@3:5 -[calls]-> cpp-header-call-c/api.h::add@1:5 site=3:24
-symbol cpp-header-call/use.hpp::tools@import -[tools]-> cpp-header-call/tools.hpp::tools@1:11
+symbol cpp-header-call-c/main.c::run@3:5 -[calls]-> cpp-header-call-c/add.c::add@2:5 site=3:24
 symbol cpp-header-call/wrapped.cpp::run@2:5 -[calls]-> cpp-header-call/tools.hpp::add@2:7 site=2:20
 symbol cpp-namespace-bare/probe.cpp::valid_qualified@3:5 -[calls]-> cpp-namespace-bare/probe.cpp::isolated@1:23 site=3:39
+symbol cpp-namespace-bare/probe.cpp::valid_qualified@3:5 -[uses]-> cpp-namespace-bare/probe.cpp::named@1:11
 symbol cpp-namespace-receiver/a.hpp::run@1:32 -[member_of]-> cpp-namespace-receiver/a.hpp::Box@1:22
 symbol cpp-namespace-receiver/b.hpp::run@1:32 -[member_of]-> cpp-namespace-receiver/b.hpp::Box@1:22
-symbol cpp-namespace-receiver/use.cpp::a::Box@import -[a::Box]-> cpp-namespace-receiver/a.hpp::Box@1:22
-symbol cpp-namespace-receiver/use.cpp::a@import -[a]-> cpp-namespace-receiver/a.hpp::a@1:11
-symbol cpp-namespace-receiver/use.cpp::b::Box@import -[b::Box]-> cpp-namespace-receiver/b.hpp::Box@1:22
-symbol cpp-namespace-receiver/use.cpp::b@import -[b]-> cpp-namespace-receiver/b.hpp::b@1:11
 symbol cpp-namespace-receiver/use.cpp::use_a@3:5 -[calls]-> cpp-namespace-receiver/a.hpp::run@1:32 site=3:37
+symbol cpp-namespace-receiver/use.cpp::use_a@3:5 -[uses]-> cpp-namespace-receiver/a.hpp::Box@1:22
 symbol cpp-namespace-receiver/use.cpp::use_a@3:5 -[uses]-> cpp-namespace-receiver/a.hpp::a@1:11
 symbol cpp-namespace-receiver/use.cpp::use_b@4:5 -[calls]-> cpp-namespace-receiver/b.hpp::run@1:32 site=4:37
+symbol cpp-namespace-receiver/use.cpp::use_b@4:5 -[uses]-> cpp-namespace-receiver/b.hpp::Box@1:22
 symbol cpp-namespace-receiver/use.cpp::use_b@4:5 -[uses]-> cpp-namespace-receiver/b.hpp::b@1:11
-symbol cpp-namespaced-out-of-line/c.cpp::go@7:18 -[calls]-> cpp-namespaced-out-of-line/c.cpp::helper@1:5 site=8:24
-symbol cpp-namespaced-out-of-line/c.cpp::go@7:18 -[member_of]-> cpp-namespaced-out-of-line/c.cpp::Box@7:8
-symbol cpp-namespaced-out-of-line/c.cpp::run@2:30 -[calls]-> cpp-namespaced-out-of-line/c.cpp::helper@1:5 site=4:26
-symbol cpp-namespaced-out-of-line/c.cpp::run@2:30 -[member_of]-> cpp-namespaced-out-of-line/c.cpp::C@2:22
-symbol cpp-namespaced-out-of-line/c.cpp::run@3:30 -[member_of]-> cpp-namespaced-out-of-line/c.cpp::C@3:22
-symbol cpp-out-of-line-member-arity/c.cpp::helper@3:7 -[member_of]-> cpp-out-of-line-member-arity/c.cpp::Box@2:8
-symbol cpp-out-of-line-member-arity/c.cpp::ok@5:7 -[calls]-> cpp-out-of-line-member-arity/c.cpp::helper@3:7 site=9:24
-symbol cpp-out-of-line-member-arity/c.cpp::ok@5:7 -[member_of]-> cpp-out-of-line-member-arity/c.cpp::Box@2:8
-symbol cpp-out-of-line-member-arity/c.cpp::run@4:7 -[member_of]-> cpp-out-of-line-member-arity/c.cpp::Box@2:8
-symbol cpp-out-of-line/box.cpp::Box@import -[Box]-> cpp-out-of-line/box.hpp::Box@1:7
-symbol cpp-out-of-line/box.hpp::make@1:32 -[member_of]-> cpp-out-of-line/box.hpp::Box@1:7
-symbol cpp-out-of-line/box.hpp::make@1:32 -[uses]-> cpp-out-of-line/box.hpp::Box@1:7
-symbol cpp-out-of-line/box.hpp::run@1:53 -[calls]-> cpp-out-of-line/box.hpp::make@1:32 site=cpp-out-of-line/box.cpp:3:34
-symbol cpp-out-of-line/box.hpp::run@1:53 -[member_of]-> cpp-out-of-line/box.hpp::Box@1:7
-symbol cpp-out-of-line/box.hpp::run@1:53 -[uses]-> cpp-out-of-line/box.hpp::Box@1:7
+symbol cpp-namespaced-out-of-line/c.cpp::go@8:10 -[calls]-> cpp-namespaced-out-of-line/c.cpp::helper@1:5 site=8:24
+symbol cpp-namespaced-out-of-line/c.cpp::go@8:10 -[member_of]-> cpp-namespaced-out-of-line/c.cpp::Box@7:8
+symbol cpp-namespaced-out-of-line/c.cpp::go@8:10 -[uses]-> cpp-namespaced-out-of-line/c.cpp::Box@7:8
+symbol cpp-namespaced-out-of-line/c.cpp::run@4:11 -[calls]-> cpp-namespaced-out-of-line/c.cpp::helper@1:5 site=4:26
+symbol cpp-namespaced-out-of-line/c.cpp::run@4:11 -[member_of]-> cpp-namespaced-out-of-line/c.cpp::C@2:22
+symbol cpp-namespaced-out-of-line/c.cpp::run@4:11 -[uses]-> cpp-namespaced-out-of-line/c.cpp::C@2:22
+symbol cpp-namespaced-out-of-line/c.cpp::run@4:11 -[uses]-> cpp-namespaced-out-of-line/c.cpp::a@2:11
+symbol cpp-namespaced-out-of-line/c.cpp::run@5:11 -[member_of]-> cpp-namespaced-out-of-line/c.cpp::C@3:22
+symbol cpp-namespaced-out-of-line/c.cpp::run@5:11 -[uses]-> cpp-namespaced-out-of-line/c.cpp::C@3:22
+symbol cpp-namespaced-out-of-line/c.cpp::run@5:11 -[uses]-> cpp-namespaced-out-of-line/c.cpp::b@3:11
+symbol cpp-out-of-line-member-arity/c.cpp::helper@7:10 -[member_of]-> cpp-out-of-line-member-arity/c.cpp::Box@2:8
+symbol cpp-out-of-line-member-arity/c.cpp::helper@7:10 -[uses]-> cpp-out-of-line-member-arity/c.cpp::Box@2:8
+symbol cpp-out-of-line-member-arity/c.cpp::ok@9:10 -[calls]-> cpp-out-of-line-member-arity/c.cpp::helper@7:10 site=9:24
+symbol cpp-out-of-line-member-arity/c.cpp::ok@9:10 -[member_of]-> cpp-out-of-line-member-arity/c.cpp::Box@2:8
+symbol cpp-out-of-line-member-arity/c.cpp::ok@9:10 -[uses]-> cpp-out-of-line-member-arity/c.cpp::Box@2:8
+symbol cpp-out-of-line-member-arity/c.cpp::run@8:10 -[member_of]-> cpp-out-of-line-member-arity/c.cpp::Box@2:8
+symbol cpp-out-of-line-member-arity/c.cpp::run@8:10 -[uses]-> cpp-out-of-line-member-arity/c.cpp::Box@2:8
+symbol cpp-out-of-line/box.cpp::make@2:10 -[member_of]-> cpp-out-of-line/box.hpp::Box@1:7
+symbol cpp-out-of-line/box.cpp::make@2:10 -[uses]-> cpp-out-of-line/box.hpp::Box@1:7
+symbol cpp-out-of-line/box.cpp::run@3:10 -[calls]-> cpp-out-of-line/box.cpp::make@2:10 site=3:34
+symbol cpp-out-of-line/box.cpp::run@3:10 -[member_of]-> cpp-out-of-line/box.hpp::Box@1:7
+symbol cpp-out-of-line/box.cpp::run@3:10 -[uses]-> cpp-out-of-line/box.hpp::Box@1:7
 symbol cpp-own-qualified-member/box.cpp::Derived@8:8 -[extends]-> cpp-own-qualified-member/box.cpp::Box@1:8 site=8:18
-symbol cpp-own-qualified-member/box.cpp::again@9:7 -[calls]-> cpp-own-qualified-member/box.cpp::helper@2:7 site=9:29
+symbol cpp-own-qualified-member/box.cpp::again@9:7 -[calls]-> cpp-own-qualified-member/box.cpp::helper@11:10 site=9:29
 symbol cpp-own-qualified-member/box.cpp::again@9:7 -[member_of]-> cpp-own-qualified-member/box.cpp::Derived@8:8
-symbol cpp-own-qualified-member/box.cpp::helper@2:7 -[member_of]-> cpp-own-qualified-member/box.cpp::Box@1:8
-symbol cpp-own-qualified-member/box.cpp::helper@6:7 -[member_of]-> cpp-own-qualified-member/box.cpp::Decoy@5:8
-symbol cpp-own-qualified-member/box.cpp::run@3:7 -[calls]-> cpp-own-qualified-member/box.cpp::helper@2:7 site=13:30
-symbol cpp-own-qualified-member/box.cpp::run@3:7 -[member_of]-> cpp-own-qualified-member/box.cpp::Box@1:8
+symbol cpp-own-qualified-member/box.cpp::again@9:7 -[uses]-> cpp-own-qualified-member/box.cpp::Box@1:8
+symbol cpp-own-qualified-member/box.cpp::helper@11:10 -[member_of]-> cpp-own-qualified-member/box.cpp::Box@1:8
+symbol cpp-own-qualified-member/box.cpp::helper@11:10 -[uses]-> cpp-own-qualified-member/box.cpp::Box@1:8
+symbol cpp-own-qualified-member/box.cpp::helper@12:12 -[member_of]-> cpp-own-qualified-member/box.cpp::Decoy@5:8
+symbol cpp-own-qualified-member/box.cpp::helper@12:12 -[uses]-> cpp-own-qualified-member/box.cpp::Decoy@5:8
+symbol cpp-own-qualified-member/box.cpp::outside@14:5 -[calls]-> cpp-own-qualified-member/box.cpp::helper@11:10 site=14:29
+symbol cpp-own-qualified-member/box.cpp::outside@14:5 -[uses]-> cpp-own-qualified-member/box.cpp::Box@1:8
+symbol cpp-own-qualified-member/box.cpp::run@13:10 -[calls]-> cpp-own-qualified-member/box.cpp::helper@11:10 site=13:30
+symbol cpp-own-qualified-member/box.cpp::run@13:10 -[member_of]-> cpp-own-qualified-member/box.cpp::Box@1:8
+symbol cpp-own-qualified-member/box.cpp::run@13:10 -[uses]-> cpp-own-qualified-member/box.cpp::Box@1:8
 symbol cpp-qualified-owner-path/q.cpp::Derived@8:8 -[extends]-> cpp-qualified-owner-path/q.cpp::Base@6:8 site=8:18
-symbol cpp-qualified-owner-path/q.cpp::f@1:37 -[member_of]-> cpp-qualified-owner-path/q.cpp::C@1:22
-symbol cpp-qualified-owner-path/q.cpp::free_call@5:5 -[calls]-> cpp-qualified-owner-path/q.cpp::f@1:37 site=5:38
-symbol cpp-qualified-owner-path/q.cpp::free_call@5:5 -[calls]-> cpp-qualified-owner-path/q.cpp::f@2:33 site=5:26
-symbol cpp-qualified-owner-path/q.cpp::helper@6:19 -[member_of]-> cpp-qualified-owner-path/q.cpp::Base@6:8
-symbol cpp-qualified-owner-path/q.cpp::instance@9:16 -[member_of]-> cpp-qualified-owner-path/q.cpp::D@9:8
-symbol cpp-qualified-owner-path/q.cpp::run@8:29 -[calls]-> cpp-qualified-owner-path/q.cpp::helper@6:19 site=11:35
-symbol cpp-qualified-owner-path/q.cpp::run@8:29 -[member_of]-> cpp-qualified-owner-path/q.cpp::Derived@8:8
+symbol cpp-qualified-owner-path/q.cpp::f@3:11 -[member_of]-> cpp-qualified-owner-path/q.cpp::C@1:22
+symbol cpp-qualified-owner-path/q.cpp::f@3:11 -[uses]-> cpp-qualified-owner-path/q.cpp::C@1:22
+symbol cpp-qualified-owner-path/q.cpp::f@3:11 -[uses]-> cpp-qualified-owner-path/q.cpp::a@1:11
+symbol cpp-qualified-owner-path/q.cpp::f@4:11 -[uses]-> cpp-qualified-owner-path/q.cpp::C@2:25
+symbol cpp-qualified-owner-path/q.cpp::f@4:11 -[uses]-> cpp-qualified-owner-path/q.cpp::b@2:11
+symbol cpp-qualified-owner-path/q.cpp::free_call@5:5 -[calls]-> cpp-qualified-owner-path/q.cpp::f@3:11 site=5:44
+symbol cpp-qualified-owner-path/q.cpp::free_call@5:5 -[calls]-> cpp-qualified-owner-path/q.cpp::f@4:11 site=5:32
+symbol cpp-qualified-owner-path/q.cpp::free_call@5:5 -[uses]-> cpp-qualified-owner-path/q.cpp::C@1:22
+symbol cpp-qualified-owner-path/q.cpp::free_call@5:5 -[uses]-> cpp-qualified-owner-path/q.cpp::C@2:25
+symbol cpp-qualified-owner-path/q.cpp::free_call@5:5 -[uses]-> cpp-qualified-owner-path/q.cpp::a@1:11
+symbol cpp-qualified-owner-path/q.cpp::free_call@5:5 -[uses]-> cpp-qualified-owner-path/q.cpp::b@2:11
+symbol cpp-qualified-owner-path/q.cpp::helper@7:11 -[member_of]-> cpp-qualified-owner-path/q.cpp::Base@6:8
+symbol cpp-qualified-owner-path/q.cpp::helper@7:11 -[uses]-> cpp-qualified-owner-path/q.cpp::Base@6:8
+symbol cpp-qualified-owner-path/q.cpp::instance@10:8 -[member_of]-> cpp-qualified-owner-path/q.cpp::D@9:8
+symbol cpp-qualified-owner-path/q.cpp::instance@10:8 -[uses]-> cpp-qualified-owner-path/q.cpp::D@9:8
+symbol cpp-qualified-owner-path/q.cpp::run@11:14 -[calls]-> cpp-qualified-owner-path/q.cpp::helper@7:11 site=11:35
+symbol cpp-qualified-owner-path/q.cpp::run@11:14 -[calls]-> cpp-qualified-owner-path/q.cpp::instance@10:8 site=11:49
+symbol cpp-qualified-owner-path/q.cpp::run@11:14 -[member_of]-> cpp-qualified-owner-path/q.cpp::Derived@8:8
+symbol cpp-qualified-owner-path/q.cpp::run@11:14 -[uses]-> cpp-qualified-owner-path/q.cpp::Base@6:8
+symbol cpp-qualified-owner-path/q.cpp::run@11:14 -[uses]-> cpp-qualified-owner-path/q.cpp::D@9:8
+symbol cpp-qualified-owner-path/q.cpp::run@11:14 -[uses]-> cpp-qualified-owner-path/q.cpp::Derived@8:8
 symbol cpp-qualified-static/boot.cpp::boot@2:5 -[calls]-> cpp-qualified-static/boot.cpp::load@1:32 site=2:26
+symbol cpp-qualified-static/boot.cpp::boot@2:5 -[uses]-> cpp-qualified-static/boot.cpp::Cfg@1:7
 symbol cpp-qualified-static/boot.cpp::load@1:32 -[member_of]-> cpp-qualified-static/boot.cpp::Cfg@1:7
+symbol cpp-static-member-context/c.cpp::f@16:9 -[calls]-> cpp-static-member-context/c.cpp::instance@7:8 site=16:25
+symbol cpp-static-member-context/c.cpp::f@16:9 -[uses]-> cpp-static-member-context/c.cpp::C@1:8
+symbol cpp-static-member-context/c.cpp::f@16:9 -[uses]-> cpp-static-member-context/c.cpp::ns@15:11
 symbol cpp-static-member-context/c.cpp::helper@13:7 -[member_of]-> cpp-static-member-context/c.cpp::D@11:8
-symbol cpp-static-member-context/c.cpp::instance@2:7 -[member_of]-> cpp-static-member-context/c.cpp::C@1:8
-symbol cpp-static-member-context/c.cpp::m@5:7 -[calls]-> cpp-static-member-context/c.cpp::instance@2:7 site=10:24
-symbol cpp-static-member-context/c.cpp::m@5:7 -[calls]-> cpp-static-member-context/c.cpp::instance@2:7 site=10:37
-symbol cpp-static-member-context/c.cpp::m@5:7 -[calls]-> cpp-static-member-context/c.cpp::shared@3:14 site=10:50
-symbol cpp-static-member-context/c.cpp::m@5:7 -[member_of]-> cpp-static-member-context/c.cpp::C@1:8
-symbol cpp-static-member-context/c.cpp::s@4:14 -[calls]-> cpp-static-member-context/c.cpp::shared@3:14 site=9:50
-symbol cpp-static-member-context/c.cpp::s@4:14 -[member_of]-> cpp-static-member-context/c.cpp::C@1:8
-symbol cpp-static-member-context/c.cpp::shared@3:14 -[member_of]-> cpp-static-member-context/c.cpp::C@1:8
+symbol cpp-static-member-context/c.cpp::instance@7:8 -[member_of]-> cpp-static-member-context/c.cpp::C@1:8
+symbol cpp-static-member-context/c.cpp::instance@7:8 -[uses]-> cpp-static-member-context/c.cpp::C@1:8
+symbol cpp-static-member-context/c.cpp::m@10:8 -[calls]-> cpp-static-member-context/c.cpp::instance@7:8 site=10:24
+symbol cpp-static-member-context/c.cpp::m@10:8 -[calls]-> cpp-static-member-context/c.cpp::instance@7:8 site=10:37
+symbol cpp-static-member-context/c.cpp::m@10:8 -[calls]-> cpp-static-member-context/c.cpp::shared@8:8 site=10:50
+symbol cpp-static-member-context/c.cpp::m@10:8 -[member_of]-> cpp-static-member-context/c.cpp::C@1:8
+symbol cpp-static-member-context/c.cpp::m@10:8 -[uses]-> cpp-static-member-context/c.cpp::C@1:8
+symbol cpp-static-member-context/c.cpp::s@9:8 -[calls]-> cpp-static-member-context/c.cpp::instance@7:8 site=9:24
+symbol cpp-static-member-context/c.cpp::s@9:8 -[calls]-> cpp-static-member-context/c.cpp::instance@7:8 site=9:37
+symbol cpp-static-member-context/c.cpp::s@9:8 -[calls]-> cpp-static-member-context/c.cpp::shared@8:8 site=9:50
+symbol cpp-static-member-context/c.cpp::s@9:8 -[member_of]-> cpp-static-member-context/c.cpp::C@1:8
+symbol cpp-static-member-context/c.cpp::s@9:8 -[uses]-> cpp-static-member-context/c.cpp::C@1:8
+symbol cpp-static-member-context/c.cpp::shared@8:8 -[member_of]-> cpp-static-member-context/c.cpp::C@1:8
+symbol cpp-static-member-context/c.cpp::shared@8:8 -[uses]-> cpp-static-member-context/c.cpp::C@1:8
 symbol cpp-static-member-context/c.cpp::t@12:14 -[calls]-> cpp-static-member-context/c.cpp::helper@13:7 site=12:27
 symbol cpp-static-member-context/c.cpp::t@12:14 -[member_of]-> cpp-static-member-context/c.cpp::D@11:8
-symbol cpp-transitive-header-owner/owner.hpp::run@4:7 -[calls]-> cpp-transitive-header-owner/source.cpp::helper@2:5 site=cpp-transitive-header-owner/source.cpp:3:25
-symbol cpp-transitive-header-owner/owner.hpp::run@4:7 -[member_of]-> cpp-transitive-header-owner/owner.hpp::Box@3:8
-symbol cpp-transitive-header-owner/owner.hpp::twice@5:7 -[calls]-> cpp-transitive-header-owner/owner.hpp::run@4:7 site=cpp-transitive-header-owner/source.cpp:4:27
-symbol cpp-transitive-header-owner/owner.hpp::twice@5:7 -[calls]-> cpp-transitive-header-owner/source.cpp::helper@2:5 site=cpp-transitive-header-owner/source.cpp:4:35
-symbol cpp-transitive-header-owner/owner.hpp::twice@5:7 -[member_of]-> cpp-transitive-header-owner/owner.hpp::Box@3:8
-symbol cpp-transitive-header-owner/wrapper.hpp::Box@import -[Box]-> cpp-transitive-header-owner/owner.hpp::Box@3:8
-symbol cpp-transitive-header-owner/wrapper.hpp::helper@import -[helper]-> cpp-transitive-header-owner/owner.hpp::helper@2:5
+symbol cpp-transitive-header-owner/source.cpp::run@3:10 -[calls]-> cpp-transitive-header-owner/source.cpp::helper@2:5 site=3:25
+symbol cpp-transitive-header-owner/source.cpp::run@3:10 -[member_of]-> cpp-transitive-header-owner/owner.hpp::Box@3:8
+symbol cpp-transitive-header-owner/source.cpp::run@3:10 -[uses]-> cpp-transitive-header-owner/owner.hpp::Box@3:8
+symbol cpp-transitive-header-owner/source.cpp::twice@4:10 -[calls]-> cpp-transitive-header-owner/source.cpp::helper@2:5 site=4:35
+symbol cpp-transitive-header-owner/source.cpp::twice@4:10 -[calls]-> cpp-transitive-header-owner/source.cpp::run@3:10 site=4:27
+symbol cpp-transitive-header-owner/source.cpp::twice@4:10 -[member_of]-> cpp-transitive-header-owner/owner.hpp::Box@3:8
+symbol cpp-transitive-header-owner/source.cpp::twice@4:10 -[uses]-> cpp-transitive-header-owner/owner.hpp::Box@3:8
 symbol cpp-union-member/union.cpp::read@1:20 -[member_of]-> cpp-union-member/union.cpp::Packet@1:7
 symbol cpp-union-member/union.cpp::use@2:5 -[calls]-> cpp-union-member/union.cpp::read@1:20 site=2:30
+symbol cpp-union-member/union.cpp::use@2:5 -[uses]-> cpp-union-member/union.cpp::Packet@1:7
 symbol cs-qualified-construction/Consumer.cs::Make@7:15 -[instantiates]-> cs-qualified-construction/Types.cs::Inner@13:18 site=10:22
 symbol cs-qualified-construction/Consumer.cs::Make@7:15 -[instantiates]-> cs-qualified-construction/Types.cs::Point@8:16 site=9:16
 symbol cs-qualified-construction/Consumer.cs::Make@7:15 -[instantiates]-> cs-qualified-construction/Types.cs::UtilityClass@3:18 site=8:24

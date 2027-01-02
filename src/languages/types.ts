@@ -306,11 +306,19 @@ export interface LanguageDefinition {
   isTextHidden?: true;
 
   /**
-   * Set for a language the Rust engine can index: the kind of manifest that places its imports, or "none". A family has it
+   * Set for a language the Rust engine can index: the kind of manifest that places its imports, or "none". With
+   * "include-path" no manifest does, but the options of the build can. A family has it
    * in all of its languages or in none. Its files name each other's declarations, so an engine that sees only some of them would
    * call a list of uses complete although another file uses the name too.
    */
-  rustEngineManifests?: "csharp-project" | "go-module" | "node-package" | "python-project" | "cargo" | "none";
+  rustEngineManifests?:
+    | "csharp-project"
+    | "go-module"
+    | "node-package"
+    | "python-project"
+    | "cargo"
+    | "include-path"
+    | "none";
 
   /** Set for a language of the Rust engine that the TypeScript engine can read as well (`CODEGRAPH_ENGINE=typescript`). */
   hasOlderRules?: true;

@@ -33,16 +33,14 @@ pub(crate) const TAGS: TypePath = 32;
 
 /// What stands in front of the name of a module in an import, and of the one that a file has bodies for.
 
+/// What holds the names of the modules.
+pub(crate) const MODULES: TypePath = 64;
 /// What holds the names of the namespaces that macros open.
 pub(crate) const HIDDEN: TypePath = 48;
 
 /// A word that no text has, in each file with a macro that makes classes and their names.
 pub(crate) const MADE: &str = "##class";
 
-/// The marks of a parameter, which no outline shows.
-fn of_parameter() -> Flags {
-    Flags::PARAMETER | Flags::UNLISTED | Flags::OUTLINE_HIDDEN
-}
 
 /// Tokens with a kind of their own that spell no name, in both grammars.
 pub(crate) const NOT_NAMES: &[&str] = &[
@@ -68,10 +66,12 @@ pub(crate) const NOT_NAMES: &[&str] = &[
     "preproc_directive",
     "primitive_type",
     "pure_virtual_clause",
+    "raw_string_content",
     "raw_string_delimiter",
     "ref_qualifier",
     "seh_leave_statement",
     "storage_class_specifier",
+    "string_content",
     "this",
     "true",
     "variadic_parameter",
@@ -82,10 +82,11 @@ pub(crate) const NOT_NAMES: &[&str] = &[
 const WORDS: [&str; 7] = ["class", "constexpr", "import", "namespace", "template", "typename", "using"];
 
 /// What only C++ has. A text full of macros can look better to that grammar by chance.
-const ONLY_CPP: [&str; 10] = [
+const ONLY_CPP: [&str; 11] = [
     "access_specifier",
     "alias_declaration",
     "class_specifier",
+    "import_declaration",
     "namespace_alias_definition",
     "namespace_definition",
     "operator_name",
@@ -114,7 +115,13 @@ fn defects(language: Language, source: &str) -> Option<(usize, bool)> {
     each_node(tree.root_node(), |node| {
         let is_word = || node.kind() == "type_identifier" && WORDS.contains(&&source[node.byte_range()]);
         count += usize::from(node.is_error() || node.is_missing() || is_word());
-        has_own |= ONLY_CPP.contains(&node.kind());
+        // `int size() { return 1; }` in a `struct`, and `int size() const;`
+        let only_around = match node.kind() {
+            "field_declaration_list" => "function_definition",
+            "function_declarator" => "type_qualifier",
+            _ => "",
+        };
+        has_own |= ONLY_CPP.contains(&node.kind()) || !only_around.is_empty() && parts(node).any(|part| part.kind() == only_around);
     });
     Some((count, has_own))
 }
@@ -159,12 +166,16 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     let (this, owner, opened, entered, friend_of, defined) = Default::default();
     let state = State { is_plain: is_c, ..State::default() };
     let condition = None;
-    let mut cpp = Cpp { b: builder, is_c, macros, built_in: HashMap::new(), values: HashMap::new(), this, owner, state, opened, entered, friend_of, condition, defined, given: HashSet::new(), spaces: Vec::new(), asked: String::new(), bound: None, module: None, is_broken: false, done: 0, is_condition: false };
+    let mut cpp = Cpp { b: builder, is_c, macros, built_in: HashMap::new(), values: HashMap::new(), this, owner, state, opened, entered, friend_of, condition, defined, arms: Vec::new(), given: HashSet::new(), spaces: Vec::new(), hidden: Vec::new(), joined: Vec::new(), labels: HashSet::new(), heads: Vec::new(), asked: String::new(), is_concept: false, listed: None, bound: None, module: None, is_broken: false, done: 0, is_condition: false };
     if root.is_error() {
         cpp.broken(root);
     } else {
         cpp.children(root);
     }
+    for (name, all) in std::mem::take(&mut cpp.defined) {
+        cpp.join_arms(name, &all);
+    }
+    let joined = std::mem::take(&mut cpp.joined);
     let facts = &mut cpp.b.facts;
     let own = facts.imports.as_slice().iter().filter(|import| !import.from.starts_with('<'));
     let own = own.filter_map(|import| import.imported_span).map(|span| span.start).min().unwrap_or(u32::MAX);
@@ -181,11 +192,16 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         }
     }
     let names = facts.names.clone();
+    // `export int size();` also exports the body behind it, which does not say so.
+    let shown: HashSet<_> = facts.decls.iter().filter(|(_, decl)| !decl.flags.has(Flags::PRIVATE)).map(|(_, decl)| decl.path).collect();
     for decl in facts.decls.as_mut_slice() {
-        // `Row row;` runs a constructor without its name, and `a + b` an operator.
+        if decl.flags.has(Flags::PRIVATE) && shown.contains(&decl.path) {
+            decl.flags.remove(Flags::PRIVATE);
+        }
+        // `Row row;` runs a constructor and a destructor without their names, and `a + b` an operator.
         let is_inner = odd.contains(&decl.scope) || matches!(decl.kind, DeclKind::Function | DeclKind::Variable) && decl.flags.has(Flags::LOCAL) && marks::bodiless(decl.flags);
         // Nobody knows where a namespace ends that a macro opens.
-        let is_silent = is_inner || decl.kind == DeclKind::Namespace && marks::unusual(decl.flags) || marks::constructor(decl.flags) || names.text(decl.name).starts_with("operator");
+        let is_silent = is_inner || decl.kind == DeclKind::Namespace && marks::unusual(decl.flags) || marks::constructor(decl.flags) || names.text(decl.name).starts_with("operator") || names.text(decl.name).starts_with('~');
         if is_silent || around.contains(&decl.scope) && decl.flags.has(Flags::LOCAL) {
             decl.flags |= Flags::OPEN_USES;
         }
@@ -198,10 +214,12 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
     }
     drop(names);
     let mut hidden = passed_over(root, builder);
-    // `extern int size;` in a function names what other files have.
+    hidden.extend(joined);
+    // `extern int size;` in a function names what other files have, and `int KIT_NAME = 0;` can be a macro.
     let facts = &builder.facts;
     let inner = facts.decls.iter().filter(|(_, decl)| {
-        matches!(decl.kind, DeclKind::Function | DeclKind::Variable) && decl.flags.has(Flags::LOCAL) && marks::bodiless(decl.flags)
+        let is_value = matches!(decl.kind, DeclKind::Function | DeclKind::Variable) && decl.flags.has(Flags::LOCAL);
+        is_value && (marks::bodiless(decl.flags) || is_loud(facts.text(decl.name)))
     });
     hidden.extend(inner.map(|(_, decl)| Beside { is_bare: true, ..Beside::new(facts.text(decl.name), decl.span) }));
     builder.beside(&hidden);
@@ -232,6 +250,35 @@ pub(crate) const TURNS: &str = "operator ()";
 pub(crate) const POINTEE: Part = Part::Key;
 pub(crate) const ARROW: Part = Part::Rest;
 
+/// An arm of an `#if` around a place.
+#[derive(Clone, Copy)]
+struct Arm {
+    /// Where the `#if` starts, and the number of the arm.
+    chain: u32,
+    nth: u32,
+    /// The macro that nothing may have defined for the arm to be read: `#ifndef KIT_SIZE`.
+    free: Option<Name>,
+    /// Whether the usual compilers decide about this arm and those before it.
+    is_told: bool,
+}
+
+/// A `#define` that still counts.
+struct Defined {
+    decl: DeclId,
+    arms: Vec<Arm>,
+}
+
+impl Defined {
+    /// Whether no build reads this one and a later one.
+    fn excludes(&self, later: &Self, name: Name) -> bool {
+        let is_apart = |arm: &Arm| later.arms.iter().any(|other| other.chain == arm.chain && other.nth != arm.nth);
+        later.arms.iter().any(|arm| arm.free == Some(name)) || self.arms.iter().any(is_apart)
+    }
+}
+
+/// How many definitions of one macro are compared with each other.
+const MOST_DEFINED: usize = 16;
+
 struct Cpp<'b, 's> {
     b: &'b mut Builder<'s>,
     is_c: bool,
@@ -256,12 +303,24 @@ struct Cpp<'b, 's> {
     given: HashSet<NameId>,
     /// What `using namespace` has opened in the file so far, apart from the standard library.
     spaces: Vec<TypePath>,
-    /// What the head of the current template asks of its types.
+    /// The namespaces that the macro opens which is being read.
+    hidden: Vec<TypePath>,
+    /// The labels that a block has for itself.
+    labels: HashSet<&'s str>,
+    /// The names that macros can make of two that they are given.
+    joined: Vec<Beside>,
+    /// Where the names of the current enum are declared, with their marks and their type.
+    listed: Option<((ScopeId, TypePath), Properties, TermId)>,
+    /// The scopes of what stands in the head of a function before its name.
+    heads: Vec<ScopeId>,
+    /// What the head of the current template asks of its types, and whether a concept does.
     asked: String,
+    is_concept: bool,
     /// The names that a structured binding has declared and that wait for its value, by their numbers.
     bound: Option<Range<usize>>,
     /// The macros that the file has defined so far.
-    defined: HashMap<Name, Vec<DeclId>>,
+    defined: HashMap<Name, Vec<Defined>>,
+    arms: Vec<Arm>,
     /// The module that the file belongs to.
     module: Option<String>,
     /// Whether the current place is in text that the parser gave up on.
@@ -336,6 +395,13 @@ fn is_predefined(name: &str, is_c: bool) -> bool {
     known.contains(&name) || is_of_language || name.starts_with("__has_") || name == "__cplusplus" && !is_c
 }
 
+/// Whether the usual compilers alone decide a condition. A setting of the build or a header from outside can give any
+/// other name a meaning: `#ifdef UINT_MAX`.
+fn is_told_by_compiler(condition: &str, is_c: bool) -> bool {
+    let others = ["_MSC_VER", "_WIN32", "__APPLE__", "__MINGW32__", "defined"];
+    words_of(condition).map(|word| &condition[word]).all(|word| others.contains(&word) || is_predefined(word, is_c))
+}
+
 impl<'s> Lowering<'s> for Cpp<'_, 's> {
     fn builder(&mut self) -> &mut Builder<'s> {
         self.b
@@ -343,14 +409,18 @@ impl<'s> Lowering<'s> for Cpp<'_, 's> {
 
     /// A function that the parser gave up on still has its head, and what follows stands in it.
     fn broken(&mut self, node: Node) {
-        // Nobody knows what holds the parts, so what they declare is as sure as something in an arm of an `#if`.
+        // Nobody knows what holds the parts behind a loose sign, so what they declare is as sure as something in an arm of an
+        // `#if`.
         let state = self.state;
-        self.state.is_chosen |= self.owner.is_none() && !self.is_inside_code();
+        let is_top = self.owner.is_none() && !self.is_inside_code();
+        let is_loose = |part: &Node| part.child_count() == 0 && !part.is_extra();
+        let loose = node.children(&mut node.walk()).find(is_loose).map_or(usize::MAX, |part| part.start_byte());
         let (first, is_lost) = (self.b.facts.uses.len(), self.is_lost(node));
         let is_around = std::mem::replace(&mut self.is_broken, true);
         let around = (self.this, std::mem::take(&mut self.entered));
         let mut ty = Builder::unknown();
         for (field, part) in fields(node) {
+            self.state.is_chosen |= is_top && part.start_byte() >= loose;
             let is_head = self.is_head(part);
             // No function stands in another one.
             if is_head || matches!(part.kind(), "function_definition" | "namespace_definition" | "template_parameter_list") {
@@ -416,6 +486,7 @@ impl<'s> Lowering<'s> for Cpp<'_, 's> {
             // Behind these stands the name of a macro, and nothing else.
             "attribute_macro" | "macro_statement" | "preproc_defined" => self.of_macro(node),
             "attribute_declaration" | "attribute_specifier" | "gnu_asm_expression" => self.opaque(node),
+            "enumerator" if self.listed.is_some() => self.enumerator(node),
             "module_declaration" => self.module(node),
             "import_declaration" => self.module_import(node),
             "export_declaration" => {
@@ -526,7 +597,17 @@ impl Cpp<'_, '_> {
         self.module = Some(self.b.text(name).to_string());
         if has_word(node, "export") {
             self.b.facts.package = Some(self.b.name(&whole));
-            self.leads(name, None);
+            if part.is_empty() {
+                let holder = self.b.enter(ScopeKind::Namespace, self.b.span(node));
+                self.b.facts.scopes[holder].opening = None;
+                let decl = self.b.declare_in(name, DeclKind::Class, Flags::default(), holder, MODULES);
+                self.b.facts.decls[decl].meaning = Meaning::VALUE;
+                self.b.leave();
+                parts(name).filter(|_| name.named_child_count() > 1).for_each(|word| self.b.lacks(word, Roles::ANY));
+            } else {
+                self.leads(name, None);
+            }
+            node.child_by_field_name("partition").into_iter().for_each(|part| self.leads(part, None));
         } else {
             self.import_from(whole, ImportKind::Around, name);
         }
@@ -551,7 +632,13 @@ impl Cpp<'_, '_> {
         let span = Some(self.b.spelled(name).0);
         let import = Import { imported_span: span, ..Import::new(from.into(), kind, self.b.scope()) };
         let id = self.b.import(import);
-        self.leads(name, Some(id));
+        if name.kind() == "module_name" {
+            let modules = self.b.term(Term::Space(MODULES));
+            self.b.add_use(name, Place::Member(modules), Usage::Read);
+            parts(name).filter(|_| name.named_child_count() > 1).for_each(|word| self.b.lacks(word, Roles::ANY));
+        } else {
+            self.leads(name, Some(id));
+        }
     }
 
     /// Takes a path, or each word in the name of a module.
@@ -579,7 +666,8 @@ impl Cpp<'_, '_> {
         let decl = self.b.declare_in(name, kind, self.marks(), holder, MACROS);
         // No scope binds a macro, so this place is free to say how far it certainly counts.
         self.b.facts.decls[decl].visible_from = self.state.until.unwrap_or(u32::MAX);
-        self.defined.entry(Name::new(self.b.text(name))).or_default().push(decl);
+        let own = Defined { decl, arms: self.arms.clone() };
+        self.defined.entry(Name::new(self.b.text(name))).or_default().push(own);
         let taken: Vec<_> = parameters.into_iter().flat_map(parts).map(|part| self.b.text(part).to_string()).collect();
         let body = node.child_by_field_name("value").map_or(String::new(), |value| self.b.text(value).to_string());
         if !taken.is_empty() && body.contains("##") && words_of(&body).any(|word| ["class", "struct", "typedef", "using"].contains(&&body[word])) {
@@ -597,7 +685,8 @@ impl Cpp<'_, '_> {
         let inside = self.b.enter(ScopeKind::Function, self.b.span(node));
         self.b.facts.scopes[inside].opening = None;
         for parameter in parameters.into_iter().flat_map(parts).filter(|part| part.kind() == "identifier") {
-            self.b.declare(parameter, DeclKind::Variable, of_parameter());
+            // No outline shows it.
+            self.b.declare(parameter, DeclKind::Variable, Flags::PARAMETER | Flags::UNLISTED | Flags::OUTLINE_HIDDEN);
         }
         let before = self.b.facts.uses.len();
         for part in parts(node).filter(|part| Some(*part) != parameters) {
@@ -609,6 +698,12 @@ impl Cpp<'_, '_> {
             let params = self.b.list(&own);
             let signature = Signature { params, max_args: None, ..Signature::default() };
             self.b.facts.decls[decl].signature = Some(self.b.facts.signatures.push(signature));
+        }
+        // `#define KIT_BEGIN namespace kit {`
+        let hidden: Vec<_> = std::mem::take(&mut self.hidden).into_iter().map(|path| self.b.term(Term::Space(path))).collect();
+        if !hidden.is_empty() {
+            let all = Term::OneOf(self.b.list(&hidden));
+            self.b.facts.decls[decl].typing = Typing::Written(self.b.term(all));
         }
         self.b.leave();
         self.b.leave();
@@ -688,7 +783,7 @@ impl Cpp<'_, '_> {
     /// Declares a namespace that a macro opens. Nobody knows where it ends, so what it holds is only likely.
     fn hidden_space(&mut self, body: Node, name: NameId, span: Span) {
         let around = self.b.stand_in(Builder::module_scope());
-        let flags = Flags::PART | Flags::UNLISTED | marks::UNUSUAL;
+        let flags = Flags::PART | Flags::UNLISTED | Flags::OUTLINE_HIDDEN | marks::UNUSUAL;
         let decl = self.b.declare_at(body, name, DeclKind::Namespace, flags, Builder::module_scope(), ROOT_PATH);
         let note = self.b.declare_at(body, name, DeclKind::Variable, flags | Flags::MEMBER, Builder::module_scope(), HIDDEN);
         // The token holds the whole body.
@@ -703,6 +798,7 @@ impl Cpp<'_, '_> {
             (own.place, own.usage) = (Place::Hint(None), Usage::Read);
         }
         let (path, top) = (of_values(self.b.facts.decls[decl].path), self.b.term(Term::Space(ROOT_PATH)));
+        self.hidden.push(path);
         self.b.base(path, BaseKind::Embeds, top, Some(span));
         self.b.stand_in(around);
     }
@@ -719,13 +815,34 @@ impl Cpp<'_, '_> {
     }
 
     fn undefine(&mut self, name: &str, end: u32) {
-        for decl in self.defined.remove(&Name::new(name)).unwrap_or_default() {
+        let all = self.defined.remove(&Name::new(name)).unwrap_or_default();
+        self.join_arms(Name::new(name), &all);
+        for Defined { decl, .. } in all {
             let decl = &mut self.b.facts.decls[decl];
             let is_same_arm = self.state.until.is_none_or(|until| decl.visible_from == until);
             if is_same_arm {
-                decl.visible_from = decl.visible_from.min(end);
+                decl.visible_from = end;
             }
             decl.flags |= if is_same_arm { marks::UNDONE } else { marks::CHOSEN };
+        }
+    }
+
+    /// Definitions of a macro of which each build reads one are one thing.
+    fn join_arms(&mut self, name: Name, all: &[Defined]) {
+        let kind = |own: &Defined| self.b.facts.decls[own.decl].kind;
+        let mut pairs = (1..all.len()).flat_map(|later| all[..later].iter().map(move |own| (own, later)));
+        let is_one = (2..=MOST_DEFINED).contains(&all.len())
+            && pairs.all(|(own, later)| kind(own) == kind(&all[later]) && own.excludes(&all[later], name));
+        if !is_one {
+            return;
+        }
+        let is_told = all.iter().flat_map(|own| &own.arms).all(|arm| arm.is_told);
+        for own in all {
+            let flags = &mut self.b.facts.decls[own.decl].flags;
+            *flags |= Flags::VARIANT;
+            if is_told {
+                *flags |= marks::FIXED;
+            }
         }
     }
 
@@ -756,14 +873,33 @@ impl Cpp<'_, '_> {
         let has_value = first.is_some_and(|first| parts(first).count() > 1);
         let is_own = !has_value || name.is_some_and(|name| is_loud(self.b.text(name)));
         let is_guard = is_not && is_own && first.is_some_and(is_same);
+        // `#if 1` and `#if 0` choose nothing.
+        let is_number = condition.is_some_and(|condition| condition.kind() == "number_literal");
+        // Neither does `#ifdef SIZE` behind `#define SIZE 3`.
+        let is_told_here = name.is_some_and(|name| self.is_defined_here(name));
+        let is_in = |is_first| holds == Some(is_first) && (is_number || is_told_here);
         let written = condition.map(|condition| Condition::Is(self.b.text(condition).into()));
         let written = if is_not { written.map(|written| Condition::Not(vec![written])) } else { written };
         let outside = self.condition.clone();
-        self.stands_under(self.b.span(node).start, written.clone());
+        // `#ifndef KIT_SIZE`, `#if !defined(KIT_SIZE)`, and what stands behind the `#else` of an `#ifdef KIT_SIZE`.
+        let is_free = |node: Node| node.kind() == "unary_expression" && has_word(node, "!");
+        let asked = name.or(condition.filter(|node| is_free(*node)).and_then(|node| node.child_by_field_name("argument")).and_then(first_part));
+        let asked = asked.filter(|asked| asked.kind() == "identifier").map(|asked| Name::new(self.b.text(asked)));
+        let is_asked_free = name.is_none() || is_not;
+        let is_first = !node.kind().starts_with("preproc_elif");
+        if is_first {
+            self.arms.push(Arm { chain: self.b.span(node).start, nth: 0, free: None, is_told: true });
+        }
+        let is_told = is_guard || condition.is_some_and(|condition| is_told_by_compiler(self.b.text(condition), self.is_c));
+        if let Some(arm) = self.arms.last_mut() {
+            (arm.free, arm.is_told) = (asked.filter(|_| is_asked_free), arm.is_told && is_told);
+        }
+        // The file itself, which can start here, does not stand under the condition.
+        self.stands_under(self.b.span(node).start + 1, written.clone());
         if !is_linkage {
             let end = node.child_by_field_name("alternative").map_or(self.b.span(node).end, |next| self.b.span(next).start);
             (self.state.until, self.state.since) = (Some(end), self.b.span(node).start);
-            self.state.is_chosen |= !is_guard;
+            self.state.is_chosen |= !is_guard && !is_in(true);
             self.state.is_unusual |= !is_guard && holds == Some(false);
         }
         for (field, part) in fields(node) {
@@ -775,7 +911,10 @@ impl Cpp<'_, '_> {
             }
             if !is_linkage {
                 let (is_unusual, until) = (around.is_unusual || holds == Some(true), Some(self.b.span(part).end));
-                self.state = State { is_chosen: true, is_unusual, until, since: self.b.span(part).start, ..around };
+                self.state = State { is_chosen: around.is_chosen || !is_in(false), is_unusual, until, since: self.b.span(part).start, ..around };
+            }
+            if let Some(arm) = self.arms.last_mut() {
+                (arm.nth, arm.free) = (arm.nth + 1, asked.filter(|_| !is_asked_free));
             }
             if part.kind() == "preproc_else" {
                 let other = match &written {
@@ -790,6 +929,9 @@ impl Cpp<'_, '_> {
         }
         self.stands_under(self.b.span(node).end, outside);
         self.state = around;
+        if is_first {
+            self.arms.pop();
+        }
     }
 
     /// Takes note of the condition that is in force from a place on.
@@ -801,10 +943,16 @@ impl Cpp<'_, '_> {
     /// Whether the usual build has a macro at the current place, as far as the file itself says.
     fn is_defined(&self, name: Node) -> Option<bool> {
         let name = self.b.text(name);
-        let is_usual = |own: &DeclId| !marks::unusual(self.b.facts.decls[*own].flags);
+        let is_usual = |own: &Defined| !marks::unusual(self.b.facts.decls[own.decl].flags);
         let is_own = || self.defined.get(&Name::new(name)).is_some_and(|all| all.iter().any(is_usual));
         // Some builds check their assertions, and others do not.
         (name != "NDEBUG").then(|| is_predefined(name, self.is_c) || is_own())
+    }
+
+    /// Whether each build has read a definition of the macro in the file itself.
+    fn is_defined_here(&self, name: Node) -> bool {
+        let is_sure = |own: &Defined| !marks::chosen(self.b.facts.decls[own.decl].flags);
+        self.defined.get(&Name::new(self.b.text(name))).is_some_and(|all| all.iter().any(is_sure))
     }
 
     /// Whether a condition holds in the usual build, if its form says so.
@@ -907,6 +1055,8 @@ impl Cpp<'_, '_> {
             true => Usage::Qualifier,
             // Another template can stand in for the class: `using Shelf<Row>::size;`.
             false if self.b.text(path).contains('<') => Usage::Perhaps,
+            // `using Box::Box;` means the constructors.
+            false if self.b.text(path).rsplit_once("::").is_some_and(|(of, name)| of.rsplit("::").next() == Some(name)) => Usage::Perhaps,
             false => Usage::Read,
         };
         let term = self.path(path, None, usage);
@@ -916,7 +1066,7 @@ impl Cpp<'_, '_> {
         } else {
             of_values(self.b.container())
         };
-        if is_space && around == ROOT_PATH && self.b.text(path) != "std" {
+        if is_space && around == ROOT_PATH && self.b.text(path).split("::").next() != Some("std") {
             let names = self.b.text(path).split("::").map(|name| Name::new(name.trim()));
             self.spaces.push(names.filter(|name| *name != Name::new("")).fold(ROOT_PATH, path_of));
         }

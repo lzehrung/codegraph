@@ -4,7 +4,7 @@ import { positionKey } from "./scorer.mjs";
 
 export const FORMAT_VERSION = 1;
 export const ANSWER_LIMIT = 64 * 1024 * 1024;
-const FLAGS = ["unknown", "refusalOk", "declares", "imported", "module", "gotoOnly", "gotoModule"];
+const FLAGS = ["unknown", "refusalOk", "declares", "imported", "module", "gotoOnly", "gotoModule", "tentative"];
 const DECLARATION_FIELDS = ["optional", "strings", "dropped", "renameAdded", "renameDropped", "rename", "linked"];
 
 /**

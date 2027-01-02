@@ -15,6 +15,8 @@ export const PREFERS_RUST = process.env.CODEGRAPH_ENGINE !== "typescript";
 
 /** By language id: whether the TypeScript engine has rules as well. It reads every language that is not listed alone. */
 export const RUST_LANGUAGES: Readonly<Record<string, { hasOlderRules: boolean }>> = {
+  c: { hasOlderRules: true },
+  cpp: { hasOlderRules: true },
   csharp: { hasOlderRules: true },
   go: { hasOlderRules: false },
   java: { hasOlderRules: true },
@@ -89,6 +91,10 @@ type TypeScriptEnginePart =
    * PostgreSQL cannot, and `sql-engine.test.ts` covers that.
    */
   | "SQL scanner"
+  /** How `resolveExport` joins the declarations of a C function, and tells a tag from a type name. */
+  | "C export lookup"
+  /** The key by which the older rules of C and C++ tell functions of one name apart. */
+  | "callable keys of C and C++"
   /** Retained syntax trees, spelling tables and handoff between TypeScript index generations. */
   | "query syntax cache";
 
@@ -130,6 +136,10 @@ export async function withTypeScriptEngine<T>(
 
 /** Differences that the answers in the table do not show, or that need an edit between two builds. */
 type DifferenceAfterEdit =
+  /** A file that another one includes is a part of it, with its `static` functions. */
+  | "a static C function in an included file"
+  /** A comment before a declaration documents it. */
+  | "the documentation of a C or C++ name"
   /** What a name most likely means is opened with low confidence, although nobody can prove it. */
   | "a likely definition"
 
@@ -182,7 +192,20 @@ type DifferenceAfterEdit =
   /** An edge between two SQL files has the name of an object, without what the statement does to it: `sql:reads_from:`. */
   | "the text of a SQL dependency"
   /** The engine keeps the documentation of a Python name, so a name without one can be reported. */
-  | "the documentation of a Python name";
+  | "the documentation of a Python name"
+  /** A listing names a declaration with what is around it, whatever a `using` makes of the name elsewhere. */
+  | "the name of a C or C++ declaration"
+  /** An include does not introduce a named alias for every declaration in a C or C++ header. */
+  | "a synthetic C-family import symbol"
+  /** The C parser does not mistake a parenthesized local pointer or field for an imported function. */
+  | "a C declarator wrapped in a macro"
+  | "a C++ namespace from a block using directive"
+  /** A named module may not import itself in its own interface. */
+  | "a C++ module that imports itself"
+  | "a C++ nested type named as a qualifier"
+  | "a C++ class declaration with an empty macro"
+  /** A call is one relation, and no use besides. What has a name itself, as a local or a parameter of a macro, uses none of it. */
+  | "what a C or C++ function uses";
 
 /** What a test expects of the engine that answers in this run, for a language that both engines read. */
 export function byEngine<T, R = T>(_difference: EngineDifference | DifferenceAfterEdit, typescript: T, rust: R): T | R {

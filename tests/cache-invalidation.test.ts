@@ -827,6 +827,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("rebuilds cached indexing when a callable key shape changes", async () => {
+    useTypeScriptEngine("callable keys of C and C++");
     const root = await mkTmpDir("dg-callable-key-shape-");
     const entryPath = path.join(root, "entry.cpp");
     const source = "int fingerprinted() { return 1; }\n";
@@ -3272,6 +3273,7 @@ describe("Cache invalidation and strict hashing", () => {
   });
 
   it("rebuilds when graph options change", async () => {
+    useTypeScriptEngine("parsed files");
     const root = await mkTmpDir("dg-incremental-graph-opts-");
     await fsp.writeFile(path.join(root, "a.c"), "#include <b.h>\n", "utf8");
     await buildProjectIndex(root, { threads: 2, cache: "disk" });

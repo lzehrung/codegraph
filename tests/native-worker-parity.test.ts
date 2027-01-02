@@ -1,4 +1,5 @@
 import path from "node:path";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { describe, expect, it, vi } from "vitest";
 import { buildProjectIndexFromFiles, listProjectFiles, type ProjectIndex, type BuildReport } from "../src/index.js";
 import * as nativeRuntime from "../src/native/tree-sitter-native.js";
@@ -55,6 +56,7 @@ nativeDescribe("native worker parity", () => {
 
   for (const { name, dir } of fixtureRoots) {
     it(`produces identical output for ${name} fixtures`, async () => {
+      useTypeScriptEngine("native workers", /al output for c fixtures/u);
       const files = await listProjectFiles(dir);
       expect(files.length).toBeGreaterThan(0);
 

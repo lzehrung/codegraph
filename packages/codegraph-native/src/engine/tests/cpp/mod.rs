@@ -1,6 +1,7 @@
 //! C and C++ in the engine.
 
 mod calls;
+mod graph;
 mod limits;
 mod lists;
 mod names;
@@ -20,6 +21,9 @@ fn the_text_of_a_header_says_which_of_the_two_it_is() {
         "inline int& last(int& from) { return from; }",
         "using Size = unsigned;",
         "int kit::size();",
+        "struct Row { int size() { return 1; } int by; };",
+        "struct Row { int size() const; };",
+        "import kit;\nint size(void);",
     ];
     let c = [
         "struct row { int size; };\nint first(struct row *from);",
@@ -30,7 +34,7 @@ fn the_text_of_a_header_says_which_of_the_two_it_is() {
         "KIT_API(int) size(void) KIT_END struct KIT_EXPORT row { int size; };",
         "",
     ];
-    assert_eq!(cpp.map(is_cpp), [true; 6]);
+    assert_eq!(cpp.map(is_cpp), [true; 9]);
     assert_eq!(c.map(is_cpp), [false; 6]);
     assert_eq!(Language::C.of_text(cpp[1]), Language::C, "a mapped file has the language that it is mapped to");
 }

@@ -379,6 +379,7 @@ func run(_ things: [Thing]) {
 ];
 
 it.each(CONTAINERS)("resolves members only through a proven container: $name", async (row) => {
+  useTypeScriptEngine("a member of a known C or C++ value", /en container: 'C\+\+ lambda local in the initializer'/u);
   useTypeScriptEngine("a member of a known Java or Kotlin value", /\bKotlin\b/);
   const scratch = await mkTmpDir("cg-receiver-container-");
   const root = path.join(scratch, "project");
@@ -591,6 +592,7 @@ func run(_ source: Inner) {
 ];
 
 it.each(SHADOWS)("takes a receiver type only from its binding: $name", async (row) => {
+  useTypeScriptEngine("a member of a known C or C++ value", / its binding: 'C\+\+ structured binding'/u);
   useTypeScriptEngine("a member of a known Java or Kotlin value", /\bJava\b/);
   const scratch = await mkTmpDir("cg-receiver-binding-");
   const root = path.join(scratch, "project");

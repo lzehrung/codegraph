@@ -94,7 +94,7 @@ pub(crate) enum MemberEdges {
     Accesses,
     /// Member accesses and type references across namespace units of a file.
     InlineUnits,
-    /// Whatever a function names that is not its own, also in its own file.
+    /// Whatever a function names that is not its own, also in its own file. `Row(1)` is a call of the type `Row`.
     Every,
 }
 
@@ -325,6 +325,9 @@ pub(crate) struct Rules {
     pub reach: &'static [(At, &'static [Reach])],
     /// Which other declarations are one thing with this one, if the files of both do not say it by themselves?
     pub parts: Option<fn(&Generation, Declared) -> Related>,
+    /// Which declarations only say that there is something which this file has? Each with what it is. The graph has one
+    /// node for both.
+    pub announcements: Option<fn(&Generation, FileId) -> Vec<(Declared, Declared)>>,
     /// Which members of other types take a new name together with these, because the declarations of the types say so? And
     /// what stands against a new name for all of them?
     pub related: Option<fn(&Generation, &[Declared], Option<Name>, usize) -> Related>,
@@ -424,6 +427,7 @@ impl Rules {
         renames_imports: false,
         reach: &[],
         parts: None,
+        announcements: None,
         related: None,
         unlisted: None,
         unproven: |_, _, _| Some(DoubtKind::OpenUse(Reason::Unsupported)),

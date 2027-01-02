@@ -92,6 +92,7 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
     receiverResolution: { resolveAccess: resolveCFieldAccess },
     receiverReferenceSyntax: cFieldReferenceSyntax,
     unprovenReference: cFieldArgumentUnproven,
+    engineFindsRelatives: true,
   },
   csharp: { ...csharpMemberLookupPolicy, graph: graphRulesFor("csharp") },
   cpp: {
@@ -108,7 +109,11 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
       heritage: { scopePaths: true },
     },
     declarationCounterpart: cppUnprovenDeclarationCounterpart,
-    renameCompanions: externalSupertypeRenames.cpp,
+    renameCompanions(args) {
+      if (engineFileOf(args.index, args.target.file)) return Promise.resolve(undefined);
+      return externalSupertypeRenames.cpp(args);
+    },
+    engineFindsRelatives: true,
     graph: graphRulesFor("cpp"),
   },
   go: { callableDeclarationPairs: goCallableDeclarationPairs, engineContract: interfaceContract },

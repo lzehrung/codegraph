@@ -253,6 +253,7 @@ function omitVerifiedReferenceAt(
 
 describe("reference coverage accounts for same-name tokens", () => {
   it.each(fixtures)("preserves listed sites and reports the appropriate coverage for $name", async (fixture) => {
+    useTypeScriptEngine("a C or C++ list that needs no doubt", / coverage for 'C included function'/u);
     if (fixture.omitWithCollector) useTypeScriptEngine("reference collector", /\b(?:Java|SCSS|SQL|Terraform|Zig)\b/);
     const root = await roots.create("cg-proof-");
     const { [fixture.omitted.file]: use, ...available } = fixture.files;
@@ -501,6 +502,7 @@ describe("reference coverage accounts for same-name tokens", () => {
       },
     ],
   ])("names an unrelated file that was %s", async (_label, edit) => {
+    useTypeScriptEngine("query syntax cache");
     const root = await roots.create("cg-proof-unavailable-");
     await writeFiles(root, {
       "definition.c": "int entryPoint(void) { return 1; }\nint use(void) { return entryPoint(); }\n",

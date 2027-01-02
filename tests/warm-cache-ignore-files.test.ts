@@ -525,6 +525,7 @@ describe("a file that an ignore rule hides takes its callers' answers with it", 
   ] as const)(
     "drops the calls of an imported module that is hidden, without touching the same-named export of another ($discovery, $policy)",
     async ({ discovery, policy }) => {
+      useTypeScriptEngine("a C or C++ list that needs no doubt");
       await expectAnswersFollowTheDirectory({ ...CPP_PROBE, discovery, policy });
     },
   );
@@ -537,6 +538,7 @@ describe("a file that an ignore rule hides takes its callers' answers with it", 
   ] as const)(
     "drops the calls of a hidden imported module and restores them with a strict cache ($discovery, $policy)",
     async ({ discovery, policy }) => {
+      useTypeScriptEngine("a C or C++ list that needs no doubt");
       await expectAnswersFollowTheDirectory({ ...CPP_PROBE, discovery, policy, options: { cacheStrict: true } });
     },
   );
