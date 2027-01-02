@@ -167,7 +167,8 @@ impl Sheet<'_, '_> {
     fn declare(&mut self, word: Node, name: NameId, kind: DeclKind, scope: ScopeId, flags: Flags) -> DeclId {
         let private = self.b.facts.text(name).trim_start_matches('$').starts_with(['-', '_']);
         let flags = if flags.has(Flags::INTERNAL) { flags }
-            else if private { flags | Flags::PRIVATE }
+            // `@use` and `@forward` leave such a name out, so it is nothing that a sheet offers to others.
+            else if private { flags | Flags::PRIVATE | Flags::IMPLICIT_PRIVATE }
             else { flags | Flags::EXPORTED };
         // A script can import the class of a CSS module. It is no part of what the project offers to others.
         let is_placeholder = self.b.facts.name(name) == Name::new(&format!("%{}", self.b.facts.text(name)));

@@ -2,9 +2,9 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildProjectIndexFromFiles, getUndocumentedApiSurface, goToDefinition } from "../src/index.js";
+import { buildProjectIndexFromFiles, getUndocumentedApiSurface, goToDefinition, listSymbols } from "../src/index.js";
 import { captureCli } from "./helpers/cli.js";
-import { byEngine } from "./helpers/engine.js";
+import { byEngine, PREFERS_RUST } from "./helpers/engine.js";
 
 const fixtures = [
   {
@@ -129,6 +129,24 @@ describe("undocumented public API", () => {
       expect(found.status === "ok" && path.basename(found.definition.file)).toBe(
         byEngine("a default import of a CSS Module class", false, "card.module.scss"),
       );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.runIf(PREFERS_RUST)("leaves out the private names of a Sass module, which still open and are listed", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "cg-undocumented-sass-"));
+    try {
+      const sheet = path.join(root, "_tools.scss");
+      const text =
+        "$_gap: 8px;\n$-old: 1px;\n$gap_size: $_gap;\n@mixin _hidden { padding: $-old; }\n@mixin shown { @include _hidden; }\n";
+      await writeFile(sheet, text);
+      const index = await buildProjectIndexFromFiles(root, [sheet], { cache: "off" });
+      const names = getUndocumentedApiSurface(index).symbols.map(({ name }) => name);
+      expect(names.sort()).toEqual(["$gap_size", "shown"]);
+      const found = await goToDefinition(index, { file: sheet, line: 5, column: 26 });
+      expect(found.status === "ok" && found.definition.range.start.line).toBe(4);
+      expect(listSymbols(index, { file: sheet }).map(({ name }) => name)).toContain("_hidden");
     } finally {
       await rm(root, { recursive: true, force: true });
     }
