@@ -116,7 +116,14 @@ export function scriptsOf(
 ): (EngineScript | undefined)[] {
   // Only SQL has another reader.
   const taking = new Set(update.takesFound());
-  const torn = new Set(taking.size ? update.torn(texts.map((text, at) => (taking.has(at) ? text : null)), threads) : []);
+  const torn = new Set(
+    taking.size
+      ? update.torn(
+          texts.map((text, at) => (taking.has(at) ? text : null)),
+          threads,
+        )
+      : [],
+  );
   return texts.map((text, at) => {
     if (text === null) return undefined;
     if (!torn.has(at)) return scriptOf(files[at]!, text, guessesFrom);
