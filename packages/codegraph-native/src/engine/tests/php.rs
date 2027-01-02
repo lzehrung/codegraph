@@ -1,0 +1,404 @@
+//! PHP: names by their room and namespace, variables, members, and what keeps a list or a new name open.
+
+use super::likely::check;
+use super::stored::{kept, reopen};
+use super::support::{ask, declared_in, everything, uses_of, Fixture};
+use crate::engine::answers::{rename_references, Purpose};
+
+/// The places that a list of the quoted declaration has, and whether nothing is missing.
+fn listed(files: &[(&str, &str)], path: &str, quote: &str) -> (usize, bool) {
+    let now = Fixture::new(files).now();
+    let text = files.iter().find(|(each, _)| *each == path).unwrap().1;
+    let target = declared_in(&now, path, text, quote);
+    let found = crate::engine::answers::references(&now, target, Purpose::Read, 1);
+    (found.sites.len(), found.is_complete())
+}
+
+/// The edits that a new name needs, or nothing if something stands against it.
+fn renamed(files: &[(&str, &str)], path: &str, quote: &str, name: &str) -> Option<usize> {
+    let now = Fixture::new(files).now();
+    let text = files.iter().find(|(each, _)| *each == path).unwrap().1;
+    let found = rename_references(&now, declared_in(&now, path, text, quote), name, 1);
+    (found.is_complete() && found.obstacles.is_empty()).then_some(found.sites.len() + found.twins.len())
+}
+
+#[test]
+fn only_some_names_have_a_case() {
+    let kit = "<?php
+namespace App;
+class Row { const SIZE = 1; public int $size = 0; public function read() {} }
+function row() {}
+const ROW = 1;
+";
+    let user = "<?php
+namespace app;
+function go(ROW $row) { $row->READ(); $row->size; $row->SIZE; ROW(); ROW; Row; Row::SIZE; Row::size; }
+";
+    check(
+        &[("kit.php", kit), ("user.php", user)],
+        &[
+            ("(|ROW $row", "", "class |Row"),
+            ("$row->|READ", "", "function |read"),
+            ("$row->|size", "", "|$size = 0"),
+            ("$row->|SIZE", "NoSuchMember", ""),
+            (" |ROW()", "", "function |row"),
+            ("; |ROW;", "", "const |ROW"),
+            ("; |Row;", "UnknownName", ""),
+            ("Row::|SIZE", "", "const |SIZE"),
+            ("Row::|size", "NoSuchMember", ""),
+        ],
+    );
+}
+
+#[test]
+fn a_clause_or_the_namespace_says_which_name_is_meant() {
+    let kit = "<?php
+namespace App\\Kit { class Row {} function read() {} const SIZE = 1; }
+namespace App { class Row {} function write() {} }
+namespace { class Row {} function trim_all() {} const LIMIT = 1; }
+";
+    let user = "<?php
+namespace App;
+use App\\Kit\\{Row as Line, function read};
+use const App\\Kit\\SIZE;
+use App\\Kit;
+new Row; new \\Row; new Line; new Kit\\Row; new namespace\\Row; new Kit\\None;
+read(); write(); trim_all(); \\write(); SIZE; LIMIT; \\App\\Kit\\read();
+";
+    check(
+        &[("kit.php", kit), ("user.php", user)],
+        &[
+            ("new |Row;", "", "namespace App { class |Row"),
+            ("new \\|Row", "", "namespace { class |Row"),
+            ("new |Line", "", "Kit { class |Row"),
+            ("new Kit\\|Row", "", "Kit { class |Row"),
+            ("new namespace\\|Row", "", "namespace App { class |Row"),
+            ("new Kit\\|None", "UnknownName", ""),
+            ("\n|read()", "", "function |read"),
+            (" |write()", "", "function |write"),
+            (" |trim_all()", "", "function |trim_all"),
+            ("\\|write()", "UnknownName", ""),
+            ("; |SIZE;", "", "const |SIZE"),
+            ("; |LIMIT", "", "const |LIMIT"),
+            ("Kit\\|read()", "", "function |read"),
+        ],
+    );
+}
+
+#[test]
+fn an_alias_has_uses_of_its_own() {
+    let kit = "<?php\nnamespace App;\nclass Row {}\n";
+    let user = "<?php\nuse App\\Row as Line;\nuse Lib\\Far as Near;\nnew Line; new Near; new Near\\Part;\n";
+    let files = [("kit.php", kit), ("user.php", user)];
+    check(&files, &[("new |Near;", "", "as |Near"), ("new |Near\\Part", "", "as |Near"), ("new |Line", "", "class |Row")]);
+    assert_eq!(listed(&files, "user.php", "as |Near"), (2, true));
+}
+
+#[test]
+fn an_autoloader_finds_only_what_it_looks_for() {
+    let manifest = r#"{"autoload": {"psr-4": {"App\\": "src/"}, "files": ["boot.php"]}}"#;
+    let row = "<?php\nnamespace App;\nclass Row {}\nclass Beside {}\n";
+    let other = "<?php\nnamespace App;\nclass Lost {}\n";
+    let user = "<?php\nnamespace App;\nnew Row; new Beside; new Lost; new Boot; run();\n";
+    let boot = "<?php\nnamespace App;\nclass Boot {}\nfunction run() {}\n";
+    let files =
+        [("composer.json", manifest), ("src/Row.php", row), ("old/Lost.php", other), ("boot.php", boot), ("src/User.php", user)];
+    check(
+        &files,
+        &[
+            ("new |Row", "", "class |Row"),
+            ("new |Beside", "MissingModule", ""),
+            ("new |Lost", "MissingModule", ""),
+            ("new |Boot", "", "class |Boot"),
+            ("|run()", "", "function |run"),
+        ],
+    );
+    let mut project = Fixture::new(&files);
+    let wider = manifest.replace("\"src/\"", "[\"src/\", \"old\"]");
+    let now = project.edit("composer.json", Some(&wider));
+    assert_eq!(ask(&now, "src/User.php", user, "new |Lost"), ask(&now, "old/Lost.php", other, "class |Lost"));
+    assert_eq!(everything(&now), everything(&project.fresh()));
+    let now = project.edit("composer.json", None);
+    assert_eq!(ask(&now, "src/User.php", user, "new |Beside"), ask(&now, "src/Row.php", row, "class |Beside"));
+}
+
+#[test]
+fn a_required_file_gives_its_classes_without_an_autoloader() {
+    let manifest = r#"{"autoload": {"psr-4": {"App\\": "src/"}}}"#;
+    let kit = "<?php\nclass Kit {}\n";
+    let user = "<?php\nrequire_once __DIR__ . '/kit.php';\nnew Kit;\n";
+    check(&[("composer.json", manifest), ("lib/kit.php", kit), ("lib/user.php", user)], &[("new |Kit", "", "class |Kit")]);
+    let plain = "<?php\nnew Kit;\n";
+    check(
+        &[("composer.json", manifest), ("lib/kit.php", kit), ("lib/user.php", plain)],
+        &[("new |Kit", "MissingModule", "")],
+    );
+}
+
+#[test]
+fn two_declarations_of_one_name_leave_the_choice_open() {
+    let one = "<?php\nif (true) { function run() {} }\n";
+    let other = "<?php\nfunction run() {}\n";
+    let user = "<?php\nrun();\n";
+    check(&[("one.php", one), ("user.php", user)], &[("|run()", "likely", "function |run")]);
+    let now = Fixture::new(&[("one.php", one), ("other.php", other), ("user.php", user)]).now();
+    assert!(!uses_of(&now, "other.php", other, "function |run", Purpose::Read).is_empty());
+}
+
+#[test]
+fn a_function_has_one_variable_for_each_spelling() {
+    let code = "<?php
+$row = 1;
+function go($size) {
+    if ($size) { $row = 2; } else { $row = 3; }
+    $taken = function () use ($row) { $own = $row; return $own; };
+    $short = fn($size) => $size + $row;
+    $none = function () { return $row; };
+    return \"$row ${row} {$row}\";
+}
+echo $row;
+";
+    let files = [("a.php", code)];
+    check(
+        &files,
+        &[
+            ("else { |$row", "", "{ |$row = 2"),
+            ("use (|$row", "", "{ |$row = 2"),
+            ("$own = |$row", "", "{ |$row = 2"),
+            ("=> |$size", "", "fn(|$size"),
+            ("+ |$row", "", "{ |$row = 2"),
+            ("{ return |$row", "UnknownName", ""),
+            ("\"|$row", "", "{ |$row = 2"),
+            (" |${row}", "", "{ |$row = 2"),
+            ("{|$row}", "", "{ |$row = 2"),
+            ("echo |$row", "", "\n|$row = 1"),
+        ],
+    );
+    assert_eq!(listed(&files, "a.php", "{ |$row = 2"), (7, true));
+}
+
+#[test]
+fn code_that_makes_names_of_variables_keeps_them_open() {
+    for (code, is_complete) in [
+        ("return $row;", true),
+        ("return compact('row');", false),
+        ("return compact('other');", true),
+        ("return $$name;", false),
+        ("extract($name); return $row;", false),
+    ] {
+        let text = format!("<?php\nfunction go($name) {{ $row = 1; {code} }}\n");
+        assert_eq!(listed(&[("a.php", &text)], "a.php", "|$row").1, is_complete, "{code}");
+    }
+}
+
+const FAMILY: &str = "<?php
+interface Sized { const UNIT = 1; public function size(): int; }
+trait Named { private string $name = ''; public function title(): string { return $this->name; } abstract public function size(): int; }
+trait Loud { public function title(): string { return ''; } public function shout() {} }
+class Base { public function title(): string { return ''; } public function size(): int { return 0; } private function own() {} protected static $all = []; }
+class Row extends Base implements Sized { use Named; public function go() { $this->title(); $this->size(); $this->own(); parent::title(); self::$all; static::UNIT; } }
+class Both { use Named, Loud { Loud::title insteadof Named; Named::title as private label; } public function size(): int { return 1; } }
+abstract class Open implements Sized {}
+abstract class Far extends Library implements Sized {}
+";
+
+#[test]
+fn a_member_comes_from_the_class_then_its_traits_then_what_it_extends() {
+    let user = "<?php
+function go(Row $row, Both $both, Open $open, Far $far, ?Row $maybe, Row|Both $either) {
+    $row->title(); $both->title(); $both->shout(); $both->label(); $open->size(); $far->size();
+    $maybe?->title(); $either->title(); Row::UNIT;
+}
+";
+    let files = [("kit.php", FAMILY), ("user.php", user)];
+    check(
+        &files,
+        &[
+            ("$row->|title", "", "name = ''; public function |title"),
+            ("$both->|title", "likely", "trait Loud { public function |title"),
+            ("$both->|shout", "", "function |shout"),
+            ("$both->|label", "likely", "name = ''; public function |title"),
+            ("$open->|size", "", "UNIT = 1; public function |size"),
+            ("$far->|size", "MissingModule", ""),
+            ("$maybe?->|title", "", "name = ''; public function |title"),
+            ("$either->|title", "UnknownReceiver", ""),
+            ("Row::|UNIT", "", "const |UNIT"),
+        ],
+    );
+    check(
+        &files[..1],
+        &[
+            ("$this->|title", "", "name = ''; public function |title"),
+            ("$this->|size()", "", "class Base { public function title(): string { return ''; } public function |size"),
+            ("$this->|own", "NoSuchMember", ""),
+            ("parent::|title", "", "class Base { public function |title"),
+            ("self::|$all", "", "static |$all"),
+            ("static::|UNIT", "likely", "const |UNIT"),
+        ],
+    );
+}
+
+#[test]
+fn a_value_without_a_written_type_is_only_likely() {
+    let kit = "<?php
+class Row { public ?Row $next; public function read(): static { return $this; } public static function make(): self { return new self; } }
+class Other { public function read() {} }
+";
+    let user = "<?php
+function go(Row $typed, $open, Row $other) {
+    $made = new Row; $made->read();
+    $typed->next->read();
+    (new Row)->read();
+    Row::make()->read();
+    $typed->read()->next;
+    if ($open instanceof Row) { $open->read(); }
+    $open->read();
+    $other = other();
+    $other->read();
+}
+";
+    check(
+        &[("kit.php", kit), ("user.php", user)],
+        &[
+            ("$made->|read", "likely", "class Row { public ?Row $next; public function |read"),
+            ("next->|read", "", "class Row { public ?Row $next; public function |read"),
+            ("new Row)->|read", "", "class Row { public ?Row $next; public function |read"),
+            ("make()->|read", "", "class Row { public ?Row $next; public function |read"),
+            ("{ $open->|read", "likely", "class Row { public ?Row $next; public function |read"),
+            ("}\n    $open->|read", "UnknownReceiver", ""),
+            ("other();\n    $other->|read", "UnknownReceiver", ""),
+        ],
+    );
+}
+
+#[test]
+fn a_computed_name_reaches_what_its_receiver_can_have() {
+    let kit = "<?php
+class Row { public function read() {} private function own() {} public $size; }
+class Line extends Row { public function write() {} }
+class Other { public function send() {} private function own() {} }
+";
+    let complete = |code: &str, quote: &str| {
+        let user = format!("<?php\nfunction go(Row $row, $any, $name) {{ {code} }}\n");
+        listed(&[("kit.php", kit), ("user.php", &user)], "kit.php", quote).1
+    };
+    let quotes = ["|read", "class Row { public function read() {} private function |own", "|write", "|send", "|$size"];
+    for (code, expected) in [
+        ("$row->$name();", [false, true, false, true, true]),
+        ("$any->$name();", [false, true, false, false, true]),
+        ("$row->$name;", [true, true, true, true, false]),
+        ("$row->{'x' . $name} = 1;", [true, true, true, true, false]),
+        ("call_user_func([$row, 'read']);", [false, true, true, true, true]),
+        ("$text = 'please read';", [true; 5]),
+    ] {
+        assert_eq!(quotes.map(|quote| complete(code, quote)), expected, "{code}");
+    }
+}
+
+#[test]
+fn a_comment_can_name_what_a_test_library_calls() {
+    let test = "<?php
+class RowTest extends TestCase {
+    /** @dataProvider rows */
+    public function testRead($row) {}
+    public static function rows() {}
+    public static function others() {}
+}
+";
+    let files = [("RowTest.php", test)];
+    assert!(!listed(&files, "RowTest.php", "function |rows").1);
+    assert!(listed(&files, "RowTest.php", "function |others").1);
+}
+
+#[test]
+fn methods_that_stand_in_for_each_other_take_one_name() {
+    let user = "<?php\nfunction go(Sized $sized, Row $row) { $sized->size(); $row->go(); }\n";
+    let files = [("kit.php", FAMILY), ("user.php", user)];
+    // `Far` extends a class that nobody here has read, so it can have a method of the name.
+    assert_eq!(renamed(&files, "kit.php", "UNIT = 1; public function |size", "count"), None);
+    let kit = "<?php
+interface Sized { public function size(); }
+class Row implements Sized { public function size() {} public function other() {} private function own() {} }
+class Line extends Row { public function size() {} public function own() {} }
+";
+    let files = [("kit.php", kit), ("user.php", "<?php\nfunction go(Sized $s, Line $l) { $s->size(); $l->size(); }\n")];
+    for quote in ["Sized { public function |size", "implements Sized { public function |size", "extends Row { public function |size"] {
+        assert_eq!(renamed(&files, "kit.php", quote, "count"), Some(4), "{quote}");
+    }
+    assert_eq!(renamed(&files, "kit.php", "Row { public function size() {} public function |own", "OTHER"), None);
+    assert_eq!(renamed(&files, "kit.php", "private function |own", "mine"), Some(0));
+}
+
+#[test]
+fn some_names_are_not_only_for_the_code_that_spells_them() {
+    let kit = "<?php
+class RowTest { public $size; public function __construct(private int $count) {} public function testRead() {} public function help() {} }
+";
+    let files = [("kit.php", kit)];
+    for (quote, name) in [
+        ("|$size", "width"),
+        ("|$count", "number"),
+        ("|testRead", "read"),
+        ("|help", "testHelp"),
+        ("|help", "__get"),
+        ("|__construct", "make"),
+    ] {
+        assert_eq!(renamed(&files, "kit.php", quote, name), None, "{quote} {name}");
+    }
+    assert_eq!(renamed(&files, "kit.php", "|testRead", "testWrite"), Some(0));
+    assert_eq!(renamed(&files, "kit.php", "|help", "assist"), Some(0));
+}
+
+#[test]
+fn a_new_name_must_not_mean_something_else_already() {
+    let kit = "<?php\nnamespace App;\nclass Row {}\nfunction read() {}\n";
+    let user = "<?php\nnamespace Web;\nuse App\\Row;\nuse Lib\\Line;\nuse function App\\read;\nnew Row; new Line; new Cell; read();\n";
+    let files = [("kit.php", kit), ("user.php", user)];
+    for name in ["Line", "line", "Cell"] {
+        assert_eq!(renamed(&files, "kit.php", "class |Row", name), None, "{name}");
+    }
+    assert_eq!(renamed(&files, "kit.php", "class |Row", "Field"), Some(2));
+    let code = "<?php\nfunction go($row) { $size = $row; echo $none; return fn() => $size; }\n";
+    for (quote, name) in [("|$size", "row"), ("|$row", "$size"), ("|$size", "none"), ("|$size", "this"), ("|$size", "_GET")] {
+        assert_eq!(renamed(&[("a.php", code)], "a.php", quote, name), None, "{quote} {name}");
+    }
+    assert_eq!(renamed(&[("a.php", code)], "a.php", "|$size", "width"), Some(1));
+    // In a namespace the edited call would find the function that stands there.
+    let global = "<?php\nfunction plain() {}\n";
+    let inside = "<?php\nnamespace App;\nfunction near() {}\nplain();\n";
+    let files = [("global.php", global), ("inside.php", inside)];
+    assert_eq!(renamed(&files, "global.php", "|plain", "near"), None);
+    assert_eq!(renamed(&files, "global.php", "|plain", "far"), Some(1));
+}
+
+#[test]
+fn a_label_names_the_parameter_of_the_method_that_runs() {
+    let kit = "<?php
+interface Sized { public function grow(int $by); }
+class Row implements Sized { public function grow(int $by) {} public function __construct(int $size) {} }
+";
+    let user = "<?php\nfunction go(Sized $sized) { $sized->grow(by: 1); new Row(size: 2); }\n";
+    let files = [("kit.php", kit), ("user.php", user)];
+    check(&files, &[("grow(|by", "", "Sized { public function grow(int |$by"), ("Row(|size", "", "|$size")]);
+    assert_eq!(renamed(&files, "kit.php", "Row implements Sized { public function grow(int |$by", "width"), None);
+    assert_eq!(renamed(&files, "kit.php", "|$size", "width"), Some(1));
+}
+
+#[test]
+fn an_edit_gives_what_a_new_start_gives() {
+    let user = "<?php\nfunction go(Row $row, Sized $sized) { $row->title(); $sized->size(); $row->$name(); }\n";
+    let mut project = Fixture::new(&[("kit.php", FAMILY), ("user.php", user)]);
+    let edits = [
+        ("kit.php", Some(FAMILY.replace("use Named;", ""))),
+        ("user.php", Some(user.replace("$row->$name();", ""))),
+        ("library.php", Some("<?php\nclass Library { public function size() {} }\n".into())),
+        ("library.php", None),
+        ("kit.php", Some(FAMILY.into())),
+    ];
+    for (path, text) in edits {
+        let now = project.edit(path, text.as_deref());
+        assert_eq!(everything(&now), everything(&project.fresh()), "{path}");
+    }
+    let stored = kept(&project.now());
+    assert_eq!(everything(&reopen(&project, &stored).0), everything(&project.now()));
+}

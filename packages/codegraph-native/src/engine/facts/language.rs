@@ -29,6 +29,7 @@ pub(crate) enum Language {
     Css,
     LessCss,
     Swift,
+    Php,
 }
 
 /// Languages whose files can refer to each other. Shared code only compares families with each other. How one differs
@@ -48,6 +49,7 @@ pub(crate) enum Family {
     Zig,
     Scss,
     Swift,
+    Php,
 }
 
 /// The ends of files without code. Any other file can pass on what the project declares, also one with an end that only
@@ -117,7 +119,7 @@ mod tests {
     }
 }
 
-pub(crate) const LANGUAGES: [Language; 21] = [
+pub(crate) const LANGUAGES: [Language; 22] = [
     Language::Go,
     Language::JavaScript,
     Language::TypeScript,
@@ -139,6 +141,7 @@ pub(crate) const LANGUAGES: [Language; 21] = [
     Language::Css,
     Language::LessCss,
     Language::Swift,
+    Language::Php,
 ];
 
 impl Language {
@@ -169,6 +172,7 @@ impl Language {
             Self::Css => "css",
             Self::LessCss => "less",
             Self::Swift => "swift",
+            Self::Php => "php",
         }
     }
 
@@ -197,6 +201,7 @@ impl Language {
             Self::Zig => Family::Zig,
             Self::Scss | Self::Css | Self::LessCss => Family::Scss,
             Self::Swift => Family::Swift,
+            Self::Php => Family::Php,
         }
     }
 

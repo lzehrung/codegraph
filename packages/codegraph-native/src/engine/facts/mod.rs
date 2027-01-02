@@ -17,6 +17,7 @@ mod language;
 mod lexical;
 mod lower;
 mod lowering;
+pub(crate) mod php;
 pub(crate) mod python;
 pub(crate) mod ruby;
 pub(crate) mod scss;

@@ -11,6 +11,7 @@ export type EngineChoice = {
 const TRIALS: Readonly<Record<string, string>> = {
   sql: "CODEGRAPH_RUST_SQL",
   swift: "CODEGRAPH_RUST_SWIFT",
+  php: "CODEGRAPH_RUST_PHP",
 };
 
 /**

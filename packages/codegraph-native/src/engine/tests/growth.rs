@@ -750,6 +750,46 @@ fn twice_as_many_zig_files_take_at_most_twice_as_many_lookups() {
     assert!(two <= 2 * one, "{one} -> {two}");
 }
 
+/// Files, and then classes above one, variables, writes, tests and computed names in one function.
+#[test]
+fn twice_as_much_php_takes_at_most_twice_as_many_lookups() {
+    let files = |n| -> Files {
+        let row = |at| format!("<?php\nnamespace App;\nclass Row{at} {{ public function read(): self {{ return $this; }} }}\n");
+        let user = |at| format!("<?php\nnamespace App;\nfunction go{at}(Row{at} $row) {{ $row->read()->read(); }}\n");
+        each(n, |at| (format!("Row{at}.php"), row(at))).chain(each(n, |at| (format!("user{at}.php"), user(at)))).collect()
+    };
+    let above = |n: usize| -> Files {
+        let class = |at| format!("class Row{at} extends Row{} {{}}\n", at + 1);
+        let classes: String = (0..n / 2).map(class).collect();
+        let calls = "$row->read();\n".repeat(n);
+        let base = format!("class Row{} {{ public function read() {{}} }}\n", n / 2);
+        vec![file("a.php", &format!("<?php\n{classes}{base}function go(Row0 $row) {{ {calls} }}\n"))]
+    };
+    let code = |n| -> Files {
+        let line = |at| {
+            format!(
+                "$one = new Row; $own{at} = $one; if ($any instanceof Row) {{ $any->read(); }} $one->read(); $any->$name();\n"
+            )
+        };
+        let lines: String = (0..n).map(line).collect();
+        vec![file("a.php", &format!("<?php\nclass Row {{ function read() {{}} }}\nfunction go($any, $name) {{ {lines} }}\n"))]
+    };
+    let inputs: [&dyn Fn(usize) -> Files; 3] = [&files, &above, &code];
+    for (at, input) in inputs.into_iter().enumerate() {
+        let cost = |n| {
+            let files = input(n);
+            let list: Vec<_> = files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
+            let counts = counted(|| {
+                let now = Fixture::new(&list).now();
+                graph(&now, now.listed(), Extent::All, 1);
+            });
+            [Work::TableReads, Work::RowsSeen].map(|work| counts.1[&work])
+        };
+        let (one, two) = (cost(40), cost(80));
+        assert!(one.iter().zip(two).all(|(one, two)| two <= 2 * one + 8), "{at}: {one:?} -> {two:?}");
+    }
+}
+
 #[test]
 fn twice_as_many_rust_receivers_take_at_most_twice_as_many_lookups() {
     let reads = |n| {

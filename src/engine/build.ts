@@ -31,7 +31,7 @@ import { withResolutionProbes, type ResolutionProbeLog } from "../util/fs-probe-
 import { readCsharpManifests } from "../util/csharp-project-usings.js";
 import { directoriesAround, fileIdentityKey, isFileIdentityCaseInsensitive, normalizePath } from "../util/paths.js";
 import { resolveImportSpecifier } from "../util/resolution.js";
-import { JVM_PACKAGE_MANIFEST_NAMES } from "../util/resolution/files.js";
+import { JVM_PACKAGE_MANIFEST_NAMES, PHP_PACKAGE_MANIFEST_NAMES } from "../util/resolution/files.js";
 import { readGoManifests } from "../util/resolution/go.js";
 import { readCargoManifests } from "../util/resolution/cargo-targets.js";
 import { readPythonManifests } from "../util/resolution/python-roots.js";
@@ -155,7 +155,15 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   };
   const groups = filesByManifestKind(listed);
   const pending: Promise<EngineManifest[]>[] = [];
-  for (const kind of ["go-module", "node-package", "python-project", "cargo", "csharp-project", "jvm"] as const) {
+  for (const kind of [
+    "go-module",
+    "node-package",
+    "python-project",
+    "cargo",
+    "csharp-project",
+    "jvm",
+    "php",
+  ] as const) {
     const files = groups.get(kind);
     if (!files) continue;
     switch (kind) {
@@ -182,6 +190,9 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
         break;
       case "jvm":
         pending.push(readBuildDirectories(root, files, inputs));
+        break;
+      case "php":
+        pending.push(readComposerManifests(root, files, readFound));
         break;
     }
   }
@@ -388,16 +399,20 @@ export function readsManifests(language: string | undefined, manifests: Manifest
   return !!language && getLanguageById(language)?.rustEngineManifests === manifests;
 }
 
+/** Families whose languages name no kind of manifest: all of them have the same one, or they are on trial. */
+const KIND_BY_FAMILY: Readonly<Record<string, "jvm" | "php">> = { jvm: "jvm", php: "php" };
+type FamilyManifestKind = ManifestKind | "jvm" | "php";
+
 /** Group files once; a language only asks for manifests it knows how to use. */
-function filesByManifestKind(listed: readonly ListedFile[]): Map<ManifestKind | "jvm", string[]> {
-  const byLanguage = new Map<string, ManifestKind | "jvm">();
-  const groups = new Map<ManifestKind | "jvm", string[]>();
+function filesByManifestKind(listed: readonly ListedFile[]): Map<FamilyManifestKind, string[]> {
+  const byLanguage = new Map<string, FamilyManifestKind>();
+  const groups = new Map<FamilyManifestKind, string[]>();
   for (const { file, language } of listed) {
     if (!language) continue;
     let kind = byLanguage.get(language);
     if (!kind) {
       const manifest = getLanguageById(language)?.rustEngineManifests;
-      kind = dependencyFamilyOfLanguage(language) === "jvm" ? "jvm" : (manifest ?? "none");
+      kind = KIND_BY_FAMILY[dependencyFamilyOfLanguage(language)] ?? manifest ?? "none";
       byLanguage.set(language, kind);
     }
     if (kind === "none") continue;
@@ -427,6 +442,12 @@ async function readBuildDirectories(
     if (seen === "file") found.add(path.posix.dirname(file));
   }
   return [...found].map((dir) => ({ path: path.posix.join(dir, ".build-directory"), text: "" }));
+}
+
+/** Where the autoloader of each PHP package around the files finds its classes. */
+function readComposerManifests(root: string, files: readonly string[], read: ReadManifests): Promise<EngineManifest[]> {
+  const directories = [...directoriesAround(root, files)];
+  return read(directories.flatMap((dir) => PHP_PACKAGE_MANIFEST_NAMES.map((name) => path.posix.join(dir, name))));
 }
 
 /** The name of the config whose options hold for the files in its directory and below. */

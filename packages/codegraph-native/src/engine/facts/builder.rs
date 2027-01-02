@@ -606,7 +606,7 @@ impl<'s> Builder<'s> {
         // a second lexical binding, the open candidate set uses its stable ID.
         // The same goes for a name that only counts if no other file has one.
         let captures = self.facts.uses.iter().filter_map(|(_, each)| match each.lexical {
-            Lexical::Local(id) if each.opened.is_some() || matches!(each.place, Place::Key(_) | Place::KeyOrName(_)) => Some(Binder::Decl(id)),
+            Lexical::Local(id) if each.opened.is_some() || each.usage == Usage::Perhaps || matches!(each.place, Place::Key(_) | Place::KeyOrName(_)) => Some(Binder::Decl(id)),
             _ => None,
         });
         let named: HashSet<_> = in_sets.chain(in_calls).chain(captures).collect();
