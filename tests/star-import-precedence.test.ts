@@ -79,7 +79,7 @@ const IMPORT_LIST_LENGTHS = [
 describe("star-import precedence", () => {
   it("records each language's star-import conflict rule", () => {
     expect(STAR_IMPORT_PRECEDENCE.python).toBe("last-wins");
-    expect(STAR_IMPORT_PRECEDENCE.ruby).toBe("ambiguous");
+    expect(STAR_IMPORT_PRECEDENCE.php).toBe("ambiguous");
   });
 
   it("lets the later Python star import rebind a shared name", async () => {

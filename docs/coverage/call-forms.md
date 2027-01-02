@@ -25,7 +25,7 @@ Status key:
 | C++        | Covered   | Covered                  | Covered               | Covered              | Known gap            | Known gap    | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Omitted              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | C#         | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Covered              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | Kotlin     | Known gap | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Covered              | Known gap       | Covered    | Covered           | Covered     | Covered        |
-| Ruby       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Omitted               | Omitted                    | Covered          | Covered         | Omitted         | Known gap  | Known gap       | Omitted              | Covered         | Omitted    | Covered           | Covered     | Covered        |
+| Ruby       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Omitted               | Omitted                    | Covered          | Covered         | Omitted         | Covered    | Covered         | Omitted              | Covered         | Omitted    | Covered           | Covered     | Covered        |
 | Rust       | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Omitted                    | Covered          | Omitted         | Covered         | Omitted    | Covered         | Omitted              | Omitted         | Omitted    | Covered           | Covered     | Covered        |
 | Swift      | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Covered                    | Covered          | Covered         | Covered         | Covered    | Covered         | Omitted              | Covered         | Covered    | Covered           | Covered     | Covered        |
 | Zig        | Covered   | Covered                  | Covered               | Covered              | Covered              | Covered      | Covered               | Omitted                    | Omitted          | Omitted         | Covered         | Omitted    | Known gap       | Omitted              | Omitted         | Omitted    | Covered           | Known gap   | Omitted        |
@@ -107,12 +107,12 @@ Each entry is a language/call-form pair the table above marks "Omitted", with th
 | C++        | 49    | 2          |
 | C#         | 166   | 0          |
 | Kotlin     | 67    | 2          |
-| Ruby       | 53    | 2          |
+| Ruby       | 52    | 0          |
 | Rust       | 35    | 0          |
 | Swift      | 56    | 0          |
 | Zig        | 13    | 2          |
 
-Total: 706 cells across 15 languages, 13 known gaps.
+Total: 705 cells across 15 languages, 11 known gaps.
 
 ## Moved-declaration coverage
 
@@ -158,16 +158,6 @@ The moved-declaration metamorphic check only runs for a cell that sets a `moved`
   Repro: inner class Inner : Thread() { override fun run() { repo.save() } }
 - `kotlin/lambda-receiver-unproven` (common-code miss): An unread library may supply a lambda receiver, so the outer member is not proven.
   Repro: outside { append(1) }
-- `ruby/bare-field` (common-code miss): The receiver does not reach its declared member.
-  Repro: class Host
-  def initialize; @repo = Repo.new; end
-  def run; @repo.save; end
-  end
-- `ruby/this-field` (common-code miss): The receiver does not reach its declared member.
-  Repro: class Host
-  def repo; Repo.new; end
-  def run; self.repo.save; end
-  end
 - `zig/this-field` (common-code miss): The receiver does not reach its declared member.
   Repro: const Host = struct { repo: Repo, fn run(self: Host) void { self.repo.save(); } };
 - `zig/member-read` (common-code miss): The receiver does not reach its declared member.

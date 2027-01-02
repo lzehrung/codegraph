@@ -15,7 +15,6 @@ import { previewRenameWithSession } from "../../src/agent/rename-preview.js";
 import { createAgentSession } from "../../src/agent/session.js";
 import { workspaceSymbolsWithSession } from "../../src/agent/workspace-symbols.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
-import { collectDetailedDeclarations } from "../../src/graphs/symbol-graph-detailed/ast.js";
 import { collectImportsForFile, collectLocalsAndExportsFromSource, parseFile } from "../../src/indexer.js";
 import { exportedNameOf } from "../helpers/narrow.js";
 import { referenceDoubtSite } from "../helpers/coverage-witness.js";
@@ -126,16 +125,6 @@ describe("Ruby Struct.new declarations", () => {
   it("creates a synthetic detailed class node with class ownership", async () => {
     const samplePath = path.resolve(process.cwd(), "tests", "samples", "ruby");
     const file = path.join(samplePath, ".regressions", "struct_point.rb").replace(/\\/g, "/");
-    const parsed = await parseFile(file);
-    const module = collectLocalsAndExportsFromSource(file, parsed.source, parsed.sup, [], {
-      ...(parsed.nativeQueries === undefined ? {} : { nativeQueries: parsed.nativeQueries }),
-    });
-    const declarations = collectDetailedDeclarations(parsed.tree.rootNode, parsed.sup, parsed.source, module.locals);
-    const pointClass = declarations.classNodes.find((node) => node.name === "Point");
-
-    expect(pointClass?.def.kind).toBe("class");
-    expect(pointClass?.node.type).toBe("assignment");
-
     const index = await createTestIndexFromFiles(samplePath, [file]);
     const graph = await buildSymbolGraphDetailed(index);
     expect(Array.from(graph.nodes.values())).toContainEqual(

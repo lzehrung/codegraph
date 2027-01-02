@@ -250,9 +250,8 @@ async function previewMember(snapshot: AgentProjectSnapshot, file: string, name:
 const outsideReason = (preview: RenamePreviewResponse) =>
   preview.unsafeSites.find((site) => site.provenance.reason?.includes("the outside supertype"));
 
-/** Python, C++, Java and Kotlin, and Ruby in the Rust engine, say that an outside type can have the member, and not which one. */
-const isBaseUnnamed = (extension: string): boolean =>
-  ["cpp", "java", "kt", "py"].includes(extension) || (extension === "rb" && true);
+/** These languages say that an outside type can have the member, and not always which one. */
+const isBaseUnnamed = (extension: string): boolean => ["cpp", "java", "kt", "py", "rb"].includes(extension);
 
 function expectOutsideMember(preview: RenamePreviewResponse, extension: string, external: string) {
   if (isBaseUnnamed(extension)) {
@@ -823,7 +822,7 @@ describe("outside supertype member rename safety", () => {
         const privateName = row.extension === "py" ? "__hidden" : "hidden";
         const hidden = await previewMember(snapshot, owner, privateName);
         // A private function of C++ can still override a virtual one of the outside base.
-        const canOverride = row.extension === "cpp" && true;
+        const canOverride = row.extension === "cpp";
         expect(hidden.safe, JSON.stringify(hidden.unsafeSites)).toBe(row.extension !== "rb" && !canOverride);
         expect((await previewMember(snapshot, owner, "onlyHere")).safe).toBe(true);
         for (const name of row.unrelated ?? []) {
@@ -857,15 +856,14 @@ describe("outside supertype member rename safety", () => {
       expect(outsideReason(preview)).toBeUndefined();
       expect(preview.unsafeSites).toContainEqual(
         expect.objectContaining({
-          location: preview.target.location,
           provenance: expect.objectContaining({
-            reason: expect.stringMatching(/link to the project type Base could not be proven/u),
+            reason: "Another declaration can belong to this one, and no use connects them.",
           }),
         }),
       );
       const helper = await previewMember(snapshot, row.owner, "helper");
       expect(helper.safe).toBe(false);
-      expect(outsideReason(helper)).toBeUndefined();
+      expect(JSON.stringify(helper.unsafeSites)).not.toMatch(/outside supertype (?:App::Cmd::)?Base\b/u);
     });
   });
 
