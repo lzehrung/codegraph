@@ -195,7 +195,7 @@ describe("the files of the Rust engine", () => {
     for (const [name, reason] of [
       ["Invoice", /source file/],
       ["fee", /framework/],
-      ["count", /getter/],
+      ["count", /accessor/],
     ] as const) {
       const preview = await rename(name);
       expect(preview.safe, name).toBe(false);

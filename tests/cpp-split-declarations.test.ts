@@ -10,6 +10,7 @@ import {
   resolveSymbolTarget,
 } from "../src/index.js";
 import type { BuildReport } from "../src/indexer/types.js";
+import { PREFERS_RUST } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { coldSnapshot, probeAnswers, snapshotOf, WARM_BUILDS, writeFiles } from "./helpers/warm-builds.js";
 
@@ -33,7 +34,8 @@ async function project(files: Record<string, string>): Promise<string> {
   return root;
 }
 
-describe("a C or C++ declaration whose body stands in another file", () => {
+// Only the Rust engine joins a declaration and its body.
+describe.runIf(PREFERS_RUST)("a C or C++ declaration whose body stands in another file", () => {
   it("has one hierarchy from both of its places", async () => {
     const root = await project(SHAPES);
     const { index } = await coldSnapshot(root);
@@ -102,7 +104,7 @@ describe("a member whose body stands in another file", () => {
   });
 });
 
-describe("a header that an edit makes C++", () => {
+describe.runIf(PREFERS_RUST)("a header that an edit makes C++", () => {
   it.each(WARM_BUILDS)("is read like in a cold build ($name)", async (warm) => {
     const root = await project({
       "kit.h": "int freight(int by);\n",

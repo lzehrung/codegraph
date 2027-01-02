@@ -127,14 +127,16 @@ fn words(text: &str) -> Vec<Range<usize>> {
 fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
     let is_name = leaf.kind().ends_with("identifier")
         || ["implicit_parameter", "label_name", "literal_suffix"].contains(&leaf.kind())
-        || language == Language::Ruby && RUBY_NAMES.contains(&leaf.kind());
+        || language == Language::Ruby && RUBY_NAMES.contains(&leaf.kind())
+        || language.family() == Family::Scss && matches!(leaf.kind(),
+            "class_name" | "id_name" | "variable_name" | "function_name" | "module_name");
     match language.family() {
         Family::Go => leaf.kind() == "fallthrough_statement",
         // `undefined` is a name everywhere but in a type.
         Family::Ecma if leaf.kind() == "undefined" => leaf.parent().is_some_and(|up| up.kind() == "literal_type"),
         Family::Ecma => !is_name && RESERVED.contains(&word),
         Family::Rust => !is_name && !matches!(leaf.kind(), "self" | "crate" | "super"),
-        Family::Python | Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby | Family::Terraform | Family::Sql | Family::Zig | Family::Swift => {
+        Family::Python | Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby | Family::Terraform | Family::Sql | Family::Zig | Family::Scss | Family::Swift => {
             // The parser skipped what stands directly in an error, or in the file itself.
             let is_skipped = leaf.child_count() > 0 && (leaf.is_error() || leaf.parent().is_none());
             !is_name && !is_skipped
@@ -143,10 +145,36 @@ fn is_reserved(leaf: Node, word: &str, language: Language) -> bool {
 }
 
 /// Finds the words that need an account from the text, and only asks the tree what a word belongs to.
-fn to_account_for(text: &str, root: Node, language: Language) -> BTreeSet<(usize, usize)> {
+fn to_account_for(text: &str, root: Node, language: Language, path: &Path) -> BTreeSet<(usize, usize)> {
+    // A Sass selector is one whole token; an id in CSS has a named child after '#'.
+    let selector = |leaf: Node| {
+        let is_selector = |n: Node| matches!(n.kind(), "class_selector" | "id_selector" | "placeholder_selector");
+        if language == Language::Scss {
+            let node = if is_selector(leaf) { leaf } else { leaf.parent()? };
+            return (is_selector(node) && node.named_child_count() == 0 && !node.has_error())
+                .then(|| node.start_byte() + 1..node.end_byte());
+        }
+        if matches!(language, Language::Css | Language::LessCss) && leaf.kind() == "id_selector" {
+            return leaf.named_child(leaf.named_child_count().checked_sub(1)? as u32)
+                .filter(|name| name.kind() == "id_name").map(|name| name.byte_range());
+        }
+        None
+    };
     // `<custom-element>` is one name of several words, and `@class` one with a mark.
     let whole = |word: Range<usize>| {
         let node = root.descendant_for_byte_range(word.start, word.end).unwrap();
+        if language.family() == Family::Scss {
+            if let Some(range) = selector(node) { return range; }
+            // A CSS parser error can split a color into an anonymous hash and a number.
+            if node.is_error() && text[word.clone()].starts_with('#') {
+                if let Some(hash) = node.descendant_for_byte_range(word.start, word.start + 1).filter(|n| n.kind() == "#") {
+                    return hash.byte_range();
+                }
+            }
+            if matches!(node.kind(), "variable_name" | "function_name" | "module_name" | "class_name" | "id_name") {
+                return node.byte_range();
+            }
+        }
         if language == Language::Rust {
             if let Some(parent) = node.parent().filter(|part| matches!(part.kind(), "lifetime" | "label")) {
                 return parent.byte_range();
@@ -174,6 +202,7 @@ fn to_account_for(text: &str, root: Node, language: Language) -> BTreeSet<(usize
         let leaf = root.descendant_for_byte_range(word.start, word.end).unwrap();
         let mut around = std::iter::successors(Some(leaf), |node| node.parent());
         // A secondary constructor puts its declaration on a keyword, not an identifier.
+        if selector(leaf).is_some() { return true; }
         let secondary = leaf.kind() == "constructor" && leaf.parent().is_some_and(|p| p.kind() == "secondary_constructor");
         if language == Language::Kotlin && (leaf.kind() == "label" || secondary) {
             return true;
@@ -207,7 +236,28 @@ fn to_account_for(text: &str, root: Node, language: Language) -> BTreeSet<(usize
         }
         word
     };
-    words(text).into_iter().map(key_path).filter(needs_account).map(whole).map(|word| (word.start, word.end)).collect()
+    let mut names: BTreeSet<_> = words(text).into_iter().map(key_path).filter(needs_account).map(whole)
+        .map(|word| (word.start, word.end)).collect();
+    if language.family() == Family::Scss {
+        // The word walk sees the variable inside a selector pattern, not the pattern itself.
+        // A CSS Module also spells names as plain values in a composition.
+        let module = path.file_stem().is_some_and(|stem| stem.to_string_lossy().ends_with(".module"));
+        let mut pending = vec![root];
+        while let Some(node) = pending.pop() {
+            if matches!(node.kind(), "class_selector" | "id_selector" | "placeholder_selector")
+                && !node.has_error() && node.named_children(&mut node.walk()).any(|n| n.kind() == "interpolation")
+            {
+                names.insert((node.start_byte() + 1, node.end_byte()));
+            }
+            if module && node.kind() == "plain_value" && node.parent().is_some_and(|p| {
+                p.named_child(0).is_some_and(|first| first.kind() == "property_name" && &text[first.byte_range()] == "composes")
+            }) && &text[node.byte_range()] != "from" {
+                names.insert((node.start_byte(), node.end_byte()));
+            }
+            pending.extend(node.named_children(&mut node.walk()));
+        }
+    }
+    names
 }
 
 fn source_files(root: &Path, found: &mut Vec<PathBuf>) {
@@ -261,7 +311,7 @@ fn every_name_in_a_text_is_accounted_for() {
             let mut tree = parse_source(&text, id, &grammar).unwrap();
             assert_eq!(problem, None, "{}", path.display());
             // Macros stand as words in a text that the parser got without them.
-            let raw = to_account_for(&text, tree.root_node(), language);
+            let raw = to_account_for(&text, tree.root_node(), language, path);
             if let Some(mended) = language.rules().mended.and_then(|mended| mended(&text, tree.root_node())) {
                 tree = parse_source(&mended.text, id, &grammar).unwrap();
             }
@@ -278,7 +328,7 @@ fn every_name_in_a_text_is_accounted_for() {
                 }
                 accounted.insert((start, end));
             }
-            let expected = to_account_for(&text, tree.root_node(), language);
+            let expected = to_account_for(&text, tree.root_node(), language, path);
             let show = |only: Vec<&(usize, usize)>| {
                 let at = |&&(start, end): &&(usize, usize)| {
                     format!("{}:{} {}", path.display(), text[..start].matches('\n').count() + 1, &text[start..end])
@@ -362,7 +412,7 @@ fn lists(generation: &Generation, purpose: Purpose) -> BTreeMap<String, (BTreeSe
         let imports: Vec<_> = match facts.language.family() {
             Family::Go => facts.imports.ids().map(Some).collect(),
             Family::Ecma | Family::Python | Family::Rust => vec![None],
-            Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby | Family::Terraform | Family::Sql | Family::Zig | Family::Swift => Vec::new(),
+            Family::CSharp | Family::Jvm | Family::Cpp | Family::Ruby | Family::Terraform | Family::Sql | Family::Zig | Family::Scss | Family::Swift => Vec::new(),
         };
         for import in imports {
             let found = module_references(generation, ModuleName { file, import }, 1);
@@ -535,7 +585,9 @@ fn a_missing_rule_costs_answers_and_never_makes_a_wrong_one() {
 }
 
 /// Forms that no fixture has, and two members of one name wherever a token declares the nearer one.
-const FORMS: [(&str, &str); 5] = [
+const FORMS: [(&str, &str); 7] = [
+    ("theme.module.css", ".card { color: red; } @media print { .card { color: black; } }"),
+    ("forms.less", "@import 'theme.module.css'; #page > .card { color: red; }"),
     (
         "forms.ts",
         "interface Box { size: number; 'a b': number; open(): void }

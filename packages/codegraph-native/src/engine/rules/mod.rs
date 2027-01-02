@@ -16,6 +16,7 @@ mod go;
 pub(crate) mod jvm;
 mod python;
 mod ruby;
+mod scss;
 mod rust;
 mod sql;
 mod swift;
@@ -58,6 +59,7 @@ impl Family {
             Self::Sql => &sql::RULES,
             Self::Swift => &swift::RULES,
             Self::Zig => &zig::RULES,
+            Self::Scss => &scss::RULES,
         }
     }
 }
@@ -158,6 +160,7 @@ pub(crate) struct Memory {
     pub rust: resolve::rust::Memory,
     pub jvm: resolve::jvm_members::Memory,
     pub ruby: resolve::ruby::Memory,
+    pub scss: resolve::scss::Memory,
     pub swift: resolve::swift::Memory,
 }
 
@@ -174,6 +177,12 @@ impl Undeclared {
         alone: Resolution::Unresolved(Reason::UnknownName),
         behind_dot: Resolution::Unresolved(Reason::NoSuchMember),
     };
+}
+
+/// The names that other files can use, and another family whose imports can take them.
+pub(crate) struct Spellings {
+    pub names: HashedSet<Name>,
+    pub imported_by: Option<Family>,
 }
 
 type NewNameObstacle = fn(&Generation, Declared, &HashSet<Declared>, &[Site], &str) -> Option<Doubt>;
@@ -318,8 +327,8 @@ pub(crate) struct Rules {
     /// Which members of other types take a new name together with these, because the declarations of the types say so? And
     /// what stands against a new name for all of them?
     pub related: Option<fn(&Generation, &[Declared], Option<Name>, usize) -> Related>,
-    /// What says that a declaration has uses that no list can show? Nothing if every one spells its name.
-    pub unlisted: Option<fn(&Generation, Declared) -> Option<Doubt>>,
+    /// Which other spellings take a new name too, and what uses have no spelling that a list could show?
+    pub unlisted: Option<fn(&Generation, Declared, &mut Spellings) -> Option<Doubt>>,
     /// Why does nothing prove that the uses are all that depends on the name of a declaration? Nothing if something does.
     pub unproven: fn(&Generation, &FileFacts, &Decl) -> Option<DoubtKind>,
     /// Is the proposed spelling one that a use cannot have, or that hides the declaration from a use?

@@ -22,7 +22,7 @@ import * as navigationModule from "../src/indexer/navigation.js";
 import { buildProjectIndexFromFiles } from "../src/indexer/build-index.js";
 import { clearMemoryCache } from "../src/indexer/build-cache.js";
 import { expectRenameDoubt } from "./helpers/coverage-witness.js";
-import { byEngine, useTypeScriptEngine, isInRust } from "./helpers/engine.js";
+import { byEngine, byStylesheetEngine, useTypeScriptEngine, isInRust } from "./helpers/engine.js";
 import { isSymlinkUnavailable, mkTmpDir } from "./helpers/filesystem.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { setAfterConfinedPathVerifiedForTests } from "../src/util/confined-file.js";
@@ -3599,9 +3599,13 @@ describe("rename preview", () => {
           expect(target, `${kind} ${prefix}`).toBeDefined();
           const renamed = await previewRenameWithSession(session, { root, handle: target!.handle, newName: "in-set" });
           expect(renamed.safe, `${kind} ${prefix}`).toBe(false);
+          // A prefixed capture is reported at the use; an ordinary one at the nearer declaration.
+          const captureLine = prefix
+            ? 5
+            : byStylesheetEngine("a Sass callable rename blocked by a nearer binding", 5, 4);
           expect(
             renamed.conflicts.map(({ file, reason, location }) => [file, reason, location?.range.start.line]),
-          ).toEqual([["main.scss", "shadowing", 5]]);
+          ).toEqual([["main.scss", "shadowing", captureLine]]);
           expect(
             renamed.edits.filter((edit) => edit.file === "main.scss").map((edit) => edit.range.start.line),
           ).toEqual([5, 6, 8, 9]);
