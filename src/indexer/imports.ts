@@ -63,7 +63,7 @@ export function importResolutionKey(
   phpImportType?: "class" | "function" | "const",
   resolverOpts?: ImportResolverOptions,
 ): string {
-  return `${from}\0${phpImportType ?? ""}\0${resolverOpts?.resolutionKind ?? ""}\0${resolverOpts?.includeForm ?? ""}\0${resolverOpts?.rubyLoadForm ?? ""}`;
+  return `${from}\0${phpImportType ?? ""}\0${resolverOpts?.resolutionKind ?? ""}`;
 }
 
 /**
@@ -86,8 +86,6 @@ export async function createFileImportResolver(
   const targetPolicy = specifierTargetPolicyFor(languageId);
   const resolve: ImportResolver = async (from, phpImportType, resolverOpts) => {
     const resolutionKind = resolverOpts?.resolutionKind;
-    const includeForm = resolverOpts?.includeForm;
-    const rubyLoadForm = resolverOpts?.rubyLoadForm;
     const cacheKey = importResolutionKey(from, phpImportType, resolverOpts);
     const cached = resolvedImportCache.get(cacheKey);
     if (cached) return await cached;
@@ -108,8 +106,6 @@ export async function createFileImportResolver(
           ...(opts?.report ? { report: opts.report } : {}),
           ...(phpImportType ? { phpImportType } : {}),
           ...(resolutionKind ? { resolutionKind } : {}),
-          ...(includeForm ? { includeForm } : {}),
-          ...(rubyLoadForm ? { rubyLoadForm } : {}),
         },
         targetPolicy,
       );

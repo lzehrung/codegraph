@@ -5,7 +5,6 @@ import {
   type CallableIdentity,
 } from "../languages/callable-arity.js";
 import type { SyntaxNodeLike } from "../languages/types.js";
-import type { Range } from "../types.js";
 import type { CallableIdentityArgs, CallableIdentityPolicy } from "./callable-identity-policy-types.js";
 
 function callableDeclaration(node: SyntaxNodeLike | undefined): SyntaxNodeLike | undefined {
@@ -37,25 +36,6 @@ export function callableIdentityForDeclaration(
     if (parameters) return { ...base, owner: "", key: uniqueKey, swiftParameters: parameters };
   }
   return { ...base, owner: "", key: uniqueKey };
-}
-
-/**
- * A method generated at an argument token (Ruby `attr_reader :name`) has no parameter list; the generator fixes how
- * many arguments it takes. The key has the shape of any declaration's, so two methods of one token stay distinct.
- */
-export function callableIdentityForGeneratedMember(args: {
-  file: string;
-  name: string;
-  range: Range;
-  arity: number;
-}): CallableIdentity {
-  const { file, name, range, arity } = args;
-  return {
-    kind: "function",
-    arity: { minArgs: arity, maxArgs: arity },
-    owner: "",
-    key: `${file}\0${name}\0${range.start.index ?? -1}\0${range.end.index ?? -1}`,
-  };
 }
 
 /** Rebase file-scoped keys; external C++ signature keys have no file prefix. */

@@ -19,7 +19,6 @@ import {
   effectiveExplicitOrLocalBinding,
   isExpandedStarBinding,
   resolveStarImportedDefinition,
-  starImportPrecedence,
   type StarImportCandidate,
 } from "./star-import-precedence.js";
 import {
@@ -137,21 +136,15 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
       ? firstLocalExportNamed(mod.exports, support.normalizeIdentifier, normalizedName)
       : undefined;
     let hit: ResolvedExport | null = null;
-    const precedence = starImportPrecedence(support.id);
     const matchesExplicitBinding = (imp: ImportBinding): boolean => {
       if (isExpandedStarBinding(imp, mod.imports)) return false;
       if (imp.kind === "default") return support.normalizeIdentifier(imp.local) === normalizedName;
       if (imp.kind === "named") return support.normalizeIdentifier(imp.local) === normalizedName;
       return imp.kind === "namespace" && support.normalizeIdentifier(imp.localNS) === normalizedName;
     };
-    // Explicit-beats-star languages: an explicit import, then the compilation unit (Java and
-    // Kotlin same-package peers), then a wildcard. resolveExport's compilation-unit hit must wait
-    // until explicit imports have had a chance to win and must still beat star imports. In Rust a
-    // `use` and a same-named local item are a compile error, so the order changes nothing there.
-    const deferCompilationUnitPeers = precedence === "explicit-beats-star";
     if (directExport) {
       hit = { kind: "resolved", def: directExport };
-    } else if (!deferCompilationUnitPeers) {
+    } else {
       hit = resolveExport(index, file, name, {
         allowLocalFallback: support.membersAreImplicitlyInScope,
         ...arityOptions,
@@ -256,7 +249,6 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
           index,
           imp,
           name,
-          support.id,
           argumentCount,
           isCallableUse,
           arityOptions.typeOnly,
@@ -319,32 +311,8 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
       }
     }
 
-    if (deferCompilationUnitPeers) {
-      const unitHit = resolveExport(index, file, name, {
-        allowLocalFallback: support.membersAreImplicitlyInScope,
-        ...arityOptions,
-      });
-      if (unitHit?.kind === "resolved" && (!requiresExplicitReceiver || !unitHit.def.isMember)) {
-        return okGoToResult(index, unitHit.def, {
-          via: { exportedName: name },
-          resolution: "exact",
-          confidence: "high",
-        });
-      }
-      if (unitHit?.kind === "namespace") {
-        const targetMod = index.byFile.get(fileIdentityKey(unitHit.file));
-        const firstExport = targetMod?.exports.find((entry) => entry.type === "local");
-        if (firstExport) {
-          return okGoToResult(index, firstExport.target, {
-            via: { exportedName: name },
-            resolution: "namespace",
-            confidence: "medium",
-          });
-        }
-      }
-    }
     if (!starCandidates.length) return null;
-    const decision = decideStarImportCandidates(index, support.id, starCandidates, file);
+    const decision = decideStarImportCandidates(index, starCandidates);
     if (decision.status === "ambiguous") {
       return { status: "not_found", reason: AMBIGUOUS_STAR_IMPORT_REASON };
     }

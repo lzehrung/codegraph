@@ -1,4 +1,3 @@
-import { isRubyLoadForm } from "../../util/specifiers.js";
 import { collectSqlEdgesForFile } from "../../languages/sql/source-graph.js";
 import { collectEmbeddedImportRanges } from "../../languages/embedded-imports.js";
 import type { SpecifierExtractionPolicy } from "../../util/resolution/language-policy-types.js";
@@ -14,7 +13,6 @@ const POLICIES: Readonly<Record<string, SpecifierExtractionPolicy>> = {
   html: { collect: { importStatementRanges: collectEmbeddedImportRanges } },
   scss: STYLESHEET_POLICY,
   php: { collect: PHP_SPECIFIER_COLLECTION },
-  ruby: { collect: { loadForm: (method) => (isRubyLoadForm(method) ? method : undefined) } },
   sql: { collect: { fileEdges: collectSqlEdgesForFile, rawEdgeIdentity: true } },
 };
 

@@ -13,9 +13,8 @@ import type { LanguageSupport } from "../../languages.js";
 import type { CallableIdentity } from "../../languages/callable-arity.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { rootNodeOf, sliceText } from "../../util/ast.js";
-import { foldPhpIdentifierCase, XID_IDENTIFIER_SOURCE } from "../../util/identifiers.js";
+import { foldPhpIdentifierCase } from "../../util/identifiers.js";
 import { fileIdentityKey } from "../../util/paths.js";
-import { rubyConstructorMayBeCustom } from "../../util/ruby-tree.js";
 import {
   anonymousOwnerBodyType,
   anonymousOwnerForm,
@@ -68,15 +67,12 @@ export type ReceiverCallCandidate = {
   site: NonNullable<SymbolGraph["edges"][number]["site"]>;
   /** Required static/instance scope; omitted candidates are classified from site. */
   memberScope?: ReceiverMemberScope;
-  /** Receiver names a class context (e.g. `self` inside Ruby `Struct.new`), so generated instance members stay hidden. */
-  hideGeneratedMembers?: boolean;
 };
 
 /** Languages whose grammar distinguishes static members from instance members. */
 const STATIC_MEMBER_LANGUAGES: Record<string, true> = {
   js: true,
   php: true,
-  ruby: true,
   swift: true,
   ts: true,
   tsx: true,
@@ -220,12 +216,7 @@ const HIERARCHY_LABELS: Record<string, true> = {
 };
 const UNPROVEN_HERITAGE_EXPRESSION_TYPES = new Set([
   "binary_expression",
-  // Ruby `class A < Other.const_get(:Base)` calls a method for the base: neither its callee chain nor its arguments is a
-  // base.
-  "call",
   "call_expression",
-  // Ruby: `class P < (flag ? Other::Base : Object)` picks its base at run time.
-  "conditional",
   // A Kotlin function type (`(Event) -> Unit`) inherits a function interface; its parameter and return types are not supertypes.
   "function_type",
   "new_expression",
@@ -235,14 +226,6 @@ const UNPROVEN_HERITAGE_EXPRESSION_TYPES = new Set([
 
 export function isUnprovenHeritageExpression(node: SyntaxNodeLike): boolean {
   return UNPROVEN_HERITAGE_EXPRESSION_TYPES.has(node.type);
-}
-
-/** Parents whose `argument_list` is a base constructor call's arguments (C# `class C(int x) : Base(x)`, `record R(int x) : Base(x)`). */
-const BASE_CALL_ARGUMENT_PARENT_TYPES = new Set(["base_list", "primary_constructor_base_type"]);
-
-/** A base-list entry that never names a base type: a base constructor call's arguments. */
-export function isNonBaseHeritageArgument(node: SyntaxNodeLike): boolean {
-  return node.type === "argument_list" && BASE_CALL_ARGUMENT_PARENT_TYPES.has(node.parent?.type ?? "");
 }
 
 /**
@@ -372,8 +355,6 @@ const BINDING_DECLARATION_TYPES = new Set([
   "for_range_loop",
 ]);
 
-const RUBY_CONSTANT_SOURCE = String.raw`(?=\p{Lu})${XID_IDENTIFIER_SOURCE}`;
-
 /** Proven construction forms that name a receiver's type, keyed by language. */
 const LANGUAGE_CONSTRUCTION_FORMS: Record<
   string,
@@ -381,14 +362,12 @@ const LANGUAGE_CONSTRUCTION_FORMS: Record<
     newExpression?: true;
     compositeLiteral?: true;
     capitalizedCall?: true;
-    rubyNew?: true;
   }
 > = {
   go: { compositeLiteral: true },
   js: { newExpression: true },
   php: { newExpression: true },
   python: { capitalizedCall: true },
-  ruby: { rubyNew: true },
   swift: { capitalizedCall: true },
   ts: { newExpression: true },
   tsx: { newExpression: true },
@@ -545,8 +524,7 @@ function bindsLocalValue(
     if (PARAMETER_LIST_NODE_TYPES[node.type]) {
       for (const child of node.namedChildren) {
         if (child.startIndex >= receiverStart) continue;
-        // Ruby `def run(Lib)` is invalid; tree-sitter wraps the capitalized
-        // name in ERROR. Treat recovered parameter names as value bindings.
+        // Parser recovery can wrap a parameter name in ERROR. It still binds a value.
         const names = child.type === "ERROR" ? child.namedChildren : [child];
         for (const name of names) {
           if (
@@ -609,13 +587,6 @@ export function memberContainerDef(mod: ModuleIndex, container: SyntaxNodeLike):
     (local) => declaresMembers(local) && local.range.start.index === nameNode.startIndex,
   );
   return matches.length === 1 ? (matches[0] ?? null) : null;
-}
-
-/** The constant of `Name.new`, which constructs that type unless the file shows a `new` of its own for it. */
-function rubyNewReceiverNameNode(node: SyntaxNodeLike, source: string, sup: LanguageSupport): SyntaxNodeLike | null {
-  if (!new RegExp(String.raw`^(?:${RUBY_CONSTANT_SOURCE})\.new$`, "u").test(sliceText(node, source))) return null;
-  const name = node.namedChildren.find((child) => isReceiverNameNode(sup, child.type) || child.type === "constant");
-  return name && !rubyConstructorMayBeCustom(name) ? name : null;
 }
 
 const NULLISH_TYPE_TEXT = new Set(["undefined", "null", "void"]);
@@ -707,10 +678,6 @@ export function constructionTypeName(
   if (!forms) return null;
   if (forms.newExpression && expr.type === "object_creation_expression") {
     return constructorNameNode(expr, sup);
-  }
-  if (forms.rubyNew && expr.type === "call") {
-    const rubyConstructor = rubyNewReceiverNameNode(expr, source, sup);
-    if (rubyConstructor) return rubyConstructor;
   }
   if (forms.compositeLiteral) {
     const composite = compositeLiteralTypeName(expr, source);
@@ -1004,10 +971,6 @@ function sameSyntaxNode(left: SyntaxNodeLike | null, right: SyntaxNodeLike): boo
 }
 
 export function nodeDeclaresStatic(node: SyntaxNodeLike, source: string): boolean {
-  if (node.type === "singleton_method") {
-    const receiver = node.childForFieldName("object") ?? node.childForFieldName("receiver") ?? node.namedChildren[0];
-    return !!receiver && sliceText(receiver, source).trim() === "self";
-  }
   if (node.type === "static" || node.type === "static_modifier") return true;
   if (node.type === "property_modifier") {
     const modifier = node.child(0)?.type;
@@ -1038,8 +1001,7 @@ export function declarationNodeIsStatic(node: SyntaxNodeLike, source: string): b
   for (let childIndex = 0; ; childIndex += 1) {
     const child = node.child(childIndex);
     if (!child) return false;
-    // A child that declares its own method (`def self.name` in a Ruby class body) is static itself, not a modifier.
-    if (child.type !== "singleton_method" && nodeDeclaresStatic(child, source)) return true;
+    if (nodeDeclaresStatic(child, source)) return true;
   }
 }
 
@@ -1132,9 +1094,7 @@ export function classifyReceiver(
   if (!receiverIsName || proof.locallyBound) return { kind: "unknown", receiver };
   // Dotted `Cfg.load()` is not proof in languages where the identifier may be a
   // value. Type-scoped `::` is one named-type proof; C# `Box.Left()` is another
-  // because a capitalized unbound name is the static type receiver. Ruby
-  // capitalized names are `constant` tokens even when they name a parameter, so
-  // `constant` is not itself type proof.
+  // because a capitalized unbound name is the static type receiver.
   const property = getMemberAccessParts(sup, accessNode, syntax.access).property;
   const between = property ? source.slice(receiver.endIndex, property.startIndex) : "";
   const typeScoped = TYPE_SCOPED_ACCESS_TYPES[accessNode.type] === true || between.includes("::");
@@ -1177,7 +1137,6 @@ const UNBOUND_INSTANCE_CALL_LANGUAGE_IDS: Record<string, true> = {
 const STATIC_TYPE_NAME_RECEIVER_LANGUAGE_IDS: Record<string, true> = {
   js: true,
   ts: true,
-  ruby: true,
   tsx: true,
 };
 
@@ -1350,7 +1309,6 @@ export function emitReceiverCallEdges(
   acceptsCallTarget?: (targetId: string, candidate: ReceiverCallCandidate) => boolean,
   callableIdentities: ReadonlyMap<string, CallableIdentity> = new Map(),
   overridingSignatures?: ReadonlyMap<string, ReadonlySet<string>>,
-  isReceiverMemberVisible?: (memberId: string, useFile: string, candidate: ReceiverCallCandidate) => boolean,
   phpAbstractTraitMembers?: ReadonlySet<string>,
   phpAdaptedTraitMembers?: ReadonlyMap<string, ReadonlySet<string>>,
   phpUnprovenTraitOwners?: ReadonlySet<string>,
@@ -1407,7 +1365,6 @@ export function emitReceiverCallEdges(
     pushUnique(membersByOwner, property.ownerId, memberId);
   }
 
-  let activeCandidate: ReceiverCallCandidate;
   const facts = new Map<string, CallableIdentity>();
   for (const [ownerId, ids] of membersByOwner) {
     for (const id of ids) {
@@ -1458,7 +1415,6 @@ export function emitReceiverCallEdges(
       const canonicalId = canonicalMemberId(id, nodeAliases);
       const node = graph.nodes.get(id) ?? graph.nodes.get(canonicalId);
       if (!node || (node.kind !== "function" && !node.callable && !receiverProperties.has(canonicalId))) return false;
-      if (isReceiverMemberVisible && !isReceiverMemberVisible(canonicalId, useFile, activeCandidate)) return false;
       if (
         (fileHiddenMemberIds.has(id) || fileHiddenMemberIds.has(canonicalId)) &&
         fileIdentityKey(node.file) !== fileIdentityKey(useFile)
@@ -1482,9 +1438,7 @@ export function emitReceiverCallEdges(
   const sourceCache = new Map<string, string>();
   // The graph's PHP owner/composition facts are immutable. Repeated call shapes
   // in a class share the selector's precedence/adaptation walk, not a new rule.
-  // Site-dependent callbacks must still run selection independently.
-  const cachePhpLookups = hasPhpTraitCalls && !isReceiverMemberVisible;
-  const phpLookupsByOwner = cachePhpLookups ? new Map<string, Map<string, MemberSelection<string>>>() : undefined;
+  const phpLookupsByOwner = hasPhpTraitCalls ? new Map<string, Map<string, MemberSelection<string>>>() : undefined;
   for (const candidate of candidates) {
     const siteKey = callSiteKey(candidate.callerId, candidate.site);
     const existingTargets = callTargetsBySite.get(siteKey) ?? new Set<string>();
@@ -1499,7 +1453,6 @@ export function emitReceiverCallEdges(
     const owner = ownerAnchors.get(rawOwner) ?? rawOwner;
     const memberScope = candidate.memberScope ?? inferCallMemberScope(candidate.site, sourceCache);
     const memberPolicy = memberPoliciesByFile.get(fileIdentityKey(candidate.site.file));
-    activeCandidate = candidate;
     activeOwner = owner;
     let phpLookupKey: string | undefined;
     if (phpLookupsByOwner && candidate.caseInsensitiveMemberName) {

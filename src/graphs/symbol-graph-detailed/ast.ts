@@ -1,9 +1,7 @@
 import type { LanguageSupport } from "../../languages.js";
-import { generatedMembersIn } from "../../languages/generated-members.js";
 import type { GraphParameterShapes } from "../../languages/callable-arity.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
 import { type SymbolDef } from "../../indexer/types.js";
-import { graphRulesFor } from "../../indexer/member-lookup-policies/graph-rules.js";
 import { isCommentNode, sliceText } from "../../util/ast.js";
 import type { CallerContextSyntax } from "../symbol-graph.js";
 
@@ -19,20 +17,10 @@ export type DetailedClassNode = {
   def: SymbolDef;
 };
 
-export type CallerContextSyntaxRules = {
-  /** Callable blocks that share a grammar name with non-callable blocks in other languages. */
-  additionalCallerScope?: (node: SyntaxNodeLike) => CallerContextSyntax | undefined;
-  /** Extra nodes the call visitor needs, such as Ruby bare calls and block entry. */
-  unownedCallVisitorTypes?: ReadonlySet<string>;
-  /** A call may resolve its receiver itself. Still visit that receiver's own children. */
-  ownCallSkippedChild?: (parent: SyntaxNodeLike) => SyntaxNodeLike | null;
-};
-
 type UnownedCallSite = {
   node: SyntaxNodeLike;
   scope: SyntaxNodeLike;
   syntax: CallerContextSyntax | undefined;
-  recordsOwnCall: boolean;
 };
 
 export type DetailedDeclarationPassResult = {
@@ -101,9 +89,7 @@ export function collectDetailedDeclarations(
   sup: LanguageSupport,
   source: string,
   locals: SymbolDef[],
-  /** What the file's scope index already knows; omitted, the source is scanned for the generating text. */
-  hasGeneratedMembers?: boolean,
-  callerContextRules?: CallerContextSyntaxRules,
+  collectsCallSites = false,
 ): DetailedDeclarationPassResult {
   const functionNodes: DetailedFunctionNode[] = [];
   const classNodes: DetailedClassNode[] = [];
@@ -161,25 +147,6 @@ export function collectDetailedDeclarations(
     "enum_declaration",
   ]);
 
-  const findDefinition = (name: string, nameNode: SyntaxNodeLike): SymbolDef | undefined => {
-    const candidates = locals.filter((local) => local.localName === name);
-    const exact = candidates.find((local) => local.range.start.index === nameNode.startIndex);
-    if (exact) return exact;
-    const containing = candidates
-      .filter(
-        (local) =>
-          (local.range.start.index ?? Number.POSITIVE_INFINITY) <= nameNode.startIndex &&
-          (local.range.end.index ?? Number.NEGATIVE_INFINITY) >= nameNode.endIndex,
-      )
-      .sort(
-        (left, right) =>
-          (left.range.end.index ?? 0) -
-          (left.range.start.index ?? 0) -
-          ((right.range.end.index ?? 0) - (right.range.start.index ?? 0)),
-      );
-    return containing[0] ?? candidates[0];
-  };
-
   /** A definition whose name starts inside `nameNode`, without falling back to a same-named one. */
   const findDefinitionAt = (name: string, nameNode: SyntaxNodeLike): SymbolDef | undefined =>
     locals.find(
@@ -188,28 +155,8 @@ export function collectDetailedDeclarations(
         (local.range.start.index ?? Number.NEGATIVE_INFINITY) >= nameNode.startIndex &&
         (local.range.start.index ?? Number.POSITIVE_INFINITY) < nameNode.endIndex,
     );
-
-  const declarationShapes = graphRulesFor(sup.id).declarationShapes;
-  const factoryAssignmentType = declarationShapes?.assignedFactoryType?.assignmentType;
-  const factoryTargetType = declarationShapes?.assignedFactoryType?.targetType;
-  const factoryCallType = declarationShapes?.assignedFactoryType?.callType;
-  const factoryReceiverName = declarationShapes?.assignedFactoryType?.receiverName;
-  const factoryMethodName = declarationShapes?.assignedFactoryType?.methodName;
-  const generatedMembers = generatedMembersIn(sup, source, hasGeneratedMembers);
-  const walk = (
-    node: SyntaxNodeLike,
-    scope?: SyntaxNodeLike,
-    syntax?: CallerContextSyntax,
-    recordsOwnCall = true,
-  ): void => {
+  const walk = (node: SyntaxNodeLike, scope?: SyntaxNodeLike, syntax?: CallerContextSyntax): void => {
     const type = node.type;
-    // A method a call generates is declared at its argument token and has no body to walk.
-    if (generatedMembers) {
-      for (const member of generatedMembers(node)) {
-        const def = findDefinitionAt(member.name, member.node);
-        if (def) addFunction({ name: member.name, node: member.node, def });
-      }
-    }
     const functionLike = functionNodeTypes.has(type);
     const functionName = functionLike ? functionNameNode(node) : undefined;
     if (functionLike) {
@@ -231,21 +178,6 @@ export function collectDetailedDeclarations(
         const def = findDefinitionAt(name, nameNode!);
         if (def) classNodes.push({ name, node, def });
       }
-    } else if (factoryAssignmentType && type === factoryAssignmentType) {
-      const left = node.childForFieldName("left");
-      const right = node.childForFieldName("right");
-      const receiver = right?.childForFieldName("receiver");
-      const method = right?.childForFieldName("method");
-      if (
-        left?.type === factoryTargetType &&
-        right?.type === factoryCallType &&
-        receiver?.text === factoryReceiverName &&
-        method?.text === factoryMethodName
-      ) {
-        const name = sliceText(left, source);
-        const def = findDefinition(name, left!);
-        if (def) classNodes.push({ name, node, def });
-      }
     }
 
     // A named body is registered here or by its parent before its subtree is visited.
@@ -255,7 +187,7 @@ export function collectDetailedDeclarations(
       if (type === "ERROR" || namedBodies.has(node)) {
         scope = undefined;
       } else if (node !== rootNode) {
-        const anonymous = ANONYMOUS_CALLER_SYNTAX[type] ?? callerContextRules?.additionalCallerScope?.(node);
+        const anonymous = ANONYMOUS_CALLER_SYNTAX[type];
         if (anonymous && !node.childForFieldName("name")) {
           scope = node;
           syntax = anonymous;
@@ -265,24 +197,11 @@ export function collectDetailedDeclarations(
         }
       }
     }
-    if (
-      scope &&
-      ((recordsOwnCall && DETAILED_CALL_NODE_TYPES.has(type)) || callerContextRules?.unownedCallVisitorTypes?.has(type))
-    ) {
-      (unownedCallSites ??= []).push({ node, scope, syntax, recordsOwnCall });
-    }
-    const skipped = scope && callerContextRules?.ownCallSkippedChild?.(node);
-    for (const child of node.namedChildren) {
-      walk(
-        child,
-        scope,
-        syntax,
-        !skipped || skipped.startIndex !== child.startIndex || skipped.endIndex !== child.endIndex,
-      );
-    }
+    if (scope && DETAILED_CALL_NODE_TYPES.has(type)) (unownedCallSites ??= []).push({ node, scope, syntax });
+    for (const child of node.namedChildren) walk(child, scope, syntax);
   };
 
-  walk(rootNode, callerContextRules ? rootNode : undefined);
+  walk(rootNode, collectsCallSites ? rootNode : undefined);
   return { functionNodes, classNodes, namedBodies, unownedCallSites };
 }
 

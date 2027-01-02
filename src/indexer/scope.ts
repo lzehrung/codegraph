@@ -2,25 +2,20 @@ import { sliceText, toRange } from "../util/ast.js";
 import { getNativeSyntaxTreeExecution } from "../native/tree-sitter-native.js";
 import { ProjectedSyntaxTree } from "../native/projected-tree.js";
 import { declarationKindToBindingKind } from "./declarations.js";
-import { callableIdentityForDeclaration, callableIdentityForGeneratedMember } from "./callable-identity.js";
+import { callableIdentityForDeclaration } from "./callable-identity.js";
 import { callableIdentityPolicyFor } from "./callable-identity-policies/index.js";
-import { nearestMemberContainer } from "../graphs/symbol-graph-detailed/receiver-calls.js";
 import { phpConstructorPromotedVariable } from "./navigation-php.js";
 import type { LanguageSupport } from "../languages.js";
-import { generatedMembersIn } from "../languages/generated-members.js";
 import {
   bindingCoversUse,
   bindingHiddenFromUse,
   isDeclaredNameNode,
-  isExplicitMethodCall,
   rejectsLexicalBindingAtSelector,
   scopeAllowsUse,
   scopeIdentifierKey,
-  scopeIsEmptyBody,
-  scopeIsLocalGate,
   scopeNodesFor,
 } from "./scope-nodes.js";
-import type { GeneratedMember, SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
+import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { Range } from "../types.js";
 import { SymbolKind, type ImportBinding, type ParseErrorRange, type SymbolDef } from "./types.js";
 import type { Binding, BindingKind, Scope, ScopeIndex } from "./scope-types.js";
@@ -92,13 +87,11 @@ export function buildScopeIndexFromSource(
       }
     }
   }
-  const buildBinding = (nameNode: SyntaxNodeLike, kind: BindingKind, generated?: GeneratedMember): Binding => {
-    const name = generated?.name ?? sliceText(nameNode, source);
+  const buildBinding = (nameNode: SyntaxNodeLike, kind: BindingKind): Binding => {
+    const name = sliceText(nameNode, source);
     const def = toRange(nameNode);
     let callable: Binding["callable"];
-    if (generated) {
-      callable = callableIdentityForGeneratedMember({ file, name, range: def, arity: generated.arity });
-    } else if (kind === "function") {
+    if (kind === "function") {
       callable =
         indexedCallables?.get(`${nameNode.startIndex}:${nameNode.endIndex}`) ??
         callableIdentityForDeclaration(
@@ -137,7 +130,6 @@ export function buildScopeIndexFromSource(
   for (const imp of imports) bindImport(rootScope, imp);
 
   const { referenceNeedsVerification } = row;
-  const generatedMembers = generatedMembersIn(support, source);
   const canDeferForward = !!row.wholeScopeKinds?.size || !!row.wholeScopeDeclarationTypes?.size;
   const nodeById = (id: number): SyntaxNodeLike | undefined =>
     tree instanceof ProjectedSyntaxTree ? tree.nodeById(id) : undefined;
@@ -226,15 +218,8 @@ export function buildScopeIndexFromSource(
     }
   };
 
-  const addBinding = (
-    target: Scope,
-    nameNode: SyntaxNodeLike,
-    kind: BindingKind,
-    generated?: GeneratedMember,
-  ): void => {
-    const binding = buildBinding(nameNode, kind, generated);
-    const owner = generated ? nearestMemberContainer(nameNode) : null;
-    if (owner) binding.generatedOwner = owner;
+  const addBinding = (target: Scope, nameNode: SyntaxNodeLike, kind: BindingKind): void => {
+    const binding = buildBinding(nameNode, kind);
     if (row.wholeScopeKinds?.has(target.kind) || declarationCoversScope(nameNode)) {
       binding.coversEnclosingScope = true;
     }
@@ -255,25 +240,9 @@ export function buildScopeIndexFromSource(
     stealCoveredOccurrences(target, binding, key);
   };
 
-  /**
-   * The scope a declaration that is not a local variable binds in. The body of a Ruby class or module holds only its
-   * own locals, so its methods, classes, and constants bind in the scope outside it, as they did before the body had a
-   * scope of its own.
-   */
-  const nonLocalDeclarationScope = (): Scope | undefined => {
-    const localOnly = row.localOnlyScopeTypes;
-    if (!localOnly) return stack[stack.length - 1];
-    for (let index = stack.length - 1; index >= 0; index -= 1) {
-      const scope = stack[index]!;
-      if (localOnly?.has(scope.node.type)) continue;
-      return scope;
-    }
-    return rootScope;
-  };
-
-  const addDecl = (nameNode: SyntaxNodeLike, kind: BindingKind, generated?: GeneratedMember): void => {
-    const target = nonLocalDeclarationScope();
-    if (target) addBinding(target, nameNode, kind, generated);
+  const addDecl = (nameNode: SyntaxNodeLike, kind: BindingKind): void => {
+    const target = stack[stack.length - 1];
+    if (target) addBinding(target, nameNode, kind);
   };
 
   const addVariableDecl = (nameNode: SyntaxNodeLike, kind: BindingKind): void => {
@@ -282,29 +251,21 @@ export function buildScopeIndexFromSource(
 
   const lookup = (name: string, node?: SyntaxNodeLike, accept?: (binding: Binding) => boolean): Binding | undefined => {
     const canonicalName = node ? scopeIdentifierKey(row, name, node, normalizeIdentifier) : normalizeIdentifier(name);
-    const methodCall = !!node && isExplicitMethodCall(row, node);
     const typeOnly = !!node && isTypeOnlyUse(node);
-    // A gate between the use and a scope hides that scope's local variables.
-    let crossedGate = false;
     for (let index = stack.length - 1; index >= 0; index--) {
       const scope = stack[index]!;
-      if (scopeIsEmptyBody(scope)) {
-        crossedGate = true;
-        continue;
-      }
-      if (node && !scopeAllowsUse(row, scope, node)) continue;
+      if (node && !scopeAllowsUse(scope, node)) continue;
       let hit = scope.map.get(canonicalName);
       while (hit) {
-        const hidden = bindingHiddenFromUse(row, hit, node, methodCall, typeOnly, crossedGate, normalizeIdentifier);
+        const hidden = bindingHiddenFromUse(row, hit, node, typeOnly, normalizeIdentifier);
         if (!hidden && (!accept || accept(hit))) break;
         hit = hit.earlierSameScope;
       }
       if (hit) return hit;
-      if (scopeIsLocalGate(scope)) crossedGate = true;
     }
     let root = rootScope.map.get(canonicalName);
     while (root) {
-      const hidden = bindingHiddenFromUse(row, root, node, methodCall, typeOnly, crossedGate, normalizeIdentifier);
+      const hidden = bindingHiddenFromUse(row, root, node, typeOnly, normalizeIdentifier);
       if (!hidden && (!accept || accept(root))) break;
       root = root.earlierSameScope;
     }
@@ -338,12 +299,6 @@ export function buildScopeIndexFromSource(
     return sliceText(object, source) === implicitReceiverName;
   };
 
-  /** The default-value expression of a pattern node: a read of an enclosing name, never a name the pattern binds. */
-  const patternDefaultValue = (pattern: SyntaxNodeLike): SyntaxNodeLike | null => {
-    const field = row.patternDefaultValueFields?.[pattern.type];
-    return field ? pattern.childForFieldName(field) : null;
-  };
-
   /** A name the language never binds (the Go blank identifier) opens no declaration, whatever form spells it. */
   const bindsName = (name: SyntaxNodeLike): boolean => !row.acceptLocalCapture || row.acceptLocalCapture(name);
 
@@ -359,14 +314,9 @@ export function buildScopeIndexFromSource(
       if (!row.acceptLocalCapture || row.acceptLocalCapture(pattern)) addBindingToScope(pattern, kind);
       return;
     }
-    // The names inside a parameter list are registered here and the list itself is not walked afterwards, so the reads
-    // in a pattern (a type annotation or a default value) are walked here. A variable declaration is walked later.
-    const defaultNode = patternDefaultValue(pattern);
     for (const child of pattern.namedChildren) {
-      if (defaultNode && child.id === defaultNode.id) continue;
       addPatternDecls(child, kind, addBindingToScope);
     }
-    if (defaultNode && kind === "param") walk(defaultNode);
   };
 
   const addVariableDeclarations = (
@@ -435,30 +385,17 @@ export function buildScopeIndexFromSource(
   const scopeCanGainCoveringBinding = (scope: Scope): boolean =>
     !!row.wholeScopeKinds?.has(scope.kind) || !!row.wholeScopeDeclarationTypes?.size;
 
-  /** Uses that left a local scope gate while queued for a scope above it, so the locals of that scope are out of reach. */
-  const gateCrossedUses = new Set<number>();
-
   const lookupCovering = (
     start: Scope | undefined,
     useNode: SyntaxNodeLike,
     canonical: string,
     receiverPropertyUse: boolean,
-    crossedGateAtStart = false,
   ): Binding | undefined => {
     const useStart = useNode.startIndex;
-    const methodCall = isExplicitMethodCall(row, useNode);
     const typeOnly = isTypeOnlyUse(useNode);
     let scope = start;
-    // A gate between the use and a scope hides that scope's local variables. A use queued past its own scopes starts
-    // above a gate it already left.
-    let crossedGate = crossedGateAtStart;
     while (scope) {
-      if (scopeIsEmptyBody(scope)) {
-        crossedGate = true;
-        scope = scope.parent;
-        continue;
-      }
-      if (!scopeAllowsUse(row, scope, useNode)) {
+      if (!scopeAllowsUse(scope, useNode)) {
         scope = scope.parent;
         continue;
       }
@@ -466,14 +403,13 @@ export function buildScopeIndexFromSource(
         let binding = scope.map.get(canonical);
         while (
           binding &&
-          (bindingHiddenFromUse(row, binding, useNode, methodCall, typeOnly, crossedGate, normalizeIdentifier) ||
-            !bindingCoversUse(row, scope, binding, useStart, useNode, support))
+          (bindingHiddenFromUse(row, binding, useNode, typeOnly, normalizeIdentifier) ||
+            !bindingCoversUse(row, scope, binding, useStart))
         ) {
           binding = binding.earlierSameScope;
         }
         if (binding) return binding;
       }
-      if (scopeIsLocalGate(scope)) crossedGate = true;
       scope = scope.parent;
     }
     return undefined;
@@ -500,27 +436,17 @@ export function buildScopeIndexFromSource(
     const queued = scope.queuedUseIds;
     if (!queued) return;
     delete scope.queuedUseIds;
-    let receiver: Scope | undefined;
-    // Whether a gate lies between this scope and its receiver, which the queued uses leave with them.
-    let skipsGate = false;
-    receiver = scope.parent;
-    // A class or module body holds only locals, which cover no earlier use, so a queued use climbs past it.
-    while (receiver && (receiver.gate === "body" || !scopeCanGainCoveringBinding(receiver))) {
-      if (scopeIsLocalGate(receiver)) skipsGate = true;
-      receiver = receiver.parent;
-    }
+    let receiver = scope.parent;
+    while (receiver && !scopeCanGainCoveringBinding(receiver)) receiver = receiver.parent;
     for (let index = 0; index < queued.length; index += 1) {
       const id = queued[index]!;
       const useNode = nodeById(id);
       if (!useNode) continue;
       const receiverPropertyUse = !!receiverProperty && isImplicitReceiverPropertyName(useNode);
       const canonical = canonicalUseName(sliceText(useNode, source), useNode);
-      const binding = lookupCovering(scope, useNode, canonical, receiverPropertyUse, gateCrossedUses.has(id));
+      const binding = lookupCovering(scope, useNode, canonical, receiverPropertyUse);
       if (!binding) {
-        if (receiver) {
-          if (skipsGate || scopeIsLocalGate(scope)) gateCrossedUses.add(id);
-          queueUse(receiver, id);
-        }
+        if (receiver) queueUse(receiver, id);
         continue;
       }
       // A scope the receiver search skipped can hold the binding; no binding the receiver gains can cover that use.
@@ -529,7 +455,6 @@ export function buildScopeIndexFromSource(
         !scopeOwnsBinding(scope, canonical, binding) &&
         !scopeBetweenOwnsBinding(scope, receiver, canonical, binding)
       ) {
-        if (skipsGate || scopeIsLocalGate(scope)) gateCrossedUses.add(id);
         queueUse(receiver, id);
         continue;
       }
@@ -558,8 +483,6 @@ export function buildScopeIndexFromSource(
         addDecl(name, "function");
       }
     }
-    // A method that a call generates (Ruby `attr_reader :name`) binds the way a `def` of that name does.
-    if (generatedMembers) for (const member of generatedMembers(node)) addDecl(member.node, "function", member);
     if (row.classNameTypes?.has(nodeType)) {
       const exclusion = bindingRules?.classNameExclusion;
       let nameIsExcluded = false;
@@ -598,7 +521,6 @@ export function buildScopeIndexFromSource(
         node,
         parent: stack[stack.length - 1],
       };
-      if (row.localScopeGateTypes?.has(nodeType)) scope.gate = "def";
       stack.push(scope);
       allScopes.push(scope);
       pushed = true;
@@ -618,20 +540,7 @@ export function buildScopeIndexFromSource(
         allScopes.push(scope);
         pushed = true;
         pushedScopeCount = 1;
-        const blockParams = node.childForFieldName("parameters");
-        if (blockParams && (blockParams.type === "block_parameters" || blockParams.type === "lambda_parameters")) {
-          boundParameters = blockParams;
-          addPatternDecls(blockParams, "param");
-        }
       }
-    } else if (row.localOnlyScopeTypes?.has(nodeType)) {
-      // A Ruby class, module, or `class << self` body starts its own local scope.
-      const scope: Scope = { kind: "block", map: new Map(), node, parent: stack[stack.length - 1] };
-      if (row.localScopeGateTypes?.has(nodeType)) scope.gate = "body";
-      stack.push(scope);
-      allScopes.push(scope);
-      pushed = true;
-      pushedScopeCount = 1;
     }
 
     if (row.variableDeclarationTypes?.has(nodeType)) {
@@ -724,6 +633,5 @@ export function buildScopeIndexFromSource(
     all,
     allScopes,
     cppQualifiedFunctionBindings: new Map(),
-    hasGeneratedMembers: !!generatedMembers,
   };
 }

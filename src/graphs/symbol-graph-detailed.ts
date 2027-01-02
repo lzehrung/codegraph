@@ -8,7 +8,6 @@ import {
   type NameResolution,
 } from "../indexer/name-resolution.js";
 import { definitionWithoutDeferredSteps } from "../indexer/name-resolution-types.js";
-import { isGeneratedMember } from "../languages/generated-members.js";
 import { isUnsupportedParserInputError } from "../languages/file-prep.js";
 import { supportForFileWithoutHeaderSample, type LanguageSupport } from "../languages.js";
 import { detectSFCFramework } from "../languages/sfc.js";
@@ -46,7 +45,7 @@ import type { FileId } from "../types.js";
 import { fileIdentityKey, normalizePath } from "../util/paths.js";
 import { foldPhpIdentifierCase } from "../util/identifiers.js";
 import { assembleBaseGraph, defNodeId, type SymbolEdge, type SymbolGraph } from "./symbol-graph.js";
-import { collectDetailedDeclarations, type CallerContextSyntaxRules } from "./symbol-graph-detailed/ast.js";
+import { collectDetailedDeclarations } from "./symbol-graph-detailed/ast.js";
 import {
   emitClassInheritanceEdges,
   emitFunctionBodyEdges,
@@ -66,9 +65,7 @@ import {
 import { buildImportAliasMaps } from "./symbol-graph-detailed/import-aliases.js";
 import { createMemberChainResolver } from "./symbol-graph-detailed/member-chains.js";
 import {
-  declarationNodeIsStatic,
   emitReceiverCallEdges,
-  nearestMemberContainer,
   inheritedReceiverMemberSignatures,
   type ReceiverCallCandidate,
 } from "./symbol-graph-detailed/receiver-calls.js";
@@ -399,8 +396,6 @@ async function buildDetailedGraph(
     phpAdaptedTraitMembers,
     phpAbstractTraitMembers,
     phpUnprovenTraitOwners,
-    generatedMemberIds,
-    replacedByGeneratedMemberIds,
     recordEdge,
   } = assembly;
   const callableReceiverCalls = receiverCalls.filter(hasCallableNamed);
@@ -486,13 +481,6 @@ async function buildDetailedGraph(
     },
     memberIdentities,
     overridingSignatures,
-    generatedMemberIds || replacedByGeneratedMemberIds
-      ? (memberId, _useFile, candidate) => {
-          if (replacedByGeneratedMemberIds?.has(memberId)) return false;
-          if (candidate.hideGeneratedMembers && generatedMemberIds?.has(memberId)) return false;
-          return true;
-        }
-      : undefined,
     phpAbstractTraitMembers,
     phpAdaptedTraitMembers,
     phpUnprovenTraitOwners,
@@ -663,8 +651,6 @@ async function buildFileUnit(
   return unit.finish();
 }
 
-const COMMON_CALLER_CONTEXT_SYNTAX: CallerContextSyntaxRules = {};
-
 async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, unit: FileUnitWriter): Promise<void> {
   const { index, debug, loadParsedFile } = inputs;
   const file = moduleEntry.file;
@@ -697,43 +683,8 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     inputs.resolveExportFrom,
   );
   debug?.lap("aliases");
-  const specialized = SPECIALIZED_EDGE_PASSES[sup.id];
-  const callerContextRules = inputs.membersOnly ? undefined : (specialized ?? COMMON_CALLER_CONTEXT_SYNTAX);
-  const declarations = collectDetailedDeclarations(
-    tree.rootNode,
-    sup,
-    src,
-    moduleEntry.locals,
-    scopeIndex.hasGeneratedMembers,
-    callerContextRules,
-  );
+  const declarations = collectDetailedDeclarations(tree.rootNode, sup, src, moduleEntry.locals, !inputs.membersOnly);
   const { functionNodes, classNodes } = declarations;
-  if (sup.generatedMembers && scopeIndex.hasGeneratedMembers) {
-    const latestGeneratedByContainerAndName = new Map<string, number>();
-    const containerByNode = new Map<(typeof functionNodes)[number], number>();
-    for (const fnNode of functionNodes) {
-      if (declarationNodeIsStatic(fnNode.node, src)) continue;
-      const container = nearestMemberContainer(fnNode.node);
-      if (!container) continue;
-      containerByNode.set(fnNode, container.startIndex);
-      const start = fnNode.def.range.start.index;
-      if (start === undefined || !isGeneratedMember(sup, tree, fnNode.def)) continue;
-      unit.addGeneratedMember(defNodeId(fnNode.def));
-      const key = `${container.startIndex}:${fnNode.def.localName}`;
-      const prev = latestGeneratedByContainerAndName.get(key);
-      if (prev === undefined || start > prev) latestGeneratedByContainerAndName.set(key, start);
-    }
-    if (latestGeneratedByContainerAndName.size) {
-      for (const [fnNode, containerStart] of containerByNode) {
-        const latest = latestGeneratedByContainerAndName.get(`${containerStart}:${fnNode.def.localName}`);
-        const start = fnNode.def.range.start.index;
-        if (latest === undefined || start === undefined || start >= latest) continue;
-        if (!isGeneratedMember(sup, tree, fnNode.def)) {
-          unit.addReplacedByGeneratedMember(defNodeId(fnNode.def));
-        }
-      }
-    }
-  }
   debug?.lap("declarations");
   const memberResolver = createMemberChainResolver({
     sup,
@@ -903,6 +854,5 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   debug?.lap("ownership");
   await emitClassInheritanceEdges(edgePassContext, classNodes);
   debug?.lap("inheritance");
-  await specialized?.afterModule?.(edgePassContext, tree.rootNode);
   debug?.lap("afterModule");
 }

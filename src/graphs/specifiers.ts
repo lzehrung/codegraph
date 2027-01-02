@@ -37,7 +37,6 @@ function normalizeModuleSpecifiers(specifiers: ModuleSpecifier[]): ModuleSpecifi
       : {
           spec: entry.spec,
           ...(entry.raw !== undefined ? { raw: entry.raw } : {}),
-          ...(entry.jvmPackageWildcard ? { jvmPackageWildcard: true } : {}),
           ...(entry.phpImportType ? { phpImportType: entry.phpImportType } : {}),
           ...(entry.nameOnly ? { nameOnly: true } : {}),
           ...(entry.resolutionKind ? { resolutionKind: entry.resolutionKind } : {}),
@@ -45,10 +44,6 @@ function normalizeModuleSpecifiers(specifiers: ModuleSpecifier[]): ModuleSpecifi
           ...(entry.dropIfUnresolved ? { dropIfUnresolved: true } : {}),
           ...(entry.resolved ? { resolved: entry.resolved } : {}),
           ...(entry.confidence !== undefined ? { confidence: entry.confidence } : {}),
-          ...(entry.pathAttribute ? { pathAttribute: entry.pathAttribute } : {}),
-          ...(entry.statementStartIndex !== undefined ? { statementStartIndex: entry.statementStartIndex } : {}),
-          ...(entry.includeForm ? { includeForm: entry.includeForm } : {}),
-          ...(entry.rubyLoadForm ? { rubyLoadForm: entry.rubyLoadForm } : {}),
         },
   );
 }
@@ -101,8 +96,6 @@ export function collectModuleSpecifiersFromSource(
   const collection = specifierExtractionPolicyFor(support.id).collect;
   const handleStatement = collection?.statement;
   const resolutionKind = collection?.resolutionKind;
-  const captureIncludeForm = collection?.includeForm;
-  const methodLoadForm = collection?.loadForm;
   collection?.prependSpecifiers?.(support, source, opts, out);
 
   if (nativeImportsArray) {
@@ -115,19 +108,14 @@ export function collectModuleSpecifiersFromSource(
         const stmtText = capMap["stmt"]?.text ?? "";
         const typeOnly = support.isTypeOnly(stmtText);
         if (handleStatement) {
-          if (handleStatement(stmtText, source, opts?.file, undefined, out)) continue;
+          if (handleStatement(stmtText, source, opts?.file, out)) continue;
         }
-        const methodText = match.captures.find((capture) => capture.name === "method")?.text;
-        const rubyLoadForm = methodLoadForm?.(methodText);
         for (const capture of match.captures) {
           if (capture.name !== "from") continue;
-          const includeForm = captureIncludeForm?.(stmtText, capture.text);
           out.push({
             spec: unquote(capture.text),
             typeOnly,
             ...(resolutionKind ? { resolutionKind } : {}),
-            ...(includeForm ? { includeForm } : {}),
-            ...(rubyLoadForm ? { rubyLoadForm } : {}),
           });
         }
       }

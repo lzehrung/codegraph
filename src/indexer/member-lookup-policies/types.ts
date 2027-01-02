@@ -84,7 +84,6 @@ export type MemberLookupDeps = {
     index: ProjectIndex,
     owner: MemberOwnerRef,
     options?: {
-      classOnly: boolean;
       unresolved(this: void, spelling: string, simpleName?: string): void;
     },
   ): Promise<readonly MemberOwnerRef[]>;
@@ -195,12 +194,8 @@ export type ReceiverConstructionRules = Readonly<{
  * lexical, import, local, star, receiver, and member path of `resolveMemberAccessDefinition`.
  */
 export type AccessTraversalRules = Readonly<{
-  /** A name that ends a constant path (`Outer::Tool`) names that constant first; an unproven or undeclared qualifier misses. */
-  constantPaths?: true;
   /** Resolve a bare receiver in expression scope, including through the implicit receiver. */
   positionedReceiverNames?: true;
-  /** A member of a named type resolves on the type, then among the type file's functions that its name reaches. */
-  typeFileMembers?: true;
   /** A property access of this node type inside a trait may name a property that a class using the trait declares. */
   traitPropertyAccessType?: string;
 }>;
@@ -249,16 +244,6 @@ export type OwnerHooks = Readonly<{
     ownerSource: string;
     languageId: string;
   }) => Promise<readonly MemberOwnerRef[] | undefined>;
-  qualified?: (
-    index: ProjectIndex,
-    mod: ModuleIndex,
-    baseName: string,
-    path: readonly string[],
-    normalize: (name: string) => string,
-    sup: LanguageSupport,
-    use: { node: SyntaxNodeLike } | undefined,
-    deps: MemberLookupDeps,
-  ) => SymbolDef | null | undefined | Promise<SymbolDef | null | undefined>;
   bases?: (
     index: ProjectIndex,
     owner: MemberOwnerRef,
@@ -266,11 +251,6 @@ export type OwnerHooks = Readonly<{
   ) => Promise<readonly MemberOwnerRef[] | undefined>;
   /** A typealias names the declaration it provably reaches, so a base or receiver that names one reads that type. */
   aliasesReachDeclarations?: true;
-  /** How a base clause spells its bases, where the grammar departs from the generic name and member-access walk. */
-  heritage?: Readonly<{
-    /** Node type of a base spelled as a constant path (`Outer::Base`), read through the lexical constant scopes. */
-    constantPathType?: string;
-  }>;
   /** A qualified owner (`Outer.Inner`) is the type declared in the body of the type its first segment names. */
   nestedTypePaths?: true;
   /**
@@ -303,16 +283,6 @@ export type GraphHooks = Readonly<{
   memberVisibility?: "file-hidden" | "not-exported";
   ignoredBaseSpecifierTypes?: Readonly<Record<string, true>>;
   invalidClassHeritage?: (declaration: SyntaxNodeLike) => boolean;
-  /** Declaration-only grammar shapes, selected before the graph's syntax traversal. */
-  declarationShapes?: Readonly<{
-    assignedFactoryType?: Readonly<{
-      assignmentType: string;
-      targetType: string;
-      callType: string;
-      receiverName: string;
-      methodName: string;
-    }>;
-  }>;
   /** A call of a type's name constructs it, so a deferred call that settles on a type records `instantiates`. */
   typeCallsInstantiate?: true;
   declaration?: (context: GraphHookContext, node: SyntaxNodeLike, definition: SymbolDef) => void | Promise<void>;
@@ -348,7 +318,7 @@ export type MemberLookupPolicy = {
   selection?: Readonly<
     Pick<
       MemberSelectionOptions,
-      "inheritOverloads" | "firstDeclarationWins" | "caseInsensitiveCallableNames" | "normalizeIdentifier" | "callSite"
+      "inheritOverloads" | "caseInsensitiveCallableNames" | "normalizeIdentifier" | "callSite"
     >
   >;
   /** Specialized receiver lookup; absent keeps the generic member path. */
@@ -410,26 +380,11 @@ export type MemberLookupPolicy = {
   /** A dotted callee (`Outer.Inner(...)`) can name the constructed type, so it is read as a type name. */
   qualifiedConstruction?: boolean;
   /** The file holds no reference to `expected` at all: a member another file hides from it (Swift `fileprivate`). */
-  hidesMemberFromFile?(
-    index: ProjectIndex,
-    file: string,
-    expected: SymbolDef,
-    hasEquivalents: boolean,
-  ): Promise<boolean>;
-  /** Whether `file` sees the owned declaration token's definitions through its unit, beside imports. */
-  visibleThroughUnit?(
-    index: ProjectIndex,
-    file: string,
-    definitions: readonly SymbolDef[],
-    definitionName: SyntaxNodeLike,
-  ): boolean;
+  hidesMemberFromFile?(index: ProjectIndex, file: string, expected: SymbolDef): Promise<boolean>;
+  /** Whether `file` sees the definition through its unit, beside imports. */
+  visibleThroughUnit?(index: ProjectIndex, file: string, definition: SymbolDef): boolean;
   /** Whether a same-named use the lookup could not place makes the references of `expected` partial. */
-  uncertaintyRelevant?(
-    index: ProjectIndex,
-    expected: SymbolDef,
-    equivalents: readonly SymbolDef[],
-    definitionVisible: () => boolean,
-  ): boolean;
+  uncertaintyRelevant?(index: ProjectIndex, expected: SymbolDef, definitionVisible: () => boolean): boolean;
   /** Whether the lookup's `reason` for an unplaced `node` leaves a reference possible. */
   unprovenReference?(
     node: SyntaxNodeLike,
@@ -437,22 +392,6 @@ export type MemberLookupPolicy = {
     definitionName: SyntaxNodeLike,
     context: UnprovenReferenceContext,
   ): boolean | Promise<boolean>;
-  /** A coverage-only probe run after an otherwise complete reference scan. It does not add sites. */
-  findUnprovenReferenceFile?(
-    this: void,
-    index: ProjectIndex,
-    definition: SymbolDef,
-    definitionName: SyntaxNodeLike,
-    context: ParsedFileContext,
-    hasReference: (file: FileId, range: Range) => boolean,
-    deps: MemberLookupDeps,
-    isRename: boolean,
-    findSameFileName: (test: (node: SyntaxNodeLike) => boolean) => SyntaxNodeLike | undefined,
-  ):
-    | FileId
-    | Pick<Reference, "file" | "range">
-    | Promise<FileId | Pick<Reference, "file" | "range"> | undefined>
-    | undefined;
   /** An unproven reference family can only make the definition's own reference coverage partial. */
   referenceFamilyUnproven?(
     definitionNameNode: SyntaxNodeLike,
@@ -474,10 +413,6 @@ export type MemberLookupPolicy = {
     module: ModuleIndex,
     support: LanguageSupport,
   ): Iterable<readonly [representative: SymbolDef, alternate: SymbolDef]> | undefined;
-  /** Apply receiver exclusions before retaining an unresolved member reference marked by this policy. */
-  unprovenMembersRespectReceiverProof?: boolean;
-  /** Whether an unplaced use can name the target. */
-  unprovenReferenceCandidate?(node: SyntaxNodeLike, definitionName: SyntaxNodeLike): boolean;
   /** The enum case or static member a leading-dot use selects in the type `target` names (or in the type around a node). */
   contextualMember?(
     index: ProjectIndex,
@@ -624,8 +559,6 @@ export type ReceiverSyntaxRules = Readonly<{
   nullableReceiver?(receiver: SyntaxNodeLike): SyntaxNodeLike | null;
   /** The nominal hierarchy alone cannot rule out a use when member lookup fails. */
   receiverOmissionsUnproven?: true;
-  /** Node type of a bare `super`, which calls the enclosing method's implementation in a supertype. */
-  superCallType?: string;
   keywordConstruction?: (
     node: SyntaxNodeLike,
     source: string,

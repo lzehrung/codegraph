@@ -4,11 +4,8 @@ import {
   bindingCoversUse,
   bindingHiddenFromUse,
   closestContainingScope,
-  isExplicitMethodCall,
   scopeAllowsUse,
   scopeIdentifierKey,
-  scopeIsEmptyBody,
-  scopeIsLocalGate,
   scopeNodesFor,
   typeOnlyName,
 } from "./scope-nodes.js";
@@ -24,41 +21,23 @@ export function findClosestScopeBinding(
   const row = scopeNodesFor(support.id);
   const normalizedName = scopeIdentifierKey(row, bindingName, currentNode, support.normalizeIdentifier);
   let currentScope = closestContainingScope(scopeIndex, currentNode);
-
-  const methodCall = isExplicitMethodCall(row, currentNode);
   const typeOnly = jvmTypeOnly || typeOnlyName(row, currentNode);
-  // A gate between the use and a scope hides that scope's local variables.
-  let crossedGate = false;
   while (currentScope) {
-    if (scopeIsEmptyBody(currentScope)) {
-      crossedGate = true;
-      currentScope = currentScope.parent;
-      continue;
-    }
-    if (!scopeAllowsUse(row, currentScope, currentNode)) {
+    if (!scopeAllowsUse(currentScope, currentNode)) {
       currentScope = currentScope.parent;
       continue;
     }
     let binding: Binding | undefined = currentScope.map.get(normalizedName);
     while (binding) {
-      const wrongNamespace = bindingHiddenFromUse(
-        row,
-        binding,
-        currentNode,
-        methodCall,
-        typeOnly,
-        crossedGate,
-        support.normalizeIdentifier,
-      );
+      const wrongNamespace = bindingHiddenFromUse(row, binding, currentNode, typeOnly, support.normalizeIdentifier);
       if (!wrongNamespace) {
-        if (bindingCoversUse(row, currentScope, binding, currentNode.startIndex, currentNode, support)) {
+        if (bindingCoversUse(row, currentScope, binding, currentNode.startIndex)) {
           break;
         }
       }
       binding = binding.earlierSameScope;
     }
     if (binding) return binding;
-    if (scopeIsLocalGate(currentScope)) crossedGate = true;
     currentScope = currentScope.parent;
   }
 

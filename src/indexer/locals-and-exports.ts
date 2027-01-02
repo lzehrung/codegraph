@@ -12,7 +12,7 @@ import {
   type NativeQueryResults,
 } from "../native/tree-sitter-native.js";
 import { isCommentNode, sliceText, toRange, unquote } from "../util/ast.js";
-import { callableIdentityForDeclaration, callableIdentityForGeneratedMember } from "./callable-identity.js";
+import { callableIdentityForDeclaration } from "./callable-identity.js";
 import { indexLanguagePolicyFor } from "./index-language-policies/index.js";
 import { callableIdentityPolicyFor } from "./callable-identity-policies/index.js";
 import { bindingKindToSymbolKind } from "./declarations.js";
@@ -173,7 +173,6 @@ export function collectLocalsAndExportsFromSource(
   const acceptLocalCapture = scopeRow.acceptLocalCapture;
   const declarationPolicy = indexLanguagePolicyFor(support.id).declarations;
   const acceptCandidateName = declarationPolicy?.acceptCandidateName;
-  const qualifyExport = declarationPolicy?.qualifyExport;
   const normalizeDocstringLine = (line: string) => line.replace(/^\s*(?:\/\/\/?\s?|#\s?)/, "").replace(/^\s*\*\s?/, "");
 
   const extractLeadingDocstring = (node: SyntaxNodeLike | null): string | undefined => {
@@ -373,26 +372,6 @@ export function collectLocalsAndExportsFromSource(
     return SymbolKind.Variable;
   };
 
-  /**
-   * The methods that the call owning a captured name token defines without a `def` (Ruby `attr_reader :name`), each at
-   * its argument token. Whether any were defined says whether the capture really was such a call.
-   */
-  const pushGeneratedMembers = (call: SyntaxNodeLike | null | undefined): boolean => {
-    if (!call) return false;
-    const members = support.generatedMembers?.(call) ?? [];
-    for (const member of members) {
-      const range = toRange(member.node);
-      pushLocal(
-        member.name,
-        SymbolKind.Function,
-        range,
-        call,
-        callableIdentityForGeneratedMember({ file, name: member.name, range, arity: member.arity }),
-      );
-    }
-    return members.length > 0;
-  };
-
   // Declarator captures name the declared entity, never parameter or array-bound types.
 
   const extractLocalsFromNativeQueries = (): boolean => {
@@ -406,16 +385,6 @@ export function collectLocalsAndExportsFromSource(
       const enrichmentTree = ensureTree();
       for (const match of declarationMatches("locals", enrichmentTree)) {
         for (const capture of match.captures) {
-          if (capture.name === "accessor") {
-            const nativeRange = rangeFromNativeCapture(capture, ensureByteIndexMap());
-            // The capture is the name token of the call that generates the members.
-            const nameToken = enrichmentTree?.rootNode.descendantForIndex(
-              nativeRange.start.index ?? 0,
-              nativeRange.end.index ?? 0,
-            );
-            if (pushGeneratedMembers(nameToken?.parent)) capturedLocals = true;
-            continue;
-          }
           const candidate = capture.name === "candidate_name";
           if (capture.name !== "name" && !candidate) continue;
           const nativeRange = rangeFromNativeCapture(capture, ensureByteIndexMap());
@@ -528,7 +497,6 @@ export function collectLocalsAndExportsFromSource(
         }
         if (local) {
           const entry: ExportEntry = { type: "local", exportedAs: nameText, target: local };
-          if (visibilityNameNode) qualifyExport?.(visibilityNameNode, source, entry);
           exports.push(entry);
         }
         continue;

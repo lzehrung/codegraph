@@ -116,7 +116,6 @@ export type ReferenceHooks = Readonly<{
   ) => (node: SyntaxNodeLike) => void;
   /** A namespace-wide spelling scan and its candidate-file partition. */
   globalNameStrategy?: "php_qualified_name";
-  exportedNameSeparator?: string;
   unprobeableNameScan?: "always" | "non-token";
   parseErrorCoverage?: "ignore";
   /** Rechecking a lexical binding with unproven occurrence ownership cannot certify coverage. */
@@ -144,18 +143,10 @@ export type ReferenceHooks = Readonly<{
         firstUnlisted(parsed: ParsedFileContext, listed: (range: Range) => boolean): Range | undefined;
       }
     | undefined;
-  /** Extra identifier tokens distinct from the spellings used by reference collection. */
-  occurrenceTokenTypes?: readonly string[];
   /** A declaration no other file can name, even if the language allows a same-spelled use there. */
   occurrenceFileLocal?: (node: SyntaxNodeLike, parsed: ParsedFileContext, module: ModuleIndex) => boolean;
   /** A function can have a prototype and a body in different places, which are one thing all the same. */
   callableEquivalence?: true;
-  memberDefinition?: Readonly<{
-    functionType: string;
-    containerTypes: Readonly<Record<string, true>>;
-  }>;
-  /** A project-wide constant: search by the terminal name and verify uses against all its openings. */
-  projectConstant?: (definition: SymbolDef, parsed: ParsedFileContext) => SyntaxNodeLike | undefined;
   /**
    * Mixins, functions and `$` variables can be scoped to a block: the stylesheet resolver decides which uses belong to
    * such a name and when its coverage stays partial.
@@ -176,10 +167,8 @@ export type ReferenceHooks = Readonly<{
     index: ProjectIndex,
     definition: SymbolDef,
     candidateFiles: readonly FileId[],
-    equivalentDefinitions: readonly SymbolDef[],
     occurrences: OccurrenceScanResults,
   ) => readonly FileId[] | Promise<readonly FileId[]>;
-  equivalentDefinitions?: (context: ReferencePlanContext) => Promise<readonly SymbolDef[] | undefined>;
   candidateFiles?: (context: ReferencePlanContext) => Promise<readonly FileId[] | undefined>;
   coverage?: (context: ReferencePlanContext, current: ReferenceCoverage) => ReferenceCoverage | undefined;
 }>;
@@ -209,8 +198,6 @@ export type NameLookupPolicy = {
   wrapRest?(state: NameLookupState, rest: () => NameResolution | null): NameResolution | null;
   /** Adjusts a lexical hit (member precedence, role checks). */
   onLocal?(state: NameLookupState, local: SymbolDef): NameResolution | null | undefined;
-  /** No lexical hit, before the shared later-local check. */
-  onUnboundLocal?(state: NameLookupState): NameResolution | null | undefined;
   /** Adjusts the cross-module result (arity, roles, member precedence, deferred recovery). */
   afterCrossModule?(state: NameLookupState, resolved: GoToResult | null): NameResolution | null | undefined;
 };

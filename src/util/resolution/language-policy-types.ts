@@ -13,7 +13,6 @@ import type {
   ModuleSpecifier,
   ModuleSpecifierExportCondition,
   ModuleSpecifierResolutionKind,
-  RubyLoadForm,
 } from "../specifiers.js";
 import type { collectSqlEdgesForFile } from "../../languages/sql/source-graph.js";
 import type { SpecifierTargetMetadata, SpecifierTargets } from "./specifier-target-types.js";
@@ -41,16 +40,8 @@ export type SpecifierCollectionHooks = Readonly<{
     output: ModuleSpecifier[],
   ) => void;
   /** A true result consumes the statement, including an intentionally empty result. */
-  statement?: (
-    statement: string,
-    source: string,
-    file: string | undefined,
-    startIndex: number | undefined,
-    output: ModuleSpecifier[],
-  ) => boolean;
+  statement?: (statement: string, source: string, file: string | undefined, output: ModuleSpecifier[]) => boolean;
   resolutionKind?: ModuleSpecifierResolutionKind;
-  includeForm?: (statement: string, rawSpecifier: string | undefined) => CFamilyIncludeForm | undefined;
-  loadForm?: (method: string | undefined) => RubyLoadForm | undefined;
   fileEdges?: typeof collectSqlEdgesForFile;
   rawEdgeIdentity?: true;
   importStatementRanges?: (
@@ -82,8 +73,6 @@ export type ImportSpecifierOptions = {
   resolutionExtensions?: readonly string[];
   allowScssPartialResolution?: boolean;
   exportCondition?: ModuleSpecifierExportCondition;
-  pathAttribute?: string;
-  statementStartIndex?: number;
   includeForm?: CFamilyIncludeForm;
   parsedFiles?: ReadonlyMap<string, ParsedFileContext>;
 };

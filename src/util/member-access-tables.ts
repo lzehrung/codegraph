@@ -64,8 +64,6 @@ export type ReceiverAncestorClause = {
 
 export type ReceiverAncestry = {
   clauses: readonly ReceiverAncestorClause[];
-  /** Call names that add mixins to the declaring type, such as Ruby `include` and `prepend`. */
-  mixinCalls?: readonly string[];
 };
 
 /**
@@ -84,8 +82,6 @@ export type AnonymousOwnerForm = {
 /** Node and field shapes for qualified names and member-access segments. */
 export type QualifiedAccessShapes = Readonly<{
   baseFields?: Readonly<Record<string, Readonly<{ owner: string; name: string }>>>;
-  /** These segments are literal member names even without a constant-string binding. */
-  literalSegmentTypes?: ReadonlySet<string>;
 }>;
 
 export type MemberAccessRow = {
@@ -255,22 +251,8 @@ export const MEMBER_ACCESS_ROWS: Record<string, MemberAccessRow> = {
   },
   rst: { omittedReason: "reStructuredText document format; embedded code blocks parse as their own language." },
   ruby: {
-    qualifiedAccess: { literalSegmentTypes: new Set(["identifier"]) },
-    memberExpressionType: "call",
-    memberAccessShapes: [
-      {
-        nodeTypes: ["scope_resolution"],
-        object: { field: "scope", fallbackIndex: 0 },
-        property: { field: "name", fallbackIndex: 2 },
-      },
-      // Ruby models every other member access as a `call` node with receiver and method fields.
-      { object: { field: "receiver", fallbackIndex: 0 }, property: { field: "method", fallbackIndex: 2 } },
-    ],
+    memberAccessOmittedReason: READ_BY_THE_RUST_ENGINE,
     receiverKeywords: { own: ["self"], instanceOwn: ["self"], supertype: [] },
-    receiverAncestry: {
-      clauses: [{ nodeType: "superclass", relation: "extends", supertype: "all" }],
-      mixinCalls: ["include", "extend", "prepend"],
-    },
     memberCallNamesFreeFunctionOmittedReason: "A call with a receiver names a method, not a free function.",
   },
   rust: {

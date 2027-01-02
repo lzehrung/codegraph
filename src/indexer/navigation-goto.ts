@@ -1,12 +1,5 @@
 import { isEngineModule } from "../engine/modules.js";
-import { filterEarlierReplacedMembers, isGeneratedMember } from "../languages/generated-members.js";
 import { supportForFileWithoutHeaderSample, type LanguageSupport } from "../languages.js";
-import type { RubyConstantReference } from "./member-lookup-policies/ruby-owner-types.js";
-import {
-  readRubyConstantReference,
-  resolveRubyConstantReference,
-  rubyConstantResult,
-} from "./name-lookup-policies/ruby-constants.js";
 import type { PhpObjectCreationKeyword } from "./member-lookup-policies/receiver-operation-types.js";
 import type {
   ExternalBaseOmits,
@@ -33,18 +26,13 @@ import {
   collectMemberAccessChain,
   getMemberAccessParts,
   getNavigationExpressionProperty,
-  invokedMemberName,
   isMemberAccessNode,
   isReceiverNameNode,
   memberAccessTraversalTypes,
 } from "../util/member-access.js";
 import { definitionIdentityKey } from "./reference-context.js";
 import { RECEIVER_HIERARCHY_DEPTH, toTreeSitterPosition } from "./shared.js";
-import {
-  isKeywordReceiver,
-  MEMBER_ACCESS_ROWS,
-  supportsReceiverMemberNavigation,
-} from "../util/member-access-tables.js";
+import { MEMBER_ACCESS_ROWS, supportsReceiverMemberNavigation } from "../util/member-access-tables.js";
 import {
   effectiveExplicitBinding,
   resolveStarImportedName,
@@ -61,7 +49,6 @@ import {
   isAnonymousMemberContainer,
   memberContainerDef,
   nearestMemberContainer,
-  isNonBaseHeritageArgument,
   isUnprovenHeritageExpression,
   supportsStaticMemberScope,
   TRANSPARENT_MEMBER_CONTAINER_TYPES,
@@ -397,9 +384,7 @@ export const memberLookupDeps: MemberLookupDeps = {
   keywordClassRefFromDef: (index, def) => keywordClassRefFromDef(index, def),
   keywordClassRefFromNode: (index, mod, node) => keywordClassRefFromNode(index, mod, node),
   baseOwnersOf: (index, owner, options) =>
-    options
-      ? baseRefsFromContainer(index, owner, options.classOnly, options.unresolved)
-      : keywordBaseRefs(index, owner, false),
+    options ? baseRefsFromContainer(index, owner, false, options.unresolved) : keywordBaseRefs(index, owner, false),
   resolveSharedOwnerContainers: (params) => resolveSharedOwnerContainers(params),
   findDirectLocalsWithinNode: (locals, name, container, context, normalize) =>
     findDirectLocalsWithinNode(locals, name, container, context, normalize),
@@ -415,80 +400,6 @@ export function nameNodeForDef(context: ParsedFileContext, def: SymbolDef): Synt
   if (index !== undefined) return context.tree.rootNode.descendantForIndex(index, index);
   const position = toTreeSitterPosition(start);
   return context.tree.rootNode.descendantForPosition(position, position);
-}
-
-/** Whether `node` is the property of a member access on the keyword `self` where `self` is the class, not an instance. */
-function isClassSelfMember(sup: LanguageSupport, node: SyntaxNodeLike): boolean {
-  if (sup.selfIsInstanceAt?.(node) ?? true) return false;
-  const parts = node.parent ? getMemberAccessParts(sup, node.parent) : null;
-  return !!parts?.object && parts.property?.id === node.id && isKeywordReceiver(sup.id, parts.object.text);
-}
-
-/**
- * Whether the receiver of the member access at `node` names the class itself: a constant, or a `self` that is the class.
- * Only a language that generates instance methods asks, so every other language skips the check.
- */
-function namesClassItself(sup: LanguageSupport, proof: ReceiverBinding | null, node: SyntaxNodeLike): boolean {
-  if (!sup.generatedMembers) return false;
-  if (proof?.kind === "named-type" && proof.proof === "static-type") return true;
-  return isClassSelfMember(sup, node);
-}
-
-/**
- * A candidate filter for a receiver that names the class itself, a constant or a `self` that is the class. A generated
- * method is an instance method, so such a receiver reaches none of them, and a singleton `def` of the same name stays
- * the one candidate. Absent for a language without generated methods.
- */
-function classLevelMemberFilter(context: ParsedFileContext): ((local: SymbolDef) => boolean) | undefined {
-  if (!context.sup.generatedMembers) return undefined;
-  return (local) => !isGeneratedMember(context.sup, context.tree, local);
-}
-
-/**
- * Whether the export `hit`, found by name in the file of the type `owner`, is a member that the type's name reaches: not
- * a generated instance method, and, where the language tells which types a type name reaches, one of those.
- */
-async function isTypeFileMemberExport(index: ProjectIndex, owner: SymbolDef, hit: ResolvedExport): Promise<boolean> {
-  if (hit.kind !== "resolved") return true;
-  const context = await ensureParsedContextForIndex(index, hit.def.file);
-  if (isGeneratedMember(context.sup, context.tree, hit.def)) return false;
-  const mayReach = memberLookupPolicyFor(context.sup.id).typeNameMayReachFileMember;
-  if (!mayReach) return true;
-  if (fileIdentityKey(owner.file) !== fileIdentityKey(hit.def.file)) return false;
-  const ownerName = nameNodeForDef(context, owner);
-  const memberName = nameNodeForDef(context, hit.def);
-  return !!ownerName && !!memberName && mayReach(ownerName, memberName);
-}
-
-/**
- * The member the type `owner` names among several same-named functions of its file (`def Foo.name` beside another type's
- * `def self.name`), where the language tells which of them a type name reaches: those it reaches, narrowed as direct
- * members are, or none while several remain.
- */
-async function typeFileMember(
-  index: ProjectIndex,
-  owner: SymbolDef,
-  member: string,
-  sameFileUse: SyntaxNodeLike | undefined,
-): Promise<SymbolDef | undefined> {
-  const ownerModule = index.byFile.get(fileIdentityKey(owner.file));
-  if (!ownerModule) return undefined;
-  const context = await ensureParsedContextForIndex(index, owner.file);
-  const policy = memberLookupPolicyFor(context.sup.id);
-  const mayReach = policy.typeNameMayReachFileMember;
-  const ownerName = mayReach ? nameNodeForDef(context, owner) : null;
-  if (!mayReach || !ownerName) return undefined;
-  const normalize = context.sup.normalizeIdentifier;
-  const normalizedMember = normalize(member);
-  const candidates: SymbolDef[] = [];
-  for (const local of memberLocalsNamed(ownerModule.locals, normalizedMember, context, normalize)) {
-    if (local.kind !== SymbolKind.Function || normalize(local.localName) !== normalizedMember) continue;
-    if (isGeneratedMember(context.sup, context.tree, local)) continue;
-    const memberName = nameNodeForDef(context, local);
-    if (memberName && mayReach(ownerName, memberName)) candidates.push(local);
-  }
-  const reachable = policy.typeNameMembers?.(candidates, context, sameFileUse) ?? candidates;
-  return reachable.length === 1 ? reachable[0] : undefined;
 }
 
 type MemberAccessDefinitionParams = {
@@ -768,9 +679,6 @@ export async function resolveMemberAccessDefinition(
   const traversal = lookupPolicy?.receiverResolution?.access;
   const ensureScopeIndex = (): ScopeIndex =>
     ownedScopeIndex ?? getOrBuildScopeIndex(index, mod.file, source, sup, mod, tree);
-  if (traversal?.constantPaths && node.type === "constant" && node.parent?.type === "scope_resolution") {
-    return rubyConstantResult(index, mod, node);
-  }
   const parent = node.parent;
   if (!parent || !sup.supportsCrossModuleSymbols) {
     return null;
@@ -790,7 +698,6 @@ export async function resolveMemberAccessDefinition(
   // Only the outermost access is the callee; an inner hop (`A.B` in `A.B.C()`) is not called.
   const namespaceClassNames = !!lookupPolicy?.namespaceClassNames;
   const positionedReceiverNames = !!traversal?.positionedReceiverNames;
-  const typeFileMembers = !!traversal?.typeFileMembers;
 
   // A chain that reaches an expression whose resolution is still under way would recurse without end.
   const resolvingExpressions = new Set<string>();
@@ -808,11 +715,6 @@ export async function resolveMemberAccessDefinition(
     }
   };
   const resolveExpressionStep = async (expr: SyntaxNodeLike): Promise<ResolvedExport | null> => {
-    if (traversal?.constantPaths && (expr.type === "constant" || expr.type === "scope_resolution")) {
-      const reference = readRubyConstantReference(expr, index);
-      const def = reference && resolveRubyConstantReference(index, mod, reference);
-      return def ? { kind: "resolved", def } : null;
-    }
     const exprIsId = isReceiverNameNode(sup, expr.type) && !isMemberAccessNode(sup, expr);
     if (exprIsId) {
       const exprName = sliceText(expr, source);
@@ -887,7 +789,7 @@ export async function resolveMemberAccessDefinition(
       }
       if (subObj && subProp) {
         const base = await resolveExpression(subObj);
-        const memberName = invokedMemberName(sup, subProp, source);
+        const memberName = sliceText(subProp, source);
         if (base?.kind === "namespace") {
           return resolveExport(index, base.file, memberName, { allowLocalFallback: false });
         }
@@ -900,16 +802,6 @@ export async function resolveMemberAccessDefinition(
             memberLookupDeps,
           );
           if (nestedMember) return { kind: "resolved", def: nestedMember };
-          if (typeFileMembers && declaresMembers(base.def)) {
-            const sameFileUse = fileIdentityKey(base.def.file) === fileIdentityKey(mod.file) ? subProp : undefined;
-            const memberDef = await resolveMemberDefinitionForBase(index, base.def, memberName, sameFileUse);
-            if (memberDef) return { kind: "resolved", def: memberDef };
-            const localHit = resolveExport(index, base.def.file, memberName);
-            if (localHit && (await isTypeFileMemberExport(index, base.def, localHit))) return localHit;
-            // Several same-named functions leave the export ambiguous; the type's name may still reach one of them.
-            const fileMember = localHit ? undefined : await typeFileMember(index, base.def, memberName, sameFileUse);
-            if (fileMember) return { kind: "resolved", def: fileMember };
-          }
           return null;
         }
       }
@@ -967,7 +859,6 @@ export async function resolveMemberAccessDefinition(
     }
   }
   if (written === null) return null;
-  const classLevelReceiver = namesClassItself(sup, receiverProof, node);
   const chain = written ? null : await resolveExpression(memberNode);
   if (chain && prop && node.id === prop.id) {
     if (chain.kind === "resolved") {
@@ -1004,7 +895,7 @@ export async function resolveMemberAccessDefinition(
   }
 
   if (obj && prop && receiverProof && supportsReceiverMemberNavigation(sup.id)) {
-    const member = invokedMemberName(sup, prop, source);
+    const member = sliceText(prop, source);
     const keywordScope =
       receiverProof?.kind === "own-type" || receiverProof?.kind === "supertype" ? receiverProof.memberScope : "any";
     if (receiverProof?.kind === "own-type") {
@@ -1020,7 +911,6 @@ export async function resolveMemberAccessDefinition(
         undefined,
         report,
         memberAccessUse(sup.id, memberNode),
-        classLevelReceiver,
       );
       if (memberDef) {
         return okGoToResult(index, memberDef, {
@@ -1136,7 +1026,6 @@ export async function resolveMemberAccessDefinition(
               objDef,
               report,
               accessRules?.use,
-              classLevelReceiver,
               targetContext,
               externalSwift,
             );
@@ -1158,7 +1047,6 @@ export async function resolveMemberAccessDefinition(
               normalizeIdentifier,
               memberScope,
               knownArgumentCount,
-              classLevelReceiver,
             );
           }
           const memberContext =
@@ -1301,7 +1189,6 @@ type DeclaredBaseType =
       path: readonly string[];
       node: SyntaxNodeLike;
     }
-  | { kind: "ruby-constant"; reference: RubyConstantReference }
   | { kind: "unproven" };
 
 /** The child type holding one name segment of a dotted `user_type`. */
@@ -1357,10 +1244,9 @@ function isSimpleTypeNameNode(node: SyntaxNodeLike, sup: LanguageSupport): boole
 }
 
 /**
- * The names a qualified base spells, root first: `other` and `Base` for Python `other.Base`, `Outer`, `Inner`, and `Tool`
- * for Ruby `Outer::Inner::Tool`, `pkg` and `Base` for Go `pkg.Base`. Null when the spelling is no path of plain names
- * (a call, a subscript, a Ruby path without a constant root). The detailed graph and member navigation both read a
- * qualified base through this, so they resolve the same path.
+ * The names a qualified base spells, root first: `other` and `Base` for `other.Base`. Null when the spelling is no path
+ * of plain names (a call, a subscript). The detailed graph and member navigation both read a qualified base through
+ * this, so they resolve the same path.
  */
 export function qualifiedBaseNames(sup: LanguageSupport, source: string, node: SyntaxNodeLike): string[] | null {
   const fields = MEMBER_ACCESS_ROWS[sup.id]?.qualifiedAccess?.baseFields?.[node.type];
@@ -1382,17 +1268,14 @@ function collectDeclaredBaseTypes(
   container: SyntaxNodeLike,
   source: string,
   sup: LanguageSupport,
-  index: ProjectIndex,
   superclassOnly = false,
   selectedPolicy?: MemberLookupPolicy,
   readUnresolved = false,
 ): DeclaredBaseType[] {
   const ancestry = MEMBER_ACCESS_ROWS[sup.id]?.receiverAncestry;
-  if (!ancestry || (ancestry.clauses.length === 0 && !ancestry.mixinCalls?.length)) return [];
+  if (!ancestry?.clauses.length) return [];
   const policy = selectedPolicy ?? memberLookupPolicyFor(sup.id);
-  const ownerRules = policy.ownerResolution;
   const ignoredBaseTypes = policy.graph?.ignoredBaseSpecifierTypes;
-  const constantPathType = ownerRules?.heritage?.constantPathType;
   const bases: DeclaredBaseType[] = [];
   const seen = new Set<string>();
   let usedFirstMatch = false;
@@ -1441,19 +1324,6 @@ function collectDeclaredBaseTypes(
     // A computed heritage expression can name the runtime base factory rather than a class.
     // Its descendants do not prove an inheritance edge.
     if (isUnprovenHeritageExpression(core)) return;
-    if (constantPathType && (core.type === constantPathType || core.type === "constant")) {
-      const reference = readRubyConstantReference(core, index);
-      if (!reference) {
-        addUnproven();
-        return;
-      }
-      const key = `ruby:${reference.anchor}:${reference.namespaces.join("/")}:${reference.names.join("::")}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        bases.push({ kind: "ruby-constant", reference });
-      }
-      return;
-    }
     const unwrapped = unwrapNamedType(core, sup);
     if (unwrapped) {
       addSimple(sliceText(unwrapped, source), unwrapped);
@@ -1486,13 +1356,6 @@ function collectDeclaredBaseTypes(
       }
       collectType(target);
     }
-    if (superclassOnly || node.type !== "call" || !ancestry.mixinCalls?.length) return;
-    if (node.childForFieldName("receiver")) return;
-    const methodNode = node.childForFieldName("method");
-    const methodName = methodNode ? sliceText(methodNode, source) : undefined;
-    if (!methodName || !ancestry.mixinCalls.includes(methodName)) return;
-    const args = node.childForFieldName("arguments");
-    if (args) collectType(args);
   };
   for (const child of container.namedChildren) {
     consider(child);
@@ -1555,7 +1418,7 @@ function resolveNamedMemberContainer(
 
 /**
  * The type a qualified base names, read through its qualifier: a module's export (Python, JavaScript, TypeScript), a
- * constant path (Ruby), a type nested in the body of another (Swift), or a C++ scope. A qualifier that proves nothing
+ * type nested in the body of another (Swift), or a C++ scope. A qualifier that proves nothing
  * leaves the base unresolved; the base's own last name is never looked up by itself.
  */
 export async function resolveQualifiedMemberContainer(
@@ -1565,16 +1428,9 @@ export async function resolveQualifiedMemberContainer(
   path: readonly string[],
   normalize: (name: string) => string,
   sup: LanguageSupport,
-  use?: { node: SyntaxNodeLike },
 ): Promise<SymbolDef | undefined> {
   if (path.length === 0) return undefined;
   const ownerRules = memberLookupPolicyFor(sup.id).ownerResolution;
-  const qualified = ownerRules?.qualified;
-  if (qualified) {
-    const resolution = qualified(index, mod, baseName, path, normalize, sup, use, memberLookupDeps);
-    const specialized = resolution instanceof Promise ? await resolution : resolution;
-    if (specialized !== undefined) return specialized ?? undefined;
-  }
   if (ownerRules?.nestedTypePaths) {
     const owner = resolveNamedMemberContainer(index, mod, baseName, normalize);
     return owner ? await resolveSwiftNestedTypePath(index, owner, path, mod.file) : undefined;
@@ -1609,7 +1465,7 @@ function resolveExportPath(index: ProjectIndex, startFile: string, path: readonl
 /** Whether `child` of the heritage node `parent` can decide which base the clause names. */
 function decidesHeritage(child: SyntaxNodeLike): boolean {
   // A type argument names a type in its own scope, and a keyword or splat argument names no base.
-  if (child.type === "type_arguments" || isNonBaseHeritageArgument(child)) return false;
+  if (child.type === "type_arguments") return false;
   return true;
 }
 
@@ -1619,7 +1475,7 @@ function nodeContainsUnprovenHeritage(node: SyntaxNodeLike): boolean {
 }
 
 /** A heritage or mixin clause whose type expression is not a resolvable name, or a base that an enclosing instance qualifies. */
-function containerHeritageIsUnproven(container: SyntaxNodeLike, source: string, sup: LanguageSupport): boolean {
+function containerHeritageIsUnproven(container: SyntaxNodeLike, sup: LanguageSupport): boolean {
   const ancestry = MEMBER_ACCESS_ROWS[sup.id]?.receiverAncestry;
   if (!ancestry) return false;
   const clauseTypes = new Set(ancestry.clauses.map((rule) => rule.nodeType));
@@ -1628,17 +1484,7 @@ function containerHeritageIsUnproven(container: SyntaxNodeLike, source: string, 
     nodes.push(child);
     for (const grand of child.namedChildren) nodes.push(grand);
   }
-  if (nodes.some((node) => clauseTypes.has(node.type) && nodeContainsUnprovenHeritage(node))) return true;
-  const mixinCalls = ancestry.mixinCalls;
-  if (!mixinCalls?.length) return false;
-  return nodes.some((node) => {
-    if (node.type !== "call" || node.childForFieldName("receiver")) return false;
-    const methodNode = node.childForFieldName("method");
-    const methodName = methodNode ? sliceText(methodNode, source) : undefined;
-    if (!methodName || !mixinCalls.includes(methodName)) return false;
-    const args = node.childForFieldName("arguments");
-    return !!args && nodeContainsUnprovenHeritage(args);
-  });
+  return nodes.some((node) => clauseTypes.has(node.type) && nodeContainsUnprovenHeritage(node));
 }
 
 function definitionForContainer(mod: ModuleIndex, container: SyntaxNodeLike): SymbolDef | undefined {
@@ -1679,10 +1525,6 @@ async function resolveDeclaredBase(
 ): Promise<SymbolDef | undefined> {
   const sup = parsed.sup;
   if (base.kind === "unproven") return undefined;
-  if (base.kind === "ruby-constant") {
-    const constant = resolveRubyConstantReference(index, mod, base.reference);
-    return constant ? asMemberContainer(index, constant) : undefined;
-  }
   if (resolvePositionedName) {
     const name = base.kind === "simple" ? parsed.tree.rootNode.descendantForIndex(base.at, base.at) : base.node;
     const scope = getOrBuildScopeIndex(index, mod.file, parsed.source, sup, mod, parsed.tree);
@@ -1692,7 +1534,7 @@ async function resolveDeclaredBase(
   const named =
     base.kind === "simple"
       ? resolveNamedMemberContainer(index, mod, base.name, normalize)
-      : await resolveQualifiedMemberContainer(index, mod, base.base, base.path, normalize, sup, { node: base.node });
+      : await resolveQualifiedMemberContainer(index, mod, base.base, base.path, normalize, sup);
   if (!named || !ownerRules?.aliasesReachDeclarations) return named;
   return await swiftBaseDeclaration(index, named);
 }
@@ -1778,8 +1620,8 @@ async function containerBasesOmitMember(
   const { context, container } = ref;
   const { source, sup } = context;
   const policy = memberLookupPolicyFor(sup.id);
-  if (containerHeritageIsUnproven(container, source, sup)) return false;
-  const bases = collectDeclaredBaseTypes(container, source, sup, index, false, policy);
+  if (containerHeritageIsUnproven(container, sup)) return false;
+  const bases = collectDeclaredBaseTypes(container, source, sup, false, policy);
   for (const base of bases) {
     const baseDef = await resolveDeclaredBase(
       index,
@@ -1851,11 +1693,11 @@ export async function declarationReaches(
     const { context, container } = ref;
     const { source, sup } = context;
     const policy = memberLookupPolicyFor(sup.id);
-    if (containerHeritageIsUnproven(container, source, sup)) {
+    if (containerHeritageIsUnproven(container, sup)) {
       unknown = true;
       return false;
     }
-    const bases = collectDeclaredBaseTypes(container, source, sup, index, false, policy);
+    const bases = collectDeclaredBaseTypes(container, source, sup, false, policy);
     for (const base of bases) {
       const baseDef = await resolveDeclaredBase(index, ref.module, ref.context, base, policy.ownerResolution);
       if (!baseDef) unknown ||= !ignoreExternalBases || !isExternalBase(index, ref, base);
@@ -1924,9 +1766,9 @@ export async function provenClassifiedReceiverOmitsMember(
   const container = nearestMemberContainer(accessNode);
   if (!container) return false;
   if (receiver.kind === "supertype") {
-    if (containerHeritageIsUnproven(container, parsed.source, parsed.sup)) return false;
+    if (containerHeritageIsUnproven(container, parsed.sup)) return false;
     const policy = memberLookupPolicyFor(parsed.sup.id);
-    const bases = collectDeclaredBaseTypes(container, parsed.source, parsed.sup, index, true, policy);
+    const bases = collectDeclaredBaseTypes(container, parsed.source, parsed.sup, true, policy);
     if (!bases.length) return false;
     const seen = new Set<string>();
     for (const base of bases) {
@@ -1991,7 +1833,7 @@ async function baseRefsFromContainer(
   const ownerRules = memberPolicy?.ownerResolution;
   const typeNameKey = memberPolicy?.typeNameKey;
   const report = !!unresolved;
-  const bases = collectDeclaredBaseTypes(container, source, sup, index, superclassOnly, memberPolicy, report);
+  const bases = collectDeclaredBaseTypes(container, source, sup, superclassOnly, memberPolicy, report);
   const refs: KeywordClassRef[] = [];
   const seen = new Set<string>();
   const normalize = (name: string): string => {
@@ -2003,9 +1845,7 @@ async function baseRefsFromContainer(
   const aliasesReachDeclarations = !!ownerRules?.aliasesReachDeclarations;
   const reportBase = (base: Exclude<DeclaredBaseType, { kind: "unproven" }>, bound = false): void => {
     if (!unresolved) return;
-    if (base.kind === "ruby-constant") {
-      unresolved(base.reference.names.join("::"), base.reference.names.at(-1));
-    } else if (base.kind === "qualified") {
+    if (base.kind === "qualified") {
       unresolved(base.node.text, bound ? undefined : base.path.at(-1));
     } else {
       unresolved(base.name, bound ? undefined : base.name.slice(base.name.lastIndexOf("\\") + 1));
@@ -2024,13 +1864,8 @@ async function baseRefsFromContainer(
       }
     } else if (base.kind === "simple") {
       def = resolveNamedMemberContainer(index, mod, base.name, normalize);
-    } else if (base.kind === "ruby-constant") {
-      const constant = resolveRubyConstantReference(index, mod, base.reference);
-      def = constant ? asMemberContainer(index, constant) : undefined;
     } else {
-      def = await resolveQualifiedMemberContainer(index, mod, base.base, base.path, normalize, sup, {
-        node: base.node,
-      });
+      def = await resolveQualifiedMemberContainer(index, mod, base.base, base.path, normalize, sup);
     }
     if (!def && base.kind === "simple" && !namespaceClassNames) {
       const named = namedImports(index, mod, mod.file, sup, base.name, container.startIndex);
@@ -2101,7 +1936,6 @@ async function resolveKeywordReceiverMember(
   explicitClassDef?: SymbolDef,
   report?: KeywordMemberReport,
   memberUse?: MemberUse,
-  classLevel = false,
   ownerContext?: ParsedFileContext,
   externalSwift = false,
 ): Promise<SymbolDef | undefined> {
@@ -2166,7 +2000,7 @@ async function resolveKeywordReceiverMember(
       const refPolicy =
         ref.context.sup.id === current.context.sup.id ? memberPolicy : memberLookupPolicyFor(ref.context.sup.id);
       const key = ownerKey(ref);
-      let matches: SymbolDef[] = [];
+      const matches: SymbolDef[] = [];
       let shared: SharedOwnerContainer[] | undefined;
       if (!startAtAncestor || depth) {
         appendDirectKeywordMembers(
@@ -2175,7 +2009,7 @@ async function resolveKeywordReceiverMember(
           ref.container,
           ref.context,
           ref.context.sup.normalizeIdentifier,
-          classLevel ? classLevelMemberFilter(ref.context) : undefined,
+          undefined,
           matches,
           memberUse,
         );
@@ -2185,15 +2019,6 @@ async function resolveKeywordReceiverMember(
             ?.swiftConstraint !== undefined
         ) {
           for (const match of matches) unprovenExternalMembers.add(match);
-        }
-        if (!classLevel && ref.context.sup.generatedMembers) {
-          matches = filterEarlierReplacedMembers(
-            ref.context.sup,
-            ref.context.tree,
-            matches,
-            (local) => local,
-            (local) => !hasStaticModifier(local, ref.context, ref.container),
-          );
         }
         if (refPolicy.ownerResolution?.shared) {
           shared = await sharedPartsOf(ref);
@@ -2607,7 +2432,6 @@ export async function resolveImplicitSelfMember(
       owner,
       report,
       "type",
-      false,
       parsed,
     );
     if (type) return type;
@@ -2648,7 +2472,6 @@ async function resolveImplicitSelfAt(
     undefined,
     report,
     memberUse,
-    false,
     parsed,
   );
   if (member) return member;
@@ -2742,7 +2565,7 @@ function resolvePhpProvenBaseClass(
   source: string,
   sup: LanguageSupport,
 ): SymbolDef | null {
-  const bases = collectDeclaredBaseTypes(classNode, source, sup, index, true);
+  const bases = collectDeclaredBaseTypes(classNode, source, sup, true);
   if (bases.length !== 1) return null;
   const base = bases[0];
   if (!base || base.kind !== "simple") return null;
@@ -2767,31 +2590,6 @@ export function resolvePhpObjectCreationTarget(
     return memberContainerDef(mod, keyword.classNode);
   }
   return resolvePhpProvenBaseClass(index, mod, keyword.classNode, source, sup);
-}
-
-function enclosingRubyMethod(node: SyntaxNodeLike): SyntaxNodeLike | null {
-  let current = node.parent;
-  while (current) {
-    if (current.type === "method" || current.type === "singleton_method") return current;
-    current = current.parent;
-  }
-  return null;
-}
-
-/** Bare `super` / `super()` targets the same-named method on a proven superclass. Its caller selects it for Ruby. */
-export async function resolveRubySuperDefinition(
-  index: ProjectIndex,
-  mod: ModuleIndex,
-  node: SyntaxNodeLike,
-  source: string,
-): Promise<SymbolDef | undefined> {
-  if (node.type !== "super") return undefined;
-  const method = enclosingRubyMethod(node);
-  const nameNode = method?.childForFieldName("name") ?? null;
-  if (!nameNode) return undefined;
-  const member = sliceText(nameNode, source);
-  if (!member) return undefined;
-  return resolveKeywordReceiverMember(index, mod, node, member, "any", true);
 }
 
 /**
@@ -2947,11 +2745,6 @@ async function resolveReceiverDefinition(
   }
   if (constructor) {
     const construction = syntax.policy?.receiverResolution?.construction;
-    if (syntax.policy?.receiverResolution?.access?.constantPaths) {
-      const result = await resolveExpression(constructor);
-      const def = result?.kind === "resolved" ? asMemberContainer(index, result.def) : undefined;
-      return def ? { def, memberScope: "instance" } : null;
-    }
     if (construction?.namespaceSymbolTypes) {
       const parsed = await ensureParsedContextForIndex(index, mod.file);
       const phpType = resolvePhpNamespaceSymbol(
@@ -3028,82 +2821,6 @@ async function valueBodyReceiver(
   return valueBody ? { def: direct.def, memberScope: "any", valueBody } : null;
 }
 
-/** Whether a type-qualified access (`Util.M`) can name `def`: a nested type or a static member. */
-async function reachableThroughTypeName(index: ProjectIndex, def: SymbolDef): Promise<boolean> {
-  if (declaresMembers(def)) return true;
-  const context = await ensureParsedContextForIndex(index, def.file);
-  const nameNode = nameNodeForDef(context, def);
-  if (!nameNode) return false;
-  return hasStaticModifier(def, context, nearestMemberContainer(nameNode) ?? context.tree.rootNode);
-}
-
-/**
- * A member declared directly in the type `baseDef` names (`Util.Two`), or inherited through it.
- * Same-named overloads are narrowed to members a type name reaches (static members and nested
- * types) when the base is a type; when several are left, the lookup is ambiguous. A language that keeps one of several same-named
- * declarations narrows them through its policy first (Ruby keeps the last class method), given
- * the member's name at `sameFileUse` when the use is in the type's own file.
- */
-async function resolveMemberDefinitionForBase(
-  index: ProjectIndex,
-  baseDef: SymbolDef,
-  member: string,
-  sameFileUse?: SyntaxNodeLike,
-): Promise<SymbolDef | undefined> {
-  const targetContext = await ensureParsedContextForIndex(index, baseDef.file);
-  const start = baseDef.range.start;
-  const targetPosition = {
-    row: start.line - 1,
-    column: start.column - 1,
-  };
-  const nameNode = targetContext.tree.rootNode.descendantForPosition(targetPosition, targetPosition);
-  const container = nameNode.parent;
-  if (!container) return undefined;
-  const targetModule = index.byFile.get(fileIdentityKey(baseDef.file));
-  if (!targetModule) return undefined;
-  const languageId = targetContext.sup.id;
-  const memberPolicy = memberLookupPolicyFor(languageId);
-  const normalizeIdentifier = targetContext.sup.normalizeIdentifier;
-  const direct = findDirectLocalsWithinNode(targetModule.locals, member, container, targetContext, normalizeIdentifier);
-  // A type name names no generated instance method, so only the other members of that name are candidates.
-  const classLevel = classLevelMemberFilter(targetContext);
-  const candidates = classLevel ? direct.filter(classLevel) : direct;
-  if (candidates.length) {
-    let reachable = memberPolicy.typeNameMembers?.(candidates, targetContext, sameFileUse) ?? candidates;
-    if (!memberPolicy.selection?.firstDeclarationWins && reachable.length > 1) {
-      const throughTypeName: SymbolDef[] = [];
-      for (const candidate of reachable) {
-        if (!declaresMembers(baseDef) || (await reachableThroughTypeName(index, candidate))) {
-          throughTypeName.push(candidate);
-        }
-      }
-      reachable = throughTypeName;
-    }
-    const selected = selectMember([baseDef], indexedMemberModel(index, reachable, languageId), {
-      name: member,
-      argumentCount: null,
-      scope: "any",
-      useFile: baseDef.file,
-      caseInsensitiveCallableNames: !!memberPolicy.selection?.caseInsensitiveCallableNames,
-      normalizeIdentifier: memberPolicy.selection?.normalizeIdentifier,
-      firstDeclarationWins: !!memberPolicy.selection?.firstDeclarationWins,
-      keepUniqueArityMismatch: true,
-    });
-    return selected.status === "unique" ? selected.member : undefined;
-  }
-  // Every direct member of this name is generated: the lookup below would find them again.
-  if (direct.length) return undefined;
-  return await findReceiverMemberDefinition(
-    index,
-    targetModule.locals,
-    member,
-    baseDef,
-    container,
-    targetContext,
-    normalizeIdentifier,
-  );
-}
-
 function directMemberCandidates(
   locals: readonly SymbolDef[],
   member: string,
@@ -3126,7 +2843,6 @@ async function findReceiverMemberDefinition(
   normalizeIdentifier: (name: string) => string,
   memberScope: ReceiverMemberScope = "any",
   knownArgumentCount?: number,
-  classLevel = false,
 ): Promise<SymbolDef | undefined> {
   const memberPolicy = memberLookupPolicyFor(targetContext.sup.id);
   const memberPredicate =
@@ -3148,17 +2864,6 @@ async function findReceiverMemberDefinition(
     );
     if (self >= 0) receiverMatches.splice(self, 1);
   }
-  const classLevelFilter = classLevel ? classLevelMemberFilter(targetContext) : undefined;
-  const filteredReceiverMatches = classLevelFilter ? receiverMatches.filter(classLevelFilter) : receiverMatches;
-  const allReceiverMatches = classLevel
-    ? filteredReceiverMatches
-    : filterEarlierReplacedMembers(
-        targetContext.sup,
-        targetContext.tree,
-        filteredReceiverMatches,
-        (local) => local,
-        (local) => !hasStaticModifier(local, targetContext, container),
-      );
   if (memberPolicy.ownerResolution?.shared) {
     const shared = await findSharedOwnerMemberDefinitions({
       index,
@@ -3170,11 +2875,11 @@ async function findReceiverMemberDefinition(
       memberScope,
     });
     for (const hit of shared) {
-      if (!allReceiverMatches.includes(hit)) allReceiverMatches.push(hit);
+      if (!receiverMatches.includes(hit)) receiverMatches.push(hit);
     }
   }
-  if (allReceiverMatches.length) {
-    const selected = selectMember([receiverDef], indexedMemberModel(index, allReceiverMatches, targetContext.sup.id), {
+  if (receiverMatches.length) {
+    const selected = selectMember([receiverDef], indexedMemberModel(index, receiverMatches, targetContext.sup.id), {
       name: member,
       argumentCount: knownArgumentCount ?? null,
       scope: "any",

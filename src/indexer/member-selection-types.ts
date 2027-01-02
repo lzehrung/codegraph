@@ -17,8 +17,6 @@ export type MemberSelectionOptions = {
    */
   standInAtFirstDeclaringLevel?: boolean;
   inheritOverloads?: boolean;
-  /** Ruby reopening uses the first indexed declaration for a method name. */
-  firstDeclarationWins?: boolean;
   /** Language-specific identifier equality; source names remain unchanged. */
   normalizeIdentifier?: ((name: string) => string) | undefined;
   /** A call prefers methods and invokable properties; a value read prefers non-method members. */

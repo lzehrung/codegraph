@@ -6,7 +6,6 @@
  */
 import { externalSupertypeRenames, outsideContract } from "./external-supertype-rename.js";
 import { phpMemberLookupPolicy } from "./php.js";
-import { rubyMemberLookupPolicy } from "./ruby.js";
 import { swiftMemberLookupPolicy } from "./swift.js";
 import { outsideSupertype } from "./typescript-supertypes.js";
 import { goCallableDeclarationPairs } from "./go-owner.js";
@@ -62,7 +61,7 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
     graph: graphRulesFor("php"),
   },
   python: { engineFindsRelatives: true },
-  ruby: { ...rubyMemberLookupPolicy, renameCompanions: externalSupertypeRenames.ruby, graph: graphRulesFor("ruby") },
+  ruby: { engineContract: supertypeContract },
   rust: { engineFindsRelatives: true },
   swift: { ...swiftMemberLookupPolicy, graph: graphRulesFor("swift") },
 };

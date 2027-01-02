@@ -30,6 +30,8 @@ const DECLARATION_NAME_PARENTS = [
   "catch_declaration",
 ];
 
+const ATTRIBUTE_SUFFIX = "Attribute";
+
 export const CSHARP_DEF: LanguageDefinition = {
   id: "csharp",
   extensions: [".cs", ".csx"],
@@ -127,5 +129,10 @@ export const CSHARP_DEF: LanguageDefinition = {
       isNameFieldOnParent(node, DECLARATION_NAME_PARENTS)),
   normalizeIdentifier: normalizeCsharpIdentifier,
   renameMatchesNormalizedIdentifiers: true,
+  // An attribute list writes the class `MarkerAttribute` as `Marker`.
+  alternateUseNames: (declared) =>
+    declared.length > ATTRIBUTE_SUFFIX.length && declared.endsWith(ATTRIBUTE_SUFFIX)
+      ? [declared.slice(0, -ATTRIBUTE_SUFFIX.length)]
+      : [],
 };
 registerLanguage(CSHARP_DEF);

@@ -1,6 +1,5 @@
 import { phpGraphHooks } from "./php-graph.js";
 import { swiftGraphHooks } from "./swift-graph.js";
-import { rubyGraphHooks } from "./ruby-graph.js";
 import type { GraphHooks } from "./types.js";
 
 const NO_GRAPH_RULES: GraphHooks = {};
@@ -8,7 +7,6 @@ const GRAPH_RULES: Readonly<Record<string, GraphHooks>> = {
   java: { importResolverVisibility: true },
   php: phpGraphHooks,
   swift: swiftGraphHooks,
-  ruby: rubyGraphHooks,
 };
 
 /** Leaf selection for graph consumers that the full member-policy registry depends on. */

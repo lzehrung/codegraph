@@ -87,14 +87,6 @@ export function isMemberReferencePropertyIdentifier(sup: LanguageSupport, nodeTy
   return memberReferencePropertyIdentifierTypes(sup).includes(nodeType);
 }
 
-/**
- * The method a member-access property invokes at its use site: its source spelling, unless the language says the
- * site invokes another method (Ruby `object.name = value` calls the writer `name=`).
- */
-export function invokedMemberName(sup: LanguageSupport, property: SyntaxNodeLike, source: string): string {
-  return sup.invokedMemberName?.(property) ?? sliceText(property, source);
-}
-
 const RECEIVER_KEYWORD_CALL_NODE_TYPES: Record<string, true> = { call: true, call_expression: true };
 
 /**
@@ -183,7 +175,6 @@ export function collectMemberAccessChain(args: {
   let base: SyntaxNodeLike | null = null;
   const traversalTypes = memberAccessTraversalTypes(args.sup);
   const propertyTypes = memberPropertyIdentifierTypes(args.sup);
-  const qualified = MEMBER_ACCESS_ROWS[args.sup.id]?.qualifiedAccess;
 
   const pushPropertyName = (propNode: SyntaxNodeLike | null): void => {
     if (!propNode) return;
@@ -197,10 +188,6 @@ export function collectMemberAccessChain(args: {
     }
     const nameNode = propNode;
     if (nameNode.type !== "identifier") return;
-    // C#/Java qualified names, Rust's `mod::item` path, and Ruby's `receiver.method` call node
-    // all spell every segment as a plain `identifier`, with no dedicated property-identifier
-    // node type to tell a name from a value.
-    if (qualified?.literalSegmentTypes?.has(nameNode.type)) names.push(sliceText(nameNode, args.source));
   };
 
   while (current && traversalTypes.has(current.type)) {

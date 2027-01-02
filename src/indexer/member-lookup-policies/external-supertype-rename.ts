@@ -20,7 +20,6 @@ type RenameHook = NonNullable<MemberLookupPolicy["renameCompanions"]>;
 type Rules = {
   properties?: true;
   constructorName?: string;
-  classOnly?: true;
   sharedParts?: true;
   marked?: (name: SyntaxNodeLike) => boolean | undefined;
   indexedMethods?: "php" | "swift";
@@ -46,19 +45,6 @@ function overrideModifier(name: SyntaxNodeLike) {
   while (declaration?.type === "pattern" || declaration?.type === "variable_declaration")
     declaration = declaration.parent;
   return childrenOf(declaration, "modifiers")?.some((m) => m.type === "member_modifier" && m.text === "override");
-}
-
-function rubyPrivate(name: SyntaxNodeLike): boolean {
-  const method = name.parent;
-  if (method?.type !== "method") return false;
-  const wrapper = method.parent?.parent;
-  if (wrapper?.type === "call" && wrapper.childForFieldName("method")?.text === "private") return true;
-  for (let sibling = method.previousNamedSibling; sibling; sibling = sibling.previousNamedSibling) {
-    if (sibling.type !== "identifier") continue;
-    if (sibling.text === "private") return true;
-    if (sibling.text === "protected" || sibling.text === "public") return false;
-  }
-  return false;
 }
 
 function sameTypeLanguage(left: string, right: string): boolean {
@@ -188,7 +174,6 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
       if (marked || mayImplement) (unresolved ??= []).push({ spelling, simpleName });
     };
     const bases = await deps.baseOwnersOf(index, part, {
-      classOnly: !!rules.classOnly,
       unresolved: report,
     });
     const composed = await rules.composedBases?.(args, part, report);
@@ -330,6 +315,5 @@ export const externalSupertypeRenames = {
     unresolvedBase: phpUnresolvedBase,
     composedBases: phpComposedBases,
   }),
-  ruby: withOutsideSupertype({ constructorName: "initialize", hidden: rubyPrivate, classOnly: true }),
   swift: (existing: RenameHook) => withOutsideSupertype(swift, existing),
 };

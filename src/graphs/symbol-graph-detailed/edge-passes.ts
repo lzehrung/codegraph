@@ -1,4 +1,3 @@
-import { filterEarlierReplacedMembers, isGeneratedMember } from "../../languages/generated-members.js";
 import type { NameResolution } from "../../indexer/name-resolution-types.js";
 import type { ParsedFileProvider } from "../../indexer/parsed-cache.js";
 import type { ParsedFileContext } from "../../indexer/parse-context.js";
@@ -23,10 +22,6 @@ import {
   supportsDeclaredFieldChains,
   type SharedOwnerContainer,
 } from "../../indexer/navigation-goto.js";
-import {
-  readRubyConstantReference,
-  resolveRubyConstantReference,
-} from "../../indexer/name-lookup-policies/ruby-constants.js";
 import { findClosestScopeBinding } from "../../indexer/scope-lookup.js";
 import { bindsTypeParameter } from "../../indexer/type-parameters.js";
 import type { ScopeIndex } from "../../indexer/scope-types.js";
@@ -52,25 +47,7 @@ import {
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../../languages/types.js";
 import { appendToArrayMap } from "../../util/collections.js";
 import { isCommentNode, sliceText, toRange } from "../../util/ast.js";
-import {
-  getMemberAccessParts,
-  invokedMemberName,
-  isMemberAccessNode,
-  isReceiverNameNode,
-} from "../../util/member-access.js";
-import {
-  rubyBareCallReaches,
-  rubyBlockMayRebindSelf,
-  rubyCallDependsOnSelf,
-  rubyIsBareRead,
-  rubyIsOperatorOnLocal,
-  rubyFileMayHandModuleMethods,
-  rubyModuleCallReachesInstanceMethod,
-  rubyDeclaredTypePath,
-  rubyModuleFunctionDeclaredAt,
-  rubyNamesLocalVariable,
-  rubyOtherFileMethodReaches,
-} from "../../util/ruby-tree.js";
+import { getMemberAccessParts, isMemberAccessNode, isReceiverNameNode } from "../../util/member-access.js";
 import { foldPhpIdentifierCase } from "../../util/identifiers.js";
 import { isSwiftQualifiedTypeSuffix, isSwiftSubscriptAccess } from "../../util/swift-tree.js";
 import {
@@ -78,14 +55,12 @@ import {
   type ReceiverAncestorClause,
   type ReceiverAncestryRelation,
 } from "../../util/member-access-tables.js";
-import { localExportsNamed } from "../../indexer/reference-query-index.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { defNodeId, type SymbolGraph } from "../symbol-graph.js";
 import {
   declarationMemberArity,
   DETAILED_CALL_NODE_TYPES,
   isIdentifierType,
-  type CallerContextSyntaxRules,
   type DetailedClassNode,
   type DetailedDeclarationPassResult,
   type DetailedFunctionNode,
@@ -100,7 +75,6 @@ import {
   declaredSupertypeKind,
   declaresMembers,
   isAnonymousMemberContainer,
-  isNonBaseHeritageArgument,
   isUnprovenHeritageExpression,
   memberContainerDef,
   nearestMemberContainer,
@@ -452,8 +426,6 @@ function resolveNamedType(context: EdgePassContext, name: string, node: SyntaxNo
   if (bindsTypeParameter(name, node, context.source, context.sup)) return null;
   const target = context.resolveIdentifier(name, node);
   if (target && declaresMembers(target)) return target;
-  // Namespace-aware type roots, including C# generic arity, are settled by the shared positioned lookup.
-  if (context.policy?.receiverResolution?.access?.constantPaths) return null;
   // Some grammars do not yield a lexical binding at a written type; try a unique nominal declaration.
   const normalized = context.sup.normalizeIdentifier(name);
   const typed = context.moduleEntry.locals.filter(
@@ -491,220 +463,7 @@ function recordSwiftCapitalizedConstruction(context: EdgePassContext, node: Synt
   return true;
 }
 
-function recordRubySuper(
-  context: EdgePassContext,
-  fn: DetailedFunctionNode,
-  superNode: SyntaxNodeLike,
-  fromId: string,
-): void {
-  const container = nearestMemberContainer(fn.node);
-  if (!container || container.type !== "class") return;
-  const owner = memberContainerDef(context.moduleEntry, container);
-  if (!owner) return;
-  context.unit.addReceiverCall({
-    callerId: fromId,
-    ownerId: ensureNode(context, owner),
-    viaSupertypes: true,
-    memberName: fn.def.localName,
-    argumentCount: null,
-    site: { file: context.moduleEntry.file, range: toRange(superNode) },
-    memberScope: "any",
-  });
-}
-
-/**
- * A Ruby call records its own edge, and the walk goes on into its receiver, arguments, and block: the calls nested in
- * them (`sink(tick())`, `[1].each { tick }`) are calls of the same method.
- */
-function recordRubyCall(
-  context: EdgePassContext,
-  node: SyntaxNodeLike,
-  fromId: string,
-  resolveCallTarget: (node: SyntaxNodeLike, callee: SyntaxNodeLike | null, fromId: string) => void,
-): boolean | undefined {
-  if (node.type !== "call") return undefined;
-  const methodNode = node.childForFieldName("method");
-  const receiverNode = node.childForFieldName("receiver");
-  if (receiverNode && methodNode && sliceText(methodNode, context.source) === "new") {
-    tryResolveNode(context, receiverNode, fromId, "instantiates");
-    return true;
-  }
-  if (methodNode?.type === "super") return true;
-  if (methodNode) {
-    // `c0&mask` is an operator on the local `c0` that the parser took for a call.
-    if (!receiverNode && rubyIsOperatorOnLocal(methodNode, context.source)) return true;
-    resolveCallTarget(node, methodNode, fromId);
-    return true;
-  }
-  const callee = getCallTarget(node);
-  if (callee?.type === "super") return true;
-  resolveCallTarget(node, callee, fromId);
-  return true;
-}
-
-/** The declaration a definition of the walked file names, read from that file's tree. */
-function sameFileDeclaration(context: EdgePassContext, def: SymbolDef): SyntaxNodeLike | null {
-  const start = def.range.start.index;
-  const end = def.range.end.index;
-  if (start === undefined || end === undefined) return null;
-  if (fileIdentityKey(def.file) !== fileIdentityKey(context.moduleEntry.file)) return null;
-  return context.tree.rootNode.descendantForIndex(start, end);
-}
-
-/** Whether another indexed file opens the constant path of the class or module declared at `typeName`. */
-function rubyTypeOpenedElsewhere(context: EdgePassContext, typeName: SyntaxNodeLike): boolean {
-  const path = rubyDeclaredTypePath(typeName);
-  if (path === null) return true;
-  const fileKey = fileIdentityKey(context.moduleEntry.file);
-  return localExportsNamed(context.index, path).some(({ module }) => fileIdentityKey(module.file) !== fileKey);
-}
-
-/**
- * A call on a constant naming a module of this file whose body hands the module its own instance methods
- * (`module_function`, `extend self`), and that declares no method of the module itself of that name (`Tools.calculate`),
- * can only run an instance method, which the receiver lookup of the module's own methods misses. Navigation resolves the
- * call after the walk, and it is recorded when the method found is one that module declares and hands to itself. A
- * module that another file opens may get a method of its own of that name there, so its calls record none.
- */
-function recordRubyModuleFunctionCall(
-  context: EdgePassContext,
-  access: ReceiverCallAccess,
-  fromId: string,
-): false | (() => Promise<void>) {
-  const receiver = access.receiver;
-  if (receiver.type !== "constant" || !rubyFileMayHandModuleMethods(context.tree.rootNode)) return false;
-  const owner = context.resolveIdentifier(sliceText(receiver, context.source), receiver);
-  const typeName = owner ? sameFileDeclaration(context, owner) : null;
-  const member = invokedMemberName(context.sup, access.property, context.source);
-  if (!typeName || !member || !rubyModuleCallReachesInstanceMethod(typeName, member)) return false;
-  if (rubyTypeOpenedElsewhere(context, typeName)) return false;
-  return async () => {
-    const target = await context.resolveMemberAccessTarget(access.property);
-    const declaration = target?.kind === SymbolKind.Function ? sameFileDeclaration(context, target) : null;
-    if (!target || !declaration || !rubyModuleFunctionDeclaredAt(typeName, declaration)) return;
-    const edge = await dottedCallEdge(context, target, access.accessNode);
-    if (edge) recordDefEdge(context, fromId, target, edge, access.property);
-  };
-}
-
-const fileFunctionNamesByContext = new WeakMap<EdgePassContext, ReadonlySet<string>>();
-
-/**
- * Whether a bare name can reach a function this pass records a call to: one this file declares, or a top-level function
- * of another file. A method of another file's type is no target of a bare name, so a name only such methods carry costs
- * no lookup.
- */
-function bareNameMayCall(context: EdgePassContext, name: string): boolean {
-  let fileNames = fileFunctionNamesByContext.get(context);
-  if (!fileNames) {
-    fileNames = new Set(
-      context.moduleEntry.locals.filter((local) => local.kind === SymbolKind.Function).map((local) => local.localName),
-    );
-    fileFunctionNamesByContext.set(context, fileNames);
-  }
-  return fileNames.has(name) || context.mayNameFreeFunction(name);
-}
-
-type CrossFileBareCall = { fromId: string; node: SyntaxNodeLike; target: SymbolDef };
-const crossFileBareCallsByContext = new WeakMap<EdgePassContext, CrossFileBareCall[]>();
-
-/**
- * Records the bare calls to a method of another file once its declaration shows the call reaches it: a top-level
- * method, or a method of a module or class the type around the call names as a superclass or mixin. A module that no
- * type around the call includes is no target of a bare name, though it is a function of the project.
- */
-async function recordCrossFileBareCalls(context: EdgePassContext): Promise<void> {
-  for (const { fromId, node, target } of crossFileBareCallsByContext.get(context) ?? []) {
-    const start = target.range.start.index;
-    const end = target.range.end.index;
-    if (start === undefined || end === undefined) continue;
-    const parsed = await context.loadParsedFile(target.file);
-    const declaration = parsed?.tree.rootNode.descendantForIndex(start, end);
-    if (!declaration) continue;
-    if (!rubyOtherFileMethodReaches(declaration, node) || !rubyBareCallReaches(declaration, node)) continue;
-    recordDefEdge(context, fromId, target, "calls", node);
-  }
-}
-
-/**
- * A bare name that is no local is a call of a method of `self`, with no receiver, arguments, or parentheses
- * (`sink(num)`, `puts num`, `[1].each { tick }`). The shared lookup decides whether the name is a local or a method, as
- * navigation does; the call is recorded only where `self` has the method it finds (an instance method from an instance
- * method, a singleton method from a singleton method), and for a method of another file only a top-level one.
- */
-function recordRubyBareCall(context: EdgePassContext, node: SyntaxNodeLike, fromId: string): void {
-  const name = sliceText(node, context.source);
-  if (!bareNameMayCall(context, name) || !rubyIsBareRead(node)) return;
-  // A name the syntax binds as a local never names a method, so the lookup below would reject it.
-  if (rubyNamesLocalVariable(node)) return;
-  const target = context.resolveIdentifier(name, node);
-  if (target?.kind !== SymbolKind.Function) return;
-  const start = target.range.start.index;
-  const end = target.range.end.index;
-  if (fileIdentityKey(target.file) === fileIdentityKey(context.moduleEntry.file)) {
-    if (start === undefined || end === undefined) return;
-    if (!rubyBareCallReaches(context.tree.rootNode.descendantForIndex(start, end), node)) return;
-  } else if (target.isMember) {
-    return;
-  } else {
-    const pending = crossFileBareCallsByContext.get(context) ?? [];
-    pending.push({ fromId, node, target });
-    crossFileBareCallsByContext.set(context, pending);
-    return;
-  }
-  recordDefEdge(context, fromId, target, "calls", node);
-}
-
-/**
- * Records what a Ruby function body names by position: a bare read of a method, and `super`. Inside a block that may run
- * with another `self` (`mock_app do ... end`) a call that depends on `self` names nothing this file shows, so only the
- * calls on a constant, a local, or another call are walked on and recorded.
- */
-function rubyNodeVisitor(context: EdgePassContext, fn?: DetailedFunctionNode): NodeVisitor {
-  // Where the outermost block that may rebind `self` ends, while the walk, which goes in source order, is inside it.
-  let reboundEnd = -1;
-  return (node, fromId) => {
-    const type = node.type;
-    if (reboundEnd >= 0 && node.startIndex >= reboundEnd) reboundEnd = -1;
-    const rebound = reboundEnd >= 0;
-    if (type === "identifier") {
-      if (!rebound) recordRubyBareCall(context, node, fromId);
-      return undefined;
-    }
-    if (type === "block" || type === "do_block") {
-      if (!rebound && rubyBlockMayRebindSelf(node, context.tree.rootNode)) reboundEnd = node.endIndex;
-      return undefined;
-    }
-    if (type === "super") {
-      if (!rebound && fn) recordRubySuper(context, fn, node, fromId);
-      return true;
-    }
-    return rebound && type === "call" && rubyCallDependsOnSelf(node) ? true : undefined;
-  };
-}
-
-type NodeVisitor = (node: SyntaxNodeLike, fromId: string) => boolean | undefined;
-
-type SpecializedEdgePassRow = CallerContextSyntaxRules & {
-  /**
-   * Whether a call through a receiver can reach no target, so the receiver is not proven: Ruby has no method of that
-   * name in the project, and a deferred candidate for a name no function carries is dropped after the walk anyway.
-   */
-  skipsReceiverCall?: (context: EdgePassContext, access: ReceiverCallAccess) => boolean;
-  afterModule?: (context: EdgePassContext, rootNode: SyntaxNodeLike) => void | Promise<void>;
-  /**
-   * Called per named body or per file's unowned sites, so a language can keep state in source order.
-   * The visitor sees the current origin; a boolean result decides whether children record their own calls.
-   * An undefined result leaves that decision to the common walker.
-   */
-  nodeVisitor?: (context: EdgePassContext, fn?: DetailedFunctionNode) => NodeVisitor;
-  onReceiverCall?: (
-    context: EdgePassContext,
-    access: ReceiverCallAccess,
-    fromId: string,
-    hasLexicalBinding: (callee: SyntaxNodeLike) => boolean,
-    call: SyntaxNodeLike,
-  ) => boolean | (() => Promise<void>);
+type SpecializedEdgePassRow = {
   onCall?: (
     context: EdgePassContext,
     node: SyntaxNodeLike,
@@ -715,24 +474,6 @@ type SpecializedEdgePassRow = CallerContextSyntaxRules & {
 
 /** Specialized syntax stays with its language; the common walker only dispatches these hooks. */
 export const SPECIALIZED_EDGE_PASSES: Readonly<Record<string, SpecializedEdgePassRow>> = {
-  ruby: {
-    additionalCallerScope(node) {
-      if (node.type !== "block" && node.type !== "do_block") return undefined;
-      // A lambda's block belongs to the lambda scope, which includes the parameters.
-      return node.parent?.type === "lambda" ? undefined : "block";
-    },
-    unownedCallVisitorTypes: new Set(["identifier", "block", "do_block"]),
-    afterModule: recordCrossFileBareCalls,
-    ownCallSkippedChild(parent) {
-      return parent.type === "call" ? parent.childForFieldName("receiver") : null;
-    },
-    skipsReceiverCall(context, access) {
-      return !context.unit.mayNameCallable(invokedMemberName(context.sup, access.property, context.source));
-    },
-    nodeVisitor: rubyNodeVisitor,
-    onReceiverCall: recordRubyModuleFunctionCall,
-    onCall: recordRubyCall,
-  },
   swift: {
     onCall(context, node, fromId) {
       // A subscript read (`items[key]`) is not a call; the nodes inside it are still walked.
@@ -910,7 +651,7 @@ export async function emitFunctionBodyEdges(
       forcedMemberScope?: ReceiverMemberScope,
       proof?: ReceiverBinding | { kind: "exact-owner"; definition: SymbolDef; memberScope: ReceiverMemberScope },
     ): void => {
-      const memberName = invokedMemberName(context.sup, access.property, context.source);
+      const memberName = sliceText(access.property, context.source);
       if (!memberName) return;
       const binding =
         proof ??
@@ -952,13 +693,11 @@ export async function emitFunctionBodyEdges(
         });
         return;
       }
-      const hideGenerated = !!context.sup.selfIsInstanceAt && !context.sup.selfIsInstanceAt(access.property);
       if (binding.kind === "own-type") {
         const normalizedMemberName = normalizeCallableName ? normalizeCallableName(memberName) : memberName;
         const container = nearestMemberContainer(fn?.node ?? access.accessNode);
-        const rawDeclared = container
+        const declared = container
           ? lexicalMembers(container).filter((candidate) => {
-              if (hideGenerated && isGeneratedMember(context.sup, context.tree, candidate.def)) return false;
               const candidateName = normalizeCallableName
                 ? normalizeCallableName(candidate.def.localName)
                 : candidate.def.localName;
@@ -970,13 +709,6 @@ export async function emitFunctionBodyEdges(
               return declarationNodeIsStatic(candidate.node, context.source) === (binding.memberScope === "static");
             })
           : [];
-        const declared = filterEarlierReplacedMembers(
-          context.sup,
-          context.tree,
-          rawDeclared,
-          (candidate) => candidate.def,
-          (candidate) => !declarationNodeIsStatic(candidate.node, context.source),
-        );
         if (declared.length === 1) {
           const unique = declared[0]!;
           recordDefEdge(context, fromId, unique.def, "calls", access.property);
@@ -1002,7 +734,6 @@ export async function emitFunctionBodyEdges(
         argumentCount,
         site,
         memberScope: binding.memberScope,
-        ...(hideGenerated ? { hideGeneratedMembers: true } : {}),
         caseInsensitiveMemberName: caseInsensitiveCallableNames,
       });
     };
@@ -1019,16 +750,10 @@ export async function emitFunctionBodyEdges(
         if (dottedCallsUseMemberLookup) {
           if (dottedCallsUseMemberLookup === "receivers") {
             if (tryResolveChain(context, access.accessNode, fromId, "calls")) return;
-            const specializedCall = specialized?.onReceiverCall?.(context, access, fromId, hasLexicalBinding, node);
-            if (specializedCall) {
-              if (typeof specializedCall !== "boolean") (deferredSpecializedCalls ??= []).push(specializedCall);
-              return;
-            }
           }
-          if (!specialized?.skipsReceiverCall?.(context, access)) dottedReceiverCalls.push({ fromId, access });
+          dottedReceiverCalls.push({ fromId, access });
           return;
         }
-        if (specialized?.skipsReceiverCall?.(context, access)) return;
         const receiverProof = classifyReceiver(
           context.sup,
           context,
@@ -1082,11 +807,6 @@ export async function emitFunctionBodyEdges(
           return;
         }
         if (tryResolveChain(context, access.accessNode, fromId, "calls")) return;
-        const specializedCall = specialized?.onReceiverCall?.(context, access, fromId, hasLexicalBinding, node);
-        if (specializedCall) {
-          if (typeof specializedCall !== "boolean") (deferredSpecializedCalls ??= []).push(specializedCall);
-          return;
-        }
         recordReceiverCall(fromId, node, access, undefined, receiverProof);
         return;
       }
@@ -1107,11 +827,7 @@ export async function emitFunctionBodyEdges(
       tryResolveNode(context, callee, fromId, "calls", resolution);
     };
 
-    const visitNode = specialized?.nodeVisitor?.(context, fn);
-
     const recordCallOrInstantiation = (node: SyntaxNodeLike, fromId: string): boolean => {
-      const nodeResult = visitNode?.(node, fromId);
-      if (nodeResult !== undefined) return nodeResult;
       if (DETAILED_CALL_NODE_TYPES.has(node.type)) {
         const callResult = specialized?.onCall?.(context, node, fromId, resolveCallTarget);
         if (callResult !== undefined) return callResult;
@@ -1145,28 +861,19 @@ export async function emitFunctionBodyEdges(
 
     if (fn) {
       const fromId = rootId!;
-      const walkFunctionBody = (node: SyntaxNodeLike, allowCallProcessing: boolean, recordsOwnCall = true): void => {
+      const walkFunctionBody = (node: SyntaxNodeLike, allowCallProcessing: boolean): void => {
         if (node !== root && namedBodies.has(node)) return;
         recordAliasUse(node, fromId);
         recordMemberUse(node, fromId);
-        const childCalls =
-          allowCallProcessing &&
-          (recordsOwnCall ? recordCallOrInstantiation(node, fromId) : (visitNode?.(node, fromId) ?? true));
-        const skipped = specialized?.ownCallSkippedChild?.(node);
-        for (const child of node.namedChildren) {
-          walkFunctionBody(
-            child,
-            childCalls,
-            !skipped || skipped.startIndex !== child.startIndex || skipped.endIndex !== child.endIndex,
-          );
-        }
+        const childCalls = allowCallProcessing && recordCallOrInstantiation(node, fromId);
+        for (const child of node.namedChildren) walkFunctionBody(child, childCalls);
       };
       walkFunctionBody(root, true);
     } else if (unownedCallSites) {
       const scopeIds = new Map<SyntaxNodeLike, string>();
       // A call hook that takes responsibility for a subtree suppresses descendant sites in source order.
       let suppressedUntil = 0;
-      for (const { node, scope, syntax, recordsOwnCall } of unownedCallSites) {
+      for (const { node, scope, syntax } of unownedCallSites) {
         if (suppressedUntil) {
           if (node.startIndex < suppressedUntil) continue;
           suppressedUntil = 0;
@@ -1178,9 +885,7 @@ export async function emitFunctionBodyEdges(
           fromId = context.unit.callerContextId(scope, syntax, enclosing ? defNodeId(enclosing) : undefined);
           scopeIds.set(scope, fromId);
         }
-        const childCalls = recordsOwnCall
-          ? recordCallOrInstantiation(node, fromId)
-          : (visitNode?.(node, fromId) ?? true);
+        const childCalls = recordCallOrInstantiation(node, fromId);
         if (!childCalls) suppressedUntil = node.endIndex;
       }
     }
@@ -1218,12 +923,11 @@ const QUALIFIER_NAME_FIELD: Record<string, string> = {
 };
 
 /**
- * The node that spells a qualified base whose qualifier the member-access lookup proves: a Python module attribute, a
- * Ruby constant path, a Go package type. The base's own last name is never looked up by itself.
+ * The node that spells a qualified base whose qualifier the member-access lookup proves: a Python module attribute or a
+ * Go package type. The base's own last name is never looked up by itself.
  */
 const MEMBER_ACCESS_BASE_NODE_TYPES: Readonly<Record<string, string>> = {
   python: "attribute",
-  ruby: "scope_resolution",
   go: "qualified_type",
 };
 
@@ -1302,7 +1006,6 @@ function collectBaseSpecifierIdentifiers(
   ignoredTypes: GraphHooks["ignoredBaseSpecifierTypes"],
 ): void {
   if (isUnprovenHeritageExpression(node)) return;
-  if (isNonBaseHeritageArgument(node)) return;
   if (ignoredTypes?.[node.type]) return;
   const narrowed = narrowBaseSpecifierNode(node);
   if (isUnprovenHeritageExpression(narrowed)) return;
@@ -1395,17 +1098,12 @@ async function resolveBareBase(context: EdgePassContext, identifier: SyntaxNodeL
 
 /**
  * A qualified base (`other.Base`, `Other::Base`, Go `pkg.Base`) is found through its qualifier by the lookup member
- * navigation uses for the same clause, or it names nothing: the last name alone would match any same-named type. A
- * Ruby constant path is searched through the namespaces that enclose it, as goto does.
+ * navigation uses for the same clause, or it names nothing: the last name alone would match any same-named type.
  */
 async function resolveQualifiedPathBase(
   context: EdgePassContext,
   qualified: SyntaxNodeLike,
 ): Promise<SymbolDef | null> {
-  if (context.policy?.ownerResolution?.heritage?.constantPathType) {
-    const reference = readRubyConstantReference(qualified, context.index);
-    return reference ? (resolveRubyConstantReference(context.index, context.moduleEntry, reference) ?? null) : null;
-  }
   const names = qualifiedBaseNames(context.sup, context.source, qualified);
   if (!names) return null;
   const [base, ...path] = names;
@@ -1416,7 +1114,6 @@ async function resolveQualifiedPathBase(
     path,
     context.sup.normalizeIdentifier,
     context.sup,
-    { node: qualified },
   );
   return container ?? null;
 }
@@ -1468,17 +1165,6 @@ async function recordIdentifierRelations(
     } else {
       recordDefEdge(context, fromId, target, relation, identifier);
     }
-  }
-}
-
-const RUBY_NESTED_SCOPE_TYPES = new Set(["class", "module", "method", "singleton_method", "block", "do_block"]);
-
-/** Collects `call` nodes directly in a Ruby class/module body, not inside a nested class, module, method, or block. */
-function collectDirectCallsExcludingNestedScopes(node: SyntaxNodeLike, out: SyntaxNodeLike[]): void {
-  for (const child of node.namedChildren ?? []) {
-    if (child.type === "call") out.push(child);
-    if (RUBY_NESTED_SCOPE_TYPES.has(child.type)) continue;
-    collectDirectCallsExcludingNestedScopes(child, out);
   }
 }
 
@@ -1576,19 +1262,6 @@ export async function emitClassInheritanceEdges(
           (target, index) => baseClauseRelation(rule.relation, declaring, target, index),
           extensionNominal,
         );
-      }
-    }
-
-    if (rules.mixinCalls) {
-      const calls: SyntaxNodeLike[] = [];
-      collectDirectCallsExcludingNestedScopes(cls.node, calls);
-      for (const call of calls) {
-        if (call.childForFieldName("receiver")) continue;
-        const methodNode = call.childForFieldName("method");
-        const methodName = methodNode ? sliceText(methodNode, context.source) : undefined;
-        if (!methodName || !rules.mixinCalls.includes(methodName)) continue;
-        const args = call.childForFieldName("arguments");
-        if (args) await recordIdentifierRelations(context, fromId, args, () => "mixin");
       }
     }
   }

@@ -1,13 +1,6 @@
 import type { FileId } from "../types.js";
 import type { ExportEntry, ImportBinding, ModuleIndex, ProjectIndex, ResolvedExport, SymbolDef } from "./types.js";
 
-export type LocalExportRef = {
-  readonly module: ModuleIndex;
-  readonly entry: Extract<ExportEntry, { type: "local" }>;
-};
-
-export type LocalExportTable = ReadonlyMap<string, readonly LocalExportRef[]>;
-
 export type ImportNameResolutionOptions = Readonly<{
   preferredKind?: SymbolDef["kind"];
   allowLocalFallback?: boolean;
@@ -22,7 +15,6 @@ export type ImportNameResolutionOptions = Readonly<{
 }>;
 
 export type ImportNameResult = SymbolDef | { namespace: FileId } | null;
-export type ReopenedImportParts = { parts: SymbolDef[]; incomplete: boolean };
 /** Exact views of the existing export/import operations; never a second resolver. */
 export type ImportNameDeps = Readonly<{
   resolveExport: (
@@ -57,14 +49,6 @@ export type StarExpansionRules = Readonly<{
   namespaceKinds?: Readonly<Partial<Record<SymbolDef["kind"], true>>>;
   classifierKinds?: Readonly<Partial<Record<SymbolDef["kind"], true>>>;
   normalizeTypeName?: (name: string) => string;
-}>;
-
-export type StarImportRules = Readonly<{
-  localFallback?: "exports-only";
-  excludeMembers?: true;
-  sameIdentity?: (index: ProjectIndex, left: SymbolDef, right: SymbolDef) => boolean;
-  representative?: (index: ProjectIndex, group: readonly SymbolDef[], useFile: string) => SymbolDef | undefined;
-  reopenedParts?: (index: ProjectIndex, definition: SymbolDef, table: LocalExportTable) => ReopenedImportParts;
 }>;
 
 /** Language-owned import and export stages, selected once for the module or outer lookup. */
@@ -102,5 +86,4 @@ export type ImportNameRules = Readonly<{
   starExpansion?: StarExpansionRules;
   /** Which locals of a module a lookup by name falls back to when the module exports nothing by that name. */
   moduleLocals?: Readonly<{ excludeMembers?: true }>;
-  star?: StarImportRules;
 }>;

@@ -1,14 +1,12 @@
 import type { IndexLanguagePolicy, ScopeManifestGroup } from "../language-hook-types.js";
 import { phpDeclarations, phpPublicSurface } from "./php-index.js";
 import { phpModule } from "./php-preparation-index.js";
-import { rubyDeclarations } from "./ruby-export-index.js";
 import { sqlModule } from "./sql-index.js";
 import { swiftDeclarations } from "./swift-index.js";
 
 const NO_POLICY: IndexLanguagePolicy = {};
 const POLICIES: Readonly<Record<string, IndexLanguagePolicy>> = {
   php: { module: phpModule, declarations: phpDeclarations, publicSurface: phpPublicSurface },
-  ruby: { declarations: rubyDeclarations },
   sql: { module: sqlModule },
   swift: { declarations: swiftDeclarations },
 };

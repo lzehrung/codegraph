@@ -11,7 +11,6 @@ import type { ProjectDiscoveryContext, ProjectFileDiscoveryOptions, ProjectFileI
 import type { ImportBinding } from "./import-types.js";
 import type { CallableIdentity } from "../languages/callable-arity.js";
 import type { CsharpProjectUsingFacts } from "../util/csharp-project-usings.js";
-import type { RubyConstantDeclaration } from "../util/ruby-tree.js";
 import type { AngularJsFileFacts } from "../languages/frameworks/angularjs.js";
 
 export type { ImportBinding } from "./import-types.js";
@@ -86,7 +85,15 @@ export type ExportEntry =
       exportedAs: string;
       target: SymbolDef;
       /** Written opening and ancestry, never the result of a lookup in another file. */
-      rubyConstant?: RubyConstantDeclaration;
+      /** @deprecated Always absent, since the Rust engine reads Ruby. */
+      rubyConstant?: {
+        kind: "class" | "module" | "assignment";
+        opening?: string;
+        headers?: string[];
+        superclass?: string;
+        mixins?: string[];
+        extensions?: string[];
+      };
       /** Proven direct module-value assignment, distinct from an ES default export. */
       mechanism?: "cjs-module-value" | "ts-export-assignment";
     }

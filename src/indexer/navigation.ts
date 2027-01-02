@@ -1,4 +1,3 @@
-import { isGeneratedMember } from "../languages/generated-members.js";
 import { MEMBER_LOOKUP_POLICIES, memberLookupPolicyFor } from "./member-lookup-policies/index.js";
 import { referenceRulesFor } from "./name-lookup-policies/reference-rules.js";
 import type { ReferenceHooks } from "./name-resolution-types.js";
@@ -26,18 +25,15 @@ import { getReverseNeighbors, graphAdjacencyFor } from "../graphs/adjacency.js";
 import { MEMBER_ACCESS_ROWS, memberSyntaxNamesFreeFunction } from "../util/member-access-tables.js";
 import { receiverSyntaxDeps } from "../graphs/symbol-graph-detailed/receiver-calls.js";
 import {
-  memberLookupDeps,
   resolveMemberAccessDefinition,
   resolvePhpObjectCreationTarget,
-  resolveRubySuperDefinition,
   sharedOwnerMemberUnitComplete,
   supportsReceiverMemberNavigation,
 } from "./navigation-goto.js";
 import { findClosestBinding, findDeclarationNameNode, getOrBuildScopeIndex } from "./navigation-local.js";
 import { findClosestScopeBinding } from "./scope-lookup.js";
-import { isExplicitMethodCall, scopeNodesFor } from "./scope-nodes.js";
 import { UNPLACED_NAME_REASON } from "./ambiguous-resolution.js";
-import { findRubyReopenedConstantParts, resolveStarImportedNamespace } from "./star-import-precedence.js";
+import { resolveStarImportedNamespace } from "./star-import-precedence.js";
 import { createNavigationProvenance, okGoToResult } from "./navigation-provenance.js";
 import {
   getPhpQualifiedReference,
@@ -67,7 +63,6 @@ import {
   importBindingReferenceSites,
   rangeIdentityKey,
   referenceSiteKey,
-  visitNamedNodeSpellings,
 } from "./navigation-references.js";
 import {
   resolveExport,
@@ -163,13 +158,10 @@ function shouldPreserveImportAlias(binding: ImportBinding, definitionName: strin
   if (binding.kind === "default") return true;
   if (binding.kind !== "named") return false;
   if (binding.explicitAlias) return true;
-  // A header's synthesized `ns::name` spelling is not an alias for the name token.
-  if (binding.includeForm && binding.local.endsWith(`::${definitionName}`)) return false;
   return binding.local !== definitionName;
 }
 
 function importScanTarget(imp: ImportBinding): string | undefined {
-  // A C# directive that an enclosing namespace shadows resolves nothing, so it is verified like an unresolved import.
   return typeof imp.resolved === "string" ? imp.resolved : undefined;
 }
 
@@ -222,13 +214,6 @@ async function goToDefinitionInternal(
 
   while (node && (node.type === "," || node.type === ".")) node = node.parent;
   if (!node) return { status: "not_found", reason: "No node at position" };
-
-  const superCallType = receiverRules?.syntax?.superCallType;
-  if (superCallType && node.type === superCallType) {
-    const target = await resolveRubySuperDefinition(index, mod, node, source);
-    if (!target) return { status: "not_found", reason: "No matching Ruby superclass method" };
-    return okGoToResult(index, target, { resolution: "member-access", confidence: "medium" });
-  }
   const keyword = receiverRules?.syntax?.keywordConstruction?.(node, source, sup, receiverSyntaxDeps);
   if (keyword) {
     const created = resolvePhpObjectCreationTarget(index, mod, keyword, source, sup);
@@ -271,7 +256,6 @@ async function goToDefinitionInternal(
     const scopeIndex = memberAccessNode ? getOrBuildScopeIndex(index, file, source, sup, mod, tree) : null;
     const memberAccessResult =
       !receiverless &&
-      !isExplicitMethodCall(scopeNodesFor(sup.id), node) &&
       (await resolveMemberAccessDefinition({
         index,
         mod,
@@ -403,7 +387,7 @@ function isUnresolvedReceiverMemberProperty(sup: LanguageSupport, node: SyntaxNo
   if (!object || object.startIndex === property.startIndex) return false;
   // Namespace and nested-type qualification still resolve through the language
   // paths below; only value-receiver members must not fall back to a bare name.
-  if (parent.type === "qualified_name" || parent.type === "scope_resolution" || parent.type === "namespace_name") {
+  if (parent.type === "qualified_name" || parent.type === "namespace_name") {
     return false;
   }
   if (
@@ -651,7 +635,6 @@ async function findReferencesInternal(
     throw error;
   }
   const referenceRules = referenceRulesFor(parsedContext.sup.id);
-  const exportedNameSeparator = referenceRules.exportedNameSeparator;
   const unprobeableNameScan = referenceRules.unprobeableNameScan;
 
   const mod = index.byFile.get(fileIdentityKey(definitionFile));
@@ -693,9 +676,7 @@ async function findReferencesInternal(
 
   const site = definitionSite(index, def, parsedContext);
   const { definition, localBinding } = site;
-  const projectConstant = referenceRules.projectConstant?.(definition, parsedContext);
-  const referenceDefinitionName =
-    projectConstant ?? site.definitionNameNode ?? syntaxNodeForDefinition(parsedContext, definition);
+  const referenceDefinitionName = site.definitionNameNode ?? syntaxNodeForDefinition(parsedContext, definition);
   // Function-scoped names, locals, parameters and type parameters confined to one file keep their existing lexical path.
   const isLexical = !!definition.functionScoped || (localBinding?.kind === "param" && !definition.isMember);
   const callNames = labelledCallNames(referenceRules.labelledParameterOwner?.(referenceDefinitionName));
@@ -707,29 +688,12 @@ async function findReferencesInternal(
   pushRef({ file: definitionFile, range: definition.range });
   if (site.firstDeclaration) pushRef({ file: definitionFile, range: site.firstDeclaration });
   const receiverMemberDefinition = isReceiverMemberDefinition(definition, parsedContext);
-  const rubyReopen = projectConstant ? findRubyReopenedConstantParts(index, definition) : undefined;
-  const equivalentDefinitions = [
-    ...(rubyReopen?.parts ?? []),
-    ...generatedPeerDefinitions(mod, definition, parsedContext.sup),
-  ];
-  for (const equivalent of equivalentDefinitions) {
-    pushRef({ file: equivalent.file, range: equivalent.range });
-  }
   const matchesReferenceDefinition = (candidate: SymbolDef): boolean =>
-    sameDef(candidate, definition, index.languageExtensions) ||
-    equivalentDefinitions.some((equivalent) => sameDef(candidate, equivalent, index.languageExtensions));
+    sameDef(candidate, definition, index.languageExtensions);
   const exportedNames: string[] = [];
-  for (const candidate of [definition, ...equivalentDefinitions]) {
-    const candidateModule = index.byFile.get(fileIdentityKey(candidate.file));
-    for (const entry of candidateModule?.exports ?? []) {
-      if (
-        entry.type === "local" &&
-        sameDef(entry.target, candidate, index.languageExtensions) &&
-        !exportedNames.includes(entry.exportedAs)
-      ) {
-        exportedNames.push(entry.exportedAs);
-      }
-    }
+  for (const entry of index.byFile.get(fileIdentityKey(definition.file))?.exports ?? []) {
+    if (entry.type !== "local" || !sameDef(entry.target, definition, index.languageExtensions)) continue;
+    if (!exportedNames.includes(entry.exportedAs)) exportedNames.push(entry.exportedAs);
   }
   let resolvedSites: Map<string, Promise<GoToResult>> | undefined;
   const positionKey = ({ file, line, column }: GoToRequest) => `${fileIdentityKey(file)}:${line}:${column}`;
@@ -748,10 +712,13 @@ async function findReferencesInternal(
   const exportedNameSet = new Set(exportedNames);
   const phpQualifiedNames = await buildPhpQualifiedNames(index, definitionFile, definition);
   // Constant paths are visible without an import, and file-wide lexical occurrences do not prove their owner.
-  const referenceName = projectConstant?.childForFieldName("name")?.text ?? definition.localName;
-  const scansReceiverReferences =
-    projectConstant ||
-    shouldScanVerifiedReferences(definition, parsedContext, receiverMemberDefinition, referenceRules);
+  const referenceName = definition.localName;
+  const scansReceiverReferences = shouldScanVerifiedReferences(
+    definition,
+    parsedContext,
+    receiverMemberDefinition,
+    referenceRules,
+  );
   // A language may also require verification across overloads in another unit peer.
   const policyVerifiedCallable =
     memberPolicy.verifiesCallableReferences && definition.kind === SymbolKind.Function && !receiverMemberDefinition;
@@ -809,7 +776,6 @@ async function findReferencesInternal(
       remainingCollectionSlots(),
       verifiedReferenceFilter(definitionFile),
       (unavailableFile) => receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
-      equivalentDefinitions,
     );
     for (const { range, provenance, via } of ranges) {
       if (hasReachedCollectionLimit()) break;
@@ -828,7 +794,6 @@ async function findReferencesInternal(
       remainingCollectionSlots(),
       filter,
       (unavailableFile) => receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
-      equivalentDefinitions,
     );
     sameFileVerifiedScanExecuted = true;
     for (const { range, provenance, via } of ranges) {
@@ -841,35 +806,20 @@ async function findReferencesInternal(
       });
     }
   }
-  let candidateFiles: string[];
-  if (projectConstant) {
-    // The project-wide verified scan checks these names; neither needs a separate import scan.
-    candidateFiles = [];
-  } else {
-    candidateFiles = [
-      ...new Map(
-        [definition, ...equivalentDefinitions]
-          .flatMap((candidate) =>
-            getCachedReferenceCandidateFiles(
-              index,
-              candidate,
-              exportedNames,
-              !!phpQualifiedNames.length,
-              parsedContext.sup.id,
-            ),
-          )
-          .map((candidateFile) => [fileIdentityKey(candidateFile), candidateFile]),
-      ).values(),
-    ].sort((left, right) => compareStrings(left, right));
-  }
-  // Candidates that share a compilation unit with the definition (or an equivalent
-  // declaration) can name it without an import edge; the per-candidate scan below treats
+  const importers = getCachedReferenceCandidateFiles(
+    index,
+    definition,
+    exportedNames,
+    !!phpQualifiedNames.length,
+    parsedContext.sup.id,
+  );
+  let candidateFiles = Array.from(new Map(importers.map((file) => [fileIdentityKey(file), file])).values());
+  candidateFiles.sort((left, right) => compareStrings(left, right));
+  // Candidates that share a compilation unit with the definition can name it without an import edge; the scan below treats
   // them as bare-name reference sources in addition to the import-derived branches.
   const unitPeerKeys = new Set<string>();
-  for (const candidate of [definition, ...equivalentDefinitions]) {
-    for (const unitPeer of getCompilationUnitPeers(index, candidate.file).files) {
-      unitPeerKeys.add(fileIdentityKey(unitPeer));
-    }
+  for (const unitPeer of getCompilationUnitPeers(index, definition.file).files) {
+    unitPeerKeys.add(fileIdentityKey(unitPeer));
   }
   // A bloom filter holds each candidate file's identifiers in that file's own spelling, and a
   // probe can only test one spelling. PHP resolves class, interface, trait, enum, and function
@@ -913,18 +863,14 @@ async function findReferencesInternal(
     const candidateFileKeys = new Set(candidateFiles.map((file) => fileIdentityKey(file)));
     const adjacency = index.graphAdjacency ?? graphAdjacencyFor(index.graph);
     const additionalCandidates = new Map<string, FileId>();
-    for (const candidate of [definition, ...equivalentDefinitions]) {
-      for (const importer of getReverseNeighbors(adjacency, candidate.file)) {
-        const key = fileIdentityKey(importer);
-        if (key === fileIdentityKey(definitionFile)) continue;
-        if (!candidateFileKeys.has(key)) additionalCandidates.set(key, importer);
-      }
+    for (const importer of getReverseNeighbors(adjacency, definition.file)) {
+      const key = fileIdentityKey(importer);
+      if (key === fileIdentityKey(definitionFile)) continue;
+      if (!candidateFileKeys.has(key)) additionalCandidates.set(key, importer);
     }
     // A star import can expose a namespace reexport rather than the member definition itself.
     // Include direct star importers of that package so their namespace member use is verified.
-    const namespaceTargetKeys = new Set(
-      [definition, ...equivalentDefinitions].map((candidate) => fileIdentityKey(candidate.file)),
-    );
+    const namespaceTargetKeys = new Set([fileIdentityKey(definition.file)]);
     for (const namespaceOwner of namespaceReexportOwners(index, namespaceTargetKeys)) {
       const namespaceOwnerKey = fileIdentityKey(namespaceOwner.file);
       if (namespaceOwnerKey !== fileIdentityKey(definitionFile) && !candidateFileKeys.has(namespaceOwnerKey)) {
@@ -1123,10 +1069,7 @@ async function findReferencesInternal(
           const matchesDef =
             hit?.kind === "resolved"
               ? matchesReferenceDefinition(hit.def)
-              : imp.kind === "namespace" &&
-                [definition, ...equivalentDefinitions].some(
-                  (candidate) => fileIdentityKey(targetFile) === fileIdentityKey(candidate.file),
-                );
+              : fileIdentityKey(targetFile) === fileIdentityKey(definition.file);
           // Python binds the first segment of an unaliased dotted import, while an alias
           // binds the whole module. Other namespaces use their local name directly.
           const namespaceSearchName = imp.localNS;
@@ -1172,9 +1115,7 @@ async function findReferencesInternal(
             if (hasExpandedNamedImport(module, targetFile, exportedName)) {
               continue;
             }
-            const importedLocalName = exportedNameSeparator
-              ? (exportedName.split(exportedNameSeparator).pop() ?? exportedName)
-              : exportedName;
+            const importedLocalName = exportedName;
             const remainingReferences = remainingCollectionSlots();
             const ranges = await collectVerifiedNamedNodeReferences(
               index,
@@ -1186,7 +1127,6 @@ async function findReferencesInternal(
               remainingReferences,
               verifiedReferenceFilter(fileId),
               (unavailableFile) => receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
-              equivalentDefinitions,
             );
             for (const { range, provenance, via } of ranges) {
               if (hasReachedCollectionLimit()) break;
@@ -1205,13 +1145,7 @@ async function findReferencesInternal(
           const namespaceExports = resolveModuleExports(index, targetFile);
           for (const [namespaceName, namespaceResult] of namespaceExports) {
             if (namespaceResult.kind !== "namespace") continue;
-            if (
-              ![definition, ...equivalentDefinitions].some(
-                (candidate) => fileIdentityKey(namespaceResult.file) === fileIdentityKey(candidate.file),
-              )
-            ) {
-              continue;
-            }
+            if (fileIdentityKey(namespaceResult.file) !== fileIdentityKey(definition.file)) continue;
             const parsed = await ensureCandidateParsed();
             if (!parsed) break;
             const namespaceDecision = resolveStarImportedNamespace(index, module, parsed.sup.id, namespaceName);
@@ -1251,9 +1185,7 @@ async function findReferencesInternal(
             if (
               !hasReachedCollectionLimit() &&
               hit?.kind !== "resolved" &&
-              [definition, ...equivalentDefinitions].some(
-                (candidate) => fileIdentityKey(targetFile) === fileIdentityKey(candidate.file),
-              )
+              fileIdentityKey(targetFile) === fileIdentityKey(definition.file)
             ) {
               // Every unresolved slot probes the same requested spelling, not the slot's import name. Rechecking
               // it cannot add a site or improve its metadata. Rename keeps separate scans for bindings whose
@@ -1279,7 +1211,6 @@ async function findReferencesInternal(
                 verifiedReferenceFilter(fileId),
                 (unavailableFile) =>
                   receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
-                equivalentDefinitions,
               );
               for (const { range, provenance, via } of ranges) {
                 if (hasReachedCollectionLimit()) break;
@@ -1314,7 +1245,6 @@ async function findReferencesInternal(
               remainingReferences,
               verifiedReferenceFilter(fileId),
               (unavailableFile) => receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
-              equivalentDefinitions,
             );
             for (const { range, provenance, via } of ranges) {
               if (hasReachedCollectionLimit()) break;
@@ -1363,7 +1293,6 @@ async function findReferencesInternal(
         remainingCollectionSlots(),
         verifiedReferenceFilter(fileId),
         (unavailableFile) => receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
-        equivalentDefinitions,
         occurrenceScan,
       );
       for (const { range, provenance, via } of ranges) {
@@ -1395,7 +1324,6 @@ async function findReferencesInternal(
   // The receiver scan visits the index's modules in sorted order and stops at the collection limit, so the files it
   // visited are a prefix of that table; coverage counts them without listing them.
   let receiverScannedFileCount = 0;
-  let boundedReceiverScannedFiles: FileId[] | undefined;
 
   if (scansReceiverReferences) {
     // A Swift name that splits into Bloom tokens (including quoted names with spaces) needs a full scan.
@@ -1406,17 +1334,13 @@ async function findReferencesInternal(
     const nameProbes = new Map<LanguageSupport | undefined, { name: string; digest: Buffer }>();
     for (const entry of referenceModuleTable(index).entries) {
       if (hasReachedCollectionLimit()) break;
-      if (!projectConstant) {
-        receiverScannedFileCount += 1;
-      }
+      receiverScannedFileCount += 1;
       const fileId = entry.file;
       if (engineFileOf(index, fileId)) continue;
-      if (projectConstant && entry.support?.id !== parsedContext.sup.id) continue;
       const filter = index.bloomFilters?.get(entry.key);
       let probe = nameProbes.get(entry.support);
       if (!probe) {
-        // Bloom filters store folded PHP identifiers in addition to their source spelling, and a name with a suffix
-        // no identifier holds (Ruby `empty?`) as the identifier before it.
+        // Bloom filters store folded PHP identifiers in addition to their source spelling.
         const normalizedName = entry.support?.normalizeIdentifier(referenceName) ?? referenceName;
         const probeName = entry.support?.bloomProbeName?.(normalizedName) ?? normalizedName;
         const alternateKey = entry.support?.bloomAlternateKey;
@@ -1429,8 +1353,6 @@ async function findReferencesInternal(
         const canUseFilter = !mayHaveUnprobeableName || isBloomIdentifierToken(probe.name);
         if (canUseFilter && !filter.mightContainDigest(probe.digest)) continue;
       }
-      // Exact properties and constant path segments cannot occur in files the spelling filter ruled out.
-      if (projectConstant) (boundedReceiverScannedFiles ??= []).push(fileId);
       const remainingReferences = remainingCollectionSlots();
       const ranges = await collectVerifiedNamedNodeReferences(
         index,
@@ -1442,7 +1364,6 @@ async function findReferencesInternal(
         remainingReferences,
         verifiedReferenceFilter(fileId),
         (unavailableFile) => receiverProofUnavailableFiles.set(fileIdentityKey(unavailableFile), unavailableFile),
-        equivalentDefinitions,
         undefined,
         receiverMemberDefinition,
         false,
@@ -1540,7 +1461,7 @@ async function findReferencesInternal(
 
   await attachReferenceContext(index, refs, opts);
 
-  const scannedFiles = [definitionFile, ...candidateFiles, ...(boundedReceiverScannedFiles ?? [])];
+  const scannedFiles = [definitionFile, ...candidateFiles];
   // Top-level implicit-unit names and Swift shared-owner members are both bounded
   // by the source-unit relation; an unproven boundary leaves their reference set partial.
   const implicitUnitComplete =
@@ -1549,7 +1470,6 @@ async function findReferencesInternal(
       : await sharedOwnerMemberUnitComplete(index, definition);
   const strategyUnavailableFiles = [
     ...receiverProofUnavailableFiles.values(),
-    ...(rubyReopen?.incomplete ? [definition.file] : []),
     // A compact opening's declaration range includes its qualifier, not just the name a rename would replace.
     ...(collectionMode === "rename" && referenceName !== definition.localName ? [definition.file] : []),
     ...(partialScopeBinding ? [definition.file] : []),
@@ -1580,7 +1500,6 @@ async function findReferencesInternal(
     index,
     definition,
     candidateFiles,
-    equivalentDefinitions,
     occurrenceScan,
   );
   let referenceCoverage = buildIndexedCandidateCoverage({
@@ -1612,38 +1531,8 @@ async function findReferencesInternal(
       : {}),
     ...(unboundImportFiles ? { unboundImportFiles } : {}),
   });
-  // Only probe for an extra gap when it would change completeness.
-  const findUnprovenFile = memberPolicy.findUnprovenReferenceFile;
   if (referenceCoverage.state === "complete") {
-    const hasReference = (candidate: FileId, range: Range) => seenRefs.has(referenceSiteKey(candidate, range));
-    let gap: FileId | ReferenceCoverage["unaccountedOccurrence"];
-    if (findUnprovenFile) {
-      gap = await findUnprovenFile(
-        index,
-        definition,
-        referenceDefinitionName,
-        parsedContext,
-        hasReference,
-        memberLookupDeps,
-        collectionMode === "rename",
-        (test) => {
-          let found: SyntaxNodeLike | undefined;
-          const name = parsedContext.sup.normalizeIdentifier(definition.localName);
-          visitNamedNodeSpellings(index, definitionFile, parsedContext, name, undefined, (node) => {
-            if (!found && test(node)) found = node;
-          });
-          return found;
-        },
-      );
-    }
-    if (gap) {
-      referenceCoverage = {
-        scope: "indexed_candidates",
-        state: "partial",
-        reasons: [typeof gap === "string" ? "strategy_unavailable" : "unaccounted_occurrence"],
-        ...(typeof gap === "string" ? { affectedFiles: [gap] } : { unaccountedOccurrence: gap }),
-      };
-    } else if (verifiesProjectOccurrences) {
+    if (verifiesProjectOccurrences) {
       const prove: NamedOccurrenceProof = async (hasEdit, editsDeclaration) => {
         const listed = listedReferenceTokens(refs);
         const excluded = collectedWithoutEditing && listedReferenceTokens(collectedWithoutEditing);
@@ -1653,26 +1542,21 @@ async function findReferencesInternal(
           resolvedSites?.get(positionKey(params)) ?? resolveUnrestrictedSite(params, parsed);
         const proofDefinition =
           referenceName === definition.localName ? definition : { ...definition, localName: referenceName };
-        for (const candidate of [proofDefinition, ...(collectionMode === "rename" ? equivalentDefinitions : [])]) {
-          const origin =
-            candidate.file === definitionFile
-              ? parsedContext
-              : await ensureParsedContextForIndex(index, candidate.file);
-          const doubt = await findUnprovenNamedOccurrenceFile(
-            index,
-            candidate,
-            origin,
-            candidate === proofDefinition ? referenceDefinitionName : syntaxNodeForDefinition(origin, candidate),
-            known,
-            (def) => matchesReferenceDefinition(def) || !!editsDeclaration?.(def),
-            resolveProofSite,
-            callNames,
-            isLexical,
-            !!hasEdit,
-            !!hasEdit && isMemberDefinition(candidate) && !origin.sup.identifierValidation?.namesNotReadAtRuntime,
-          );
-          if (doubt) return doubt;
-        }
+        return findUnprovenNamedOccurrenceFile(
+          index,
+          proofDefinition,
+          parsedContext,
+          referenceDefinitionName,
+          known,
+          (def) => matchesReferenceDefinition(def) || !!editsDeclaration?.(def),
+          resolveProofSite,
+          callNames,
+          isLexical,
+          !!hasEdit,
+          !!hasEdit &&
+            isMemberDefinition(proofDefinition) &&
+            !parsedContext.sup.identifierValidation?.namesNotReadAtRuntime,
+        );
       };
       if (opts?.deferNamedOccurrenceProof) opts.deferNamedOccurrenceProof(prove);
       else referenceCoverage = (await prove()) ?? referenceCoverage;
@@ -1686,21 +1570,6 @@ async function findReferencesInternal(
     referenceCoverage,
     ...(provenance ? { provenance } : {}),
   };
-}
-
-/**
- * The other methods that the token declaring `def` generates (`attr_accessor :name` declares `name` and `name=`). They
- * name one declaration, so a reference to either is a reference of it.
- */
-function generatedPeerDefinitions(mod: ModuleIndex, def: SymbolDef, sup: LanguageSupport): SymbolDef[] {
-  if (!sup.generatedMembers || def.kind !== SymbolKind.Function) return [];
-  return mod.locals.filter(
-    (local) =>
-      local.kind === SymbolKind.Function &&
-      local.localName !== def.localName &&
-      local.range.start.index === def.range.start.index &&
-      local.range.end.index === def.range.end.index,
-  );
 }
 
 function syntaxNodeForDefinition(parsedContext: ParsedFileContext, def: SymbolDef): SyntaxNodeLike {
@@ -1789,17 +1658,10 @@ function isReceiverMemberDefinition(def: SymbolDef, parsedContext: ParsedFileCon
   if (def.isMember) return true;
   if (def.kind !== SymbolKind.Function) return false;
   let current: SyntaxNodeLike | null = syntaxNodeForDefinition(parsedContext, def);
-  const memberDefinition = referenceRulesFor(parsedContext.sup.id).memberDefinition;
-  const memberFunctionType = memberDefinition?.functionType;
-  const memberContainerTypes = memberDefinition?.containerTypes;
-  let sawMemberFunction = false;
-  if (isGeneratedMember(parsedContext.sup, parsedContext.tree, def)) return true;
   while (current) {
     if (current.type === "method_declaration" || current.type === "method") {
       return true;
     }
-    if (memberFunctionType && current.type === memberFunctionType) sawMemberFunction = true;
-    if (sawMemberFunction && memberContainerTypes?.[current.type]) return true;
     if (current.type === "function_declaration" || current.type === "program") return false;
     current = current.parent;
   }

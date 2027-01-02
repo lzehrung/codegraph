@@ -257,7 +257,6 @@ function starImportExpansion(
               from: imp.from,
               resolved: targetFile,
               ...(imp.typeOnly !== undefined ? { typeOnly: imp.typeOnly } : {}),
-              ...(imp.includeForm ? { includeForm: imp.includeForm } : {}),
             }
           : {
               kind: "named",
@@ -273,7 +272,6 @@ function starImportExpansion(
                 ? { jvmStaticWildcardName: imp.jvmStaticWildcardName }
                 : {}),
               ...(imp.jvmSamePackage !== undefined ? { jvmSamePackage: imp.jvmSamePackage } : {}),
-              ...(imp.includeForm ? { includeForm: imp.includeForm } : {}),
             };
         const expandedImportKeyValue = expandedImportKey(expandedImport);
         if (!expandedImportKeyValue) continue;

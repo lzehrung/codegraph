@@ -290,7 +290,7 @@ export async function resolveSpecifierEdges(
   for (const resolvedEdge of await Promise.all(edgeResolutionTasks)) {
     if (!resolvedEdge) continue;
     for (const edgeEntry of resolvedEdge) {
-      const { to, spec, raw, typeOnly, resolved, confidence, includeForm, nameOnly } = edgeEntry;
+      const { to, spec, raw, typeOnly, resolved, confidence, nameOnly } = edgeEntry;
       const spelling = raw ?? spec;
       if (onFileSpecifier && to.type === "file") onFileSpecifier(spelling);
       edges.push({
@@ -300,7 +300,6 @@ export async function resolveSpecifierEdges(
         ...(typeOnly !== undefined && { typeOnly }),
         ...(resolved !== undefined && { resolved }),
         ...(confidence !== undefined && { confidence }),
-        ...(includeForm ? { includeForm } : {}),
         ...(nameOnly ? { nameOnly: true } : {}),
       });
     }

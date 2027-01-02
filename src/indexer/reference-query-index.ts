@@ -2,11 +2,9 @@ import path from "node:path";
 import { supportForFileWithoutHeaderSample, type LanguageSupport } from "../languages.js";
 import type { FileId } from "../types.js";
 import { fileIdentityKey } from "../util/paths.js";
-import { placeRubyOpenings } from "./name-lookup-policies/ruby-constant-paths.js";
 import { IMPLICIT_UNIT_LANGUAGES } from "./compilation-units.js";
 import { candidateFilesImportingTarget } from "./reference-candidates.js";
 import type { ModuleIndex, ProjectIndex } from "./types.js";
-import type { LocalExportRef, LocalExportTable } from "./import-name-types.js";
 import { compareStrings } from "../util/strings.js";
 import { referenceRulesFor } from "./name-lookup-policies/reference-rules.js";
 
@@ -255,30 +253,6 @@ export function reverseReachableModules(
   const modules: ModuleIndex[] = [];
   for (const module of reached.values()) if (module) modules.push(module);
   return { modules: inModuleOrder(index, modules), keys: new Set(reached.keys()) };
-}
-
-export const localExportsByName = perIndexCache((index): LocalExportTable => {
-  const byName = new Map<string, LocalExportRef[]>();
-  let qualified: LocalExportRef[] | undefined;
-  for (const module of index.byFile.values()) {
-    for (const entry of module.exports) {
-      if (entry.type !== "local") continue;
-      if (entry.rubyConstant?.opening) {
-        (qualified ??= []).push({ module, entry });
-        continue;
-      }
-      const list = byName.get(entry.exportedAs);
-      if (list) list.push({ module, entry });
-      else byName.set(entry.exportedAs, [{ module, entry }]);
-    }
-  }
-  if (qualified) placeRubyOpenings(qualified, byName);
-  return byName;
-});
-
-/** Local export entries published as `exportedAs`, in module order and then entry order. */
-export function localExportsNamed(index: ProjectIndex, exportedAs: string): readonly LocalExportRef[] {
-  return localExportsByName(index).get(exportedAs) ?? [];
 }
 
 const modulesByExportedName = perIndexCache((index): ReadonlyMap<string, readonly ModuleIndex[]> => {

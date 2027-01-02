@@ -1,7 +1,5 @@
 import fsp from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { isRubyLoadForm } from "../../util/specifiers.js";
-import { isOptionalRubyConstant } from "../../util/ruby-tree.js";
 import { isAngularJsFileFacts } from "../../languages/frameworks/angularjs.js";
 import { brotliCompressSync, brotliDecompressSync, constants as zlibConstants } from "node:zlib";
 import path from "node:path";
@@ -1619,8 +1617,7 @@ function isImportBinding(value: unknown): value is ImportBinding {
     (binding.jvmStaticWildcardName === undefined || typeof binding.jvmStaticWildcardName === "string") &&
     (binding.jvmPackageFiles === undefined ||
       (Array.isArray(binding.jvmPackageFiles) && binding.jvmPackageFiles.every((file) => typeof file === "string"))) &&
-    isOptionalBoolean(binding.jvmSamePackage) &&
-    (binding.rubyLoadForm === undefined || isRubyLoadForm(binding.rubyLoadForm))
+    isOptionalBoolean(binding.jvmSamePackage)
   );
 }
 
@@ -1628,9 +1625,7 @@ function isExportEntry(value: unknown): value is ExportEntry {
   if (!value || typeof value !== "object") return false;
   const entry = value as Partial<ExportEntry>;
   if (entry.type === "local") {
-    return (
-      typeof entry.exportedAs === "string" && isSymbolDef(entry.target) && isOptionalRubyConstant(entry.rubyConstant)
-    );
+    return typeof entry.exportedAs === "string" && isSymbolDef(entry.target);
   }
   if (entry.type === "reexport") {
     return (

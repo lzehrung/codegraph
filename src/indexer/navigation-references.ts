@@ -398,31 +398,16 @@ export function visitNamedNodeSpellings(
   file: string,
   parsed: ParsedFileContext,
   probeName: string,
-  alternateNames: ReadonlySet<string> | undefined,
   visit: (node: SyntaxNodeLike) => void,
   proofTokens?: "member" | "nonmember",
 ): void {
   const { sup, tree, source } = parsed;
-  const { occurrenceNameNode, occurrenceTokenTypes } = referenceRulesFor(sup.id);
-  // A reference table can omit unrelated member declarations, but a member proof must still see them.
-  const needsMemberDeclarations = proofTokens === "member" && !!sup.isDeclarationSpelling;
+  const { occurrenceNameNode } = referenceRulesFor(sup.id);
   const rewritesIdentifiers = !!sup.referenceSpelling && !occurrenceNameNode;
-  const raw = proofTokens && (needsMemberDeclarations || rewritesIdentifiers || !!occurrenceTokenTypes);
+  const raw = proofTokens && rewritesIdentifiers;
   const cached = raw ? false : identifierSpellingsForIndex(index, file, parsed, false);
   if (cached && cached !== "estimate") {
-    let candidates = cached.get(probeName) ?? NO_IDENTIFIER_NODES;
-    if (alternateNames) {
-      let combined: SyntaxNodeLike[] | undefined;
-      for (const name of alternateNames) {
-        if (name === probeName) continue;
-        const alternate = cached.get(name);
-        if (!alternate?.length) continue;
-        combined ??= [...candidates];
-        combined.push(...alternate);
-      }
-      // Multiple use-site spellings still follow the source walk's order.
-      if (combined) candidates = combined.sort((left, right) => left.startIndex - right.startIndex);
-    }
+    const candidates = cached.get(probeName) ?? NO_IDENTIFIER_NODES;
     for (const node of candidates) {
       visit(node);
     }
@@ -432,7 +417,6 @@ export function visitNamedNodeSpellings(
     ...sup.nodeTypes.identifier,
     ...(sup.nodeTypes.propertyIdentifier ?? []),
     ...(sup.nodeTypes.shorthandPropertyIdentifier ?? []),
-    ...(proofTokens ? (occurrenceTokenTypes ?? []) : []),
     "constant",
     "type_identifier",
     "field_identifier",
@@ -465,12 +449,11 @@ export function visitNamedNodeSpellings(
       // An allocation-free upper bound: every occurrence could introduce a distinct spelling.
       bytes += 144 + name.length * 2;
     }
-    if ((name === probeName || alternateNames?.has(name)) && (!proofTokens || identifierTypes.has(node.type)))
-      visit(node);
+    if (name === probeName && (!proofTokens || identifierTypes.has(node.type))) visit(node);
   };
   const walk = (node: SyntaxNodeLike): void => {
     const type = node.type;
-    const identifier = identifierTypes.has(type) && !sup.isDeclarationSpelling?.(node);
+    const identifier = identifierTypes.has(type);
     const spelling = identifier ? sliceText(node, source) : undefined;
     if (spelling !== undefined) {
       const normalizedName = sup.normalizeIdentifier(spelling);
@@ -504,25 +487,18 @@ async function collectNamedNodeReferences(
     const parsed = await ensureParsedContextForIndex(index, fileId);
     const referenceRules = referenceRulesFor(parsed.sup.id);
     const createVisitor = referenceRules.namedNodeVisitor;
-    let canonicalSymbolName = parsed.sup.normalizeIdentifier(symbolName);
-    if (parsed.sup.useSiteMemberName) {
-      canonicalSymbolName = parsed.sup.useSiteMemberName(canonicalSymbolName);
-    }
+    const canonicalSymbolName = parsed.sup.normalizeIdentifier(symbolName);
     const probeName = parsed.sup.referenceSpelling?.(canonicalSymbolName) ?? canonicalSymbolName;
-    const alternateNames =
-      !createVisitor && parsed.sup.alternateUseNames
-        ? new Set(parsed.sup.alternateUseNames(symbolName).map((name) => parsed.sup.normalizeIdentifier(name)))
-        : undefined;
     const matched: NamedNodeReferenceCollection["matched"] = [];
     const collection = { matched, parsed, nameEquivalenceUnavailable: false };
     const importDeclarationKeys = importBindingDeclarationRangeKeys(moduleIndex);
     const visit = createVisitor
       ? createVisitor(parsed, canonicalSymbolName, symbolKind, importDeclarationKeys, collection, rangeIdentityKey)
       : (node: SyntaxNodeLike): void => {
-          const range = parsed.sup.referenceRange ? parsed.sup.referenceRange(node) : toRange(node);
+          const range = toRange(node);
           if (includeImportTokens || !importDeclarationKeys.has(rangeIdentityKey(range))) matched.push({ range, node });
         };
-    visitNamedNodeSpellings(index, fileId, parsed, probeName, alternateNames, visit);
+    visitNamedNodeSpellings(index, fileId, parsed, probeName, visit);
     return collection;
   } catch (error) {
     rethrowStaleQuerySource(error);
@@ -619,11 +595,10 @@ export async function findUnprovenNamedOccurrenceFile(
         file,
         parsed,
         probe,
-        undefined,
         (candidate) => {
           const node = policy.occurrenceNameNode ? policy.occurrenceNameNode(candidate) : candidate;
           if (!node || sup.normalizeIdentifier(node.text) !== name) return;
-          const range = sup.referenceRange?.(node) ?? toRange(node);
+          const range = toRange(node);
           if (!hasReference(file, range)) (pending ??= []).push(node);
         },
         definition.isMember ? "member" : "nonmember",
@@ -714,7 +689,6 @@ async function receiverProofUnavailable(
   parsed: ParsedFileContext,
   range: Range,
   expectedDef: SymbolDef,
-  methodMayReference: boolean | undefined,
   receiverMemberDefinition: boolean,
 ): Promise<boolean> {
   const syntax = { policy: MEMBER_LOOKUP_POLICIES[parsed.sup.id], access: MEMBER_ACCESS_ROWS[parsed.sup.id] };
@@ -773,9 +747,7 @@ async function receiverProofUnavailable(
       ) {
         return false;
       }
-      return (
-        methodMayReference || !freeFunctionMemberSiteIsProvenNonReference(index, fileId, parsed, object, expectedDef)
-      );
+      return !freeFunctionMemberSiteIsProvenNonReference(index, fileId, parsed, object, expectedDef);
     }
     current = current.parent;
   }
@@ -792,7 +764,6 @@ export async function collectVerifiedNamedNodeReferences(
   maxVerified?: number,
   includeReference?: (reference: VerifiedNamedNodeReference) => boolean,
   onReceiverProofUnavailable?: (file: FileId) => void,
-  equivalentDefinitions: readonly SymbolDef[] = [],
   occurrences?: Map<string, "bound" | "unresolved">,
   receiverMemberDefinition = false,
   requireOccurrenceProof = false,
@@ -803,7 +774,7 @@ export async function collectVerifiedNamedNodeReferences(
   const referenceRules = referenceRulesFor(parsed.sup.id);
   const policy = memberLookupPolicyFor(parsed.sup.id);
   let unprovenContext: UnprovenReferenceContext | undefined;
-  if (await policy.hidesMemberFromFile?.(index, fileId, expectedDef, equivalentDefinitions.length > 0)) return [];
+  if (await policy.hidesMemberFromFile?.(index, fileId, expectedDef)) return [];
   if (nameEquivalenceUnavailable) markPhpNameEquivalenceGap(index, expectedDef);
   const phpCanonicalNames = policy.namespaceClassNames
     ? await phpCanonicalDefinitionNames(index, expectedDef)
@@ -817,24 +788,8 @@ export async function collectVerifiedNamedNodeReferences(
       : undefined;
   const verified: VerifiedNamedNodeReference[] = [];
   const matchesExpectedDefinition = (definition: SymbolDef): boolean =>
-    sameDef(definition, expectedDef, index.languageExtensions) ||
-    equivalentDefinitions.some((equivalent) => sameDef(definition, equivalent, index.languageExtensions));
+    sameDef(definition, expectedDef, index.languageExtensions);
   const candidateFileKey = fileIdentityKey(fileId);
-  const equivalentDefinitionsInFile = equivalentDefinitions.filter(
-    (equivalent) => fileIdentityKey(equivalent.file) === candidateFileKey,
-  );
-  const isEquivalentDeclarationRange = (range: Range): boolean =>
-    equivalentDefinitionsInFile.some((equivalent) => {
-      const startMatches =
-        range.start.index !== undefined && equivalent.range.start.index !== undefined
-          ? range.start.index === equivalent.range.start.index
-          : range.start.line === equivalent.range.start.line && range.start.column === equivalent.range.start.column;
-      const endMatches =
-        range.end.index !== undefined && equivalent.range.end.index !== undefined
-          ? range.end.index === equivalent.range.end.index
-          : range.end.line === equivalent.range.end.line && range.end.column === equivalent.range.end.column;
-      return startMatches && endMatches;
-    });
   const pushVerified = (reference: VerifiedNamedNodeReference): void => {
     if (!includeReference || includeReference(reference)) verified.push(reference);
   };
@@ -842,16 +797,9 @@ export async function collectVerifiedNamedNodeReferences(
   const definitionVisibleHere = (): boolean => {
     if (definitionVisible === undefined) {
       const closure = importClosure(index, fileId);
-      definitionVisible = [expectedDef, ...equivalentDefinitions].some((definition) =>
-        closure.has(fileIdentityKey(definition.file)),
-      );
+      definitionVisible = closure.has(fileIdentityKey(expectedDef.file));
       if (!definitionVisible && policy.visibleThroughUnit) {
-        definitionVisible = policy.visibleThroughUnit(
-          index,
-          fileId,
-          [expectedDef, ...equivalentDefinitions],
-          expectedNameNode,
-        );
+        definitionVisible = policy.visibleThroughUnit(index, fileId, expectedDef);
       }
     }
     return definitionVisible;
@@ -865,12 +813,7 @@ export async function collectVerifiedNamedNodeReferences(
   let uncertaintyRelevant: boolean | undefined;
   const mayReferenceDefinition = (): boolean => {
     if (!policy.uncertaintyRelevant) return true;
-    uncertaintyRelevant ??= policy.uncertaintyRelevant(
-      index,
-      expectedDef,
-      equivalentDefinitions,
-      definitionVisibleHere,
-    );
+    uncertaintyRelevant ??= policy.uncertaintyRelevant(index, expectedDef, definitionVisibleHere);
     return uncertaintyRelevant;
   };
   let complete = true;
@@ -879,10 +822,6 @@ export async function collectVerifiedNamedNodeReferences(
     if (maxVerified !== undefined && maxVerified > 0 && verified.length >= maxVerified) {
       complete = false;
       break;
-    }
-    if (isEquivalentDeclarationRange(range)) {
-      pushVerified({ range });
-      continue;
     }
     const pendingCounterpart =
       onReceiverProofUnavailable &&
@@ -920,9 +859,6 @@ export async function collectVerifiedNamedNodeReferences(
       continue;
     }
     if (resolved.reason === EXTERNAL_PACKAGE_SELECTOR_REASON) {
-      continue;
-    }
-    if (policy.unprovenReferenceCandidate && !policy.unprovenReferenceCandidate(node, expectedNameNode)) {
       continue;
     }
     unresolved = true;
@@ -1005,22 +941,11 @@ export async function collectVerifiedNamedNodeReferences(
         }),
       );
       const policyUnproven = typeof proof === "object" ? await proof : proof;
-      const memberNeedsReceiverProof =
-        policyUnproven && policy.unprovenMembersRespectReceiverProof && isMemberAccessPropertyRange(parsed, range);
-      const unprovenWithoutReceiverProof = policyUnproven && !memberNeedsReceiverProof;
       const unproven =
-        unprovenWithoutReceiverProof ||
+        policyUnproven ||
         resolved.reason === UNRESOLVED_QUALIFIED_TYPE_REASON ||
         (isAmbiguousResolutionReason(resolved.reason) && definitionVisibleHere()) ||
-        (await receiverProofUnavailable(
-          index,
-          fileId,
-          parsed,
-          range,
-          expectedDef,
-          memberNeedsReceiverProof,
-          receiverMemberDefinition,
-        ));
+        (await receiverProofUnavailable(index, fileId, parsed, range, expectedDef, receiverMemberDefinition));
       if (unproven) onReceiverProofUnavailable(fileId);
     }
   }
@@ -1391,8 +1316,6 @@ export function getCachedReferenceCandidateFiles(
   const unprojectable = coverageFacts(index).unprojectable;
   if (unprojectable.length) {
     const names = new Set([def.localName, ...exportedNames]);
-    const definitionSupport = supportForFileWithoutHeaderSample(def.file, index.languageExtensions);
-    for (const alternate of definitionSupport?.alternateUseNames?.(def.localName) ?? []) names.add(alternate);
     for (const file of exportingFileIds) {
       const moduleIndex = index.byFile.get(fileIdentityKey(file));
       if (!moduleIndex || fileIdentityKey(file) === definitionKey) continue;

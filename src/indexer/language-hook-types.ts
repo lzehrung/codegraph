@@ -4,7 +4,7 @@ import type { NativeQueryResults } from "../native/contracts.js";
 import type { FileId } from "../types.js";
 import type { PreparedFileContextWithWorkerBloomFilter } from "./build-file-types.js";
 import type { PublicSurfaceHooks } from "./public-surface-types.js";
-import type { BuildOptions, ExportEntry, ImportBinding, ModuleIndex } from "./types.js";
+import type { BuildOptions, ImportBinding, ModuleIndex } from "./types.js";
 
 /**
  * One nearest-manifest lookup that a language's import resolution makes from each file's directory: the nearest
@@ -75,8 +75,6 @@ export type DeclarationHooks = Readonly<{
   acceptCandidateName?: (node: SyntaxNodeLike) => boolean;
   /** Owns a nonlexical member name captured separately from ordinary locals and exports. */
   memberName?: (capture: SyntaxNodeLike) => SyntaxNodeLike | null;
-  /** Qualify an extracted export and, when distinct, add a second visible spelling. */
-  qualifyExport?: (node: SyntaxNodeLike, source: string, entry: Extract<ExportEntry, { type: "local" }>) => void;
   extensionOwner?: (name: SyntaxNodeLike) => SyntaxNodeLike | null;
   promotedProperties?: {
     parameter?: (node: SyntaxNodeLike) => SyntaxNodeLike | null;

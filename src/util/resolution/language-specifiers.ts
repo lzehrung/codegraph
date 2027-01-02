@@ -1,6 +1,5 @@
 import { C_SPECIFIER_POLICY, CPP_SPECIFIER_POLICY } from "./c-family-specifiers.js";
 import type { SpecifierTargetPolicy } from "./language-policy-types.js";
-import { RUBY_SPECIFIER_POLICY } from "./namespace-specifiers.js";
 import { GO_SPECIFIER_POLICY, PHP_SPECIFIER_POLICY, PYTHON_SPECIFIER_POLICY } from "./package-specifiers.js";
 
 const NO_POLICY: SpecifierTargetPolicy = {};
@@ -10,7 +9,6 @@ const POLICIES: Readonly<Record<string, SpecifierTargetPolicy>> = {
   go: GO_SPECIFIER_POLICY,
   php: PHP_SPECIFIER_POLICY,
   python: PYTHON_SPECIFIER_POLICY,
-  ruby: RUBY_SPECIFIER_POLICY,
   scss: { allowPartialResolution: true },
 };
 

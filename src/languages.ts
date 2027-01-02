@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { engineChoice } from "./engine/choice.js";
-import type { GeneratedMember, LanguageDefinition, NativeCompatibility, SyntaxNodeLike } from "./languages/types.js";
+import type { LanguageDefinition, NativeCompatibility, SyntaxNodeLike } from "./languages/types.js";
 import { getAllLanguages, getLanguageById } from "./languages/registry.js";
 import { maskJsLikeCommentsAndStrings } from "./util/comments.js";
 import "./languages/all.js";
@@ -39,15 +39,7 @@ export type LanguageSupport = {
   usesQueryDrivenLocals: boolean;
   supportsExportFromReferences: boolean;
   native?: NativeCompatibility;
-  generatedMembers?: (node: SyntaxNodeLike) => readonly GeneratedMember[];
-  generatedMembersMarker?: string;
-  generatedMemberVisibleAt?: (owner: SyntaxNodeLike, use: SyntaxNodeLike) => boolean;
-  methodVisibleAt?: (declaration: SyntaxNodeLike, use: SyntaxNodeLike) => boolean;
   siteCallsMemberPair?: (property: SyntaxNodeLike) => boolean;
-  selfIsInstanceAt?: (use: SyntaxNodeLike) => boolean;
-  invokedMemberName?: (property: SyntaxNodeLike) => string;
-  useSiteMemberName?: (declared: string) => string;
-  isDeclarationSpelling?: (node: SyntaxNodeLike) => boolean;
   referenceSpelling?: LanguageDefinition["referenceSpelling"];
   identifierValidation?: LanguageDefinition["identifierValidation"];
   exportedNamePattern?: LanguageDefinition["exportedNamePattern"];
@@ -57,7 +49,6 @@ export type LanguageSupport = {
   hasDescriptions?: true;
   referenceBlockPriorities?: LanguageDefinition["referenceBlockPriorities"];
   impactDefinitionTypes?: LanguageDefinition["impactDefinitionTypes"];
-  referenceRange?: LanguageDefinition["referenceRange"];
   bloomProbeName?: (name: string) => string;
   unreadScriptFamily?: string;
   unreadScriptSharesNames?: true;
@@ -65,7 +56,7 @@ export type LanguageSupport = {
   rustEngineManifests?: LanguageDefinition["rustEngineManifests"];
   /** @deprecated Always absent, since the Rust engine reads C#. */
   bloomUnprobeableIdentifiers?: boolean;
-  /** @deprecated Always absent, since the Rust engine reads C#. */
+  /** Other spellings of a declared name at its uses, which a rename writes too. */
   alternateUseNames?: (declared: string) => readonly string[];
   normalizeIdentifier: (name: string) => string;
   renameMatchesNormalizedIdentifiers?: boolean;
@@ -101,17 +92,9 @@ function adaptDefinition(def: LanguageDefinition): LanguageSupport {
     ...(def.bloomSourceTokens ? { bloomSourceTokens: def.bloomSourceTokens } : {}),
     ...(def.impactDefinitionTypes ? { impactDefinitionTypes: def.impactDefinitionTypes } : {}),
     ...(def.native ? { native: def.native } : {}),
-    ...(def.generatedMembers ? { generatedMembers: def.generatedMembers } : {}),
-    ...(def.generatedMembersMarker ? { generatedMembersMarker: def.generatedMembersMarker } : {}),
-    ...(def.generatedMemberVisibleAt ? { generatedMemberVisibleAt: def.generatedMemberVisibleAt } : {}),
-    ...(def.methodVisibleAt ? { methodVisibleAt: def.methodVisibleAt } : {}),
     ...(def.siteCallsMemberPair ? { siteCallsMemberPair: def.siteCallsMemberPair } : {}),
-    ...(def.selfIsInstanceAt ? { selfIsInstanceAt: def.selfIsInstanceAt } : {}),
-    ...(def.invokedMemberName ? { invokedMemberName: def.invokedMemberName } : {}),
-    ...(def.useSiteMemberName ? { useSiteMemberName: def.useSiteMemberName } : {}),
-    ...(def.isDeclarationSpelling ? { isDeclarationSpelling: def.isDeclarationSpelling } : {}),
     ...(def.referenceSpelling ? { referenceSpelling: def.referenceSpelling } : {}),
-    ...(def.referenceRange ? { referenceRange: def.referenceRange } : {}),
+    ...(def.alternateUseNames ? { alternateUseNames: def.alternateUseNames } : {}),
     ...(def.bloomProbeName ? { bloomProbeName: def.bloomProbeName } : {}),
     ...(def.unreadScriptFamily ? { unreadScriptFamily: def.unreadScriptFamily } : {}),
     ...(def.unreadScriptSharesNames ? { unreadScriptSharesNames: true } : {}),

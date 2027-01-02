@@ -26,13 +26,6 @@ import {
   isSwiftQualifiedExtensionSuffix,
   isSwiftTypeName,
 } from "../util/swift-tree.js";
-import {
-  rubyCallMayReadLocal,
-  rubyCallReadsLocal,
-  rubyLambdaParameterShadows,
-  rubyNamesLocalVariable,
-  rubyMethodNameLiteral,
-} from "../util/ruby-tree.js";
 import { SymbolKind } from "./types.js";
 import type { Binding, Scope, ScopeBindingRules, ScopeIndex, ScopeLookup, ScopeNameReadWalk } from "./scope-types.js";
 import {
@@ -76,11 +69,6 @@ export type ScopeNodeRow = {
   conditionalBindingParents?: ReadonlySet<string>;
   /** Special type-position predicate; absent falls back to the type-only node tables. */
   typeOnlyName?: (node: SyntaxNodeLike) => boolean;
-  /**
-   * Pattern node types mapped to the field that holds a default-value expression. The default is a read of an
-   * enclosing name, never a name the pattern binds (ECMAScript `a = K` in a parameter or destructuring pattern).
-   */
-  patternDefaultValueFields?: Readonly<Record<string, string>>;
   /** Node types the variable-declaration walker inspects. */
   variableDeclarationTypes?: ReadonlySet<string>;
   /** Child node types that carry the declared name inside a variable declaration. */
@@ -89,10 +77,6 @@ export type ScopeNodeRow = {
   assignmentDeclarationTypes?: ReadonlySet<string>;
   /** Child node types registered directly inside an `assignmentDeclarationTypes` node. */
   assignmentIdentifierTypes?: ReadonlySet<string>;
-  /** Explicit unqualified calls use the method namespace, not same-named local variables. */
-  explicitMethodCallTypes?: ReadonlySet<string>;
-  /** A command-call shape whose method token is proven to read a local instead (Ruby operands). */
-  explicitCallReadsLocal?: (node: SyntaxNodeLike) => boolean;
   /** Node types that count as member functions when they nest inside a member container. */
   memberFunctionTypes?: ReadonlySet<string>;
   /** Node types that make a nested function a member rather than a file-scope declaration. */
@@ -118,23 +102,6 @@ export type ScopeNodeRow = {
    */
   wholeScopeDeclarationTypes?: ReadonlySet<string>;
   /**
-   * Node types that start a scope the local variables of the enclosing scopes do not reach into (Ruby `def`, `class`,
-   * `module`, `class << self`). A block is not one: it closes over the locals around it.
-   */
-  localScopeGateTypes?: ReadonlySet<string>;
-  /**
-   * Gate node types whose body is a scope for the body's own local variables alone. Every other declaration made in
-   * the body (a method, a class, a constant) binds outside it, as in the file scope, so a name keeps its reach.
-   */
-  localOnlyScopeTypes?: ReadonlySet<string>;
-  /** Name node types of local variables, which a gate hides, unlike constants and methods. */
-  localVariableNameTypes?: ReadonlySet<string>;
-  /**
-   * Fields that a function scope's node evaluates outside its own scope: the receiver of a Ruby `def object.name` is
-   * read where the `def` stands, so the locals around the `def` are still the receiver's.
-   */
-  outerEvaluatedFields?: Readonly<Record<string, string>>;
-  /**
    * Node types whose identifier children are selector positions: Swift member suffixes and argument labels, or
    * Rust path segments. The binding policy below distinguishes lexical variables from items and namespaces.
    */
@@ -146,8 +113,6 @@ export type ScopeNodeRow = {
   memberSelectorFields?: Readonly<Record<string, string>>;
   /** Labels that the grammar leaves unfielded or mixes with expression children (Swift patterns). */
   memberSelectorAt?: (node: SyntaxNodeLike) => boolean;
-  /** Receiver fields distinguish receiverless calls and type/namespace segments of a qualified value path. */
-  memberSelectorReceiverFields?: Readonly<Record<string, string>>;
   /**
    * Skip this same-scope binding because the use reads another namespace. Lookup then continues to
    * the earlier binding of that name, and a use seen before the matching declaration stays queued.
@@ -186,59 +151,18 @@ export function isValueNamespaceBinding(binding: { kind: Binding["kind"] }): boo
 }
 
 /**
- * Whether a gate between a use and `binding` hides it: a local variable bound outside a Ruby `def`, `class`, or
- * `module` is not that local inside it, while a method, a class, and a constant keep their reach.
- */
-export function localHiddenByGate(
-  row: ScopeNodeRow,
-  binding: { kind?: Binding["kind"]; node?: SyntaxNodeLike },
-): boolean {
-  const isLocal = binding.kind === "local" || binding.kind === "param";
-  return isLocal && !!binding.node && !!row.localVariableNameTypes?.has(binding.node.type);
-}
-
-/** Whether leaving `scope` for its parent crosses a gate the locals of the outer scopes do not reach through. */
-export function scopeIsLocalGate(scope: Scope): boolean {
-  return !!scope.gate;
-}
-
-/**
- * A class or module body that declared no local: nothing in it can name a use, and climbing out of it only crosses its
- * gate. No use is ever barred from such a body, so a lookup skips it without the checks a scope with bindings needs.
- */
-export function scopeIsEmptyBody(scope: Scope): boolean {
-  return scope.gate === "body" && !scope.map.size;
-}
-
-/** Whether the language hides a method declared at `binding.node` from a bare name at `useNode`. */
-function methodHiddenFrom(
-  binding: { kind?: Binding["kind"]; node?: SyntaxNodeLike; generatedOwner?: SyntaxNodeLike },
-  useNode: SyntaxNodeLike | undefined,
-  support: { methodVisibleAt?: (declaration: SyntaxNodeLike, use: SyntaxNodeLike) => boolean },
-): boolean {
-  const declaration = binding.node;
-  if (binding.generatedOwner || binding.kind !== "function" || !declaration || !useNode) return false;
-  return !!support.methodVisibleAt && !support.methodVisibleAt(declaration, useNode);
-}
-
-/**
- * Whether the closest binding lies in another namespace than the use, or behind a gate: a method call never reads a
- * local variable, a type-position name never reads a value, a gate crossed on the way to the binding hides its local
- * variables, and in a language that keeps types and values apart (`typeOnlyUseTypes`) a type parameter exists only in
- * type syntax, so any other use passes it by and reaches the outer value of that spelling.
+ * Whether the closest binding lies in another namespace than the use: a type-position name never reads a value, and in
+ * a language that keeps types and values apart (`typeOnlyUseTypes`) a type parameter exists only in type syntax, so any
+ * other use passes it by and reaches the outer value of that spelling.
  */
 export function bindingHiddenFromUse(
   row: ScopeNodeRow,
   binding: Pick<Binding, "kind" | "node" | "earlierSameScope" | "conditionalVisibility" | "coversEnclosingScope">,
   use: SyntaxNodeLike | undefined,
-  methodCall: boolean,
   typeOnly: boolean,
-  crossedGate: boolean,
   normalizeIdentifier: (name: string) => string,
 ): boolean {
-  if (methodCall && binding.kind === "local") return true;
   if (typeOnly && isValueNamespaceBinding(binding)) return true;
-  if (crossedGate && localHiddenByGate(row, binding)) return true;
   if (use && binding.node && row.patternBindingVisibleAt) {
     const needsCheck = !row.conditionalBindingParents || binding.conditionalVisibility;
     if (needsCheck && !row.patternBindingVisibleAt(binding.node, use)) return true;
@@ -252,23 +176,13 @@ export function bindingHiddenFromUse(
  * Whole-scope bindings name every use in the scope. Every other binding names only uses at
  * or after its declaration. Python also rejects a function's own eager default before its
  * name is bound; other declaration-type coverage is recorded when the binding is registered.
- * A generated member names only the uses its language says its owner reaches, and a method only the uses its
- * language says the type that declares it reaches.
  */
 export function bindingCoversUse(
   row: ScopeNodeRow,
   scope: Pick<Scope, "kind" | "parent" | "map">,
   binding: Partial<Binding>,
   useStartIndex: number,
-  useNode: SyntaxNodeLike | undefined,
-  support: {
-    generatedMemberVisibleAt?: (owner: SyntaxNodeLike, use: SyntaxNodeLike) => boolean;
-    methodVisibleAt?: (declaration: SyntaxNodeLike, use: SyntaxNodeLike) => boolean;
-  },
 ): boolean {
-  const owner = binding.generatedOwner;
-  if (owner && !(useNode && support.generatedMemberVisibleAt?.(owner, useNode))) return false;
-  if (methodHiddenFrom(binding, useNode, support)) return false;
   if (binding.coversEnclosingScope || row.wholeScopeKinds?.has(scope.kind)) return true;
   const defIndex = binding.def?.start.index;
   return defIndex === undefined || defIndex <= useStartIndex;
@@ -389,37 +303,6 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
       return !!parent && isSwiftDottedSelector(node) && fieldIncludesNode(parent, "condition", node);
     },
   },
-  ruby: {
-    parameterParents: new Set(["lambda_parameters"]),
-    patternDefaultValueFields: { optional_parameter: "value", keyword_parameter: "value" },
-    functionNameTypes: new Set(["method", "singleton_method"]),
-    classNameTypes: new Set(["class", "module"]),
-    variableDeclarationTypes: new Set(["assignment"]),
-    assignmentDeclarationTypes: new Set(["assignment"]),
-    assignmentIdentifierTypes: new Set(["identifier"]),
-    explicitMethodCallTypes: new Set(["call"]),
-    explicitCallReadsLocal: rubyCallReadsLocal,
-    memberFunctionTypes: new Set(["method", "singleton_method"]),
-    memberContainerTypes: new Set(["class"]),
-    childSkipNameTypes: new Set(["identifier"]),
-    moduleRootTypes: new Set(["program", "module"]),
-    wholeScopeDeclarationTypes: new Set(["class", "module", "method", "singleton_method"]),
-    localScopeGateTypes: new Set(["method", "singleton_method", "class", "module", "singleton_class"]),
-    localOnlyScopeTypes: new Set(["class", "module", "singleton_class"]),
-    localVariableNameTypes: new Set(["identifier"]),
-    referenceNeedsVerification: rubyLambdaParameterShadows,
-    nonLexicalUse: rubyMethodNameLiteral,
-    namespaceHidesBinding: (row, binding, use) => {
-      if (binding.kind === "param" && isExplicitMethodCall(row, use)) return !rubyCallMayReadLocal(use);
-      if (binding.kind !== "function") return false;
-      let earlier = binding.earlierSameScope;
-      while (earlier && earlier.kind !== "local" && earlier.kind !== "param") earlier = earlier.earlierSameScope;
-      return !!earlier && rubyNamesLocalVariable(use);
-    },
-    outerEvaluatedFields: { singleton_method: "object" },
-    memberSelectorFields: { call: "method" },
-    memberSelectorReceiverFields: { call: "receiver" },
-  },
   sql: {
     parameterParents: new Set(["parameter"]),
     functionNameTypes: new Set(["function_declaration"]),
@@ -484,15 +367,6 @@ export function isDeclaredNameNode(
   return true;
 }
 
-/** A call with a method name but no receiver does not name a local variable (Ruby). */
-export function isExplicitMethodCall(row: ScopeNodeRow, node: SyntaxNodeLike): boolean {
-  const call = node.parent;
-  if (!call || !row.explicitMethodCallTypes?.has(call.type) || call.childForFieldName("receiver")) return false;
-  const method = call.childForFieldName("method");
-  if (!method || node.startIndex < method.startIndex || node.endIndex > method.endIndex) return false;
-  return !row.explicitCallReadsLocal?.(node);
-}
-
 /** Identify selector positions before applying their binding and namespace policy. */
 export function isNonLexicalValueUse(row: ScopeNodeRow, useNode: SyntaxNodeLike): boolean {
   if (row.memberSelectorAt?.(useNode)) return true;
@@ -502,8 +376,6 @@ export function isNonLexicalValueUse(row: ScopeNodeRow, useNode: SyntaxNodeLike)
   if (row.memberSelectorParentTypes?.has(parent.type)) return true;
   const field = row.memberSelectorFields?.[parent.type];
   if (!field) return false;
-  const receiverField = row.memberSelectorReceiverFields?.[parent.type];
-  if (receiverField && !parent.childForFieldName(receiverField)) return false;
   return fieldIncludesNode(parent, field, useNode);
 }
 
@@ -518,13 +390,8 @@ export function rejectsLexicalBindingAtSelector(
 }
 
 /** Python function signatures use enclosing scopes; class bodies are not closures for nested runtime scopes. */
-export function scopeAllowsUse(row: ScopeNodeRow, scope: Scope, use: SyntaxNodeLike): boolean {
+export function scopeAllowsUse(scope: Scope, use: SyntaxNodeLike): boolean {
   const scopeType = scope.node.type;
-  const outerField = scope.kind === "function" ? row.outerEvaluatedFields?.[scopeType] : undefined;
-  const outerExpression = outerField ? scope.node.childForFieldName(outerField) : null;
-  if (outerExpression && use.startIndex >= outerExpression.startIndex && use.endIndex <= outerExpression.endIndex) {
-    return false;
-  }
   // A C# lambda's parameter defaults and types are evaluated outside its parameter bindings.
   if (scopeType === "lambda_expression") {
     const parameters = scope.node.childForFieldName("parameters");

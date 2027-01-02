@@ -90,7 +90,6 @@ async function* conflictsInFile(
   const { file } = edits[0]!;
   const parsed = await ensureParsedContextForIndex(index, module.file);
   const { sup, tree } = parsed;
-  const row = scopeNodesFor(sup.id);
   const scopes = getCachedScope(index, module.file, module, parsed);
   const types = new Set([...sup.nodeTypes.identifier, ...(sup.nodeTypes.shorthandPropertyIdentifier ?? [])]);
   const nodeAt = ({ start }: Range): SyntaxNodeLike => tree.rootNode.descendantForIndex(start.index!, start.index!);
@@ -127,14 +126,14 @@ async function* conflictsInFile(
       if (!holder || functionOf(holder) === functionOf(area)) return !!holder;
       // An inner declaration is harmless unless an edited use, which the renamed declaration itself is not, would mean it.
       const isHarmless = containsNode(area.node, holder.node) && !captors.has(holder);
-      return !isHarmless && containsNode(area.node, node) && scopeAllowsUse(row, area, node);
+      return !isHarmless && containsNode(area.node, node) && scopeAllowsUse(area, node);
     });
   };
   const tokens: SyntaxNodeLike[] = [];
   const spelling = sup.normalizeIdentifier(newName);
   const probe = sup.referenceSpelling?.(spelling) ?? spelling;
   const positions = owner ? undefined : "nonmember";
-  visitNamedNodeSpellings(index, module.file, parsed, probe, undefined, (node) => tokens.push(node), positions);
+  visitNamedNodeSpellings(index, module.file, parsed, probe, (node) => tokens.push(node), positions);
   const taken = tokens.find(isTaken);
   const reason = owner ? ("name_collision" as const) : ("shadowing" as const);
   const message = `"${newName}" already has a meaning here.`;

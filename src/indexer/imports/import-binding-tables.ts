@@ -2,7 +2,6 @@ import { parsePhpImportStatement } from "../../languages/import-statement-parser
 import { collectLineStartOffsets } from "../../util/lines.js";
 import { attributeNamedBindingRanges, maskImportBindingTrivia, sourceRangeFromOffsets } from "./binding-ranges.js";
 import type { Range } from "../../types.js";
-import type { CFamilyIncludeForm, RubyLoadForm } from "../../util/specifiers.js";
 import type { ImportBinding } from "../types.js";
 import type { LanguageSpecificImportContext, ResolvedImportTarget } from "./context.js";
 import { appendPhpComposerImplicitImports } from "./php-imports.js";
@@ -28,8 +27,6 @@ export type ImplicitImportBindingArgs = {
   alias?: string;
   /** UTF-16 range of the captured alias token, when the native alias capture proved it. */
   localRange?: Range;
-  includeForm?: CFamilyIncludeForm;
-  rubyLoadForm?: RubyLoadForm;
 };
 
 export type ApplyStatementImportOverride = (
@@ -118,13 +115,6 @@ function pushNamedImplicitBinding(
     });
   }
   context.pushBinding(binding);
-}
-
-function appendRubyImplicitBinding(
-  context: LanguageSpecificImportContext,
-  { from, resolved, rubyLoadForm }: ImplicitImportBindingArgs,
-): void {
-  context.pushBinding({ kind: "star", from, resolved, ...(rubyLoadForm ? { rubyLoadForm } : {}) });
 }
 
 function swiftModuleLocalRange(
@@ -224,11 +214,7 @@ export const IMPORT_BINDING_ROWS: Record<string, ImportBindingRow> = {
   },
   python: { omittedReason: RUST_ENGINE },
   rst: { omittedReason: "reStructuredText document format; embedded code blocks parse as their own language." },
-  ruby: {
-    appendImplicit: appendRubyImplicitBinding,
-    statementOmittedReason:
-      "Ruby require/load/autoload bindings are implicit star imports from native captures; there is no statement parser override.",
-  },
+  ruby: { omittedReason: RUST_ENGINE },
   rust: { omittedReason: RUST_ENGINE },
   scss: {
     statementOmittedReason: STYLESHEET_OMITTED,

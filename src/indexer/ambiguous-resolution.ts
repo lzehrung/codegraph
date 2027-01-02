@@ -42,19 +42,8 @@ export const UNINDEXED_PHP_TRAIT_REASON = "A composed PHP trait is not indexed a
  * its own name qualifies (`var bytes bytes.Buffer`). The chain proves no target, so the use may name any candidate.
  */
 export const RECEIVER_CYCLE_REASON = "Receiver chain reaches an expression still being resolved";
-/** A Ruby lambda parameter can shadow a local that the scope index otherwise selects. */
-export const UNPROVEN_RUBY_LAMBDA_PARAMETER_REASON = "Ruby lambda parameter may shadow this local";
 /** A Rust bare pattern may read an item or bind a new local. */
 export const UNPROVEN_RUST_PATTERN_REASON = "Rust pattern may bind this name or refer to an item";
-/**
- * A call of a method of `self` in a Ruby class or `class << self` body that no method of that `self` proves: the type's
- * same-named method is defined for another `self` or later. The Ruby member policy keeps a method the call may still
- * reach (a top-level method, one of a base class or mixin) unproven.
- */
-export const UNPROVEN_RUBY_CLASS_BODY_METHOD_REASON = "No proven Ruby singleton method at this class-body call";
-/** The same for a call in a method or block body: the type's same-named method is defined for another `self`. */
-export const UNPROVEN_RUBY_SELF_METHOD_REASON = "No proven Ruby method of self at this call";
-
 const AMBIGUOUS_RESOLUTION_REASONS: ReadonlySet<string> = new Set([
   AMBIGUOUS_STAR_IMPORT_REASON,
   AMBIGUOUS_CPP_OVERLOAD_REASON,
@@ -64,7 +53,6 @@ const AMBIGUOUS_RESOLUTION_REASONS: ReadonlySet<string> = new Set([
   AMBIGUOUS_CPP_USING_DIRECTIVE_REASON,
   AMBIGUOUS_IMPLICIT_MEMBER_REASON,
   AMBIGUOUS_RECEIVER_MEMBER_REASON,
-  UNPROVEN_RUBY_LAMBDA_PARAMETER_REASON,
   UNPROVEN_RUST_PATTERN_REASON,
   RECEIVER_CYCLE_REASON,
 ]);

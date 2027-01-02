@@ -9,7 +9,7 @@ import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
 import type { Range } from "../types.js";
 import { toRange, unquote } from "../util/ast.js";
 import { normalizeCsharpIdentifier } from "../util/identifiers.js";
-import { cFamilyImportFormFromText, type ModuleSpecifier } from "../util/specifiers.js";
+import { cFamilyImportFormFromText, isRubyLoadForm, type ModuleSpecifier } from "../util/specifiers.js";
 
 export type WrittenImport = {
   /** How it is listed as a dependency. Nothing for one that names no file, such as `extern alias`. */
@@ -399,6 +399,25 @@ function cImports(tree: SyntaxTreeLike): WrittenImport[] {
   return found;
 }
 
+/** `require "x"` and the like, wherever they stand. Each written part of a path that code puts together counts. */
+function rubyImports(tree: SyntaxTreeLike): WrittenImport[] {
+  const found: WrittenImport[] = [];
+  const pending = [tree.rootNode as SyntaxNodeLike];
+  for (let node = pending.pop(); node; node = pending.pop()) {
+    pending.push(...node.namedChildren.toReversed());
+    const method = node.type === "call" ? node.childForFieldName("method") : null;
+    const rubyLoadForm = method?.type === "identifier" ? method.text : undefined;
+    if (!isRubyLoadForm(rubyLoadForm)) continue;
+    const texts = node.childForFieldName("arguments")?.namedChildren.filter((child) => child.type === "string") ?? [];
+    for (const part of texts.flatMap((text) => text.namedChildren)) {
+      if (part.type !== "string_content") continue;
+      const from = part.text;
+      found.push({ specifier: { spec: from, rubyLoadForm }, binding: { kind: "star", from, rubyLoadForm } });
+    }
+  }
+  return found;
+}
+
 /** The languages for which the index of the engine does not say all that the library lists for a text. */
 export const WRITTEN_IMPORTS: Readonly<Partial<Record<string, ImportReader>>> = {
   c: cImports,
@@ -406,6 +425,7 @@ export const WRITTEN_IMPORTS: Readonly<Partial<Record<string, ImportReader>>> = 
   csharp: csharpImports,
   java: jvmImports,
   kotlin: jvmImports,
+  ruby: rubyImports,
   rust: rustImports,
   zig: zigImports,
 };

@@ -126,6 +126,7 @@ export const languageDefinitionFingerprintCoverage: Readonly<Record<keyof Langua
   scopeDeclarationNames: true,
   normalizeIdentifier: true,
   renameMatchesNormalizedIdentifiers: true,
+  alternateUseNames: true,
   createsBlockScope: true,
   createsFunctionScope: true,
   membersAreImplicitlyInScope: true,
@@ -133,17 +134,8 @@ export const languageDefinitionFingerprintCoverage: Readonly<Record<keyof Langua
   isTypeOnly: true,
   nodeTypes: true,
   native: true,
-  generatedMembers: true,
-  generatedMembersMarker: true,
-  generatedMemberVisibleAt: true,
-  methodVisibleAt: true,
   siteCallsMemberPair: true,
-  selfIsInstanceAt: true,
-  invokedMemberName: true,
-  useSiteMemberName: true,
-  isDeclarationSpelling: true,
   referenceSpelling: true, // Query-only reference candidates; no extracted, Bloom, or persisted detailed-graph data.
-  referenceRange: true, // Function-valued reference edit ranges are covered by the language behavior epoch.
   bloomProbeName: true,
   unreadScriptFamily: true, // Query-only reference coverage.
   unreadScriptSharesNames: true,

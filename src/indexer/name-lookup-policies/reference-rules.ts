@@ -1,5 +1,4 @@
 import { phpReferenceHooks } from "./php-references.js";
-import { rubyReferenceHooks } from "./ruby-references.js";
 import { scssReferenceHooks } from "./scss-references.js";
 import { swiftGraphImportHooks, swiftReferenceHooks } from "./swift-references.js";
 import type { ImportNameHooks, ReferenceHooks } from "../name-resolution-types.js";
@@ -9,7 +8,6 @@ const REFERENCE_RULES: Readonly<Record<string, ReferenceHooks>> = {
   c: { callableEquivalence: true },
   cpp: { callableEquivalence: true },
   php: phpReferenceHooks,
-  ruby: rubyReferenceHooks,
   scss: scssReferenceHooks,
   swift: swiftReferenceHooks,
 };

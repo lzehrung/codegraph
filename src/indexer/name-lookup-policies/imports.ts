@@ -1,12 +1,11 @@
 import type { ImportNameRules } from "../import-name-types.js";
-import type { SymbolDef } from "../types.js";
+import { SymbolKind, type SymbolDef } from "../types.js";
 import { resolvePythonSubmoduleExact } from "../../util/resolution/python.js";
 import { goBuildTagPair, isGoPackageFunction, isGoPackageVariable } from "../go-build-tags.js";
 import { fileIdentityKey } from "../../util/paths.js";
 import { pythonStarAllowsName } from "../index-language-policies/python-index.js";
 import { CSHARP_IMPORT_NAME_RULES } from "./csharp-imports.js";
 import { JAVA_IMPORT_NAME_RULES, KOTLIN_IMPORT_NAME_RULES } from "./jvm-imports.js";
-import { RUBY_IMPORT_NAME_RULES } from "./ruby-imports.js";
 
 const NO_RULES: ImportNameRules = {};
 const STYLESHEET_RULES: ImportNameRules = { starExpansion: { localFallback: "exports-only" } };
@@ -49,7 +48,7 @@ const RULES: Readonly<Record<string, ImportNameRules>> = {
   scss: STYLESHEET_RULES,
   java: JAVA_IMPORT_NAME_RULES,
   kotlin: KOTLIN_IMPORT_NAME_RULES,
-  ruby: RUBY_IMPORT_NAME_RULES,
+  ruby: { starExpansion: { excludeMembers: true, namespaceKinds: { [SymbolKind.Class]: true } } },
   rust: {
     reexportSource: "exports-only",
     starExpansion: { excludeMembers: true },

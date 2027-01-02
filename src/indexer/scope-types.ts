@@ -69,10 +69,7 @@ export type Binding = {
    * compare source indexes instead of walking the declaration's ancestors.
    */
   coversEnclosingScope?: boolean;
-  /**
-   * The class or module that declares a generated member (Ruby `attr_reader :name`). Every class of a file shares the
-   * file scope, so the language decides which uses the member names.
-   */
+  /** @deprecated Always absent, since the Rust engine reads Ruby. */
   generatedOwner?: SyntaxNodeLike;
   /** @deprecated Always absent, since the Rust engine reads JavaScript and TypeScript. */
   heldModuleSpecifier?: string | null;
@@ -101,19 +98,14 @@ export type Scope = {
   map: Map<string, Binding>;
   node: SyntaxNodeLike;
   parent: Scope | undefined;
+  /** @deprecated Always absent, since the Rust engine reads Ruby. */
+  gate?: "def" | "body";
   /** @deprecated Always absent, since the Rust engine reads Rust. */
   starImports?: ImportBinding[];
   /** @deprecated Always absent, since the Rust engine reads JavaScript and TypeScript. */
   pendingCoveringNames?: Set<string>;
   /** Syntax-node ids of uses resolved when this scope closes. Absent when nothing is waiting. */
   queuedUseIds?: number[];
-  /**
-   * Set when the scope's node is a gate the locals of the outer scopes do not reach through: a Ruby `def`, or the body
-   * of a `class`, `module`, or `class << self`. A body holds only its own locals (its methods, classes, and constants
-   * bind in the scope outside it), so it never gains a binding that covers an earlier use. Reading it here keeps a
-   * lookup from reading the node's type at every scope it climbs. A Rust module body is a gate for every outer name.
-   */
-  gate?: "def" | "body";
 };
 
 export type ScopeIndex = {
@@ -122,9 +114,6 @@ export type ScopeIndex = {
   allScopes: Scope[];
   /** @deprecated Always empty, since the Rust engine reads C++. */
   cppQualifiedFunctionBindings: Map<string, Binding[]>;
-  /**
-   * Whether a call in this file may generate methods (Ruby `attr_reader :name`), so uses of the generated names must
-   * check `Binding.generatedOwner`. Absent means unknown; a file without the generating text costs nothing.
-   */
+  /** @deprecated Always absent, since the Rust engine reads Ruby. */
   hasGeneratedMembers?: boolean;
 };

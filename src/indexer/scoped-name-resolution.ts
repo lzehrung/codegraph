@@ -38,8 +38,6 @@ export function resolveScopedName(
       if (adjusted !== undefined) return adjusted;
       return okGoToResult(index, local, { resolution: "exact", confidence: "high" });
     }
-    const unbound = policy.onUnboundLocal?.(state);
-    if (unbound !== undefined) return unbound;
     if (!sup.supportsCrossModuleSymbols) return null;
     const namedImports = policy.namedImports ?? genericNamedImportStage;
     const resolved = namedImports(

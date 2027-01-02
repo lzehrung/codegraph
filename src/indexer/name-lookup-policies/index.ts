@@ -6,10 +6,8 @@
 import type { NameLookupPolicy } from "../name-resolution-types.js";
 import { swiftLookupPolicy } from "./implicit-self.js";
 import { phpLookupPolicy } from "./php.js";
-import { rubyLookupPolicy } from "./ruby.js";
 import { importNamePolicyFor } from "./imports.js";
 import { phpReferenceHooks } from "./php-references.js";
-import { rubyReferenceHooks } from "./ruby-references.js";
 import { scssReferenceHooks } from "./scss-references.js";
 import { swiftGraphImportHooks, swiftReferenceHooks } from "./swift-references.js";
 import { namedImportStageFor } from "../name-import-stages/index.js";
@@ -21,7 +19,6 @@ const POLICIES: Readonly<Record<string, NameLookupPolicy>> = {
   less: { imports: importNamePolicyFor("less") },
   scss: { imports: importNamePolicyFor("scss"), references: scssReferenceHooks },
   php: { ...phpLookupPolicy, references: phpReferenceHooks },
-  ruby: { ...rubyLookupPolicy, imports: importNamePolicyFor("ruby"), references: rubyReferenceHooks },
   swift: {
     ...swiftLookupPolicy,
     imports: { ...swiftLookupPolicy.imports, ...swiftGraphImportHooks },
