@@ -20,8 +20,6 @@
 
 import {
   DelimiterDepths,
-  findBalancedParentheses,
-  findOpeningParen,
   findRegexLiteralEnd,
   skipStringOrComment,
   splitTopLevelCommaGroups,
@@ -229,8 +227,6 @@ export interface CallableArityLanguageProfile {
   readonly signatureCommaScanDetectsRegexLiterals: boolean;
   /** Whether extraction may fall back to source-level parenthesis scanning when the AST path fails. */
   readonly sourceFallback: boolean;
-  /** Whether callsite extraction may scan for the call parentheses when the AST has no argument list. */
-  readonly callsiteParenthesesFallback: boolean;
   /** Leading argument prefixes that make a callsite argument count uncountable. */
   readonly spreadPrefixes: readonly string[];
   /** Argument node types that spread uncountable argument lists (Kotlin `spread_expression`). */
@@ -264,7 +260,6 @@ const GENERIC_PROFILE: CallableArityLanguageProfile = {
   leadingNameSlots: false,
   signatureCommaScanDetectsRegexLiterals: true,
   sourceFallback: false,
-  callsiteParenthesesFallback: false,
   spreadPrefixes: [],
   spreadNodeTypes: [],
   trailingClosureNodeTypes: [],
@@ -476,13 +471,11 @@ export const CALLABLE_ARITY_LANGUAGE_PROFILES: Record<CallableArityLanguageId, C
     keywordParameterPattern: /:/,
     trailingClosureNodeTypes: ["lambda_literal"],
   },
-  // Callsites expose no argument-list node; scan for the call parentheses instead.
   zig: {
     ...GENERIC_PROFILE,
     containerCalleeType: "field_expression",
     receiver: { ...GENERIC_PROFILE.receiver, firstParameterTypedPrefixes: ["self:", "self :"] },
     parameterNodeTypes: ["parameter"],
-    callsiteParenthesesFallback: true,
   },
 };
 
@@ -1213,14 +1206,6 @@ export function getCallArgumentCount(args: {
       return null;
     }
     return count + trailingCount;
-  }
-  if (profile.callsiteParenthesesFallback) {
-    const openIndex = findOpeningParen(args.source, callNode.startIndex);
-    const balanced = findBalancedParentheses(args.source, openIndex);
-    if (!balanced) {
-      return null;
-    }
-    return getCallArgumentCountFromArgumentText({ languageId: args.languageId, argumentText: balanced.inner });
   }
   return trailingCount > 0 ? trailingCount : null;
 }

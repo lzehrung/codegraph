@@ -29,7 +29,7 @@ tree-sitter-sequel = "0.3.11"
 tree-sitter-scss = { git = "https://github.com/lzehrung/tree-sitter-scss", rev = "1ae2e0d7c4def508609787bd30d1d9a4737f9322" }
 tree-sitter-swift = "0.7.1"
 tree-sitter-typescript = { git = "https://github.com/lzehrung/tree-sitter-typescript", rev = "33290945a32126d2e2abe9efcbadc4c10949910b" }
-tree-sitter-zig = "1.1.2"
+tree-sitter-zig = "=2.0.0"
 arborium-c-sharp = "2.16.0"
 arborium-scss = "2.16.0"
 unicode-ident = "=1.0.14"
