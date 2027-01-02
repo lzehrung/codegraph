@@ -140,6 +140,7 @@ pub(crate) fn lower(root: Node, b: &mut Builder) {
     }
     let found = std::mem::take(&mut php.known);
     php.sought(found);
+    php.beside();
 }
 
 /// The class that code stands in.
@@ -618,6 +619,20 @@ impl<'s> Php<'_, 's> {
         let of = self.b.term(Term::Name(of));
         self.b.facts.decls[decl].typing = Typing::Written(of);
         decl
+    }
+
+    /// Marks the classes that come along with the one that gives the file its name.
+    fn beside(&mut self) {
+        let file = self.b.path.rsplit('/').next().unwrap_or_default();
+        let (stem, facts) = (file.split('.').next().unwrap_or_default(), &self.b.facts);
+        let classes = || facts.decls.iter().filter(|(_, decl)| room_of(facts, decl) == Room::Type && !decl.flags.has(Flags::ALIAS | Flags::MEMBER));
+        let named = classes().find(|(_, decl)| !marks::chosen(decl.flags) && facts.text(decl.name) == stem);
+        let Some((named, space)) = named.map(|(id, decl)| (id, space_of(facts, decl.scope))) else { return };
+        let others = classes().filter(|(id, decl)| *id != named && space_of(facts, decl.scope) == space);
+        let others: Vec<_> = others.map(|(id, _)| id).collect();
+        for id in others {
+            self.b.facts.decls[id].flags |= marks::BESIDE;
+        }
     }
 
     /// The types of which another file can hold the declaration without being listed. A clause says that by itself.

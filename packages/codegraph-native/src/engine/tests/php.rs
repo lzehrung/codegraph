@@ -105,7 +105,6 @@ fn an_autoloader_finds_only_what_it_looks_for() {
     let files = [
         ("composer.json", manifest),
         ("src/Row.php", row),
-        ("src/Lost.php", "<?php\n"),
         ("old/Lost.php", other),
         ("boot.php", boot),
         ("src/User.php", user),
@@ -492,6 +491,7 @@ fn a_class_can_stand_beside_the_one_with_the_name_of_the_file() {
     let factory = "<?php\nnamespace App;\nclass Factory {}\nclass Spy { public function read() {} }\nif ($any) { class Maybe {} }\n";
     let user = "<?php\nnamespace App\\Sub;\nuse App\\{Spy, Maybe};\nuse Lib\\Far;\nuse Old_\\Row;\nnew Spy; new Maybe; new Far; new Row;\n";
     let other = "<?php\nnamespace Lib;\nclass Far {}\n";
+    let lost = "<?php\nnamespace App;\nclass Lost {}\nclass Spy {}\n";
     let old = "<?php\nnamespace Old_;\nclass Row {}\n";
     let beside = "<?php\nnamespace App;\nfunction go() { (new Spy)->read(); }\n";
     let files = [
@@ -515,6 +515,11 @@ fn a_class_can_stand_beside_the_one_with_the_name_of_the_file() {
         let found = [("src/Factory.php", factory), ("lib/Far.php", other), ("old/Row.php", old)];
         let own = found.iter().find(|(_, text)| text.contains(&class.replace('|', ""))).unwrap();
         assert_ne!(open(&files, "src/Sub/user.php", user, quote), open(&files, own.0, own.1, &class), "{quote}");
+    }
+    // Nothing loads the class that this file is named after: not from this folder, and not in this namespace.
+    for (path, text) in [("old/Lost.php", lost.to_string()), ("src/Lost.php", lost.replace("App;", "App;\nclass Other {}\nnamespace Far;"))] {
+        let files = [("composer.json", manifest), ("src/Sub/user.php", user), (path, text.as_str())];
+        assert_ne!(open(&files, "src/Sub/user.php", user, "new |Spy"), open(&files, path, &text, "class |Spy"), "{path}");
     }
     // Composer reads the file at the place of the name, whatever it declares.
     for (text, is_there) in [("<?php\n", false), ("<?php\nnamespace App;\nclass Spy {}\n", true)] {

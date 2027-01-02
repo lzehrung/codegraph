@@ -5,7 +5,7 @@
 //! | one declaration in the project | that one, if an autoloader or the file itself gets there |
 //! | one that only some way through the code makes | that one, and nobody knows whether it is there |
 //! | several | the one of a file that is required here, or the one that the nearest `composer.json` leads to, or nobody knows |
-//! | one or more where no autoloader looks, and no file where it does | the only one: something else has loaded the file |
+//! | one beside the class with the name of the file, and no file of its own | that one, as soon as something has loaded the file |
 //! | none | something of a library or of the language, or a mistake: nobody here can tell |
 //!
 //! A function or a constant that a namespace does not have is the one without a namespace.
@@ -120,23 +120,26 @@ impl<'g> Resolver<'g> {
         let known = self.reader.names(self.unit, Meaning::VALUE, name).found;
         let files = known.iter().map(|each| each.symbol.file).chain([from]);
         let manifests = files.flat_map(|file| self.reader.build_manifests(file, MANIFEST));
-        let mut is_led = false;
-        for place in manifests.filter_map(|(_, manifest)| match manifest {
-            Manifest::Composer(composer) => Some(composer.short_places(full)),
-            _ => None,
-        }).flatten() {
-            if self.reader.standing(&place).is_some() {
-                return unread;
-            }
-            self.sought.borrow_mut().push((place.into(), "".into(), 0));
-            is_led = true;
+        let places = manifests.flat_map(|(_, manifest)| match manifest {
+            Manifest::Composer(composer) => composer.short_places(full).collect(),
+            _ => Vec::new(),
+        });
+        let places: Vec<_> = places.collect();
+        if places.iter().any(|place| self.reader.standing(place).is_some()) {
+            return unread;
         }
-        match known[..] {
-            _ if !is_led => unread,
-            [only] if !marks::chosen(only.flags) => Said::Here(self.found(&only)),
-            [only] => Said::Perhaps(self.found(&only)),
+        let comes_along = |each: &&Found| {
+            let folder = directory_of(self.reader.path_of(each.symbol.file));
+            marks::is_beside(each.flags) && places.iter().any(|place| directory_of(place) == folder)
+        };
+        let led: Vec<_> = known.iter().filter(comes_along).collect();
+        self.sought.borrow_mut().extend(places.iter().map(|place| (place.as_str().into(), "".into(), 0)));
+        match led[..] {
+            [] => unread,
+            [only] if known.len() == 1 && !marks::chosen(only.flags) => Said::Here(self.found(only)),
+            [only] => Said::Perhaps(self.found(only)),
             _ if self.reader.is_trusting => {
-                let first = known.iter().min_by_key(|each| self.reader.path_of(each.symbol.file));
+                let first = led.iter().min_by_key(|each| self.reader.path_of(each.symbol.file));
                 first.map_or(unread, |first| Said::Here(self.found(first)))
             }
             _ => Said::Here(self.at_most(known.iter().map(|each| each.symbol), Reason::SeveralMembers)),
