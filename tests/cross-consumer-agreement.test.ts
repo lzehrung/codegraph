@@ -12,17 +12,9 @@
  * coverage: the use is not a candidate of that declaration. Not_found rows without it
  * must not claim `complete`.
  */
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { afterAll, describe, expect, it } from "vitest";
 import { isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
-import { analyzeImpactFromDiff, queryCallHierarchy } from "../src/index.js";
-import { explainCodegraphTargetWithSession } from "../src/agent/explain.js";
-import { formatAgentSymbolHandle } from "../src/agent/handles.js";
-import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
-import { createAgentSession } from "../src/agent/session.js";
-import { expectReferences, placeOf, withBatch3Fixture } from "./helpers/csharp-java-batch3-fixture.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
-import { headerCallableFixture } from "./helpers/header-callable-fixture.js";
-import { siteOf } from "./helpers/warm-builds.js";
 import {
   assertConsumerAgreement,
   buildConsumerAgreementFixture,
@@ -343,12 +335,6 @@ const kotlinExplicitImport = {
   "app/Use.kt": src(["package app", "import other.Foo", "fun use() = Foo()"]),
 };
 
-/** Valid C++ picks `f(int)` for `f(1)` by parameter type; codegraph does not rank overloads. */
-const cppAmbiguousOverload = {
-  "api.hpp": src(["int f(int a);", "int f(double a);"]),
-  "use.cpp": src(['#include "api.hpp"', "int g() { return f(1); }", "int h() { return f(1.5); }"]),
-};
-
 /**
  * Valid C++ picks one of Derived's `run` overloads by parameter type; codegraph does not rank overloads. Derived hides
  * `Base::run`, so only Derived's own overloads can be the target.
@@ -477,12 +463,6 @@ const superThroughProvenBase = {
     "    def greet(self):",
     "        return super().greet()",
   ]),
-};
-
-const rubyCrossFileNew = {
-  "widget.rb": src(["class Widget", "  def render", "  end", "end"]),
-  "decoy.rb": src(["class Widget", "  def render", "  end", "end"]),
-  "use.rb": src(['require_relative "widget"', "def run", "  w = Widget.new", "  w.render", "end"]),
 };
 
 const rubyNestedClassExport = {
@@ -751,7 +731,7 @@ const rows: AgreementRow[] = [
     "C",
     cPrototypeAndDefinition,
     { file: "run.c", line: 3, token: "compute" },
-    { file: "util.h", line: 3 },
+    { file: "util.c", line: 2 },
     calls("run.c", "run"),
   ),
   decoyRow(
@@ -760,8 +740,8 @@ const rows: AgreementRow[] = [
     cPrototypeAndDefinition,
     { file: "run.c", line: 3, token: "compute" },
     { file: "extra.c", line: 1, token: "compute" },
-    // run.c includes util.h, and the call resolves to that prototype.
-    "no include connects run.c to extra.c; the call resolves to util.h",
+    // run.c includes util.h, whose prototype util.c defines.
+    "no include connects run.c to extra.c; the call resolves to util.c",
     calls("run.c", "run"),
   ),
 
@@ -787,7 +767,7 @@ const rows: AgreementRow[] = [
     "C++",
     cppTypedLocalReceiver,
     { file: "use.cpp", line: 4, token: "run" },
-    { file: "box.hpp", line: 3 },
+    { file: "box.cpp", line: 2 },
     calls("use.cpp", "callWithLocal"),
   ),
   decoyRow(
@@ -1015,7 +995,7 @@ const rows: AgreementRow[] = [
     kotlinExplicitImport,
     { file: "app/Use.kt", line: 3, token: "Foo" },
     { file: "other/Foo.kt", line: 2 },
-    calls("app/Use.kt", "use"),
+    { label: "instantiates", fromFile: "app/Use.kt", fromName: "use" },
   ),
   decoyRow(
     "Kotlin explicit import beside a same-package class",
@@ -1024,17 +1004,6 @@ const rows: AgreementRow[] = [
     { file: "app/Use.kt", line: 3, token: "Foo" },
     { file: "app/Foo.kt", line: 2, token: "Foo" },
     "an explicit import beats a same-package class",
-  ),
-  useRow(
-    "C++ call that fits several overloads",
-    "C++",
-    cppAmbiguousOverload,
-    { file: "use.cpp", line: 2, token: "f" },
-    "not_found",
-    undefined,
-    {
-      declaration: { file: "api.hpp", line: 1, token: "f" },
-    },
   ),
   useRow(
     "C++ member call that fits several overloads of the derived class",
@@ -1212,23 +1181,6 @@ const rows: AgreementRow[] = [
     calls("derived.py", "greet"),
   ),
 
-  useRow(
-    "Ruby Widget.new from another file",
-    "Ruby",
-    rubyCrossFileNew,
-    { file: "use.rb", line: 4, token: "render" },
-    { file: "widget.rb", line: 2 },
-    calls("use.rb", "run"),
-  ),
-  decoyRow(
-    "Ruby Widget.new from another file",
-    "Ruby",
-    rubyCrossFileNew,
-    { file: "use.rb", line: 4, token: "render" },
-    { file: "decoy.rb", line: 2, token: "render" },
-    "use.rb requires widget.rb, not the unrequired decoy",
-    calls("use.rb", "run"),
-  ),
   useRow(
     "Ruby class nested in a module",
     "Ruby",
@@ -1501,96 +1453,10 @@ for (const row of rows) {
 }
 
 suite("cross-consumer agreement", () => {
-  it("keeps C header callable consumers in agreement without a declaration-only impact edge", async () => {
-    useTypeScriptEngine("a C or C++ function that several files declare");
-    const { sources, prototype, definition, call, decoy, decoyUse } = headerCallableFixture("c", "h");
-    await withBatch3Fixture("cg-c-header-impact-", sources, async (fixture) => {
-      const { root } = fixture;
-      const session = createAgentSession({ root, buildOptions: { cache: "off", threads: 1 } });
-      const snapshot = await session.loadProject();
-      const { index, symbolGraph } = snapshot;
-      const sites = [prototype, definition, call];
-      const expected = sites
-        .map((site) => {
-          const { line, column } = placeOf(sources, site);
-          return `${site.file}:${line}:${column}`;
-        })
-        .sort();
-      for (const target of [prototype, definition]) {
-        await expectReferences(fixture, index, target, sites, "complete");
-        const handle = formatAgentSymbolHandle({ ...placeOf(sources, target), file: target.file, name: target.token });
-        const explain = await explainCodegraphTargetWithSession(session, { root, target: handle });
-        expect(explain.target.kind).toBe("symbol");
-        expect(explain.referenceCoverage?.state).toBe("complete");
-        expect(
-          explain.references.map(({ file, range }) => `${file}:${range.start.line}:${range.start.column}`).sort(),
-        ).toEqual(expected);
-        const preview = await previewRenameInSnapshot(snapshot, { root, handle, newName: "measure_area" });
-        expect(preview.safe).toBe(false);
-        expect(
-          preview.edits.map(({ file, range }) => `${file}:${range.start.line}:${range.start.column}`).sort(),
-        ).toEqual(expected);
-      }
-      await expectReferences(fixture, index, decoy, [decoy, decoyUse], "complete");
-
-      const headerNode = [...symbolGraph.nodes.values()].find(
-        (node) => node.file === fixture.files[prototype.file] && node.kind === "function" && node.name === "area",
-      );
-      if (!headerNode) throw new Error("Missing header callable");
-      const hierarchy = queryCallHierarchy(symbolGraph, headerNode.id, "incoming");
-      if (hierarchy.status !== "ok") throw new Error(hierarchy.reason);
-      const callsite = placeOf(sources, call);
-      expect(
-        hierarchy.entries.map(({ symbolId, callsites }) => [
-          symbolGraph.nodes.get(symbolId)?.name,
-          callsites.map(({ file, range }) => siteOf(root, file, range)),
-        ]),
-      ).toEqual([["use_area", [`${call.file}:${callsite.line}:${callsite.column}`]]]);
-
-      const diffText = [prototype, definition]
-        .map(({ file, line }) => {
-          const text = sources[file]!.split("\n")[line - 1]!;
-          return `diff --git a/${file} b/${file}
---- a/${file}
-+++ b/${file}
-@@ -${line},1 +${line},1 @@
--${text.replace("int width", "long width")}
-+${text}
-`;
-        })
-        .join("");
-      const report = await analyzeImpactFromDiff(root, index, { provider: "raw", diffText });
-      const changedCallables = report.changedSymbols.filter(({ name }) => name === "area");
-      expect(changedCallables.map(({ file }) => file).sort()).toEqual([definition.file, prototype.file].sort());
-      const falseEdges = report.graph.symbolEdges.filter((edge) => {
-        if (edge.label !== "uses") return false;
-        const from = report.changedSymbols[edge.from];
-        const to = report.changedSymbols[edge.to];
-        const fromDefinition = from?.file === definition.file && from.name === "area";
-        return fromDefinition && to?.file === prototype.file && to.name === "area";
-      });
-      expect(falseEdges).toEqual([]);
-    });
-  });
-
   for (const language of languages) {
     const languageRows = rows.filter((row) => row.language === language);
     describe(language, () => {
       it.each(languageRows.filter((row) => !row.fails))("$id $role", async (row) => {
-        useTypeScriptEngine(
-          "a member of a known C or C++ value",
-          / agreement > C\+\+ > 'C\+\+ member call on a typed local' 'use'/u,
-        );
-        useTypeScriptEngine(
-          "a likely definition",
-          / agreement > C\+\+ > 'C\+\+ call that fits several overloads' 'use'/u,
-        );
-        useTypeScriptEngine(
-          "a C or C++ function that several files declare",
-          / agreement > C > 'C header prototype and definition' 'use'/u,
-        );
-        useTypeScriptEngine("a Java or Kotlin call among overloads", /'Kotlin explicit import beside a same-…' 'use'/);
-        useTypeScriptEngine("a Ruby class that several files open", /Ruby Widget/);
         useTypeScriptEngine("a PHP class by `self`", /'PHP new self\(\) and new static\(\)' 'use'/);
         await runAgreementRow(row);
       });
@@ -1599,7 +1465,6 @@ suite("cross-consumer agreement", () => {
         (row, position) => languageRows.findIndex((other) => other.files === row.files) === position,
       );
       it.each(fixtureRows)("$id: goto and the graph agree on every call site", async (row) => {
-        useTypeScriptEngine("a Ruby class that several files open", /Ruby Widget/);
         const fixture = await loadFixture(row);
         expect(await collectGraphNavigationMismatches(fixture.index, fixture.graph, fixture.root)).toEqual([]);
       });

@@ -1,3 +1,4 @@
+import { byEngine } from "./helpers/engine.js";
 import { rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, it } from "vitest";
@@ -9,7 +10,6 @@ import type { ProjectIndex } from "../src/indexer/types.js";
 import { expectReferenceDoubt, expectRenameDoubt } from "./helpers/coverage-witness.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { requestAt, siteOf, snapshotOf, writeFiles, type Site } from "./helpers/warm-builds.js";
-import { byEngine, isInRust, useTypeScriptEngine } from "./helpers/engine.js";
 
 const FORMS = ["read", "call", "write", "chain"] as const;
 const DECOYS = ["none", "local", "parameter", "function", "none"] as const;
@@ -135,9 +135,7 @@ const ROWS: Record<string, Row> = {
     },
     end: ["}"],
   },
-  csharp: staticClass("Use.cs"),
   c: cFamily("use.c"),
-  cpp: cFamily("use.cpp"),
   php: {
     file: "use.php",
     prefix: ["<?php"],
@@ -153,15 +151,6 @@ const ROWS: Record<string, Row> = {
     },
     variable: "$name",
     end: ["}"],
-  },
-  ruby: {
-    file: "use.rb",
-    callable: ["def name; 1; end"],
-    start: (parameter) => `def run(obj${parameter ? ", name" : ""})`,
-    local: "name = 1",
-    use: (value) => `kept = ${value}`,
-    forms: { read: "read = obj.name", call: "obj.name()", write: "obj.name = 1", chain: "chain = obj.child.name" },
-    end: ["end"],
   },
   swift: {
     file: "use.swift",
@@ -274,13 +263,11 @@ async function checkMatrix(index: ProjectIndex, root: string, file: string, lang
   if (legacyFallback && decoy === "function") {
     expectedSites.push(...sites.selectors.filter(({ form }) => form !== "call").map(readPosition));
   }
-  const kotlinDoubt =
-    language === "kotlin" &&
-    (decoy === "function" || byEngine("a member of a known Java or Kotlin value", true, false));
+  const kotlinDoubt = language === "kotlin" && decoy === "function";
   const expectedPartial =
     kotlinDoubt ||
     (language === "php" && byEngine("a PHP method with the name of a called function", true, false)) ||
-    (decoy === "function" && (PARTIAL_FUNCTIONS.has(language) || (language === "zig" && isInRust("zig"))));
+    (decoy === "function" && (PARTIAL_FUNCTIONS.has(language) || language === "zig"));
   const locations = references.references.map((reference) => readPosition(reference.range.start));
   expect.soft(locations, `${language}/${decoy} references`).toEqual(expectedSites);
   const read = sites.selectors[0]!;
@@ -323,8 +310,6 @@ async function checkMatrix(index: ProjectIndex, root: string, file: string, lang
 it.each(Object.entries(ROWS))(
   "%s keeps selector slots out of bare lookup on cold and warm indexes",
   async (language, row) => {
-    useTypeScriptEngine("a Ruby name that a word makes", /^ruby|ruby keeps/);
-    useTypeScriptEngine("a member of a known C or C++ value", /cpp keeps se/u);
     const root = await mkTmpDir("cg-selector-resolution-");
     const file = path.join(root, row.file);
     const moved = path.join(root, `moved-${row.file}`);
@@ -527,17 +512,14 @@ it("keeps Zig method references complete for written receivers and single captur
         .sort((left, right) => (left ?? 0) - (right ?? 0)),
     ).toEqual([4, 5, 8, 9, 10, 11, 12, 13]);
     const length = await requestAt(root, { file: "rows.zig", line: 14, token: "len" });
-    const unknown = await requestAt(root, { file: "rows.zig", line: 15, token: "len" });
     const lenRefs = await findReferences(index, length);
     if (lenRefs.status !== "ok") throw new Error("Missing len references");
-    if (isInRust("zig")) {
-      // text.len belongs to the slice, never the constant in Limits.
-      expect(lenRefs.referenceCoverage.state).toBe("complete");
-      expect(lenRefs.references.map(({ range }) => readPosition(range.start))).toEqual([
-        readPosition(length),
-        readPosition(await requestAt(root, { file: "rows.zig", line: 15, token: "len", occurrence: 2 })),
-      ]);
-    } else expectReferenceDoubt(lenRefs.referenceCoverage, root, `rows.zig:${unknown.line}:${unknown.column}`);
+    // text.len belongs to the slice, never the constant in Limits.
+    expect(lenRefs.referenceCoverage.state).toBe("complete");
+    expect(lenRefs.references.map(({ range }) => readPosition(range.start))).toEqual([
+      readPosition(length),
+      readPosition(await requestAt(root, { file: "rows.zig", line: 15, token: "len", occurrence: 2 })),
+    ]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -601,9 +583,7 @@ it("keeps Zig file-container methods and leading-dot syntax on their existing pa
     ] as const) {
       const request = await requestAt(root, { file: "host.zig", line, token });
       const answer = await goToDefinition(index, request);
-      if (isInRust("zig"))
-        expect(answer.status === "ok" && answer.definition.range.start.line).toBe(token === "value" ? 1 : 3);
-      else expect(answer.status).toBe("not_found");
+      expect(answer.status === "ok" && answer.definition.range.start.line).toBe(token === "value" ? 1 : 3);
     }
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -690,8 +670,6 @@ it.each([
     declaration: 3,
     selector: 5,
     uses: [4],
-    // The anonymous literal's label is not a lexical use, but the proof cannot account for its role.
-    doubt: isInRust("zig") ? undefined : "use.zig:1:17",
   },
   {
     name: "block-local type decoy",
@@ -725,7 +703,7 @@ it.each([
     uses: [5],
     field: 2,
   },
-])("Zig selector scope boundary: $name", async ({ lines, token, declaration, selector, uses, doubt, field }) => {
+])("Zig selector scope boundary: $name", async ({ lines, token, declaration, selector, uses, field }) => {
   const root = await mkTmpDir("cg-zig-selector-scope-");
   const file = "use.zig";
   try {
@@ -744,7 +722,7 @@ it.each([
     const result = await goToDefinition(index, selected);
     if (uses.includes(selector)) {
       expect.soft(result.status === "ok" && readPosition(result.definition.range.start)).toEqual(readPosition(target));
-    } else if (isInRust("zig") && field) {
+    } else if (field) {
       expect(result.status === "ok" && result.definition.range.start.line).toBe(field);
     } else {
       expect.soft(result.status).toBe("not_found");
@@ -752,16 +730,14 @@ it.each([
 
     const refs = await findReferences(index, target);
     if (refs.status !== "ok") throw new Error(`Missing references for ${token}`);
-    if (doubt) expectReferenceDoubt(refs.referenceCoverage, root, doubt);
-    else expect.soft(refs.referenceCoverage.state).toBe("complete");
+    expect.soft(refs.referenceCoverage.state).toBe("complete");
     expect.soft(refs.references.map(({ range }) => readPosition(range.start))).toEqual(expected);
     const preview = await previewRenameInSnapshot(await snapshotOf(root, index), {
       root,
       handle: `${file}:${target.line}:${target.column}`,
       newName: "renamed",
     });
-    if (doubt) expectRenameDoubt(preview, doubt);
-    else expect.soft(preview.safe).toBe(true);
+    expect.soft(preview.safe).toBe(true);
     expect.soft(preview.edits.map(({ range }) => readPosition(range.start))).toEqual(expected);
   } finally {
     await rm(root, { recursive: true, force: true });

@@ -8,7 +8,6 @@ import type { SyntaxNodeLike } from "../languages/types.js";
 import type { FileId } from "../types.js";
 import { fileIdentityKey, normalizePath } from "../util/paths.js";
 import { AMBIGUOUS_STAR_IMPORT_REASON } from "./ambiguous-resolution.js";
-import { withCsharpGlobalUsings } from "./csharp-global-usings.js";
 import { phpNamedImportRole } from "./import-types.js";
 import type { NamedImportRules, NamedImportStage } from "./name-import-stage-types.js";
 import { okGoToResult } from "./navigation-provenance.js";
@@ -20,7 +19,6 @@ import {
   effectiveExplicitOrLocalBinding,
   isExpandedStarBinding,
   resolveStarImportedDefinition,
-  starImportPrecedence,
   type StarImportCandidate,
 } from "./star-import-precedence.js";
 import {
@@ -117,68 +115,40 @@ function firstLocalExportNamed(
  */
 export function namedImportStage(rules: NamedImportRules): NamedImportStage {
   const scopeRow = rules.scopeRow;
-  const typeArgumentArity = scopeRow?.bindingRules?.typeArgumentArity;
   const typeOnlyUseRow = rules.typeOnlyUses ? scopeRow : undefined;
-  return (index, mod, file, support, name, cNamespace, referenceIndex, callSite) => {
-    mod = withCsharpGlobalUsings(index, mod);
+  return (index, mod, file, support, name, referenceIndex, callSite) => {
     const callArgumentCount = callSite
       ? explicitCallArgumentCount(support.id, callSite.source, callSite.node)
       : undefined;
-    const callableReferenceType = rules.callableReferenceType;
-    const callableReference =
-      callableReferenceType && callArgumentCount === undefined ? callSite?.node.parent : undefined;
-    // `::Name` may name a constructor or factory; the type receiver in `Name::member` is not that target.
-    const referencesCallable =
-      !!callableReference &&
-      callableReference.type === callableReferenceType &&
-      callableReference.namedChildren.at(-1)?.id === callSite?.node.id;
-    const isCallableUse = callArgumentCount !== undefined || referencesCallable;
+    const isCallableUse = callArgumentCount !== undefined;
     const argumentCount = callArgumentCount ?? undefined;
     const typeUse =
       !!typeOnlyUseRow && !!callSite && (callSite.typeOnly || typeOnlyName(typeOnlyUseRow, callSite.node));
-    const genericArity = callSite && typeArgumentArity ? typeArgumentArity(callSite.node) : undefined;
     const arityOptions = {
       ...(isCallableUse ? { isCallableUse } : {}),
       ...(argumentCount !== undefined ? { argumentCount } : {}),
-      ...(genericArity !== undefined ? { csharpGenericArity: genericArity } : {}),
       ...(typeUse ? { typeOnly: true } : {}),
     };
     const normalizedName = support.normalizeIdentifier(name);
-    const importsForName = rules.importsForName;
-    const lookupImports = importsForName
-      ? importsForName(mod, normalizedName, arityOptions.csharpGenericArity)
-      : mod.imports;
+    const lookupImports = mod.imports;
     const requiresExplicitReceiver = !support.membersAreImplicitlyInScope;
-    const directExport =
-      requiresExplicitReceiver && !rules.splitExportNamespaces
-        ? firstLocalExportNamed(mod.exports, support.normalizeIdentifier, normalizedName)
-        : undefined;
-    const exportLookupSeparator = rules.exportLookupSeparator;
-    const skipsExportLookup = !!exportLookupSeparator && !name.includes(exportLookupSeparator);
+    const directExport = requiresExplicitReceiver
+      ? firstLocalExportNamed(mod.exports, support.normalizeIdentifier, normalizedName)
+      : undefined;
     let hit: ResolvedExport | null = null;
-    const precedence = starImportPrecedence(support.id);
     const matchesExplicitBinding = (imp: ImportBinding): boolean => {
       if (isExpandedStarBinding(imp, mod.imports)) return false;
       if (imp.kind === "default") return support.normalizeIdentifier(imp.local) === normalizedName;
-      if (imp.kind === "named") return !imp.cNamespace && support.normalizeIdentifier(imp.local) === normalizedName;
+      if (imp.kind === "named") return support.normalizeIdentifier(imp.local) === normalizedName;
       return imp.kind === "namespace" && support.normalizeIdentifier(imp.localNS) === normalizedName;
     };
-    // Explicit-beats-star languages: an explicit import, then the compilation unit (Java and
-    // Kotlin same-package peers), then a wildcard. resolveExport's compilation-unit hit must wait
-    // until explicit imports have had a chance to win and must still beat star imports. In Rust a
-    // `use` and a same-named local item are a compile error, so the order changes nothing there.
-    const deferCompilationUnitPeers = precedence === "explicit-beats-star";
-    if (!skipsExportLookup) {
-      if (directExport) {
-        hit = { kind: "resolved", def: directExport };
-      } else if (!deferCompilationUnitPeers) {
-        hit = resolveExport(index, file, name, {
-          allowLocalFallback: support.membersAreImplicitlyInScope,
-          ...(cNamespace ? { cNamespace } : {}),
-          ...(rules.positionedExportLookup && referenceIndex !== undefined ? { referenceIndex } : {}),
-          ...arityOptions,
-        });
-      }
+    if (directExport) {
+      hit = { kind: "resolved", def: directExport };
+    } else {
+      hit = resolveExport(index, file, name, {
+        allowLocalFallback: support.membersAreImplicitlyInScope,
+        ...arityOptions,
+      });
     }
     // An import this file also exports (`import { X } from "./x"; export { X }`) stays the binding in force at its own
     // uses: the clause forwards that binding without declaring a name, so the import answers.
@@ -202,13 +172,9 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
       !fileScopeDefinitionCoversUse(support.id, hit.def.range, referenceIndex, hit.def.kind);
     if (hit?.kind === "resolved" && (!requiresExplicitReceiver || !hit.def.isMember)) {
       if (declarationOutOfScope) return null;
-      const importedFrom =
-        rules.crossFileExportsAreImports && fileIdentityKey(file) !== fileIdentityKey(hit.def.file)
-          ? hit.def.file
-          : undefined;
       return okGoToResult(index, hit.def, {
-        via: { exportedName: name, ...(importedFrom ? { importedFrom } : {}) },
-        resolution: importedFrom ? "import" : "exact",
+        via: { exportedName: name },
+        resolution: "exact",
         confidence: "high",
       });
     }
@@ -265,7 +231,6 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
           }
         } else {
           result = resolveImported(index, imp, imp.imported, {
-            ...(cNamespace ? { cNamespace } : {}),
             ...arityOptions,
           });
         }
@@ -284,11 +249,8 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
           index,
           imp,
           name,
-          support.id,
-          cNamespace,
           argumentCount,
           isCallableUse,
-          arityOptions.csharpGenericArity,
           arityOptions.typeOnly,
         );
         if (def) {
@@ -334,7 +296,6 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
           continue;
         }
         const result = resolveImported(index, imp, imp.imported, {
-          ...(cNamespace ? { cNamespace } : {}),
           ...arityOptions,
         });
         if (result && !("namespace" in result)) {
@@ -350,34 +311,8 @@ export function namedImportStage(rules: NamedImportRules): NamedImportStage {
       }
     }
 
-    if (deferCompilationUnitPeers) {
-      const unitHit = resolveExport(index, file, name, {
-        allowLocalFallback: support.membersAreImplicitlyInScope,
-        ...arityOptions,
-      });
-      if (unitHit?.kind === "resolved" && (!requiresExplicitReceiver || !unitHit.def.isMember)) {
-        return okGoToResult(index, unitHit.def, {
-          via: { exportedName: name },
-          resolution: "exact",
-          confidence: "high",
-        });
-      }
-      if (unitHit?.kind === "namespace") {
-        const targetMod = index.byFile.get(fileIdentityKey(unitHit.file));
-        const firstExport = targetMod?.exports.find((entry) => entry.type === "local");
-        if (firstExport) {
-          return okGoToResult(index, firstExport.target, {
-            via: { exportedName: name },
-            resolution: "namespace",
-            confidence: "medium",
-          });
-        }
-      }
-    }
     if (!starCandidates.length) return null;
-    const starsMayHoldName = rules.starsMayHoldName;
-    const blocked = !!starsMayHoldName && starsMayHoldName(index, mod, name);
-    const decision = decideStarImportCandidates(index, support.id, starCandidates, file, blocked, isCallableUse);
+    const decision = decideStarImportCandidates(index, starCandidates);
     if (decision.status === "ambiguous") {
       return { status: "not_found", reason: AMBIGUOUS_STAR_IMPORT_REASON };
     }

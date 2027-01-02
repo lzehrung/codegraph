@@ -77,15 +77,7 @@ export async function followSwiftAlias(
       continue;
     }
     const targetName = sliceText(named, context.source);
-    const namedTarget = genericNamedImportStage(
-      index,
-      mod,
-      mod.file,
-      context.sup,
-      targetName,
-      undefined,
-      declaration.startIndex,
-    );
+    const namedTarget = genericNamedImportStage(index, mod, mod.file, context.sup, targetName, declaration.startIndex);
     const next =
       deps.resolveTypeContainer(index, mod, targetName, context.sup.normalizeIdentifier) ??
       (namedTarget?.status === "ok" ? memberContainerForDefinition(index, namedTarget.definition) : undefined);

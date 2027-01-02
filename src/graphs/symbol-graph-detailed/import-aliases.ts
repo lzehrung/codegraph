@@ -2,7 +2,6 @@ import type { ModuleIndex, ProjectIndex, ResolvedExport, SymbolDef } from "../..
 import type { ImportBinding } from "../../indexer/types.js";
 import { phpNamedImportRole } from "../../indexer/import-types.js";
 import { memberContainerForDefinition, resolveExport, resolveImported } from "../../indexer/navigation-resolve.js";
-import { resolveRustModuleNamespace } from "../../indexer/navigation-goto.js";
 import { languageHasDeclarationVisibility } from "../../indexer/declaration-visibility.js";
 import { resolvePhpExplicitImport } from "../../indexer/php-namespace-symbols.js";
 import {
@@ -29,15 +28,6 @@ function targetModuleForImport(index: ProjectIndex, imp: ImportBinding): ModuleI
   return targetFile ? index.byFile.get(fileIdentityKey(targetFile)) : undefined;
 }
 
-/**
- * A C/C++ `#include` expands into named bindings tagged with `cNamespace`. They are the only
- * way a C file names header declarations, and their tag/ordinary split needs the namespace-aware
- * lookup below, so they are resolved as ordinary bindings rather than as star-only names.
- */
-function isCIncludeBinding(imp: ImportBinding): boolean {
-  return imp.kind === "named" && !!imp.cNamespace;
-}
-
 function explicitBindingLocalName(imp: ImportBinding): string | undefined {
   if (imp.kind === "namespace") return imp.localNS;
   if (imp.kind === "named" || imp.kind === "default") return imp.local;
@@ -54,7 +44,7 @@ function explicitBindingLocalName(imp: ImportBinding): string | undefined {
 function starReachableNames(moduleEntry: ModuleIndex): Set<string> {
   const names = new Set<string>();
   for (const imp of moduleEntry.imports) {
-    if (isCIncludeBinding(imp) || !isExpandedStarBinding(imp, moduleEntry.imports)) continue;
+    if (!isExpandedStarBinding(imp, moduleEntry.imports)) continue;
     if (imp.kind === "named") names.add(imp.local);
     else if (imp.kind === "namespace") names.add(imp.localNS);
   }
@@ -72,15 +62,13 @@ export function buildImportAliasMaps(
   const languageId = languageSupport?.id ?? "";
   const graphImportRules = graphImportRulesFor(languageId);
   const aliasKey = graphImportRules.aliasKey ?? ((name: string): string => name);
-  const moduleNamedImports = !!graphImportRules.moduleNamedImports;
-  const starNamesUseTargetSpelling = !!graphImportRules.starNamesUseTargetSpelling;
 
   moduleEntry.imports.forEach((imp) => {
     // Star expansion republishes the star's own names as extra bindings with no source range.
     // Resolving those here would let whichever copy this array places last silently overwrite
     // an explicit import, regardless of source order or the language's star precedence;
     // star-only names are resolved separately below instead.
-    if (!isCIncludeBinding(imp) && isExpandedStarBinding(imp, moduleEntry.imports)) return;
+    if (isExpandedStarBinding(imp, moduleEntry.imports)) return;
     const bindingName = explicitBindingLocalName(imp);
     // C# `@B` and `B` are one binding name, so both reach the same entry; see `aliasKey`.
     const key = bindingName === undefined ? undefined : aliasKey(bindingName);
@@ -97,26 +85,7 @@ export function buildImportAliasMaps(
     const targetFile = typeof imp.resolved === "string" ? normalizePath(imp.resolved) : undefined;
     if (!targetModule || !targetFile) return;
     if (imp.kind === "named") {
-      if (imp.cNamespace) {
-        // This map resolves expression names, not C tag-form type references.
-        if (imp.cNamespace === "tag") return;
-        const resolved = resolveImported(index, imp, imp.imported, { allowLocalFallback: false });
-        if (resolved && !("namespace" in resolved)) {
-          aliasToTargetDef.set(key, resolved);
-        }
-        return;
-      }
       if (languageHasDeclarationVisibility(languageId)) {
-        // A Rust `use crate::mod_name;` binding indexes as a named import pointing at the
-        // crate root, not at an export; the module itself is a separate indexed namespace
-        // import there (`pub mod mod_name;`). Checking this first matches navigation's order.
-        if (moduleNamedImports) {
-          const moduleFile = resolveRustModuleNamespace(index, imp);
-          if (moduleFile) {
-            aliasToTargetModule.set(key, normalizePath(moduleFile));
-            return;
-          }
-        }
         // Navigation only admits declarations exported by the imported module. The raw
         // locals also contain private Rust/JVM names and names in other C# namespaces.
         const resolved = resolveImported(index, imp, imp.imported, { allowLocalFallback: false });
@@ -162,15 +131,7 @@ export function buildImportAliasMaps(
   for (const name of starReachableNames(moduleEntry)) {
     const decision = resolveStarImportedName(index, moduleEntry, languageId, name);
     if (decision.status !== "resolved") continue;
-    // An alias of the same identifier blocks the star even when the directive spells it `@B`
-    // and the star publishes `B`, so the comparison goes through the language's alias key. A
-    // star name declared in another language's file (a Java star import of a Kotlin package)
-    // is spelled as that language spells it.
-    const targetSupport = starNamesUseTargetSpelling
-      ? supportForFileWithoutHeaderSample(decision.definition.file, index.languageExtensions)
-      : undefined;
-    const nameKey =
-      targetSupport && targetSupport.id !== languageId ? targetSupport.normalizeIdentifier(name) : aliasKey(name);
+    const nameKey = aliasKey(name);
     const explicit = effectiveExplicitBinding(moduleEntry.imports, languageId, (candidate) => {
       const local = explicitBindingLocalName(candidate);
       return local !== undefined && aliasKey(local) === nameKey;

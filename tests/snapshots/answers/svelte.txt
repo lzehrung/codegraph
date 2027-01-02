@@ -35,7 +35,7 @@ goto sfc-block-script.ts:1:14 "scriptValue" -> ok sfc-block-script.ts:1:14-1:25 
 goto sfc-block-target.html:1:15 "main" -> not_found "No matching local or imported definition"
 goto sfc-block-target.html:1:2 "main" -> not_found "No matching local or imported definition"
 goto sfc-block-theme.scss:1:2 "theme" -> ok sfc-block-theme.scss:1:2-1:7 variable "theme" prov={"backend":"native","confidence":"high","resolution":"exact"}
-goto sfc-block-theme.scss:2:3 "color" -> not_found "No matching local or imported definition"
+goto sfc-block-theme.scss:2:3 "color" -> not_found "No name to resolve at position"
 goto sfc-blocks.svelte:3:9 "embeddedClose" -> ok sfc-blocks.svelte:3:9-3:22 variable "embeddedClose" prov={"backend":"native","confidence":"high","resolution":"exact"}
 goto sfc-blocks.svelte:4:12 "scriptValue" -> ok sfc-block-script.ts:1:14-1:25 variable "scriptValue" via={"exportedName":"scriptValue","importedFrom":"sfc-block-script.ts"} prov={"backend":"native","confidence":"high","resolution":"import"}
 goto sfc-blocks.svelte:5:16 "value" -> ok sfc-blocks.svelte:5:16-5:21 variable "value" prov={"backend":"native","confidence":"high","resolution":"exact"}

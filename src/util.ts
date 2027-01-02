@@ -68,6 +68,5 @@ export {
   resolvePathLikeModule,
   resolvePythonModule,
   resolveSpecifier,
-  resolveJvmPackageImportPaths,
 } from "./util/resolution.js";
 export type { FileId, MatchPathFn } from "./util/resolution.js";

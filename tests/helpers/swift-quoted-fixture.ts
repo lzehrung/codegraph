@@ -1,4 +1,4 @@
-export const SWIFT_QUOTED_LINES: Record<string, string[]> = {
+const SWIFT_QUOTED_LINES: Record<string, string[]> = {
   "Api.swift": [
     "func `top`() {}",
     "func regular() {}",

@@ -7,16 +7,14 @@ import type {
 import { findClosestScopeBinding } from "../../indexer/scope-lookup.js";
 import { scopeNodesFor } from "../../indexer/scope-nodes.js";
 import type { ScopeIndex } from "../../indexer/scope-types.js";
-import { findCommentEnd } from "../../impact/call-compatibility/text-scanner.js";
 import { selectMember, type MemberModel, type MemberSelection } from "../../indexer/member-selection.js";
 import { SymbolKind, type ModuleIndex, type SymbolDef } from "../../indexer/types.js";
 import type { LanguageSupport } from "../../languages.js";
 import type { CallableIdentity } from "../../languages/callable-arity.js";
 import type { SyntaxNodeLike } from "../../languages/types.js";
-import { isCommentNode, rootNodeOf, sliceText } from "../../util/ast.js";
-import { foldPhpIdentifierCase, XID_IDENTIFIER_SOURCE } from "../../util/identifiers.js";
+import { rootNodeOf, sliceText } from "../../util/ast.js";
+import { foldPhpIdentifierCase } from "../../util/identifiers.js";
 import { fileIdentityKey } from "../../util/paths.js";
-import { rubyConstructorMayBeCustom } from "../../util/ruby-tree.js";
 import {
   anonymousOwnerBodyType,
   anonymousOwnerForm,
@@ -30,24 +28,15 @@ import {
   isMemberAccessNode,
   isMemberReferencePropertyIdentifier,
   isReceiverNameNode,
-  qualifiedTypeContaining,
   receiverKeywordText,
 } from "../../util/member-access.js";
 import type { SymbolGraph } from "../symbol-graph.js";
-import { kotlinExtensionReceiverType } from "../../languages/kotlin-graph.js";
 import { declarationMemberArity, findFirstNodeByType, isIdentifierType, PARAMETER_LIST_NODE_TYPES } from "./ast.js";
-import type {
-  CallResultBinding,
-  CallResultEvidence,
-  ReceiverBinding,
-  ReceiverMemberScope,
-  ReceiverProperty,
-} from "./receiver-types.js";
+import type { ReceiverBinding, ReceiverMemberScope, ReceiverProperty } from "./receiver-types.js";
 
 export const receiverSyntaxDeps: ReceiverSyntaxDeps = {
   constructorNameNode,
   nearestMemberContainer,
-  qualifiedNameSegments: cppQualifiedNameSegments,
   declarationMemberArity,
   findFirstNodeByType,
   isIdentifierType,
@@ -75,33 +64,21 @@ export type ReceiverCallCandidate = {
    * `null` means the call shape is unknown, so arity-based resolution is omitted.
    */
   argumentCount: number | null;
-  /** Known at the Kotlin call node while collecting edges; no need to reparse it during final selection. */
-  kotlinTrailingLambda?: boolean;
   site: NonNullable<SymbolGraph["edges"][number]["site"]>;
   /** Required static/instance scope; omitted candidates are classified from site. */
   memberScope?: ReceiverMemberScope;
-  /** Receiver names a class context (e.g. `self` inside Ruby `Struct.new`), so generated instance members stay hidden. */
-  hideGeneratedMembers?: boolean;
 };
 
 /** Languages whose grammar distinguishes static members from instance members. */
 const STATIC_MEMBER_LANGUAGES: Record<string, true> = {
-  cpp: true,
-  csharp: true,
-  java: true,
   js: true,
   php: true,
-  ruby: true,
   swift: true,
   ts: true,
   tsx: true,
 };
 
 const MEMBER_OVERLOAD_LANGUAGE_IDS: Record<string, true> = {
-  cpp: true,
-  csharp: true,
-  java: true,
-  kotlin: true,
   swift: true,
   ts: true,
   tsx: true,
@@ -239,12 +216,7 @@ const HIERARCHY_LABELS: Record<string, true> = {
 };
 const UNPROVEN_HERITAGE_EXPRESSION_TYPES = new Set([
   "binary_expression",
-  // Ruby `class A < Other.const_get(:Base)` calls a method for the base: neither its callee chain nor its arguments is a
-  // base.
-  "call",
   "call_expression",
-  // Ruby: `class P < (flag ? Other::Base : Object)` picks its base at run time.
-  "conditional",
   // A Kotlin function type (`(Event) -> Unit`) inherits a function interface; its parameter and return types are not supertypes.
   "function_type",
   "new_expression",
@@ -254,14 +226,6 @@ const UNPROVEN_HERITAGE_EXPRESSION_TYPES = new Set([
 
 export function isUnprovenHeritageExpression(node: SyntaxNodeLike): boolean {
   return UNPROVEN_HERITAGE_EXPRESSION_TYPES.has(node.type);
-}
-
-/** Parents whose `argument_list` is a base constructor call's arguments (C# `class C(int x) : Base(x)`, `record R(int x) : Base(x)`). */
-const BASE_CALL_ARGUMENT_PARENT_TYPES = new Set(["base_list", "primary_constructor_base_type"]);
-
-/** A base-list entry that never names a base type: a base constructor call's arguments. */
-export function isNonBaseHeritageArgument(node: SyntaxNodeLike): boolean {
-  return node.type === "argument_list" && BASE_CALL_ARGUMENT_PARENT_TYPES.has(node.parent?.type ?? "");
 }
 
 /**
@@ -391,8 +355,6 @@ const BINDING_DECLARATION_TYPES = new Set([
   "for_range_loop",
 ]);
 
-const RUBY_CONSTANT_SOURCE = String.raw`(?=\p{Lu})${XID_IDENTIFIER_SOURCE}`;
-
 /** Proven construction forms that name a receiver's type, keyed by language. */
 const LANGUAGE_CONSTRUCTION_FORMS: Record<
   string,
@@ -400,24 +362,15 @@ const LANGUAGE_CONSTRUCTION_FORMS: Record<
     newExpression?: true;
     compositeLiteral?: true;
     capitalizedCall?: true;
-    rubyNew?: true;
-    rustUnitStruct?: true;
   }
 > = {
-  cpp: { newExpression: true },
-  csharp: { newExpression: true },
   go: { compositeLiteral: true },
-  java: { newExpression: true },
   js: { newExpression: true },
-  kotlin: { capitalizedCall: true },
   php: { newExpression: true },
   python: { capitalizedCall: true },
-  ruby: { rubyNew: true },
-  rust: { capitalizedCall: true, rustUnitStruct: true, compositeLiteral: true },
   swift: { capitalizedCall: true },
   ts: { newExpression: true },
   tsx: { newExpression: true },
-  zig: { compositeLiteral: true },
 };
 
 export type ReceiverCallAccess = {
@@ -453,7 +406,7 @@ export function receiverCallAccess(
   if (!property && accessNode.type === "navigation_expression") {
     // Kotlin and Swift member access sometimes exposes the member as a direct child
     // rather than through a navigation suffix node.
-    property = getNavigationExpressionProperty(sup, accessNode) ?? accessNode.namedChildren[1] ?? null;
+    property = getNavigationExpressionProperty(accessNode) ?? accessNode.namedChildren[1] ?? null;
   }
   if (!receiver || !property) return null;
   // A receiverless call whose positional fallback collapsed onto the callee itself.
@@ -473,34 +426,16 @@ export type ReceiverProof = {
   locallyBound: boolean;
 };
 
-type ReceiverTypeEvidence =
-  | {
-      typeNode: SyntaxNodeLike;
-      origin: "constructor" | "declared-type";
-      declaration?: SyntaxNodeLike;
-    }
-  | { origin: "declared-return"; result: CallResultEvidence };
+type ReceiverTypeEvidence = {
+  typeNode: SyntaxNodeLike;
+  origin: "constructor" | "declared-type";
+  declaration?: SyntaxNodeLike;
+};
 type BindingProof =
   | { status: "none" }
   | { status: "unproven" }
   /** An explicit type annotation, or a constructor, on the named binding. */
-  | { status: "type" | "declared"; node: SyntaxNodeLike; declaration: SyntaxNodeLike }
-  | { status: "declared-return"; binding: CallResultBinding };
-
-/** The declarator of a C# `variable_declaration` whose name is the declaration's own simple type name (`Widget Widget;`). */
-function declaratorNamedLikeType(
-  declaration: SyntaxNodeLike,
-  declaredType: SyntaxNodeLike,
-  sup: LanguageSupport,
-): SyntaxNodeLike | null {
-  if (declaration.type !== "variable_declaration" || !isReceiverNameNode(sup, declaredType.type)) return null;
-  const typeName = sup.normalizeIdentifier(declaredType.text);
-  for (const child of declaration.namedChildren) {
-    const name = child.type === "variable_declarator" ? child.childForFieldName("name") : null;
-    if (name && sup.normalizeIdentifier(name.text) === typeName) return name;
-  }
-  return null;
-}
+  | { status: "type" | "declared"; node: SyntaxNodeLike; declaration: SyntaxNodeLike };
 
 /**
  * Identifier a binding node declares: a `name` or `pattern` field, a nested C/C++
@@ -510,25 +445,20 @@ function declaratorNamedLikeType(
  */
 function bindingIdentifier(node: SyntaxNodeLike, sup: LanguageSupport): SyntaxNodeLike | null {
   const named = node.childForFieldName("name") ?? node.childForFieldName("pattern");
-  if (named && (isReceiverNameNode(sup, named.type) || named.type === "field_identifier")) {
+  if (named && isReceiverNameNode(sup, named.type)) {
     return named;
   }
-  if (
-    node.type === "assignment" ||
-    node.type === "assignment_expression" ||
-    node.type === "assignment_statement" ||
-    node.type === "short_var_declaration"
-  ) {
+  if (node.type === "assignment" || node.type === "assignment_expression") {
     const left = node.childForFieldName("left") ?? node.child(0);
     if (left && isReceiverNameNode(sup, left.type)) return left;
-    if (left?.type === "expression_list" || left?.type === "pattern") {
+    if (left?.type === "pattern") {
       return left.namedChildren.find((child) => isReceiverNameNode(sup, child.type)) ?? null;
     }
     return null;
   }
   let current = node.childForFieldName("declarator");
   while (current) {
-    if (isReceiverNameNode(sup, current.type) || current.type === "field_identifier") {
+    if (isReceiverNameNode(sup, current.type)) {
       return current;
     }
     const nested = current.childForFieldName("declarator");
@@ -536,34 +466,29 @@ function bindingIdentifier(node: SyntaxNodeLike, sup: LanguageSupport): SyntaxNo
       current = nested;
       continue;
     }
-    return (
-      current.namedChildren.find((child) => child.type === "identifier" || child.type === "field_identifier") ?? null
-    );
+    return current.namedChildren.find((child) => child.type === "identifier") ?? null;
   }
   // A declaration's `type` field names its type, never the variable it declares (C# `Widget w;`). Only a declarator that
   // spells its own declared type (`Widget Widget;`, which C# lets name the type as well) binds that name for a receiver.
   const declaredType = node.childForFieldName("type");
-  const sameNamed = declaredType ? declaratorNamedLikeType(node, declaredType, sup) : null;
+  const sameNamed = declaredType ? undefined : null;
   if (sameNamed) return sameNamed;
   const identifiers = node.namedChildren.filter(
-    (child) =>
-      (isReceiverNameNode(sup, child.type) || child.type === "field_identifier") &&
-      !sameSyntaxNode(declaredType, child),
+    (child) => isReceiverNameNode(sup, child.type) && !sameSyntaxNode(declaredType, child),
   );
   if (identifiers.length === 0) return null;
   // `let name = Type;` / `var name = Type{}` put the binding first and the type second.
   // C++ parameters keep the name last, after the type.
-  if (node.type === "let_declaration" || node.type === "variable_declaration" || node.type === "variable_declarator") {
+  if (node.type === "variable_declaration") {
     return identifiers[0]!;
   }
   return identifiers[identifiers.length - 1]!;
 }
 
 /** Identifier quoting does not change the value binding that proves a receiver's type. */
-function sameReceiverBindingName(sup: LanguageSupport, binding: string, receiver: string): boolean {
+function sameReceiverBindingName(binding: string, receiver: string): boolean {
   if (binding === receiver) return true;
-  if (!MEMBER_ACCESS_ROWS[sup.id]?.qualifiedAccess?.quotedSegments) return false;
-  return sup.normalizeIdentifier(binding) === sup.normalizeIdentifier(receiver);
+  return false;
 }
 
 function visibleReceiverBindingName(
@@ -573,7 +498,7 @@ function visibleReceiverBindingName(
   source: string,
   sup: LanguageSupport,
 ): boolean {
-  if (!sameReceiverBindingName(sup, sliceText(name, source), receiverName)) return false;
+  if (!sameReceiverBindingName(sliceText(name, source), receiverName)) return false;
   const row = scopeNodesFor(sup.id);
   if (!row.patternBindingVisibleAt) return true;
   if (row.conditionalBindingParents && !row.conditionalBindingParents.has(name.parent?.type ?? "")) return true;
@@ -599,8 +524,7 @@ function bindsLocalValue(
     if (PARAMETER_LIST_NODE_TYPES[node.type]) {
       for (const child of node.namedChildren) {
         if (child.startIndex >= receiverStart) continue;
-        // Ruby `def run(Lib)` is invalid; tree-sitter wraps the capitalized
-        // name in ERROR. Treat recovered parameter names as value bindings.
+        // Parser recovery can wrap a parameter name in ERROR. It still binds a value.
         const names = child.type === "ERROR" ? child.namedChildren : [child];
         for (const name of names) {
           if (
@@ -665,13 +589,6 @@ export function memberContainerDef(mod: ModuleIndex, container: SyntaxNodeLike):
   return matches.length === 1 ? (matches[0] ?? null) : null;
 }
 
-/** The constant of `Name.new`, which constructs that type unless the file shows a `new` of its own for it. */
-function rubyNewReceiverNameNode(node: SyntaxNodeLike, source: string, sup: LanguageSupport): SyntaxNodeLike | null {
-  if (!new RegExp(String.raw`^(?:${RUBY_CONSTANT_SOURCE})\.new$`, "u").test(sliceText(node, source))) return null;
-  const name = node.namedChildren.find((child) => isReceiverNameNode(sup, child.type) || child.type === "constant");
-  return name && !rubyConstructorMayBeCustom(name) ? name : null;
-}
-
 const NULLISH_TYPE_TEXT = new Set(["undefined", "null", "void"]);
 
 export function unwrapNamedType(node: SyntaxNodeLike, sup: LanguageSupport): SyntaxNodeLike | null {
@@ -690,16 +607,8 @@ export function unwrapNamedType(node: SyntaxNodeLike, sup: LanguageSupport): Syn
       current.type === "named_type" ||
       current.type === "user_type" ||
       current.type === "type" ||
-      current.type === "parenthesized_type" ||
-      current.type === "pointer_type" ||
-      current.type === "reference_type" ||
-      current.type === "optional_type" ||
-      current.type === "nullable_type"
+      current.type === "optional_type"
     ) {
-      current = current.childForFieldName("type") ?? current.namedChildren[0] ?? null;
-      continue;
-    }
-    if (current.type === "generic_type" || current.type === "generic_name") {
       current = current.childForFieldName("type") ?? current.namedChildren[0] ?? null;
       continue;
     }
@@ -721,17 +630,6 @@ export function unwrapNamedType(node: SyntaxNodeLike, sup: LanguageSupport): Syn
   return null;
 }
 
-/**
- * Kotlin extension-function receiver type, e.g. `Widget` in `fun Widget.describe(): String`.
- * The receiver type is an unfielded `user_type` positioned before the function's own `name`;
- * an ordinary function or class member declares no such node.
- */
-export function kotlinExtensionReceiverTypeNode(node: SyntaxNodeLike, sup: LanguageSupport): SyntaxNodeLike | null {
-  if (node.type !== "function_declaration") return null;
-  const receiverType = kotlinExtensionReceiverType(node);
-  return receiverType ? unwrapNamedType(receiverType, sup) : null;
-}
-
 function capitalizedCallTypeName(
   expr: SyntaxNodeLike,
   source: string,
@@ -742,19 +640,15 @@ function capitalizedCallTypeName(
   const callee = expr.childForFieldName("function") ?? expr.namedChildren[0] ?? null;
   if (!callee) return null;
   if (syntax.policy?.qualifiedConstruction && isMemberAccessNode(sup, callee)) return callee;
-  const member =
-    callee.type === syntax.access?.qualifiedAccess?.expressionType
-      ? getMemberAccessParts(sup, callee, syntax.access).property
-      : callee;
-  if (!member || !isReceiverNameNode(sup, member.type)) return null;
-  const name = sliceText(member, source);
+  if (!isReceiverNameNode(sup, callee.type)) return null;
+  const name = sliceText(callee, source);
   if (!name) return null;
   const first = name[0]!;
   if (first !== first.toUpperCase()) return null;
   return callee;
 }
 
-function compositeLiteralTypeName(expr: SyntaxNodeLike, source: string, sup: LanguageSupport): SyntaxNodeLike | null {
+function compositeLiteralTypeName(expr: SyntaxNodeLike, source: string): SyntaxNodeLike | null {
   let current = expr;
   if (current.type === "unary_expression") {
     const operand = current.childForFieldName("operand");
@@ -767,26 +661,7 @@ function compositeLiteralTypeName(expr: SyntaxNodeLike, source: string, sup: Lan
   }
   // tree-sitter-go composite_literal, tree-sitter-zig struct_initializer, tree-sitter-rust
   // struct_expression: `Type { field: value }` / `Type{ .field = value }`.
-  if (
-    current.type !== "composite_literal" &&
-    current.type !== "struct_initializer" &&
-    current.type !== "struct_expression"
-  ) {
-    return null;
-  }
-  const typeNode =
-    current.childForFieldName("type") ??
-    current.namedChildren.find(
-      (child) =>
-        child.type === "type_identifier" ||
-        child.type === "identifier" ||
-        child.type === sup.nodeTypes.memberExpression,
-    ) ??
-    null;
-  // A qualified literal type (Zig `ns.Struct{...}`) has no dedicated `type` field and is not a
-  // simple named type either; `unwrapNamedType` rejects it, so the member-access node itself is
-  // kept so the caller can resolve it the same way as any other qualified expression.
-  return typeNode ? (unwrapNamedType(typeNode, sup) ?? typeNode) : null;
+  return null;
 }
 
 /**
@@ -801,26 +676,16 @@ export function constructionTypeName(
 ): SyntaxNodeLike | null {
   const forms = LANGUAGE_CONSTRUCTION_FORMS[sup.id];
   if (!forms) return null;
-  if (forms.newExpression && (expr.type === "new_expression" || expr.type === "object_creation_expression")) {
+  if (forms.newExpression && expr.type === "object_creation_expression") {
     return constructorNameNode(expr, sup);
   }
-  if (forms.rubyNew && expr.type === "call") {
-    const rubyConstructor = rubyNewReceiverNameNode(expr, source, sup);
-    if (rubyConstructor) return rubyConstructor;
-  }
   if (forms.compositeLiteral) {
-    const composite = compositeLiteralTypeName(expr, source, sup);
+    const composite = compositeLiteralTypeName(expr, source);
     if (composite) return composite;
   }
   if (forms.capitalizedCall) {
     const fromCall = capitalizedCallTypeName(expr, source, sup, syntax);
     if (fromCall) return fromCall;
-  }
-  // Rust unit structs are constructed by the type name itself: `let service = Service;`.
-  if (forms.rustUnitStruct && isReceiverNameNode(sup, expr.type)) {
-    const name = sliceText(expr, source);
-    const first = name[0];
-    if (first && first === first.toUpperCase() && first !== first.toLowerCase()) return expr;
   }
   return null;
 }
@@ -829,7 +694,6 @@ function bindingValueExpression(node: SyntaxNodeLike): SyntaxNodeLike | null {
   const named =
     node.childForFieldName("value") ?? node.childForFieldName("right") ?? node.childForFieldName("default_value");
   if (named) {
-    if (named.type === "expression_list") return named.namedChildren[0] ?? null;
     return named;
   }
   const expressionTypes = new Set([
@@ -844,17 +708,12 @@ function bindingValueExpression(node: SyntaxNodeLike): SyntaxNodeLike | null {
   return node.namedChildren.find((child) => expressionTypes.has(child.type)) ?? null;
 }
 
-export function declaredTypeNameNode(
-  node: SyntaxNodeLike,
-  sup: LanguageSupport,
-  access: ReceiverSyntaxContext["access"],
-): SyntaxNodeLike | null {
-  const declaredTypeName = access?.qualifiedAccess?.declaredTypeName;
+export function declaredTypeNameNode(node: SyntaxNodeLike, sup: LanguageSupport): SyntaxNodeLike | null {
   const typeField = node.childForFieldName("type");
   if (typeField) {
     const named = unwrapNamedType(typeField, sup);
     if (!named) return typeField;
-    return declaredTypeName === "terminal" ? named : (qualifiedTypeContaining(access?.qualifiedAccess, named) ?? named);
+    return named;
   }
   const typedChild = node.namedChildren.find(
     (child) =>
@@ -866,9 +725,8 @@ export function declaredTypeNameNode(
   if (typedChild) {
     const named = unwrapNamedType(typedChild, sup);
     if (!named) return typedChild;
-    return declaredTypeName === "terminal" ? named : (qualifiedTypeContaining(access?.qualifiedAccess, named) ?? named);
+    return named;
   }
-  if (node.type === "let_declaration") return null;
   const ids = node.namedChildren.filter(
     (child) => isReceiverNameNode(sup, child.type) || child.type === "type_identifier" || child.type === "name",
   );
@@ -935,13 +793,10 @@ function bindingProof(
     if (!child) break;
     if (child.type === "...") return { status: "unproven" };
   }
-  const declared = declaredTypeNameNode(node, sup, syntax.access);
+  const declared = declaredTypeNameNode(node, sup);
   if (declared) return { status: "declared", node: declared, declaration };
   const typeNode = constructionTypeFromBinding(node, source, sup, syntax);
   if (typeNode) return { status: "type", node: typeNode, declaration };
-  const rules = syntax.skipDeclaredReturn ? undefined : syntax.policy?.receiverResolution?.syntax?.declaredReturn;
-  const result = rules?.binding(node, receiverName, sup);
-  if (result) return { status: "declared-return", binding: result };
   return { status: "unproven" };
 }
 
@@ -986,39 +841,6 @@ function findPriorConstructorInContainer(
       sawUnproven = true;
       return true;
     }
-    if (proof.status === "declared-return") {
-      const { binding } = proof;
-      if (!binding.assignment && !typeEvidence && !sawUnproven) {
-        typeEvidence = { origin: "declared-return", result: { binding } };
-        return true;
-      }
-      if (binding.assignment && typeEvidence?.origin === "declared-type") {
-        const name = typeEvidence.declaration;
-        const type = name?.parent?.childForFieldName("type");
-        if (name && type) {
-          typeEvidence = { origin: "declared-return", result: { binding, declared: { name } } };
-          return true;
-        }
-      }
-      if (binding.assignment && typeEvidence?.origin === "declared-return") {
-        const previous = typeEvidence.result;
-        const sameSlot = previous.binding.position === binding.position && previous.binding.count === binding.count;
-        if (
-          sameSlot &&
-          sup.normalizeIdentifier(previous.binding.callee.text) === sup.normalizeIdentifier(binding.callee.text)
-        ) {
-          typeEvidence = {
-            origin: "declared-return",
-            result: { binding, previous, ...(previous.declared ? { declared: previous.declared } : {}) },
-          };
-          return true;
-        }
-      }
-      // An assignment alone does not prove the declared local's type. A competing source loses the proof.
-      if (!typeEvidence && binding.assignment) return true;
-      typeEvidence = null;
-      return false;
-    }
     if (proof.status === "type") {
       if (sawUnproven) {
         typeEvidence = null;
@@ -1026,9 +848,8 @@ function findPriorConstructorInContainer(
       }
       if (
         typeEvidence &&
-        (typeEvidence.origin === "declared-return" ||
-          sup.normalizeIdentifier(sliceText(typeEvidence.typeNode, source)) !==
-            sup.normalizeIdentifier(sliceText(proof.node, source)))
+        sup.normalizeIdentifier(sliceText(typeEvidence.typeNode, source)) !==
+          sup.normalizeIdentifier(sliceText(proof.node, source))
       ) {
         typeEvidence = null;
         return false;
@@ -1139,39 +960,8 @@ export function receiverConstructorExpression(
   scopeIndex: ScopeIndex | (() => ScopeIndex) | undefined,
 ): SyntaxNodeLike | null {
   const evidence = receiverTypeEvidence(obj, source, sup, syntax);
-  if (!evidence || evidence.origin === "declared-return") return null;
+  if (!evidence) return null;
   return receiverEvidenceMatchesScope(evidence.declaration, obj, sup, scopeIndex) ? evidence.typeNode : null;
-}
-
-/** Identifier segments in a C++ qualified name, excluding template arguments. */
-export function cppQualifiedNameSegments(node: SyntaxNodeLike, source: string): string[] {
-  return cppQualifiedTextSegments(sliceText(node, source));
-}
-
-/** `::`-separated segments of a C++ qualified name, ignoring `::` inside template arguments and dropping them. */
-export function cppQualifiedTextSegments(text: string): string[] {
-  const segments: string[] = [];
-  let segmentStart = 0;
-  let templateDepth = 0;
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    if (char === "<") {
-      templateDepth += 1;
-      continue;
-    }
-    if (char === ">") {
-      templateDepth = Math.max(0, templateDepth - 1);
-      continue;
-    }
-    if (char !== ":" || text[index + 1] !== ":" || templateDepth !== 0) continue;
-    const segment = text.slice(segmentStart, index).trim();
-    if (segment) segments.push(segment.replace(/<.*$/u, "").trim());
-    segmentStart = index + 2;
-    index += 1;
-  }
-  const finalSegment = text.slice(segmentStart).trim();
-  if (finalSegment) segments.push(finalSegment.replace(/<.*$/u, "").trim());
-  return segments.filter(Boolean);
 }
 
 function sameSyntaxNode(left: SyntaxNodeLike | null, right: SyntaxNodeLike): boolean {
@@ -1181,16 +971,12 @@ function sameSyntaxNode(left: SyntaxNodeLike | null, right: SyntaxNodeLike): boo
 }
 
 export function nodeDeclaresStatic(node: SyntaxNodeLike, source: string): boolean {
-  if (node.type === "singleton_method") {
-    const receiver = node.childForFieldName("object") ?? node.childForFieldName("receiver") ?? node.namedChildren[0];
-    return !!receiver && sliceText(receiver, source).trim() === "self";
-  }
   if (node.type === "static" || node.type === "static_modifier") return true;
   if (node.type === "property_modifier") {
     const modifier = node.child(0)?.type;
     return modifier === "static" || modifier === "class";
   }
-  if (node.type === "storage_class_specifier" || node.type === "modifier") {
+  if (node.type === "modifier") {
     return sliceText(node, source).trim() === "static";
   }
   if (node.type === "class") {
@@ -1215,8 +1001,7 @@ export function declarationNodeIsStatic(node: SyntaxNodeLike, source: string): b
   for (let childIndex = 0; ; childIndex += 1) {
     const child = node.child(childIndex);
     if (!child) return false;
-    // A child that declares its own method (`def self.name` in a Ruby class body) is static itself, not a modifier.
-    if (child.type !== "singleton_method" && nodeDeclaresStatic(child, source)) return true;
+    if (nodeDeclaresStatic(child, source)) return true;
   }
 }
 
@@ -1242,19 +1027,6 @@ export function keywordReceiverMemberScope(
   const kind = keywordReceiverKind(sup.id, receiverName);
   if (kind === "supertype") return MEMBER_ACCESS_ROWS[sup.id]?.receiverKeywords?.supertypeScope ?? "instance";
   return ownReceiverMemberScope(sup.id, receiverName) ?? "any";
-}
-
-/**
- * The leftmost identifier of a C# chain of plain identifiers joined by `.` (`P` in `P.Inner.Mix`),
- * or `null` when `node` has a call, index, keyword, or type arguments. When that identifier binds
- * nothing, the chain is a namespace-qualified type name.
- */
-export function csharpDottedNameRoot(node: SyntaxNodeLike): SyntaxNodeLike | null {
-  if (node.type === "identifier") return node;
-  if (node.type !== "member_access_expression") return null;
-  const object = node.childForFieldName("expression");
-  if (!object || node.childForFieldName("name")?.type !== "identifier") return null;
-  return csharpDottedNameRoot(object);
 }
 
 /** Classify a receiver from syntax and consumer-proven import bindings. */
@@ -1290,15 +1062,8 @@ export function classifyReceiver(
       // Only an untyped declaration can use the existing call-result proof.
       const scope = typeof scopeIndex === "function" ? scopeIndex() : scopeIndex;
       const binding = scope && findClosestScopeBinding(scope, text, receiver, sup);
-      const evidence =
-        binding?.node &&
-        rules.declaredReturn &&
-        !syntax.skipDeclaredReturn &&
-        rules.writtenType(binding.node, false) === undefined
-          ? receiverTypeEvidence(receiver, source, sup, syntax)
-          : null;
       proof = {
-        typeEvidence: evidence?.origin === "declared-return" ? evidence : null,
+        typeEvidence: null,
         locallyBound: binding?.kind === "local" || binding?.kind === "param",
       };
     } else {
@@ -1309,22 +1074,6 @@ export function classifyReceiver(
       };
     }
     proofCache?.set(cacheKey, proof);
-  }
-  if (proof.typeEvidence?.origin === "declared-return") {
-    const result = proof.typeEvidence.result;
-    const scope = typeof scopeIndex === "function" ? scopeIndex() : scopeIndex;
-    const binding = scope && findClosestScopeBinding(scope, text, receiver, sup);
-    let declaration = result;
-    while (declaration.binding.assignment) {
-      if (!scope || findClosestScopeBinding(scope, text, declaration.binding.target, sup) !== binding) {
-        return { kind: "unknown", receiver };
-      }
-      if (!declaration.previous) break;
-      declaration = declaration.previous;
-    }
-    const name = declaration.declared?.name ?? declaration.binding.target;
-    if (!binding?.node || !sameSyntaxNode(binding.node, name)) return { kind: "unknown", receiver };
-    return { kind: "declared-return", result, memberScope: hasStaticMemberDistinction(sup.id) ? "instance" : "any" };
   }
   if (proof.typeEvidence) {
     const { typeNode, origin, declaration } = proof.typeEvidence;
@@ -1345,9 +1094,7 @@ export function classifyReceiver(
   if (!receiverIsName || proof.locallyBound) return { kind: "unknown", receiver };
   // Dotted `Cfg.load()` is not proof in languages where the identifier may be a
   // value. Type-scoped `::` is one named-type proof; C# `Box.Left()` is another
-  // because a capitalized unbound name is the static type receiver. Ruby
-  // capitalized names are `constant` tokens even when they name a parameter, so
-  // `constant` is not itself type proof.
+  // because a capitalized unbound name is the static type receiver.
   const property = getMemberAccessParts(sup, accessNode, syntax.access).property;
   const between = property ? source.slice(receiver.endIndex, property.startIndex) : "";
   const typeScoped = TYPE_SCOPED_ACCESS_TYPES[accessNode.type] === true || between.includes("::");
@@ -1388,12 +1135,8 @@ const UNBOUND_INSTANCE_CALL_LANGUAGE_IDS: Record<string, true> = {
  * Distinct from `capitalizedCall`, which also treats `Box()` as construction.
  */
 const STATIC_TYPE_NAME_RECEIVER_LANGUAGE_IDS: Record<string, true> = {
-  csharp: true,
-  java: true,
   js: true,
-  kotlin: true,
   ts: true,
-  ruby: true,
   tsx: true,
 };
 
@@ -1406,8 +1149,7 @@ function capitalizedTypeReceiverName(sup: LanguageSupport, receiver: SyntaxNodeL
     return false;
   }
   if (!isReceiverNameNode(sup, receiver.type)) return false;
-  const normalized = MEMBER_ACCESS_ROWS[sup.id]?.qualifiedAccess?.staticReceiverSpelling === "normalized";
-  const first = (normalized ? sup.normalizeIdentifier(text) : text)[0];
+  const first = text[0];
   return !!first && first === first.toUpperCase() && first !== first.toLowerCase();
 }
 
@@ -1427,176 +1169,6 @@ export function nearestMemberContainer(node: SyntaxNodeLike): SyntaxNodeLike | n
     current = current.parent;
   }
   return null;
-}
-
-/** Positional argument count of a call, including Kotlin/Swift trailing lambdas. */
-export function callArgumentCount(callNode: SyntaxNodeLike, source: string): number | null {
-  // Kotlin wraps `pick(1) { }` in an outer call node whose only other child is the
-  // callee call; the trailing lambda belongs to the inner call's argument list.
-  let scope = callNode;
-  for (let wrapper = trailingLambdaWrapper(scope); wrapper; wrapper = trailingLambdaWrapper(scope)) {
-    scope = wrapper;
-  }
-
-  let argumentNode: SyntaxNodeLike | null =
-    callNode.childForFieldName("arguments") ??
-    callNode.childForFieldName("argument_list") ??
-    (callNode.namedChildren ?? []).find((child) => CALL_ARGUMENT_NODE_TYPES[child.type]) ??
-    null;
-  if (argumentNode?.type === "call_suffix") {
-    argumentNode = (argumentNode.namedChildren ?? []).find((child) => child.type === "value_arguments") ?? null;
-  }
-  if (!argumentNode) {
-    // Swift allows a call suffix with only a trailing lambda (`pick { }`), and Kotlin
-    // `pick { }` keeps the lambda directly on the call node: no argument list exists.
-    const suffix = (callNode.namedChildren ?? []).find((child) => child.type === "call_suffix");
-    return ((suffix ?? scope).namedChildren ?? []).filter(
-      (child) => TRAILING_LAMBDA_NODE_TYPES[child.type] && child.startIndex >= callNode.startIndex,
-    ).length;
-  }
-
-  let count = (argumentNode.namedChildren ?? []).filter((argument) => !isCommentNode(argument)).length;
-  const trailingEnd = argumentNode.parent?.type === "call_suffix" ? argumentNode.parent.endIndex : scope.endIndex;
-  if (trailingEnd > argumentNode.endIndex && containsTrailingLambdaNode(scope, argumentNode.endIndex, trailingEnd)) {
-    const trailing = countTrailingClosureArguments(source.slice(argumentNode.endIndex, trailingEnd));
-    // A null scan means the trailing-closure count is unknown, so the whole call
-    // arity is unknown rather than the parenthesized count alone.
-    if (trailing === null) return null;
-    count += trailing;
-  }
-  return count;
-}
-
-/** Trailing lambda nodes across the supported grammars. */
-const TRAILING_LAMBDA_NODE_TYPES: Record<string, true> = {
-  annotated_lambda: true, // Kotlin wraps the lambda on the outer call node.
-  lambda_literal: true, // Swift keeps trailing lambdas inside `call_suffix`.
-};
-
-/** Call nodes that can wrap a callee call plus a Kotlin trailing lambda. */
-const TRAILING_LAMBDA_WRAPPER_TYPES: Record<string, true> = {
-  call: true,
-  call_expression: true,
-};
-
-/**
- * The outer call node attaching a trailing lambda to `node`, or null. The wrapper
- * never carries its own argument list, which distinguishes it from a chained call.
- */
-function trailingLambdaWrapper(node: SyntaxNodeLike): SyntaxNodeLike | null {
-  const parent = node.parent;
-  if (!parent || !TRAILING_LAMBDA_WRAPPER_TYPES[parent.type]) return null;
-  const children = parent.namedChildren ?? [];
-  if (children.some((child) => CALL_ARGUMENT_NODE_TYPES[child.type])) return null;
-  return children.some((child) => TRAILING_LAMBDA_NODE_TYPES[child.type]) ? parent : null;
-}
-
-/** Whether a trailing lambda node overlaps `[start, end)` anywhere under `node`. */
-function containsTrailingLambdaNode(node: SyntaxNodeLike, start: number, end: number): boolean {
-  for (const child of node.namedChildren ?? []) {
-    if (child.endIndex <= start || child.startIndex >= end) continue;
-    if (TRAILING_LAMBDA_NODE_TYPES[child.type]) return true;
-    if (containsTrailingLambdaNode(child, start, end)) return true;
-  }
-  return false;
-}
-
-/** End index after a Swift trailing-closure label and its colon, or null when absent. */
-function trailingClosureLabelEnd(text: string, startIndex: number): number | null {
-  if (text[startIndex] === "`") {
-    const escapedEnd = text.indexOf("`", startIndex + 1);
-    if (escapedEnd < 0 || text[escapedEnd + 1] !== ":") return null;
-    return escapedEnd + 2;
-  }
-  const identifier = /^[_\p{ID_Start}][_\p{ID_Continue}]*/u.exec(text.slice(startIndex));
-  if (!identifier) return null;
-  const colonIndex = startIndex + identifier[0].length;
-  return text[colonIndex] === ":" ? colonIndex + 1 : null;
-}
-
-/**
- * Counts the top-level `{ ... }` blocks in trailing call text, one per trailing
- * closure, or null when the text is not a well-formed trailing-closure run.
- * Shared with call-compatibility extraction so both paths count identically.
- */
-export function countTrailingClosureArguments(text: string): number | null {
-  let startIndex = 0;
-  let count = 0;
-
-  while (startIndex < text.length) {
-    while (/\s/.test(text[startIndex] ?? "")) {
-      startIndex += 1;
-    }
-    if (startIndex === text.length) {
-      return count;
-    }
-    if (text[startIndex] !== "{") {
-      const labelEnd = trailingClosureLabelEnd(text, startIndex);
-      if (labelEnd === null) return null;
-      startIndex = labelEnd;
-      while (/\s/.test(text[startIndex] ?? "")) {
-        startIndex += 1;
-      }
-      if (text[startIndex] !== "{") return null;
-    }
-
-    let braceDepth = 0;
-    let quote: string | null = null;
-    let escaped = false;
-    let closed = false;
-    for (let index = startIndex; index < text.length; index += 1) {
-      const char = text[index];
-      if (quote) {
-        if (escaped) {
-          escaped = false;
-          continue;
-        }
-        if (char === "\\") {
-          escaped = true;
-          continue;
-        }
-        if (char === quote) {
-          quote = null;
-        }
-        continue;
-      }
-
-      const commentEnd = findCommentEnd(text, index);
-      if (commentEnd !== null) {
-        if (commentEnd < 0) {
-          return null;
-        }
-        index = commentEnd - 1;
-        continue;
-      }
-
-      if (char === '"' || char === "'" || char === "`") {
-        quote = char;
-        continue;
-      }
-      if (char === "{") {
-        braceDepth += 1;
-        continue;
-      }
-      if (char === "}") {
-        braceDepth -= 1;
-        if (braceDepth < 0) {
-          return null;
-        }
-        if (!braceDepth) {
-          startIndex = index + 1;
-          count += 1;
-          closed = true;
-          break;
-        }
-      }
-    }
-    if (!closed) {
-      return null;
-    }
-  }
-
-  return count;
 }
 
 function loadSource(file: string, cache: Map<string, string>): string {
@@ -1737,8 +1309,6 @@ export function emitReceiverCallEdges(
   acceptsCallTarget?: (targetId: string, candidate: ReceiverCallCandidate) => boolean,
   callableIdentities: ReadonlyMap<string, CallableIdentity> = new Map(),
   overridingSignatures?: ReadonlyMap<string, ReadonlySet<string>>,
-  isReceiverMemberVisible?: (memberId: string, useFile: string, candidate: ReceiverCallCandidate) => boolean,
-  acceptsCallShape?: (targetId: string, candidate: ReceiverCallCandidate) => boolean,
   phpAbstractTraitMembers?: ReadonlySet<string>,
   phpAdaptedTraitMembers?: ReadonlyMap<string, ReadonlySet<string>>,
   phpUnprovenTraitOwners?: ReadonlySet<string>,
@@ -1795,7 +1365,6 @@ export function emitReceiverCallEdges(
     pushUnique(membersByOwner, property.ownerId, memberId);
   }
 
-  let activeCandidate: ReceiverCallCandidate;
   const facts = new Map<string, CallableIdentity>();
   for (const [ownerId, ids] of membersByOwner) {
     for (const id of ids) {
@@ -1819,13 +1388,7 @@ export function emitReceiverCallEdges(
       if (id === activeOwner) return members;
       const owner = graph.nodes.get(id);
       if (owner?.kind !== "interface") return members;
-      const nonInherited = memberPoliciesByFile.get(fileIdentityKey(owner.file))?.ownerResolution
-        ?.nonInheritedStaticOwners;
-      if (!nonInherited?.graphKinds[owner.kind]) return members;
-      return members.filter((memberId) => {
-        const scope = memberScopes.get(memberId) ?? memberScopes.get(canonicalMemberId(memberId, nodeAliases));
-        return graph.nodes.get(memberId)?.kind !== "function" || scope !== "static";
-      });
+      return members;
     },
     supertypes: (id, classOnly) => {
       if (!classOnly) return supertypesByOwner.get(id) ?? [];
@@ -1847,15 +1410,11 @@ export function emitReceiverCallEdges(
       canonicalMemberId(id, nodeAliases),
     callable: (id) => (graph.nodes.get(id)?.kind === "function" ? facts.get(id) : undefined),
     invocationArity: (id) => receiverProperties.get(canonicalMemberId(id, nodeAliases))?.invocationArity,
-    ...(acceptsCallShape
-      ? { acceptsCall: (id: string) => acceptsCallShape(canonicalMemberId(id, nodeAliases), activeCandidate) }
-      : {}),
     scope: (id) => memberScopes.get(id) ?? memberScopes.get(canonicalMemberId(id, nodeAliases)) ?? "any",
     visible: (id, useFile) => {
       const canonicalId = canonicalMemberId(id, nodeAliases);
       const node = graph.nodes.get(id) ?? graph.nodes.get(canonicalId);
       if (!node || (node.kind !== "function" && !node.callable && !receiverProperties.has(canonicalId))) return false;
-      if (isReceiverMemberVisible && !isReceiverMemberVisible(canonicalId, useFile, activeCandidate)) return false;
       if (
         (fileHiddenMemberIds.has(id) || fileHiddenMemberIds.has(canonicalId)) &&
         fileIdentityKey(node.file) !== fileIdentityKey(useFile)
@@ -1879,9 +1438,7 @@ export function emitReceiverCallEdges(
   const sourceCache = new Map<string, string>();
   // The graph's PHP owner/composition facts are immutable. Repeated call shapes
   // in a class share the selector's precedence/adaptation walk, not a new rule.
-  // Site-dependent callbacks must still run selection independently.
-  const cachePhpLookups = hasPhpTraitCalls && !isReceiverMemberVisible && !acceptsCallShape;
-  const phpLookupsByOwner = cachePhpLookups ? new Map<string, Map<string, MemberSelection<string>>>() : undefined;
+  const phpLookupsByOwner = hasPhpTraitCalls ? new Map<string, Map<string, MemberSelection<string>>>() : undefined;
   for (const candidate of candidates) {
     const siteKey = callSiteKey(candidate.callerId, candidate.site);
     const existingTargets = callTargetsBySite.get(siteKey) ?? new Set<string>();
@@ -1896,7 +1453,6 @@ export function emitReceiverCallEdges(
     const owner = ownerAnchors.get(rawOwner) ?? rawOwner;
     const memberScope = candidate.memberScope ?? inferCallMemberScope(candidate.site, sourceCache);
     const memberPolicy = memberPoliciesByFile.get(fileIdentityKey(candidate.site.file));
-    activeCandidate = candidate;
     activeOwner = owner;
     let phpLookupKey: string | undefined;
     if (phpLookupsByOwner && candidate.caseInsensitiveMemberName) {

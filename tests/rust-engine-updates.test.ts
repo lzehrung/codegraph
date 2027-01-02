@@ -395,7 +395,8 @@ describe("an update of the Rust engine", () => {
     expect(leads(first)[0]).toEqual([lib, { external: "./page.css" }]);
     await write("page.css", "p {}\n");
     const second = await update();
-    expect(engineViewOf(second)!.generation.work().lowered).toBe(0);
+    // Only the new stylesheet is read.
+    expect(engineViewOf(second)!.generation.work().lowered).toBe(1);
     expect(leads(second)[0]).toEqual([lib, css]);
     expect(leads(second)).toEqual(leads(await buildProjectIndex(root, { ...BUILD, cache: "off" })));
     expect(leads(first)[0]).toEqual([lib, { external: "./page.css" }]);

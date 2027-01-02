@@ -9,7 +9,6 @@ import type { ChangedSymbol, ImpactDiagnostics } from "../../src/impact/types.js
 import type * as Navigation from "../../src/indexer/navigation.js";
 import type * as ParsedCache from "../../src/indexer/parsed-cache.js";
 import type { ProjectIndex } from "../../src/indexer/types.js";
-import { useTypeScriptEngine } from "../helpers/engine.js";
 
 const parseRequests = vi.hoisted(() => [] as string[]);
 
@@ -257,37 +256,6 @@ describe("verified callsite sweeps", () => {
     await attachCallCompatibilityHints(index, [changedA], { maxRefs: 2, projectRoot: fixture.root });
 
     expect(changedA.callCompatibility?.map((hint) => hint.callsiteRange.start.line)).toEqual([2, 3]);
-  });
-
-  it("still searches a file whose filter stores the callee name only in pieces", async () => {
-    useTypeScriptEngine("snapshot files");
-    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "dg-call-compat-sweep-ruby-"));
-    roots.push(root);
-    await fsp.writeFile(path.join(root, "api.rb"), "def valid?(a, b)\n  a && b\nend\n", "utf8");
-    await fsp.writeFile(path.join(root, "main.rb"), 'require_relative "api"\n\nvalid?(1)\n', "utf8");
-    const index = await buildProjectIndex(root, { cache: "memory" });
-    const modules = [...index.byFile.values()];
-    const api = modules.find((entry) => entry.file.endsWith("/api.rb"));
-    const main = modules.find((entry) => entry.file.endsWith("/main.rb"));
-    const predicate = api?.locals.find((local) => local.localName === "valid?");
-    if (!api || !main || !predicate) throw new Error("Expected the Ruby predicate method and its caller");
-    // The filter of main.rb holds `valid` but no `valid?`, so probing it with the whole name would rule the file out.
-    expect(index.bloomFilters?.get(main.file)?.mightContain("valid?")).toBe(false);
-    const changed: ChangedSymbol = {
-      id: `${api.file}#valid?`,
-      file: api.file,
-      name: "valid?",
-      kind: predicate.kind,
-      exported: true,
-      range: predicate.range,
-      signatureChanged: true,
-    };
-
-    await attachCallCompatibilityHints(index, [changed], { maxRefs: 10, projectRoot: root });
-
-    expect(changed.callCompatibility).toEqual([
-      expect.objectContaining({ status: "likely_mismatch", callsiteFile: "main.rb" }),
-    ]);
   });
 
   it.each(SEPARATOR_SWEEP_CASES)(

@@ -1,3 +1,4 @@
+import { byEngine } from "./engine.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { expect } from "vitest";
@@ -14,7 +15,6 @@ import { clearMemoryCache, closeDiskCacheDatabase } from "../../src/indexer/buil
 import type { BuildReport, ProjectIndex } from "../../src/indexer/types.js";
 import { fileIdentityKey } from "../../src/util/paths.js";
 import { expectReferenceDoubt, expectRenameDoubt } from "./coverage-witness.js";
-import { byEngine } from "./engine.js";
 import { mkTmpDir } from "./filesystem.js";
 import { requestAt, siteOf, snapshotOf, type Site, writeFiles } from "./warm-builds.js";
 
@@ -415,11 +415,7 @@ fun Factory(metric: Int = 0, spare: Int = 0): Factory {
           { file: "Main.kt", line: 22, token: "amount" },
           { file: "Main.kt", line: 22, token: "amount", occurrence: 2 },
         ],
-        ...byEngine(
-          "a constructor in Kotlin",
-          { renameSafe: false, doubt: "Constructors.kt:11:38" },
-          { renameSafe: true },
-        ),
+        renameSafe: true,
       },
       {
         declaration: { file: "Main.kt", line: 21, token: "step" },
@@ -452,7 +448,7 @@ fun Factory(metric: Int = 0, spare: Int = 0): Factory {
           { file: "Main.kt", line: 35, token: "dest", occurrence: 3 },
           { file: "Main.kt", line: 35, token: "dest", occurrence: 5 },
         ],
-        ...byEngine("a Java or Kotlin call among overloads", { partial: true as const }, { doubt: "Main.kt:35:60" }),
+        doubt: "Main.kt:35:60",
         renameSafe: false,
       },
       {
@@ -468,7 +464,7 @@ fun Factory(metric: Int = 0, spare: Int = 0): Factory {
       {
         declaration: { file: "Factory.kt", line: 4, token: "metric" },
         reads: [{ file: "Factory.kt", line: 5, token: "metric", occurrence: 2 }],
-        ...byEngine("a constructor in Kotlin", { renameSafe: false, doubt: "Factory.kt:5:20" }, { renameSafe: true }),
+        renameSafe: true,
       },
       {
         declaration: { file: "Constructors.kt", line: 3, token: "level" },
@@ -497,26 +493,16 @@ fun Factory(metric: Int = 0, spare: Int = 0): Factory {
       },
       {
         declaration: { file: "Constructors.kt", line: 19, token: "count" },
-        ...byEngine(
-          "a constructor in Kotlin",
-          {
-            reads: [{ file: "Constructors.kt", line: 20, token: "count", occurrence: 2 }],
-            partial: true as const,
-            renameSafe: false,
-          },
-          {
-            reads: [
-              { file: "Constructors.kt", line: 20, token: "count", occurrence: 2 },
-              { file: "Constructors.kt", line: 21, token: "count" },
-            ],
-            renameSafe: true,
-          },
-        ),
+        reads: [
+          { file: "Constructors.kt", line: 20, token: "count", occurrence: 2 },
+          { file: "Constructors.kt", line: 21, token: "count" },
+        ],
+        renameSafe: true,
       },
       {
         declaration: { file: "Constructors.kt", line: 20, token: "count" },
         reads: [{ file: "Constructors.kt", line: 20, token: "count", occurrence: 3 }],
-        ...byEngine("a constructor in Kotlin", { partial: true as const, renameSafe: false }, { renameSafe: true }),
+        renameSafe: true,
       },
       {
         declaration: { file: "Constructors.kt", line: 24, token: "duration" },
@@ -610,8 +596,7 @@ async function positionOf(root: string, site: Site): Promise<string> {
 export async function expectKeywordArgumentGoto(root: string, index: ProjectIndex, fixture: Fixture): Promise<void> {
   for (const label of fixture.labels) {
     const answer = await goToDefinition(index, await requestAt(root, label));
-    const isKotlin = fixture.language === "kotlin";
-    const target = isKotlin ? byEngine("a Java or Kotlin call among overloads", undefined, label.target) : label.target;
+    const target = label.target;
     if (target) {
       expect(answer.status === "ok" && siteOf(root, answer.definition.file, answer.definition.range)).toBe(
         await positionOf(root, target),

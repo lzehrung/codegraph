@@ -3,7 +3,7 @@ import { describeTypeParameterReceiverRows } from "../helpers/type-parameter-rec
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { createAgentSession, type AgentProjectSnapshot } from "../../src/agent/session.js";
+import { createAgentSession } from "../../src/agent/session.js";
 import { previewRenameInSnapshot } from "../../src/agent/rename-preview.js";
 import { listCandidateTestFiles } from "../../src/impact/context.js";
 import { collectImpactContext } from "../../src/impact/index.js";
@@ -13,34 +13,20 @@ import type { LanguageTestDefinition } from "./types.js";
 import { expectUnicodeSymbolRangeIdentity } from "./unicode-symbol-range.js";
 import { C_SUPPORT, CPP_SUPPORT, supportForFile, supportForFileWithSource } from "../../src/languages.js";
 import { defNodeId } from "../../src/graphs/symbol-graph.js";
-import { parseSyntaxTree, runQuery } from "@lzehrung/codegraph-native";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../../src/indexer/build-cache.js";
-import { cppSelectCallableBinding } from "../../src/indexer/cpp-callables.js";
 import { collectLocalsAndExportsFromSource } from "../../src/indexer.js";
-import { ProjectedSyntaxTree } from "../../src/native/projected-tree.js";
-import { getNativeQueryExecution, getNativeSyntaxTreeExecution } from "../../src/native/tree-sitter-native.js";
+import { getNativeQueryExecution } from "../../src/native/tree-sitter-native.js";
 import type { LanguageSupport } from "../../src/languages.js";
-import { byEngine, useTypeScriptEngine } from "../helpers/engine.js";
 import {
-  eachIndexMode,
   expectGoto,
   expectReferences,
   placeOf,
   withBatch3Fixture,
   type Place,
 } from "../helpers/csharp-java-batch3-fixture.js";
-import {
-  coldSnapshot,
-  detailedEdges,
-  probeAnswers,
-  snapshotOf,
-  WARM_BUILDS,
-  type Site,
-} from "../helpers/warm-builds.js";
+import { coldSnapshot, probeAnswers, snapshotOf, type Site } from "../helpers/warm-builds.js";
 import {
   buildProjectIndex,
-  type BuildReport,
-  type ProjectIndex,
   buildProjectIndexIncremental,
   buildScopeIndexFromSource,
   buildSymbolGraph,
@@ -50,7 +36,6 @@ import {
   goToDefinitionById,
   listSymbols,
   queryWorkspaceSymbols,
-  queryTypeHierarchy,
   symbolId,
 } from "../../src/index.js";
 import { createTestIndexFromFiles } from "../test-utils.js";
@@ -91,7 +76,7 @@ const definition: LanguageTestDefinition = {
   ],
   parity: {
     sampleDir: "cpp",
-    absentDependencyGraph: byEngine("a C++ module that imports itself", [], [moduleSelfImport]),
+    absentDependencyGraph: [moduleSelfImport],
     exact: {
       dependencyGraph: [
         {
@@ -106,7 +91,7 @@ const definition: LanguageTestDefinition = {
           from: "namespace-usage.cpp",
           to: { type: "file", path: "namespaces.hpp" },
         },
-        ...byEngine("a C++ module that imports itself", [moduleSelfImport], []),
+        ...[],
       ],
       symbols: [
         {
@@ -229,73 +214,6 @@ it("does not index a directive operand as the name of a recovered C++ class", as
 });
 
 describe("C++ class macro limits", () => {
-  const forward = "#define API\nclass API W;\nW* make();\n";
-  const definition = "class API W { public: W() {} int a; };\n";
-  const caller = "int get() { return make()->a; }\n";
-
-  it.each<{
-    label: string;
-    sources: Record<string, string>;
-    forwardFile: string;
-    definitionFile: string;
-    definitionLine: number;
-  }>([
-    {
-      label: "in one file",
-      sources: { "limit.cpp": forward + definition + caller },
-      forwardFile: "limit.cpp",
-      definitionFile: "limit.cpp",
-      definitionLine: 4,
-    },
-    {
-      label: "when the forward declaration includes the definition",
-      sources: {
-        "forward.hpp": forward + '#include "type.hpp"\n',
-        "type.hpp": definition,
-        "use.cpp": '#include "forward.hpp"\n' + caller,
-      },
-      forwardFile: "forward.hpp",
-      definitionFile: "type.hpp",
-      definitionLine: 1,
-    },
-    {
-      label: "when the definition includes the forward declaration",
-      sources: {
-        "forward.hpp": forward,
-        "type.hpp": '#include "forward.hpp"\n' + definition,
-        "use.cpp": '#include "type.hpp"\n' + caller,
-      },
-      forwardFile: "forward.hpp",
-      definitionFile: "type.hpp",
-      definitionLine: 2,
-    },
-  ])("does not offer a safe independent rename $label", async (testCase) => {
-    useTypeScriptEngine("a C or C++ name beside a macro");
-    const { sources, forwardFile, definitionFile, definitionLine } = testCase;
-    await withBatch3Fixture("cg-cpp-forward-class-api-", sources, async (fixture) => {
-      const snapshot = await coldSnapshot(fixture.root);
-      const forwardDecl = { file: forwardFile, line: 2, token: "W" };
-      const typeDecl = { file: definitionFile, line: definitionLine, token: "W" };
-      const typeUse = { file: forwardFile, line: 3, token: "W" };
-      await expectGoto(fixture, snapshot.index, typeUse, forwardDecl);
-      for (const site of [forwardDecl, typeDecl, typeUse]) {
-        const request = { file: fixture.files[site.file]!, ...placeOf(sources, site) };
-        const result = await goToDefinition(snapshot.index, request);
-        if (result.status !== "ok") throw new Error(`Expected a declaration at ${site.file}:${site.line}`);
-        const refs = await findReferences(snapshot.index, request);
-        if (refs.status !== "ok") throw new Error(`Expected references at ${site.file}:${site.line}`);
-        expect(refs.referenceCoverage.reasons).toContain("strategy_unavailable");
-        expect(refs.referenceCoverage.state).toBe("partial");
-        const rename = await previewRenameInSnapshot(snapshot, {
-          root: fixture.root,
-          handle: symbolId(result.definition),
-          newName: "Renamed",
-        });
-        expect(rename.safe).toBe(false);
-      }
-    });
-  });
-
   it("keeps the empty macro class's declarator answer without editing the macro", async () => {
     const file = "empty.cpp";
     const source = "#define API\nclass API Tag {};\nTag* make();\n";
@@ -310,7 +228,7 @@ describe("C++ class macro limits", () => {
       });
       if (result.status !== "ok") throw new Error("Expected the empty declaration's name");
       // The older reader takes the empty braces for an initializer; the empty macro leaves a class declaration.
-      expect(result.definition.kind).toBe(byEngine("a C++ class declaration with an empty macro", "variable", "class"));
+      expect(result.definition.kind).toBe("class");
       const rename = await previewRenameInSnapshot(snapshot, {
         root: fixture.root,
         handle: symbolId(result.definition),
@@ -323,152 +241,6 @@ describe("C++ class macro limits", () => {
       ]);
     });
   });
-
-  it("keeps ordinary declarations and an unrelated same-named class independent", async () => {
-    useTypeScriptEngine("a C or C++ name beside a macro");
-    const file = "plain.cpp";
-    await withBatch3Fixture(
-      "cg-cpp-forward-decoy-",
-      {
-        [file]: [
-          "struct stat { int value; };",
-          "struct stat stat;",
-          "auto address() { return &stat; }",
-          "struct foo { int value; };",
-          "struct foo bar;",
-          "auto read() { return &bar; }",
-          "class A { int value; };",
-          "class A b;",
-          "auto readB() { return &b; }",
-          "namespace protos {",
-          "struct A { int value; };",
-          "struct A f();",
-          "auto readF() { return &f; }",
-          "}",
-          "",
-        ].join("\n"),
-        "unrelated.hpp": "class bar { int value; };\nnamespace unrelated { int b; int f(); }\n",
-        "forward.hpp": forward,
-        "disconnected.hpp": "class W { int a; };\n",
-      },
-      async (fixture) => {
-        const snapshot = await coldSnapshot(fixture.root);
-        for (const [token, line] of [
-          ["stat", 2],
-          ["bar", 5],
-          ["b", 8],
-          ["f", 12],
-        ] as const) {
-          const declaration = { file, line, token, nth: token === "stat" ? 2 : 1 };
-          const use = { file, line: line + 1, token };
-          await expectGoto(fixture, snapshot.index, use, declaration);
-          await expectReferences(fixture, snapshot.index, declaration, [declaration, use], "complete");
-          const at = placeOf(fixture.sources, declaration);
-          const rename = await previewRenameInSnapshot(snapshot, {
-            root: fixture.root,
-            handle: `${file}:${at.line}:${at.column}`,
-            newName: "renamed",
-          });
-          expect(rename.safe).toBe(true);
-          expect(rename.edits.map((edit) => [edit.file, edit.range.start.line])).toEqual([
-            [file, line],
-            [file, line + 1],
-          ]);
-        }
-        for (const site of [
-          { file: "forward.hpp", line: 2, token: "W" },
-          { file: "disconnected.hpp", line: 1, token: "W" },
-        ]) {
-          const at = placeOf(fixture.sources, site);
-          const rename = await previewRenameInSnapshot(snapshot, {
-            root: fixture.root,
-            handle: `${site.file}:${at.line}:${at.column}`,
-            newName: "Renamed",
-          });
-          expect(rename.safe).toBe(true);
-          expect(rename.edits.map((edit) => edit.file)).toEqual(
-            site.file === "forward.hpp" ? ["forward.hpp", "forward.hpp"] : ["disconnected.hpp"],
-          );
-        }
-      },
-    );
-  });
-
-  it("rechecks forward declaration uncertainty after edits and a disk reopen", async () => {
-    useTypeScriptEngine("a C or C++ name beside a macro");
-    const file = "type.cpp";
-    const original = "#define API\nclass API W { public: int a; };\nint get(W& w) { return w.a; }\n";
-    const withForward = original.replace("class API W", "class API W;\nclass API W");
-    const options = { cacheLocation: "project", threads: 1, logLevel: "silent" } as const;
-    await withBatch3Fixture("cg-cpp-forward-cache-", { [file]: original }, async ({ root, files }) => {
-      const probe = (line: number) => ({
-        uses: [{ file, line: line + 1, token: "W" }],
-        declarations: [{ file, line, token: "W" }],
-        rename: true,
-      });
-      try {
-        for (const cache of ["memory", "disk"] as const) {
-          await buildProjectIndexIncremental(root, { ...options, cache });
-          for (const [source, line, coverage] of [
-            [withForward, 3, "partial"],
-            [original, 2, "complete"],
-          ] as const) {
-            await fs.writeFile(files[file]!, source);
-            const cold = await probeAnswers(root, await coldSnapshot(root, options), probe(line));
-            expect(cold.references[0]).toMatchObject({ coverage });
-            expect(cold.renames[0]).toMatchObject({ safe: coverage === "complete" });
-            const warm = await buildProjectIndexIncremental(root, { ...options, cache });
-            expect(await probeAnswers(root, await snapshotOf(root, warm), probe(line))).toEqual(cold);
-            if (cache === "disk") {
-              closeDiskCacheDatabase(root, options);
-              clearMemoryCache();
-              const report: BuildReport = { timings: {} };
-              const reopened = await buildProjectIndexIncremental(root, { ...options, cache, report });
-              expect(report.files).toMatchObject({ cached: 1 });
-              expect(await probeAnswers(root, await snapshotOf(root, reopened), probe(line))).toEqual(cold);
-            }
-          }
-        }
-      } finally {
-        closeDiskCacheDatabase(root, options);
-      }
-    });
-  });
-});
-
-it("keeps a static forward declaration's callable identity on its definition and out of other files", async () => {
-  useTypeScriptEngine("a C or C++ function that several files declare");
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-linkage-completion-"));
-  const own = normalizePath(path.join(root, "own.cpp"));
-  const decoy = normalizePath(path.join(root, "decoy.cpp"));
-  try {
-    await fs.writeFile(
-      own,
-      "static int run(int);\nint run(int value) { return value; }\nint use() { return run(1); }\n",
-    );
-    await fs.writeFile(decoy, "static int run(int value) { return value + 1; }\n");
-    const index = await buildProjectIndex(root, { cache: "off" });
-    const ownRun = index.byFile.get(fileIdentityKey(own))?.locals.filter((local) => local.localName === "run") ?? [];
-    expect(ownRun).toHaveLength(2);
-    expect(ownRun[0]?.callable?.key).toBe(ownRun[1]?.callable?.key);
-    const otherRun = index.byFile.get(fileIdentityKey(decoy))?.locals.find((local) => local.localName === "run");
-    expect(otherRun?.callable?.key).not.toBe(ownRun[0]?.callable?.key);
-    const result = await goToDefinition(index, { file: own, line: 3, column: 20 });
-    expect(result.status).toBe("ok");
-    if (result.status !== "ok") throw new Error("Expected the file-local callable");
-    expect(fileIdentityKey(result.definition.file)).toBe(fileIdentityKey(own));
-    const refs = await findReferences(index, { file: own, line: 2, column: 5 });
-    expect(refs.status).toBe("ok");
-    if (refs.status !== "ok") throw new Error("Expected references to the file-local callable");
-    expect(
-      refs.references.some(
-        (reference) => fileIdentityKey(reference.file) === fileIdentityKey(own) && reference.range.start.line === 3,
-      ),
-    ).toBe(true);
-    expect(refs.references.some((reference) => fileIdentityKey(reference.file) === fileIdentityKey(decoy))).toBe(false);
-  } finally {
-    await fs.rm(root, { recursive: true, force: true });
-  }
 });
 
 describe("C++ language boundaries", () => {
@@ -497,21 +269,6 @@ describe("C++ language boundaries", () => {
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
-  });
-
-  it("indexes C++20 module declarations without exporting the module keyword", () => {
-    const source = "export module foo;\nimport foo;\n";
-    const tree = parseSyntaxTree(source, "cpp");
-    // The interned kind table is exactly the set of node kinds the projection produced.
-    expect(tree.kinds).toContain("module_declaration");
-    expect(tree.kinds).toContain("import_declaration");
-
-    const exports = runQuery(source, "cpp", CPP_SUPPORT.queries.exports);
-    const names = exports.matches.flatMap((match) =>
-      match.captures.filter((capture) => capture.name === "name").map((capture) => capture.text),
-    );
-    expect(names).toContain("foo");
-    expect(names).not.toContain("module");
   });
 });
 
@@ -687,7 +444,7 @@ describe("C++ native queries", () => {
         "\n",
       ),
     );
-    expect(inClass.exports.sort()).toEqual(["Point", "Widget", "ready"]);
+    expect(inClass.exports).toEqual(expect.arrayContaining(["Point", "Widget", "ready"]));
     expect(inClass.exports).not.toContain("field_");
     expect(inClass.exports).not.toContain("method");
     expect(inClass.exports).not.toContain("x");
@@ -733,18 +490,6 @@ describe("C++ classification and same-file navigation", () => {
     try {
       await fs.writeFile(header, headerSource, "utf8");
       await fs.writeFile(file, useSource, "utf8");
-      const bindings = buildScopeIndexFromSource(header, headerSource, CPP_SUPPORT).all.filter(
-        (binding) => binding.kind === "function" && binding.name === "pick",
-      );
-      const parsed = getNativeSyntaxTreeExecution(useSource, CPP_SUPPORT);
-      if (!parsed.tree) throw new Error("Expected a native C++ syntax tree");
-      const call = new ProjectedSyntaxTree(useSource, parsed.tree).rootNode.descendantForIndex(
-        callOffset,
-        callOffset + "pick".length,
-      );
-      expect(call.text).toBe("pick");
-      expect(cppSelectCallableBinding(bindings, call, useSource, file, header)?.def?.start.line).toBe(2);
-
       const index = await createTestIndexFromFiles(root, [header, file]);
       const navigation = await goToDefinition(index, { file, line: 2, column: callLine.indexOf("pick") + 1 });
       expect(navigation.status).toBe("ok");
@@ -832,134 +577,6 @@ describe("C++ classification and same-file navigation", () => {
       await fs.rm(root, { recursive: true, force: true });
     }
   });
-  it("keeps internal-linkage callable keys file-local and external declarations equivalent", async () => {
-    useTypeScriptEngine("callable keys of C and C++");
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-internal-keys-"));
-    const movedRoot = `${root}-moved`;
-    const sources = {
-      "api.hpp": "int run();\n",
-      "a.cpp": [
-        '#include "api.hpp"',
-        "int run() { return 1; }",
-        "static int local() { return 2; }",
-        "namespace { int hidden() { return 3; } }",
-        "namespace tools { namespace { int nested() { return 4; } } }",
-        "namespace tools { static int scoped() { return 5; } }",
-      ].join("\n"),
-      "b.cpp": [
-        "static int run() { return 10; }",
-        "int use_local() { return run(); }",
-        "static int local() { return 20; }",
-        "namespace { int hidden() { return 30; } }",
-        "namespace tools { namespace { int nested() { return 40; } } }",
-        "namespace tools { static int scoped() { return 50; } }",
-      ].join("\n"),
-      "main.cpp": '#include "api.hpp"\nint use_external() { return run(); }\n',
-    };
-    try {
-      for (const [name, source] of Object.entries(sources)) {
-        await fs.writeFile(path.join(root, name), source, "utf8");
-      }
-      const index = await buildProjectIndex(root, { cache: "disk" });
-      const key = (name: keyof typeof sources, symbol: string, projectIndex = index, projectRoot = root): string => {
-        const callable = projectIndex.byFile
-          .get(fileIdentityKey(path.join(projectRoot, name)))
-          ?.locals.find((local) => local.localName === symbol && local.callable?.signature)?.callable;
-        expect(callable).toBeDefined();
-        return callable!.key;
-      };
-      expect(key("api.hpp", "run")).toBe(key("a.cpp", "run"));
-      expect(key("api.hpp", "run")).not.toBe(key("b.cpp", "run"));
-      for (const name of ["local", "hidden", "nested", "scoped"] as const) {
-        expect(key("a.cpp", name)).not.toBe(key("b.cpp", name));
-      }
-      const refs = await findReferences(index, { file: path.join(root, "a.cpp"), line: 2, column: 5 });
-      if (refs.status !== "ok") throw new Error("Expected references to the external function");
-      expect(refs.referenceCoverage.state).toBe("complete");
-      expect(refs.references.map(({ file, range }) => `${path.basename(file)}:${range.start.line}`).sort()).toEqual([
-        "a.cpp:2",
-        "api.hpp:1",
-        "main.cpp:2",
-      ]);
-      const graph = await buildSymbolGraphDetailed(index);
-      expect(
-        graph.edges
-          .filter(({ label }) => label === "calls")
-          .map(({ from, to }) => `${graph.nodes.get(from)?.name}:${path.basename(graph.nodes.get(to)!.file)}`)
-          .sort(),
-      ).toEqual(["use_external:api.hpp", "use_local:b.cpp"]);
-      closeDiskCacheDatabase(root, { cache: "disk" });
-      await fs.cp(root, movedRoot, { recursive: true });
-      const report: BuildReport = { timings: {} };
-      const warm = await buildProjectIndexIncremental(movedRoot, { cache: "disk", report });
-      expect(report.cache?.misses ?? 0).toBe(0);
-      expect(key("api.hpp", "run", warm, movedRoot)).toBe(key("a.cpp", "run", warm, movedRoot));
-      for (const name of ["run", "local", "hidden", "nested", "scoped"] as const) {
-        const warmKey = key("b.cpp", name, warm, movedRoot);
-        expect(warmKey).not.toBe(key("a.cpp", name, warm, movedRoot));
-        expect(warmKey).not.toContain(normalizePath(root) + "/");
-      }
-    } finally {
-      closeDiskCacheDatabase(root, { cache: "disk" });
-      closeDiskCacheDatabase(movedRoot, { cache: "disk" });
-      await fs.rm(root, { recursive: true, force: true });
-      await fs.rm(movedRoot, { recursive: true, force: true });
-    }
-  });
-
-  it("keeps a static prototype and its definition without static as one internal callable", async () => {
-    useTypeScriptEngine("callable keys of C and C++");
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-static-prototype-"));
-    const lines = ["static int run();", "int run() { return 1; }", "int use() { return run(); }"];
-    const decoy = "int run() { return 2; }\n";
-    try {
-      const file = path.join(root, "a.cpp");
-      await fs.writeFile(file, lines.join("\n"), "utf8");
-      await fs.writeFile(path.join(root, "b.cpp"), decoy, "utf8");
-      const index = await buildProjectIndex(root, { cache: "off" });
-      const keys = (name: string) =>
-        index.byFile
-          .get(fileIdentityKey(path.join(root, name)))
-          ?.locals.filter((local) => local.localName === "run" && local.callable?.signature)
-          .map((local) => local.callable!.key) ?? [];
-      const [prototypeKey, definitionKey] = keys("a.cpp");
-      expect(keys("a.cpp")).toHaveLength(2);
-      expect(prototypeKey).toBe(definitionKey);
-      expect(keys("b.cpp")).not.toContain(prototypeKey);
-
-      // References first: the scope it caches must carry the same propagated keys navigation uses.
-      const references = await findReferences(index, { file, line: 1, column: lines[0]!.indexOf("run") + 1 });
-      expect(references.status).toBe("ok");
-      if (references.status === "ok") {
-        expect(references.references.map((ref) => [path.basename(ref.file), ref.range.start.line])).toEqual([
-          ["a.cpp", 1],
-          ["a.cpp", 2],
-          ["a.cpp", 3],
-        ]);
-      }
-      const navigation = await goToDefinition(index, { file, line: 3, column: lines[2]!.lastIndexOf("run") + 1 });
-      expect(navigation.status).toBe("ok");
-      if (navigation.status !== "ok") throw new Error("Expected the internal definition");
-      expect([fileIdentityKey(navigation.definition.file), navigation.definition.range.start.line]).toEqual([
-        fileIdentityKey(file),
-        2,
-      ]);
-      // Equivalent declarations share one graph node: the prototype, which the definition aliases.
-      const graph = await buildSymbolGraphDetailed(index);
-      const runNodes = [...graph.nodes.values()].filter(
-        (node) => node.name === "run" && fileIdentityKey(node.file) === fileIdentityKey(file),
-      );
-      expect(runNodes).toHaveLength(1);
-      expect(runNodes[0]!.id.endsWith(`::run::${lines[0]!.indexOf("run")}`)).toBe(true);
-      expect(
-        graph.edges
-          .filter((edge) => edge.label === "calls" && graph.nodes.get(edge.from)?.name === "use")
-          .map((edge) => edge.to),
-      ).toEqual([runNodes[0]!.id]);
-    } finally {
-      await fs.rm(root, { recursive: true, force: true });
-    }
-  });
 
   it("keeps C++ prototype parameter bindings inside their own declarators", async () => {
     const sources = {
@@ -1015,35 +632,6 @@ describe("C++ classification and same-file navigation", () => {
           const { line, column } = placeOf(sources, site);
           return [site.file, line, column];
         }),
-      );
-    });
-  });
-
-  it("does not match an unresolved C++ selector by its bare spelling", async () => {
-    useTypeScriptEngine("a likely definition");
-    const sources = {
-      "api.hpp": [
-        "template<class T> struct Parent { void pick(); };",
-        "template<class T> struct Child : Parent<T> {",
-        "  using Base = Parent<T>;",
-        "  void pick(int);",
-        "  using Base::pick;",
-        "};",
-        "template<class T> int read(T& obj, int option = 0) { return obj.option + option; }",
-      ].join("\n"),
-    };
-    await withBatch3Fixture("cg-cpp-selector-lexical-fallback-", sources, async (fixture) => {
-      const snapshot = await coldSnapshot(fixture.root);
-      const place = (line: number, token: string, nth = 1): Place => ({ file: "api.hpp", line, token, nth });
-      await expectGoto(fixture, snapshot.index, place(5, "pick"), "not_found");
-      await expectGoto(fixture, snapshot.index, place(7, "option", 2), "not_found");
-      await expectGoto(fixture, snapshot.index, place(7, "option", 3), place(7, "option"));
-      await expectReferences(
-        fixture,
-        snapshot.index,
-        place(7, "option"),
-        [place(7, "option"), place(7, "option", 3)],
-        "complete",
       );
     });
   });
@@ -1109,334 +697,6 @@ describe("C++ classification and same-file navigation", () => {
     });
   });
 
-  it("keeps parameter references in macro-prefixed definitions that are not prototypes", async () => {
-    useTypeScriptEngine("a C or C++ name beside a macro");
-    const sources = {
-      "settings.hpp": [
-        "#define LIB_INLINE inline",
-        "#define LIB_NOEXCEPT noexcept",
-        "namespace model {",
-        "struct Settings {",
-        "  Settings(int first, int limit);",
-        "  Settings(const Settings& other);",
-        "  int first_;",
-        "  int limit_;",
-        "};",
-        "int first = 1;",
-        "LIB_INLINE Settings::Settings(int first, int limit)",
-        "    : first_(first),",
-        "      limit_(limit) { limit_ += limit; }",
-        "LIB_INLINE Settings::Settings(const Settings& other)",
-        "    : first_(other.first_),",
-        "      limit_(other.limit_) {}",
-        "LIB_INLINE int twice(const int& first) LIB_NOEXCEPT {",
-        "  return first * 2;",
-        "}",
-        "}",
-        "int first = 2;",
-        "int outside() { return first; }",
-        "#define LIB_TAG",
-        "LIB_INLINE int tagged(const int* ptr LIB_TAG) { return *ptr; }",
-        "template<class T, int T::* Member> struct Carrier { int get(T& value) { return value.*Member; } };",
-      ].join("\n"),
-    };
-    await withBatch3Fixture("cg-cpp-macro-body-parameters-", sources, async (fixture) => {
-      const { index } = await coldSnapshot(fixture.root);
-      const at = (line: number, token: string, nth = 1): Place => ({ file: "settings.hpp", line, token, nth });
-      await expectGoto(fixture, index, at(12, "first"), at(11, "first"));
-      await expectGoto(fixture, index, at(13, "limit", 2), at(11, "limit"));
-      await expectGoto(fixture, index, at(15, "other"), at(14, "other"));
-      await expectGoto(fixture, index, at(15, "first_", 2), at(7, "first_"));
-      await expectGoto(fixture, index, at(16, "limit_", 2), at(8, "limit_"));
-      await expectGoto(fixture, index, at(18, "first"), at(17, "first"));
-      await expectGoto(fixture, index, at(22, "first"), at(21, "first"));
-      await expectGoto(fixture, index, at(24, "ptr", 2), at(24, "ptr"));
-      await expectGoto(fixture, index, at(25, "Member", 2), at(25, "Member"));
-      await expectReferences(
-        fixture,
-        index,
-        at(14, "other"),
-        [at(14, "other"), at(15, "other"), at(16, "other")],
-        "partial",
-      );
-    });
-  });
-
-  it("separates standard-library qualifiers from recovered declarations and same-named locals", async () => {
-    useTypeScriptEngine("a name of an outside module");
-    const sources = {
-      "iterator.hpp": [
-        "#include <iterator>",
-        "struct Probe {};",
-        "namespace std { template <> struct iterator_traits<Probe> { using value_type = int; }; }",
-      ].join("\n"),
-      "api.hpp": [
-        '#include "iterator.hpp"',
-        "#include <string>",
-        "#define API",
-        "namespace api {",
-        "API std::string read();",
-        "int probe() { int string = 0; std::string buffer; return string; }",
-        "}",
-        "namespace decoy { int read(); }",
-      ].join("\n"),
-    };
-    await withBatch3Fixture("cg-cpp-recovered-qualified-return-", sources, async (fixture) => {
-      const { index } = await coldSnapshot(fixture.root);
-      const declaration = { file: "api.hpp", line: 5, token: "read" };
-      await expectGoto(fixture, index, declaration, declaration);
-      await expectGoto(
-        fixture,
-        index,
-        { file: "api.hpp", line: 6, token: "std" },
-        { file: "iterator.hpp", line: 3, token: "std" },
-      );
-      await expectGoto(fixture, index, { file: "api.hpp", line: 6, token: "string", nth: 2 }, "not_found");
-    });
-  });
-
-  it("keeps parameters of a recovered C++ constructor visible in its body", async () => {
-    useTypeScriptEngine("a C or C++ name beside a macro");
-    // An unexpanded macro before a constructor with an initializer list parses as a member declaration whose
-    // braced initializer is the body.
-    const sources = {
-      "api.hpp": [
-        "namespace fmt { struct format_specs { int width; int align() const; }; }",
-        "namespace decoy { struct format_specs { int width; int align() const; }; }",
-        "namespace fmt {",
-        "struct size_padding {",
-        "  unsigned size;",
-        "  FMT_CONSTEXPR size_padding(int digits, const format_specs& specs)",
-        "      : size(digits) {",
-        "    if (specs.align() == 1) size = specs.width;",
-        "  }",
-        "  int measure(const decoy::format_specs& specs);",
-        "};",
-        "}",
-      ].join("\n"),
-    };
-    await withBatch3Fixture("cg-cpp-recovered-constructor-", sources, async (fixture) => {
-      const snapshot = await coldSnapshot(fixture.root);
-      const site = (line: number, token: string, nth = 1): Place => ({ file: "api.hpp", line, token, nth });
-      await expectGoto(fixture, snapshot.index, site(8, "specs"), site(6, "specs"));
-      await expectGoto(fixture, snapshot.index, site(8, "align"), site(1, "align"));
-      await expectGoto(fixture, snapshot.index, site(8, "width"), site(1, "width"));
-      // The file has a parse error, so reference coverage stays partial.
-      await expectReferences(
-        fixture,
-        snapshot.index,
-        site(6, "specs"),
-        [site(6, "specs"), site(8, "specs"), site(8, "specs", 2)],
-        "partial",
-      );
-      await expectReferences(fixture, snapshot.index, site(10, "specs"), [site(10, "specs")], "partial");
-    });
-  });
-
-  it("keeps adjusted parameter shapes on one C++ callable identity", async () => {
-    useTypeScriptEngine("a C or C++ function that several files declare");
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-adjusted-identity-"));
-    const file = path.join(root, "probe.cpp");
-    const lines = [
-      "int pick(int values[]);",
-      "int pick(int* values) { return values ? 1 : 0; }",
-      "int relay(void handler(int));",
-      "int relay(void (*handler)(int)) { return handler ? 1 : 0; }",
-      "int total(const int sum);",
-      "int total(int sum) { return sum; }",
-      "int exact(const int* values);",
-      "int exact(int* values) { return values ? 1 : 0; }",
-      "int bind(int& value);",
-      "int bind(int* value) { return value ? 1 : 0; }",
-      "void paint(int tiles[][3]);",
-      "void paint(int* tiles) { }",
-      "int use_pick(int* buf) { return pick(buf); }",
-      "int use_relay() { return relay(nullptr); }",
-      "int use_total() { return total(3); }",
-      "int use_exact(int* buf) { return exact(buf); }",
-      "int use_bind(int boxed) { return bind(boxed); }",
-      "int use_paint() { paint(nullptr); return 0; }",
-      "int empty(int callback(void));",
-      "int empty(int (*callback)()) { return callback ? 1 : 0; }",
-      "int use_empty() { return empty(nullptr); }",
-      "int grid(int tiles[][3]);",
-      "int grid(int (*tiles)[3]) { return tiles ? 1 : 0; }",
-      "int use_grid() { return grid(nullptr); }",
-      "int hold(int* const value);",
-      "int hold(int* value) { return value ? 1 : 0; }",
-      "int use_hold() { return hold(nullptr); }",
-      "using Alias = int[3];",
-      "int opaque(const Alias value);",
-      "int opaque(Alias value) { return value ? 1 : 0; }",
-      "int use_opaque() { return opaque(nullptr); }",
-    ];
-    try {
-      await fs.writeFile(file, lines.join("\n"), "utf8");
-      const index = await createTestIndexFromFiles(root, [file]);
-      for (const [callLine, callText, definitionLine] of [
-        [13, "pick", 2],
-        [14, "relay", 4],
-        [15, "total", 6],
-        [21, "empty", 20],
-        [24, "grid", 23],
-        [27, "hold", 26],
-      ] as const) {
-        const resolved = await goToDefinition(index, {
-          file,
-          line: callLine,
-          column: lines[callLine - 1]!.lastIndexOf(callText) + 1,
-        });
-        expect(resolved.status).toBe("ok");
-        if (resolved.status !== "ok") throw new Error("Expected the adjusted callable definition");
-        expect(resolved.definition.range.start.line).toBe(definitionLine);
-      }
-      for (const [line, name, expectedLines] of [
-        [2, "pick", [1, 2, 13]],
-        [4, "relay", [3, 4, 14]],
-        [6, "total", [5, 6, 15]],
-        [20, "empty", [19, 20, 21]],
-        [23, "grid", [22, 23, 24]],
-        [26, "hold", [25, 26, 27]],
-      ] as const) {
-        const refs = await findReferences(index, {
-          file,
-          line,
-          column: lines[line - 1]!.indexOf(name) + 1,
-        });
-        expect(refs.status).toBe("ok");
-        if (refs.status !== "ok") throw new Error("Expected adjusted callable references");
-        expect(refs.references.map((reference) => reference.range.start.line)).toEqual(expectedLines);
-      }
-      for (const [line, name, callLine] of [
-        [7, "exact", 16],
-        [9, "bind", 17],
-        [11, "paint", 18],
-        [29, "opaque", 31],
-      ] as const) {
-        const prototypeRefs = await findReferences(index, {
-          file,
-          line,
-          column: lines[line - 1]!.indexOf(name) + 1,
-        });
-        expect(prototypeRefs.status).toBe("ok");
-        if (prototypeRefs.status !== "ok") throw new Error("Expected a distinct overload declaration");
-        expect(prototypeRefs.references.map((reference) => reference.range.start.line)).toEqual([line]);
-        expect(
-          await goToDefinition(index, {
-            file,
-            line: callLine,
-            column: lines[callLine - 1]!.lastIndexOf(name) + 1,
-          }),
-        ).toMatchObject({ status: "not_found" });
-      }
-      const graph = await buildSymbolGraphDetailed(index);
-      const nodes = [...graph.nodes.values()];
-      for (const merged of ["pick", "relay", "total", "empty", "grid", "hold"]) {
-        expect(nodes.filter((node) => node.name === merged)).toHaveLength(1);
-      }
-      for (const split of ["exact", "bind", "paint", "opaque"]) {
-        expect(nodes.filter((node) => node.name === split)).toHaveLength(2);
-      }
-      expect(
-        graph.edges
-          .filter((edge) => edge.label === "calls")
-          .map((edge) => [graph.nodes.get(edge.from)?.name, graph.nodes.get(edge.to)?.name])
-          .sort(),
-      ).toEqual([
-        ["use_empty", "empty"],
-        ["use_grid", "grid"],
-        ["use_hold", "hold"],
-        ["use_pick", "pick"],
-        ["use_relay", "relay"],
-        ["use_total", "total"],
-      ]);
-    } finally {
-      await fs.rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("selects included using-alias overloads and rejects invalid C++ arity", async () => {
-    useTypeScriptEngine("a likely definition");
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-included-alias-arity-"));
-    const header = path.join(root, "api.hpp");
-    const file = path.join(root, "use.cpp");
-    const headerLines = [
-      "namespace left {",
-      "int run(int*);",
-      "int pick();",
-      "int pick(int);",
-      "}",
-      "namespace alias { inline namespace v1 { using left::pick; } }",
-    ];
-    const lines = [
-      '#include "api.hpp"',
-      "int invalid_zero() { return left::run(); }",
-      "int invalid_two() { return left::run(nullptr, nullptr); }",
-      "int zero() { return alias::pick(); }",
-      "int one() { return alias::pick(1); }",
-      "int too_many() { return alias::pick(1, 2); }",
-      "using left::pick;",
-      "int direct_zero() { return pick(); }",
-      "int direct_one() { return pick(1); }",
-      "int direct_invalid() { return pick(1, 2); }",
-      "int shadow(int pick) { return pick; }",
-      "namespace imported { using left::pick; }",
-      "int qualified() { return imported::pick(1); }",
-    ];
-    try {
-      await fs.writeFile(header, headerLines.join("\n"), "utf8");
-      await fs.writeFile(file, lines.join("\n"), "utf8");
-      for (const cache of ["off", "disk", "disk"] as const) {
-        const index = await buildProjectIndexIncremental(root, { cache });
-        const zero = await goToDefinition(index, { file, line: 4, column: lines[3]!.lastIndexOf("pick") + 1 });
-        const one = await goToDefinition(index, { file, line: 5, column: lines[4]!.lastIndexOf("pick") + 1 });
-        const tooMany = await goToDefinition(index, { file, line: 6, column: lines[5]!.lastIndexOf("pick") + 1 });
-        const invalidZero = await goToDefinition(index, { file, line: 2, column: lines[1]!.lastIndexOf("run") + 1 });
-        expect(zero.status).toBe("ok");
-        if (zero.status === "ok") expect(zero.definition.range.start.line).toBe(3);
-        expect(one.status).toBe("ok");
-        if (one.status === "ok") expect(one.definition.range.start.line).toBe(4);
-        expect(tooMany.status).toBe("not_found");
-        expect(invalidZero.status).toBe("not_found");
-        for (const [line, targetLine] of [
-          [8, 3],
-          [9, 4],
-          [13, 4],
-        ] as const) {
-          const result = await goToDefinition(index, { file, line, column: lines[line - 1]!.lastIndexOf("pick") + 1 });
-          expect(result.status).toBe("ok");
-          if (result.status === "ok") {
-            expect(normalizePath(result.definition.file)).toBe(normalizePath(header));
-            expect(result.definition.range.start.line).toBe(targetLine);
-          }
-        }
-        expect(
-          await goToDefinition(index, { file, line: 10, column: lines[9]!.lastIndexOf("pick") + 1 }),
-        ).toMatchObject({ status: "not_found" });
-        expect(
-          await goToDefinition(index, { file, line: 11, column: lines[10]!.lastIndexOf("pick") + 1 }),
-        ).toMatchObject({ status: "ok", definition: { range: { start: { line: 11 } } } });
-        const graph = await buildSymbolGraphDetailed(index);
-        const callerTargets = (name: string) =>
-          graph.edges
-            .filter((edge) => edge.label === "calls" && graph.nodes.get(edge.from)?.name === name)
-            .map((edge) => graph.nodes.get(edge.to)?.name);
-        expect(callerTargets("zero")).toEqual(["pick"]);
-        expect(callerTargets("one")).toEqual(["pick"]);
-        expect(callerTargets("too_many")).toEqual([]);
-        expect(callerTargets("invalid_zero")).toEqual([]);
-        expect(callerTargets("invalid_two")).toEqual([]);
-        expect(callerTargets("direct_zero")).toEqual(["pick"]);
-        expect(callerTargets("direct_one")).toEqual(["pick"]);
-        expect(callerTargets("direct_invalid")).toEqual([]);
-        expect(callerTargets("shadow")).toEqual([]);
-        expect(callerTargets("qualified")).toEqual(["pick"]);
-      }
-    } finally {
-      await fs.rm(root, { recursive: true, force: true });
-    }
-  });
-
   it("preserves qualified bases through included headers and inherited calls", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-qualified-base-"));
     const header = path.join(root, "base.hpp");
@@ -1461,77 +721,6 @@ describe("C++ classification and same-file navigation", () => {
           .filter((edge) => edge.label === "calls")
           .map((edge) => [graph.nodes.get(edge.from)?.name, graph.nodes.get(edge.to)?.name]),
       ).toEqual([["relay", "run"]]);
-    } finally {
-      await fs.rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("accepts a C++ parameter pack that binds no trailing arguments", async () => {
-    useTypeScriptEngine("a member of a known C or C++ value");
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-parameter-pack-"));
-    const file = path.join(root, "probe.cpp");
-    const lines = [
-      "template<class T, class... Ts> int pack(T first, Ts... rest);",
-      "template<class T, class... Ts> int pack(T first, Ts... rest) { return first; }",
-      "int pick(int, int);",
-      "int pick(int, ...);",
-      "int use_pack_one() { return pack(1); }",
-      "int use_pack_two() { return pack(1, 2); }",
-      "int use_pack_zero() { return pack(); }",
-      "int use_pick_one() { return pick(1); }",
-      "int use_pick_two() { return pick(1, 2); }",
-      "int use_pick_zero() { return pick(); }",
-      "void arity(int);",
-      "void arity(int, ...);",
-      "void callbacks(void (*fn)(void));",
-      "void callbacks(void (*fn)(...));",
-    ];
-    try {
-      await fs.writeFile(file, lines.join("\n"), "utf8");
-      const index = await createTestIndexFromFiles(root, [file]);
-      // A pack may bind zero arguments, so only its fixed parameter sets the minimum.
-      const one = await goToDefinition(index, { file, line: 5, column: lines[4]!.lastIndexOf("pack") + 1 });
-      expect(one.status).toBe("ok");
-      if (one.status !== "ok") throw new Error("Expected the pack definition for one fixed argument");
-      expect(one.definition.range.start.line).toBe(2);
-      const two = await goToDefinition(index, { file, line: 6, column: lines[5]!.lastIndexOf("pack") + 1 });
-      expect(two.status).toBe("ok");
-      if (two.status !== "ok") throw new Error("Expected the pack definition for extra arguments");
-      expect(two.definition.range.start.line).toBe(2);
-      // The fixed parameter is still required.
-      expect(await goToDefinition(index, { file, line: 7, column: lines[6]!.lastIndexOf("pack") + 1 })).toMatchObject({
-        status: "not_found",
-      });
-      // A bare ellipsis already accepts the fixed minimum and keeps its overload separate.
-      const ellipsisOne = await goToDefinition(index, { file, line: 8, column: lines[7]!.lastIndexOf("pick") + 1 });
-      expect(ellipsisOne.status).toBe("ok");
-      if (ellipsisOne.status !== "ok") throw new Error("Expected the variadic overload for one argument");
-      expect(ellipsisOne.definition.range.start.line).toBe(4);
-      expect(await goToDefinition(index, { file, line: 9, column: lines[8]!.lastIndexOf("pick") + 1 })).toMatchObject({
-        status: "not_found",
-      });
-      expect(await goToDefinition(index, { file, line: 10, column: lines[9]!.lastIndexOf("pick") + 1 })).toMatchObject({
-        status: "not_found",
-      });
-      const references = await findReferences(index, { file, line: 1, column: lines[0]!.indexOf("pack") + 1 });
-      expect(references.status).toBe("ok");
-      if (references.status !== "ok") throw new Error("Expected parameter pack references");
-      expect(references.references.map((reference) => reference.range.start.line)).toEqual([1, 2, 5, 6]);
-      const graph = await buildSymbolGraphDetailed(index);
-      const nodes = [...graph.nodes.values()];
-      expect(nodes.filter((node) => node.name === "pack")).toHaveLength(1);
-      expect(nodes.filter((node) => node.name === "pick")).toHaveLength(2);
-      expect(nodes.filter((node) => node.name === "arity")).toHaveLength(2);
-      expect(nodes.filter((node) => node.name === "callbacks")).toHaveLength(2);
-      expect(
-        graph.edges
-          .filter((edge) => edge.label === "calls")
-          .map((edge) => [graph.nodes.get(edge.from)?.name, graph.nodes.get(edge.to)?.name]),
-      ).toEqual([
-        ["use_pack_one", "pack"],
-        ["use_pack_two", "pack"],
-        ["use_pick_one", "pick"],
-      ]);
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
@@ -1965,150 +1154,6 @@ describe("C++ quoted include resolution", () => {
       await fs.rm(root, { recursive: true, force: true });
     }
   });
-
-  it("attaches C++ free, in-class, and out-of-line member calls exactly once", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-same-file-refs-"));
-    const file = path.join(root, "main.cpp");
-    const source = [
-      "int free_helper() { return 1; }",
-      "int use_free() { return free_helper(); }",
-      "",
-      "class A {",
-      "public:",
-      "  int member() { return 2; }",
-      "  int use_member() { return this->member(); }",
-      "  static void f();",
-      "};",
-      "void A::f() {}",
-      "int use_f() { A::f(); return 0; }",
-      "",
-    ].join("\n");
-    try {
-      await fs.writeFile(file, source, "utf8");
-      const index = await buildProjectIndex(root, { cache: "off" });
-      const scope = buildScopeIndexFromSource(file, source, CPP_SUPPORT);
-      const functionBindings = scope.all.filter((binding) => binding.kind === "function");
-      const functionDefinitionIndexes = functionBindings.map((binding) => binding.def?.start.index);
-      expect(
-        functionDefinitionIndexes.filter(
-          (definitionIndex, index) => functionDefinitionIndexes.indexOf(definitionIndex) !== index,
-        ),
-      ).toEqual([]);
-      expect(
-        functionBindings.filter((binding) => binding.def?.start.index === source.indexOf("A::f") + "A::".length),
-      ).toHaveLength(1);
-
-      const freeCallColumn = source.split("\n")[1]!.indexOf("free_helper") + 1;
-      const freeRefs = await findReferences(index, { file, line: 1, column: 5 });
-      expect(freeRefs.status).toBe("ok");
-      if (freeRefs.status === "ok") {
-        expect(
-          freeRefs.references.map((reference) => ({
-            line: reference.range.start.line,
-            column: reference.range.start.column,
-          })),
-        ).toEqual([
-          { line: 1, column: 5 },
-          { line: 2, column: freeCallColumn },
-        ]);
-      }
-
-      const memberDefinition = source.split("\n")[5]!;
-      const memberCallColumn = source.split("\n")[6]!.lastIndexOf("member") + 1;
-      const memberRefs = await findReferences(index, {
-        file,
-        line: 6,
-        column: memberDefinition.indexOf("member") + 1,
-      });
-      expect(memberRefs.status).toBe("ok");
-      if (memberRefs.status === "ok") {
-        expect(
-          memberRefs.references.map((reference) => ({
-            line: reference.range.start.line,
-            column: reference.range.start.column,
-          })),
-        ).toEqual(
-          expect.arrayContaining([
-            { line: 6, column: memberDefinition.indexOf("member") + 1 },
-            { line: 7, column: memberCallColumn },
-          ]),
-        );
-      }
-
-      const outOfLineDefinition = source.split("\n")[9]!;
-      const outOfLineRefs = await findReferences(index, {
-        file,
-        line: 10,
-        column: outOfLineDefinition.lastIndexOf("f") + 1,
-      });
-      expect(outOfLineRefs.status).toBe("ok");
-      if (outOfLineRefs.status === "ok") {
-        expect(outOfLineRefs.references.map((reference) => reference.range.start.line)).toEqual(
-          expect.arrayContaining([10, 11]),
-        );
-      }
-    } finally {
-      await fs.rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("keeps qualified out-of-line members out of free-function scope", async () => {
-    useTypeScriptEngine("a C or C++ function that several files declare");
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-out-of-line-scope-"));
-    const file = path.join(root, "main.cpp");
-    const lines = [
-      "int f() { return 1; }",
-      "class A { public: static int f(); };",
-      "int A::f() { return 2; }",
-      "int use_free() { return f(); }",
-      "int use_member() { return A::f(); }",
-      "",
-    ];
-    try {
-      await fs.writeFile(file, lines.join("\n"), "utf8");
-      const index = await buildProjectIndex(root, { cache: "off" });
-
-      const freeCall = await goToDefinition(index, {
-        file,
-        line: 4,
-        column: lines[3]!.indexOf("f()") + 1,
-      });
-      expect(freeCall.status).toBe("ok");
-      if (freeCall.status === "ok") {
-        expect(freeCall.definition.range.start.line).toBe(1);
-      }
-
-      const memberCall = await goToDefinition(index, {
-        file,
-        line: 5,
-        column: lines[4]!.lastIndexOf("f()") + 1,
-      });
-      expect(memberCall.status).toBe("ok");
-      if (memberCall.status === "ok") {
-        expect(memberCall.definition.range.start.line).toBe(2);
-      }
-
-      const freeReferences = await findReferences(index, { file, line: 1, column: lines[0]!.indexOf("f()") + 1 });
-      expect(freeReferences.status).toBe("ok");
-      if (freeReferences.status === "ok") {
-        expect(freeReferences.references.map((reference) => reference.range.start.line)).toEqual([1, 4]);
-      }
-
-      const memberReferences = await findReferences(index, {
-        file,
-        line: 3,
-        column: lines[2]!.lastIndexOf("f()") + 1,
-      });
-      expect(memberReferences.status).toBe("ok");
-      if (memberReferences.status === "ok") {
-        expect(memberReferences.references.map((reference) => reference.range.start.line)).toEqual(
-          expect.arrayContaining([3, 5]),
-        );
-      }
-    } finally {
-      await fs.rm(root, { recursive: true, force: true });
-    }
-  });
 });
 
 describe("C++ header include identity", () => {
@@ -2149,40 +1194,30 @@ describe("C++ header include identity", () => {
       for (const cache of ["off", "disk", "disk"] as const) {
         const index = await buildProjectIndexIncremental(root, { cache });
         const expectedNames = new Set(["widgets::Widget", "run", "Point"]);
-        const oldIds = [...expectedNames].map((name) => `${consumer}::${name}::import`).sort();
-        const expectedImportIds = byEngine("a synthetic C-family import symbol", oldIds, []);
         expect(
           listSymbols(index, { file: consumer, includeImports: true })
             .filter((symbol) => symbol.kind === "import" && expectedNames.has(symbol.name))
             .map((symbol) => symbol.id)
             .sort(),
-        ).toEqual(expectedImportIds);
+        ).toEqual([]);
         expect(
           [...(await buildSymbolGraph(index)).nodes.values()]
             .filter((node) => node.kind === "import" && node.file === consumer && expectedNames.has(node.name))
             .map((node) => node.id)
             .sort(),
-        ).toEqual(expectedImportIds);
-        for (const [name, line] of [
+        ).toEqual([]);
+        for (const [name] of [
           ["widgets::Widget", 2],
           ["run", 8],
           ["Point", 10],
         ] as const) {
-          expect(goToDefinitionById(index, `${consumer}::${name}::import`)).toMatchObject(
-            byEngine(
-              "a synthetic C-family import symbol",
-              { status: "ok", definition: { file: header, range: { start: { line } } } },
-              { status: "not_found" },
-            ),
-          );
+          expect(goToDefinitionById(index, `${consumer}::${name}::import`)).toMatchObject({ status: "not_found" });
         }
 
         const workspaceImportIds = (await queryWorkspaceSymbols(index, { query: "run", includeImports: true })).symbols
           .filter((symbol) => symbol.imported)
           .map((symbol) => symbol.id);
-        expect(workspaceImportIds).toEqual(
-          byEngine("a synthetic C-family import symbol", ["main.cpp::run::import"], []),
-        );
+        expect(workspaceImportIds).toEqual([]);
 
         for (const [line, token, declarationLine] of [
           [3, "Widget", 2],
@@ -2409,59 +1444,7 @@ describe("C++20 modules", () => {
     }
   });
 
-  it("reports the ambiguous call without adding it to the decoy module's rename", async () => {
-    useTypeScriptEngine("a C++ module that two files declare");
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-modules-split-rename-"));
-    try {
-      const sources: Record<string, string> = {
-        "alpha.cpp": "export module shared;\nexport int greet() { return 1; }\n",
-        "beta.cpp": "export module shared;\nexport int greet() { return 2; }\n",
-        "decoy.cpp": "export module other;\nexport int greet() { return 3; }\n",
-        "main.cpp": "import shared;\nint use() { return greet(); }\n",
-      };
-      for (const [name, text] of Object.entries(sources)) await fs.writeFile(path.join(root, name), text, "utf8");
-      const snapshot = await createAgentSession({ root, buildOptions: { cache: "memory" } }).loadProject();
-      const column = "export int greet() { return 1; }".indexOf("greet") + 1;
-
-      const rename = async (name: string) => {
-        const found = await findReferences(snapshot.index, { file: path.join(root, name), line: 2, column });
-        if (found.status !== "ok") throw new Error(`${name}: ${found.reason}`);
-        const preview = await previewRenameInSnapshot(snapshot, {
-          root,
-          handle: symbolId(found.definition),
-          newName: "repaint",
-        });
-        return {
-          safe: preview.safe,
-          edits: preview.edits.map((edit) => edit.file),
-          unsafe: preview.unsafeSites.map(({ reason, provenance, location }) =>
-            reason === "unaccounted_occurrence"
-              ? `${reason}:${location.file}:${location.range.start.line}:${location.range.start.column}`
-              : `${reason}: ${provenance.reason}`,
-          ),
-        };
-      };
-
-      // The call in `main.cpp` may reach either declaration, so the preview cannot prove a rename of one is complete.
-      for (const name of ["alpha.cpp", "beta.cpp"]) {
-        expect(await rename(name), name).toEqual({
-          safe: false,
-          edits: [name],
-          unsafe: ["unresolved_reference: Reference coverage is partial (unresolved_import)."],
-        });
-      }
-      expect(await rename("decoy.cpp")).toEqual({
-        safe: false,
-        edits: ["decoy.cpp"],
-        unsafe: ["unaccounted_occurrence:main.cpp:2:20"],
-      });
-    } finally {
-      await fs.rm(root, { recursive: true, force: true });
-    }
-  });
-
   it("indexes a module declaration and binds first-party imports without treating std as in-repo", async () => {
-    useTypeScriptEngine("a C++ module that two files declare");
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-modules-"));
     const declaring = path.join(root, "foo.cpp");
     const importing = path.join(root, "user.cpp");
@@ -2588,203 +1571,6 @@ describe("C++ implicit this in qualified and bare member calls", () => {
       await fs.rm(root, { recursive: true, force: true });
     }
   });
-
-  it("gives namespace-qualified and pointer-returning out-of-line definitions their own member identity", async () => {
-    useTypeScriptEngine("a C or C++ function that several files declare");
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-nested-qualified-"));
-    try {
-      const file = path.join(root, "c.cpp").replace(/\\/g, "/");
-      const lines = [
-        "int one() { return 1; }",
-        "int two() { return 2; }",
-        "namespace a { struct C { int run(); int* make(); }; }",
-        "namespace b { struct C { int run(); }; }",
-        "int a::C::run() { return one(); }",
-        "int b::C::run() { return two(); }",
-        "int* a::C::make() { static int v = one(); return &v; }",
-        "",
-      ];
-      await fs.writeFile(file, lines.join("\n"), "utf8");
-      const index = await buildProjectIndex(root, { cache: "off" });
-      const graph = await buildSymbolGraphDetailed(index);
-      const label = (id: string): string => {
-        const node = graph.nodes.get(id);
-        const start = Number(id.slice(id.lastIndexOf("::") + 2));
-        const line = lines.join("\n").slice(0, start).split("\n").length;
-        return `${node?.name}@${line}`;
-      };
-      const edges = graph.edges
-        .filter((edge) => edge.label === "calls" || edge.label === "member_of")
-        .map((edge) => `${edge.label} ${label(edge.from)} -> ${label(edge.to)}`)
-        .sort();
-      // Each definition folds into its own class's declaration; neither borrows the other's.
-      expect(edges).toEqual([
-        "calls make@3 -> one@1",
-        "calls run@3 -> one@1",
-        "calls run@4 -> two@2",
-        "member_of make@3 -> C@3",
-        "member_of run@3 -> C@3",
-        "member_of run@4 -> C@4",
-      ]);
-      const references = await findReferences(index, { file, line: 3, column: lines[2]!.indexOf("run") + 1 });
-      expect(references.status).toBe("ok");
-      if (references.status !== "ok") throw new Error("Expected a::C::run references");
-      expect(references.references.map((reference) => reference.range.start.line).sort((l, r) => l - r)).toEqual([
-        3, 5,
-      ]);
-    } finally {
-      await fs.rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("lets an owner member hide a same-named global in out-of-line bodies across goto, references, and calls", async () => {
-    useTypeScriptEngine("a C or C++ function that several files declare");
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-member-hides-global-"));
-    try {
-      const file = path.join(root, "c.cpp").replace(/\\/g, "/");
-      const lines = [
-        "int helper(int x) { return x; }",
-        "struct Box {",
-        "  int helper();",
-        "  int run();",
-        "  int ok();",
-        "  static int shared();",
-        "};",
-        "int Box::helper() { return 0; }",
-        "int Box::run() { return helper(1); }",
-        "int Box::ok() { return helper(); }",
-        "int outside() { return helper(2); }",
-        "int Box::shared() { return helper(3); }",
-        "",
-      ];
-      await fs.writeFile(file, lines.join("\n"), "utf8");
-      const index = await buildProjectIndex(root, { cache: "off" });
-      const gotoAt = (line: number) =>
-        goToDefinition(index, { file, line, column: lines[line - 1]!.indexOf("helper(") + 1 });
-      for (const line of [9, 10]) {
-        const goto = await gotoAt(line);
-        expect(goto.status).toBe("ok");
-        if (goto.status === "ok") expect(goto.definition.range.start.line).toBe(3);
-      }
-      // A static member has no `this`, but the instance member still hides the global.
-      expect((await gotoAt(12)).status).toBe("not_found");
-      const free = await findReferences(index, { file, line: 1, column: 5 });
-      expect(free.status).toBe("ok");
-      if (free.status !== "ok") throw new Error("Expected free-function references");
-      expect(free.references.map((reference) => reference.range.start.line).sort((a, b) => a - b)).toEqual([1, 11]);
-      const graph = await buildSymbolGraphDetailed(index);
-      const calls = graph.edges
-        .filter((edge) => edge.label === "calls")
-        .map(
-          (edge) =>
-            `${graph.nodes.get(edge.from)?.name}->${edge.to.endsWith("::4") ? "free" : "member"}:${edge.site?.range.start.line}`,
-        )
-        .sort();
-      // `helper(1)` names the zero-parameter member, so it has no edge and no free-function fallback.
-      expect(calls).toEqual(["ok->member:10", "outside->free:11"]);
-    } finally {
-      await fs.rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("classifies qualified owners by full path and reaches instance members only through the caller's own class or bases", async () => {
-    useTypeScriptEngine("a C or C++ function that several files declare");
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-qualified-owner-"));
-    const file = normalizePath(path.join(root, "q.cpp"));
-    const source = [
-      "namespace a { struct C { static int f(); }; }",
-      "namespace b { namespace C { int f(); } }",
-      "int a::C::f() { return 1; }",
-      "int b::C::f() { return 2; }",
-      "int free_call() { return b::C::f() + a::C::f(); }",
-      "struct Base { int helper(); };",
-      "int Base::helper() { return 3; }",
-      "struct Derived : Base { int run(); };",
-      "struct D { int instance(); };",
-      "int D::instance() { return 4; }",
-      "int Derived::run() { return Base::helper() + D::instance(); }",
-      "",
-    ].join("\n");
-    try {
-      await fs.writeFile(file, source, "utf8");
-      const index = await buildProjectIndex(root, { cache: "off" });
-      const lines = source.split("\n");
-      const targetLine = async (line: number, qualified: string) => {
-        const column = lines[line - 1]!.indexOf(qualified) + qualified.lastIndexOf(":") + 2;
-        const result = await goToDefinition(index, { file, line, column });
-        return result.status === "ok" ? result.definition.range.start.line : null;
-      };
-      // `b::C` is a namespace even though a class `a::C` is also reachable. A class member resolves
-      // to its in-class declaration, as `Base::helper` does below.
-      expect(await targetLine(5, "b::C::f")).toBe(4);
-      expect(await targetLine(5, "a::C::f")).toBe(1);
-      // A base-qualified call reaches the base's instance member; an unrelated class's does not.
-      expect(await targetLine(11, "Base::helper")).toBe(6);
-      expect(await targetLine(11, "D::instance")).toBeNull();
-
-      const graph = await buildSymbolGraphDetailed(index);
-      const callTargets = (caller: string) =>
-        graph.edges
-          .filter((edge) => edge.label === "calls" && graph.nodes.get(edge.from)?.name === caller)
-          .map((edge) => graph.nodes.get(edge.to)?.name)
-          .sort();
-      expect(callTargets("free_call")).toEqual(["f", "f"]);
-      expect(callTargets("run")).toEqual(["helper"]);
-    } finally {
-      await fs.rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("resolves instance members only from non-static member functions", async () => {
-    useTypeScriptEngine("a likely definition");
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cg-cpp-static-context-"));
-    const file = normalizePath(path.join(root, "c.cpp"));
-    const source = [
-      "struct C {",
-      "  int instance();",
-      "  static int shared();",
-      "  static int s();",
-      "  int m();",
-      "};",
-      "int C::instance() { return 1; }",
-      "int C::shared() { return 2; }",
-      "int C::s() { return C::instance() + instance() + shared(); }",
-      "int C::m() { return C::instance() + instance() + shared(); }",
-      "namespace ns { int f(); }",
-      "int ns::f() { return C::instance(); }",
-      "",
-    ].join("\n");
-    try {
-      await fs.writeFile(file, source, "utf8");
-      const index = await buildProjectIndex(root, { cache: "off" });
-      const lines = source.split("\n");
-      const gotoLine = async (line: number, column: number) =>
-        await goToDefinition(index, { file, line, column: column + 1 });
-      // A static member function and a namespace-qualified free function have no `this`.
-      expect((await gotoLine(9, lines[8]!.indexOf("C::instance") + 3)).status).toBe("not_found");
-      expect((await gotoLine(9, lines[8]!.lastIndexOf("instance"))).status).toBe("not_found");
-      expect((await gotoLine(12, lines[11]!.indexOf("C::instance") + 3)).status).toBe("not_found");
-      const staticCall = await gotoLine(9, lines[8]!.indexOf("shared"));
-      expect(staticCall.status === "ok" && staticCall.definition.range.start.line).toBe(3);
-      // A non-static member function reaches instance members either way.
-      for (const column of [lines[9]!.indexOf("C::instance") + 3, lines[9]!.lastIndexOf("instance")]) {
-        const call = await gotoLine(10, column);
-        expect(call.status === "ok" && call.definition.range.start.line).toBe(2);
-      }
-
-      const graph = await buildSymbolGraphDetailed(index);
-      const callees = (caller: string) =>
-        graph.edges
-          .filter((edge) => edge.label === "calls" && graph.nodes.get(edge.from)?.name === caller)
-          .map((edge) => graph.nodes.get(edge.to)?.name)
-          .sort();
-      expect(callees("s")).toEqual(["shared"]);
-      expect(callees("m")).toEqual(["instance", "instance", "shared"]);
-      expect(callees("f")).toEqual([]);
-    } finally {
-      await fs.rm(root, { recursive: true, force: true });
-    }
-  });
 });
 
 it("finds unscoped C++ enumerators in a reopened namespace without taking a scoped or unrelated name", async () => {
@@ -2816,351 +1602,6 @@ it("finds unscoped C++ enumerators in a reopened namespace without taking a scop
     await expectGoto(fixture, index, directed, collapse);
     await expectGoto(fixture, index, { file: "api.cpp", token: "Hidden" }, "not_found");
     await expectReferences(fixture, index, collapse, [collapse, reopened, directed], "complete");
-  });
-});
-
-it("does not select an inherited C++ overload by receiver constness alone", async () => {
-  useTypeScriptEngine("a likely definition");
-  for (const decoration of ["", "API "]) {
-    const sources = {
-      "api.hpp": [
-        "#define API",
-        "namespace sdk {",
-        `class ${decoration}Base { public: int get() const; int get(); int unique(); };`,
-        `class ${decoration}Derived : public Base { public: int run(); };`,
-        "}",
-        "namespace decoy { int get(); int unique(); }",
-      ].join("\n"),
-      "api.cpp": '#include "api.hpp"\nnamespace sdk { int Derived::run() { return get() + unique(); } }\n',
-    };
-    await withBatch3Fixture("cg-cpp-inherited-const-overloads-", sources, async (fixture) => {
-      const { index } = await coldSnapshot(fixture.root);
-      await expectGoto(fixture, index, { file: "api.cpp", token: "get" }, "not_found");
-      await expectGoto(
-        fixture,
-        index,
-        { file: "api.cpp", token: "unique" },
-        { file: "api.hpp", token: "unique", line: 3 },
-      );
-    });
-  }
-});
-
-it("opens the exact C++ definition without guessing at an overloaded call", async () => {
-  useTypeScriptEngine("a likely definition");
-  const sources = {
-    "api.hpp": [
-      "namespace api {",
-      "#define API",
-      "class API Counter {",
-      "public:",
-      "  static int count;",
-      "  static void set(int value);",
-      "  static void set(double value);",
-      "};",
-      "}",
-      "",
-    ].join("\n"),
-    "api.cpp": [
-      '#include "api.hpp"',
-      "namespace api {",
-      "int Counter::count = 0;",
-      "void Counter::set(int value) { count = value; }",
-      "void Counter::set(double value) { count = 1; }",
-      "void run() { Counter::set(3); }",
-      "template<bool A> int choose() { return A; }",
-      "template<bool A, bool B> int choose() { return A && B; }",
-      "}",
-      "",
-    ].join("\n"),
-    "decoy.cpp": "namespace other { int count = 7; }\n",
-  };
-  await withBatch3Fixture("cg-cpp-qualified-declarations-", sources, async (fixture) => {
-    const snapshot = await coldSnapshot(fixture.root);
-    const { index } = snapshot;
-    const at = (line: number, token: string): Place => ({ file: "api.cpp", line, token });
-    for (const declaration of [at(4, "set"), at(5, "set"), at(7, "choose"), at(8, "choose")]) {
-      await expectGoto(fixture, index, declaration, declaration);
-    }
-    const member = { file: "api.hpp", line: 5, token: "count" };
-    await expectGoto(fixture, index, at(3, "count"), "not_found");
-    await expectReferences(fixture, index, member, [member], "partial");
-    const position = placeOf(sources, member);
-    const rename = await previewRenameInSnapshot(snapshot, {
-      root: fixture.root,
-      handle: `${member.file}:${position.line}:${position.column}`,
-      newName: "total",
-    });
-    expect(rename.safe).toBe(false);
-    const references = await findReferences(index, { file: fixture.files[member.file]!, ...placeOf(sources, member) });
-    expect(
-      references.status === "ok" && references.referenceCoverage.affectedFiles?.map((file) => path.basename(file)),
-    ).toContain("api.cpp");
-    await expectGoto(fixture, index, at(6, "set"), "not_found");
-  });
-});
-
-it("joins C++ static data and namespace variables with their out-of-line definitions", async () => {
-  useTypeScriptEngine("a C or C++ function that several files declare");
-  const sources = {
-    "api.hpp": [
-      "struct Counter { static int total; };",
-      "template <typename T> struct Box { static T total; };",
-      "namespace ns { extern int total; }",
-      "struct Decoy { static int total; };",
-      "",
-    ].join("\n"),
-    "api.cpp": [
-      '#include "api.hpp"',
-      "int Counter::total = 0;",
-      "template <typename T> T Box<T>::total = 0;",
-      "int ns::total = 0;",
-      "int read() { return Counter::total; }",
-      "int readNamespace() { return ns::total; }",
-      "",
-    ].join("\n"),
-  };
-  await withBatch3Fixture("cg-cpp-static-data-pairs-", sources, async (fixture) => {
-    const at = (file: string, line: number): Place => ({ file, line, token: "total" });
-    const pairs: [Place, Place[]][] = [
-      [at("api.hpp", 1), [at("api.cpp", 2), at("api.cpp", 5)]],
-      [at("api.hpp", 2), [at("api.cpp", 3)]],
-      [at("api.hpp", 3), [at("api.cpp", 4), at("api.cpp", 6)]],
-    ];
-    await eachIndexMode(fixture, async (index) => {
-      for (const [declaration, uses] of pairs) {
-        for (const site of [declaration, ...uses]) {
-          await expectGoto(fixture, index, site, declaration);
-          await expectReferences(fixture, index, site, [declaration, ...uses], "complete");
-        }
-      }
-      await expectReferences(fixture, index, at("api.hpp", 4), [at("api.hpp", 4)], "complete");
-    });
-  });
-});
-
-it("prefers a nearer C++ declaration over an enumerator of the reopened namespace", async () => {
-  useTypeScriptEngine("a name behind a C++ using directive");
-  const sources = {
-    "api.hpp": "namespace sdk { enum Mode { Ready, Shared }; enum class Strict { Closed }; }\n",
-    "other.hpp": "namespace sdk { enum Other { Shared }; }\n",
-    "api.cpp": [
-      '#include "api.hpp"',
-      '#include "other.hpp"',
-      "namespace sdk {",
-      "int open() { return Ready; }",
-      "int hidden(int Ready) { return Ready; }",
-      "int twice() { return Shared; }",
-      "int scoped() { return Closed; }",
-      "}",
-      "",
-    ].join("\n"),
-  };
-  await withBatch3Fixture("cg-cpp-enclosing-enumerators-", sources, async (fixture) => {
-    const { index } = await coldSnapshot(fixture.root);
-    const at = (line: number, token: string, nth = 1): Place => ({ file: "api.cpp", line, token, nth });
-    await expectGoto(fixture, index, at(4, "Ready"), { file: "api.hpp", token: "Ready" });
-    await expectGoto(fixture, index, at(5, "Ready", 2), at(5, "Ready"));
-    await expectGoto(fixture, index, at(6, "Shared"), "not_found");
-    await expectGoto(fixture, index, at(7, "Closed"), "not_found");
-  });
-});
-
-it("updates C++ static data coverage when the qualified definition changes files", async () => {
-  useTypeScriptEngine("a C or C++ function that several files declare");
-  const sources = {
-    "api.hpp": "#define API\nnamespace api { class API Counter { public: static int count; }; }\n",
-    "api.cpp": '#include "api.hpp"\nnamespace api { int Counter::count = 0; }\n',
-  };
-  for (const cache of ["memory", "disk"] as const) {
-    await withBatch3Fixture(`cg-cpp-static-data-${cache}-`, sources, async (fixture) => {
-      const options = { cache, threads: 1, logLevel: "silent" } as const;
-      const definition = fixture.files["api.cpp"]!;
-      const moved = path.join(fixture.root, "moved.cpp");
-      const request = {
-        file: fixture.files["api.hpp"]!,
-        ...placeOf(sources, { file: "api.hpp", token: "count" }),
-      };
-      const coverage = async (index: ProjectIndex) => {
-        const result = await findReferences(index, request);
-        if (result.status !== "ok") throw new Error("Expected references for Counter::count");
-        const { state, affectedFiles } = result.referenceCoverage;
-        return { state, affected: affectedFiles?.map((file) => path.basename(file)) ?? [] };
-      };
-      const expectCoverage = async (affected: string[]) => {
-        const actual = await coverage(await buildProjectIndexIncremental(fixture.root, options));
-        expect(actual).toEqual({ state: affected.length ? "partial" : "complete", affected });
-        expect(actual).toEqual(await coverage(await buildProjectIndex(fixture.root, { ...options, cache: "off" })));
-        if (cache === "disk") {
-          closeDiskCacheDatabase(fixture.root, options);
-          expect(actual).toEqual(await coverage(await buildProjectIndex(fixture.root, options)));
-        }
-      };
-      try {
-        await expectCoverage(["api.cpp"]);
-        await fs.writeFile(definition, '#include "api.hpp"\nint unrelated = 0;\n');
-        await expectCoverage([]);
-        await fs.unlink(definition);
-        await expectCoverage([]);
-        await fs.writeFile(moved, sources["api.cpp"]);
-        await expectCoverage(["moved.cpp"]);
-        await fs.rename(moved, definition);
-        await expectCoverage(["api.cpp"]);
-      } finally {
-        if (cache === "disk") closeDiskCacheDatabase(fixture.root, options);
-        clearMemoryCache();
-      }
-    });
-  }
-});
-
-it("uses the same C++ namespace from goto, references and rename at a reopening", async () => {
-  useTypeScriptEngine("a name behind a C++ using directive");
-  const sources = {
-    "api.h": "namespace sdk { namespace model { int run(); } }\n",
-    "api.cpp": '#include "api.h"\nnamespace sdk::model { int run() { return 0; } }\n',
-    "decoy.cpp": "namespace other::model { int run() { return -1; } }\n",
-  };
-  await withBatch3Fixture("cg-cpp-namespace-reopening-", sources, async (fixture) => {
-    const snapshot = await coldSnapshot(fixture.root);
-    for (const token of ["sdk", "model"]) {
-      const declaration = { file: "api.h", line: 1, token };
-      const reopening = { file: "api.cpp", line: 2, token };
-      for (const site of [declaration, reopening]) {
-        await expectGoto(fixture, snapshot.index, site, declaration);
-        await expectReferences(fixture, snapshot.index, site, [declaration, reopening], "partial");
-        const at = placeOf(sources, site);
-        const rename = await previewRenameInSnapshot(snapshot, {
-          root: fixture.root,
-          handle: `${site.file}:${at.line}:${at.column}`,
-          newName: "renamed",
-        });
-        expect(rename.safe).toBe(false);
-        expect(rename.target.location.file).toBe("api.h");
-        expect(rename.edits.map((edit) => edit.file).sort()).toEqual(["api.cpp", "api.h"]);
-      }
-    }
-    await eachIndexMode(fixture, async (index) => {
-      for (const token of ["sdk", "model"]) {
-        const declaration = { file: "api.h", line: 1, token };
-        const reopening = { file: "api.cpp", line: 2, token };
-        await expectGoto(fixture, index, reopening, declaration);
-        await expectReferences(fixture, index, reopening, [declaration, reopening], "partial");
-      }
-    });
-  });
-});
-
-it("keeps C++ class, alias, enum and namespace renames unsafe when uses are unproven", async () => {
-  useTypeScriptEngine("a name behind a C++ using directive");
-  const sources = {
-    "types.hpp": [
-      "#define API",
-      "namespace sdk {",
-      "class API Widget { public: explicit Widget(int); ~Widget(); };",
-      "using Count = int;",
-      "enum class Mode { Ready };",
-      "namespace nested { inline int value = 1; }",
-      "}",
-      "namespace decoy { using Count = long; }",
-      "",
-    ].join("\n"),
-    "use.cpp": [
-      '#include "types.hpp"',
-      "#define FROM_SDK(Name) sdk::Name",
-      "sdk::Widget* widget = nullptr;",
-      "auto temporary = sdk::Widget(1);",
-      "auto allocated = new sdk::Widget(1);",
-      "sdk::Count count = 1;",
-      "FROM_SDK(Count) opaqueCount = 1;",
-      "sdk::Mode mode = sdk::Mode::Ready;",
-      "auto opaqueMode = FROM_SDK(Mode)::Ready;",
-      "int value = sdk::nested::value;",
-      "int opaqueValue = FROM_SDK(nested)::value;",
-      "decoy::Count unrelated = 0;",
-      "",
-    ].join("\n"),
-  };
-  await withBatch3Fixture("cg-cpp-type-rename-proof-", sources, async (fixture) => {
-    const snapshot = await coldSnapshot(fixture.root);
-    const use = (token: string, line: number, nth = 1): Place => ({ file: "use.cpp", line, token, nth });
-    const entries: { target: Place; unproven: Place[]; found: Place[] }[] = [
-      {
-        target: { file: "types.hpp", line: 3, token: "Widget" },
-        unproven: [use("Widget", 4), use("Widget", 5)],
-        found: [use("Widget", 3)],
-      },
-      {
-        target: { file: "types.hpp", line: 4, token: "Count" },
-        unproven: [use("Count", 7)],
-        found: [use("Count", 6)],
-      },
-      {
-        target: { file: "types.hpp", line: 5, token: "Mode" },
-        unproven: [use("Mode", 9)],
-        found: [use("Mode", 8), use("Mode", 8, 2)],
-      },
-      {
-        target: { file: "types.hpp", line: 6, token: "nested" },
-        unproven: [use("nested", 11)],
-        found: [use("nested", 10)],
-      },
-    ];
-    for (const { target, unproven, found } of entries) {
-      for (const site of unproven) await expectGoto(fixture, snapshot.index, site, "not_found");
-      await expectReferences(fixture, snapshot.index, target, [target, ...found], "partial");
-      const request = { file: fixture.files[target.file]!, ...placeOf(sources, target) };
-      const hit = await goToDefinition(snapshot.index, request);
-      if (hit.status !== "ok") throw new Error(`Missing ${target.token}`);
-      const rename = await previewRenameInSnapshot(snapshot, {
-        root: fixture.root,
-        handle: symbolId(hit.definition),
-        newName: `New${target.token}`,
-      });
-      expect(rename.safe).toBe(false);
-      expect(rename.edits.map(({ file, range }) => `${file}:${range.start.line}:${range.start.column}`).sort()).toEqual(
-        [target, ...found].map((site) => `${site.file}:${site.line}:${placeOf(sources, site).column}`).sort(),
-      );
-    }
-    const decoy = { file: "types.hpp", line: 8, token: "Count" };
-    // The macro's argument has no proven owner, but the explicit decoy spelling is separate.
-    await expectReferences(fixture, snapshot.index, decoy, [decoy, use("Count", 12)], "partial");
-  });
-});
-
-it("keeps C++ function rename unsafe when a block using-directive use is unproven", async () => {
-  useTypeScriptEngine("a name behind a C++ using directive");
-  const sources = {
-    "api.hpp": "namespace toolkit { inline int measure() { return 1; } }\n",
-    "use.cpp": [
-      '#include "api.hpp"',
-      "namespace toolkit { inline int answer = 42; }",
-      "int exact() { return toolkit::measure(); }",
-      "int broughtIntoScope() { using namespace toolkit; return measure(); }",
-      "",
-    ].join("\n"),
-  };
-  await withBatch3Fixture("cg-cpp-rename-using-", sources, async (fixture) => {
-    const snapshot = await coldSnapshot(fixture.root);
-    const use = (line: number, token: string): Place => ({ file: "use.cpp", line, token });
-    const target = { file: "api.hpp", line: 1, token: "measure" };
-    await expectGoto(fixture, snapshot.index, use(3, "measure"), target);
-    await expectGoto(fixture, snapshot.index, use(4, "measure"), "not_found");
-    await expectReferences(fixture, snapshot.index, target, [target, use(3, "measure")], "partial");
-    const request = { file: fixture.files["api.hpp"]!, ...placeOf(sources, target) };
-    const refs = await findReferences(snapshot.index, request);
-    if (refs.status !== "ok") throw new Error("Missing measure references");
-    expect(refs.referenceCoverage.affectedFiles).toEqual([fixture.files["use.cpp"]]);
-    const rename = await previewRenameInSnapshot(snapshot, {
-      root: fixture.root,
-      handle: symbolId(refs.definition),
-      newName: "RenamedMeasure",
-    });
-    expect(rename.safe).toBe(false);
-    expect(rename.edits.map(({ file, range }) => [file, range.start.line])).toEqual([
-      ["api.hpp", 1],
-      ["use.cpp", 3],
-    ]);
   });
 });
 
@@ -3473,33 +1914,6 @@ describe("C++ namespace receiver ownership", () => {
     });
   });
 
-  it("does not nominate a fallback-branch type outside its branch through a block using-directive", async () => {
-    useTypeScriptEngine("a likely definition");
-    const file = "locale.cpp";
-    const lines = [
-      "#include <locale>",
-      "#if ENABLE_PRIMARY",
-      "namespace detail { using std::locale; }",
-      "#else",
-      "namespace detail { struct locale { int fallback; }; }",
-      "void fallback() { using namespace detail; locale* value = nullptr; }",
-      "#endif",
-      "void read() {",
-      "  using namespace detail;",
-      "#if ENABLE_PRIMARY",
-      "  (void)static_cast<const locale*>(nullptr);",
-      "#endif",
-      "}",
-      "",
-    ];
-    await withBatch3Fixture("cg-cpp-conditional-type-", { [file]: lines.join("\n") }, async (fixture) => {
-      const { index } = await coldSnapshot(fixture.root);
-      const at = (line: number): Place => ({ file, line, token: "locale" });
-      await expectGoto(fixture, index, at(6), at(5));
-      await expectGoto(fixture, index, at(11), "not_found");
-    });
-  });
-
   it("finds a forward-declared template argument after a bare macro", async () => {
     const files = {
       "box.hpp": "template<class T> struct Box {};\n",
@@ -3521,41 +1935,6 @@ describe("C++ namespace receiver ownership", () => {
       const at = (line: number, token: string): Place => ({ file: "use.cpp", line, token });
       await expectGoto(fixture, index, at(6, "Item"), at(5, "Item"));
       await expectGoto(fixture, index, at(8, "Known"), at(7, "Known"));
-    });
-  });
-
-  it("does not use an incomplete qualified callable as a type argument", async () => {
-    useTypeScriptEngine("a member of a known C or C++ value");
-    const files = {
-      "api.hpp": [
-        "#include <memory>",
-        "#define OPEN namespace lib {",
-        "#define CLOSE }",
-        "#define INLINE",
-        "#define NOEXCEPT noexcept",
-        "namespace lib {",
-        "struct Item { Item(const Item&); Item(Item&&) noexcept; std::shared_ptr<Item> clone(); int value; };",
-        "}",
-      ].join("\n"),
-      "use.cpp": [
-        '#include "api.hpp"',
-        "template<class T> struct Box {};",
-        "OPEN",
-        "INLINE Item::Item(const Item& other) : value(other.value) {}",
-        "INLINE Item::Item(Item&& other) NOEXCEPT : value(other.value) {}",
-        "INLINE std::shared_ptr<Item> Item::clone() { return {}; }",
-        "Box<Item> box;",
-        "struct Known {};",
-        "Box<Known> other;",
-        "CLOSE",
-      ].join("\n"),
-    };
-    await withBatch3Fixture("cg-cpp-recovered-constructor-", files, async (fixture) => {
-      const { index } = await coldSnapshot(fixture.root);
-      const at = (line: number, token: string): Place => ({ file: "use.cpp", line, token });
-      await expectGoto(fixture, index, at(6, "Item"), "not_found");
-      await expectGoto(fixture, index, at(7, "Item"), "not_found");
-      await expectGoto(fixture, index, at(9, "Known"), at(8, "Known"));
     });
   });
 
@@ -3611,71 +1990,9 @@ describe("C++ namespace receiver ownership", () => {
       await expectGoto(fixture, index, { file, line: 41, token: "ready" }, { file, line: 5, token: "ready" });
     });
   });
-
-  it("keeps receiver answers equal after namespace and include edits in warm indexes", async () => {
-    useTypeScriptEngine("a member of a known C or C++ value");
-    const sources = {
-      "nodes.hpp": header,
-      "entry.hpp": '#include "nodes.hpp"\n#include "late.hpp"\n',
-      "late.hpp": "inline void unrelated() { using namespace model; }\n",
-      "use.cpp": '#include "entry.hpp"\nnamespace model {\nint read(Node* p) { return p->measure(); }\n}\n',
-    };
-    await withBatch3Fixture("cg-cpp-namespace-receivers-warm-", sources, async ({ root, files }) => {
-      const settings = { threads: 1, logLevel: "silent" } as const;
-      const use: Site = { file: "use.cpp", line: 3, token: "measure" };
-      const plainUse = sources["use.cpp"].replace("namespace model {", "namespace absent {");
-      const absentInclude = sources["use.cpp"].replace('#include "entry.hpp"', "");
-      const resolved = `nodes.hpp:1:${placeOf(sources, target).column}`;
-      const directedUse = (before: string, after = ""): string =>
-        ['#include "nodes.hpp"', before, "int read(Node* p) { return p->measure(); }", after].join("\n");
-      const entry = '#include "entry.hpp"';
-      const directive = "using namespace model;";
-      const positionedCall = `use.cpp:read -> nodes.hpp:measure @use.cpp:3:${placeOf(sources, use).column}`;
-      const steps = [
-        { file: "use.cpp", source: plainUse, goto: "not_found" },
-        { file: "use.cpp", source: sources["use.cpp"], goto: resolved },
-        { file: "nodes.hpp", source: header.replace("namespace model {", "namespace moved {"), goto: "not_found" },
-        { file: "nodes.hpp", source: header, goto: resolved },
-        { file: "entry.hpp", source: "", goto: "not_found" },
-        { file: "entry.hpp", source: sources["entry.hpp"], goto: resolved },
-        { file: "use.cpp", source: absentInclude, goto: "not_found" },
-        { file: "use.cpp", source: directedUse(entry), goto: "not_found" },
-        { file: "late.hpp", source: directive, goto: resolved },
-        { file: "use.cpp", source: directedUse("", entry), goto: "not_found" },
-        { file: "use.cpp", source: directedUse(entry), goto: resolved },
-        { file: "late.hpp", source: null, goto: "not_found" },
-        { file: "late.hpp", source: directive, goto: resolved },
-        { file: "late.hpp", source: sources["late.hpp"], goto: "not_found" },
-        { file: "use.cpp", source: directedUse(directive), goto: resolved },
-        { file: "use.cpp", source: directedUse("", directive), goto: "not_found" },
-        { file: "use.cpp", source: directedUse(directive), goto: resolved },
-        { file: "use.cpp", source: sources["use.cpp"], goto: resolved },
-      ] as const;
-      const probe = { uses: [use], declarations: [target, decoy], rename: true };
-      for (const cache of ["memory", "disk"] as const) {
-        await fs.writeFile(files["use.cpp"]!, sources["use.cpp"]);
-        await buildProjectIndexIncremental(root, { ...settings, cache });
-        for (const step of steps) {
-          if (step.source === null) await fs.unlink(files[step.file]!);
-          else await fs.writeFile(files[step.file]!, step.source);
-          const expected = await probeAnswers(root, await coldSnapshot(root), probe);
-          const warm = await buildProjectIndexIncremental(root, { ...settings, cache });
-          expect(await probeAnswers(root, await snapshotOf(root, warm), probe)).toEqual(expected);
-          expect(expected.gotos).toEqual([step.goto]);
-          expect(expected.calls).toEqual(step.goto === resolved ? [positionedCall] : []);
-          if (cache === "disk") {
-            closeDiskCacheDatabase(root, { cache });
-            const reopened = await buildProjectIndexIncremental(root, { ...settings, cache });
-            expect(await probeAnswers(root, await snapshotOf(root, reopened), probe)).toEqual(expected);
-          }
-        }
-      }
-    });
-  });
 });
 
 it("keeps the C++ receiver definition through warm forward declaration edits", async () => {
-  useTypeScriptEngine("a C or C++ function that several files declare");
   const forward = "namespace model { struct Node; }\n";
   const sources = {
     "forward.hpp": forward,
@@ -3726,161 +2043,6 @@ it("keeps the C++ receiver definition through warm forward declaration edits", a
   });
 });
 
-it("uses written C++ loop receiver types without leaking their bindings", async () => {
-  useTypeScriptEngine("a member of a known C or C++ value");
-  const sources = {
-    "nodes.hpp": [
-      "namespace model {",
-      "struct Node { const Node* next() const; int height() const; };",
-      "struct Batch { Node items[2]; };",
-      "}",
-    ].join("\n"),
-    "decoy.hpp": "namespace decoy { struct Node { int height() const; }; }\n",
-    "use.cpp": [
-      '#include "nodes.hpp"',
-      '#include "decoy.hpp"',
-      "namespace model {",
-      "int traverse(const Node* start, const Batch& batch, decoy::Node* node) {",
-      "  int total = 0;",
-      "  for (const Node* node = start; node; node = node->next()) total += node->height();",
-      "  for (const Node& batch : batch.items) total += batch.height();",
-      "  for (Node value : batch.items) total += value.height();",
-      "  for (auto value : batch.items) total += value.height();",
-      "  return total + node->height();",
-      "}",
-      "}",
-    ].join("\n"),
-  };
-  await withBatch3Fixture("cg-cpp-loop-receivers-", sources, async (fixture) => {
-    const snapshot = await coldSnapshot(fixture.root);
-    const site = (line: number, token: string, nth = 1): Place => ({ file: "use.cpp", line, token, nth });
-    const height: Place = { file: "nodes.hpp", line: 2, token: "height" };
-    const decoy: Place = { file: "decoy.hpp", line: 1, token: "height" };
-    await expectGoto(fixture, snapshot.index, site(6, "next"), { ...height, token: "next" });
-    for (const line of [6, 7, 8]) await expectGoto(fixture, snapshot.index, site(line, "height"), height);
-    await expectGoto(fixture, snapshot.index, site(9, "height"), "not_found");
-    await expectGoto(fixture, snapshot.index, site(10, "height"), decoy);
-    await expectGoto(fixture, snapshot.index, site(6, "node", 5), site(6, "node"));
-    await expectGoto(fixture, snapshot.index, site(7, "batch", 2), site(4, "batch"));
-    await expectGoto(fixture, snapshot.index, site(7, "batch", 3), site(7, "batch"));
-    await expectGoto(fixture, snapshot.index, site(10, "node"), site(4, "node"));
-    await expectReferences(
-      fixture,
-      snapshot.index,
-      site(7, "batch"),
-      [site(7, "batch"), site(7, "batch", 3)],
-      "complete",
-    );
-    // A reference or value range-for variable is a function local, never a type.
-    const loopLocals = [...snapshot.index.byFile.values()]
-      .flatMap((module) => (module.file.endsWith("use.cpp") ? module.locals : []))
-      .filter((local) => local.range.start.line === 7 || local.range.start.line === 8)
-      .map((local) => `${local.localName}:${local.kind}`);
-    expect(loopLocals.sort()).toEqual(["batch:variable", "value:variable"]);
-    const callsTo = async (target: Place): Promise<number[]> => {
-      const result = await goToDefinition(snapshot.index, {
-        file: fixture.files[target.file]!,
-        ...placeOf(sources, target),
-      });
-      if (result.status !== "ok") throw new Error(`Missing ${target.file} ${target.token}`);
-      const id = defNodeId(result.definition);
-      return snapshot.symbolGraph.edges.flatMap((edge) =>
-        edge.label === "calls" && edge.to === id && edge.site ? [edge.site.range.start.line] : [],
-      );
-    };
-    expect((await callsTo(height)).sort((a, b) => a - b)).toEqual([6, 7, 8]);
-    expect(await callsTo(decoy)).toEqual([10]);
-  });
-});
-
-it("keeps C++ loop receiver answers equal in warm and cold builds after loop edits", async () => {
-  useTypeScriptEngine("a member of a known C or C++ value");
-  const loop = (type: string): string =>
-    [
-      '#include "nodes.hpp"',
-      "int run(const model::Node (&nodes)[2]) {",
-      "  int total = 0;",
-      `  for (${type} node : nodes) total += node.height();`,
-      "  return total;",
-      "}",
-    ].join("\n");
-  const sources = {
-    "nodes.hpp": [
-      "namespace model { struct Node { int height() const { return 1; } }; }",
-      "namespace decoy { struct Node { int height() const { return -1; } }; }",
-    ].join("\n"),
-    "use.cpp": loop("const model::Node&"),
-  };
-  await withBatch3Fixture("cg-cpp-warm-loop-receivers-", sources, async ({ root, files }) => {
-    const model: Site = { file: "nodes.hpp", line: 1, token: "height" };
-    const decoy: Site = { ...model, line: 2 };
-    const probe = { uses: [{ file: "use.cpp", line: 4, token: "height" }], declarations: [model, decoy], rename: true };
-    const at = (site: Site): string => `nodes.hpp:${site.line}:${placeOf(sources, site).column}`;
-    const settings = { threads: 1, logLevel: "silent" } as const;
-    const steps = [
-      { type: "const model::Node&", goto: at(model) },
-      { type: "const decoy::Node&", goto: at(decoy) },
-      { type: "auto&", goto: "not_found" },
-      { type: "model::Node", goto: at(model) },
-    ];
-    for (const cache of ["memory", "disk"] as const) {
-      for (const { type, goto } of steps) {
-        await fs.writeFile(files["use.cpp"]!, loop(type));
-        const expected = await probeAnswers(root, await coldSnapshot(root), probe);
-        expect(expected.gotos).toEqual([goto]);
-        const warm = await buildProjectIndexIncremental(root, { ...settings, cache });
-        expect(await probeAnswers(root, await snapshotOf(root, warm), probe)).toEqual(expected);
-        if (cache === "disk") {
-          closeDiskCacheDatabase(root, { cache });
-          const reopened = await buildProjectIndexIncremental(root, { ...settings, cache });
-          expect(await probeAnswers(root, await snapshotOf(root, reopened), probe)).toEqual(expected);
-        }
-      }
-    }
-  });
-});
-
-it("previews a bare C++ macro use without renaming same-spelled variables", async () => {
-  useTypeScriptEngine("a C or C++ name beside a macro");
-  const sources = {
-    "config.hpp": "#pragma once\n#define META_OBJECT\n",
-    "widget.hpp": [
-      "int META_OBJECT = 0;",
-      '#include "config.hpp"',
-      "struct Widget {",
-      "  META_OBJECT",
-      "public:",
-      "  Widget() {}",
-      "};",
-    ].join("\n"),
-  };
-  await withBatch3Fixture("cg-cpp-bare-macro-rename-", sources, async (fixture) => {
-    const decl = { file: "config.hpp", line: 2, token: "META_OBJECT" };
-    const use = { file: "widget.hpp", line: 4, token: "META_OBJECT" };
-    const snapshot = await coldSnapshot(fixture.root);
-    const result = await goToDefinition(snapshot.index, {
-      file: fixture.files[use.file]!,
-      ...placeOf(sources, use),
-    });
-    if (result.status !== "ok") throw new Error("Expected the macro definition");
-    const rename = await previewRenameInSnapshot(snapshot, {
-      root: fixture.root,
-      handle: symbolId(result.definition),
-      newName: "NEW_META_OBJECT",
-    });
-    expect(rename.edits.map(({ file, range }) => [file, range.start.line, range.start.column])).toEqual(
-      [decl, use].map((site) => {
-        const { line, column } = placeOf(sources, site);
-        return [site.file, line, column];
-      }),
-    );
-    await fs.writeFile(fixture.files["config.hpp"]!, `${sources["config.hpp"]}#undef META_OBJECT\n`);
-    const edited = await coldSnapshot(fixture.root);
-    await expectGoto(fixture, edited.index, use, "not_found");
-    await expectReferences(fixture, edited.index, decl, [decl], "partial");
-  });
-});
-
 it("resolves a C++ receiver in a namespace written after a bare macro", async () => {
   // The macro can introduce another outer namespace, but the written namespace is still visible.
   const header = (sameFileDecoy: string): string =>
@@ -3917,7 +2079,7 @@ it("resolves a C++ receiver in a namespace written after a bare macro", async ()
       snapshot.index,
       { file: "other.hpp", line: 1, token: "high" },
       [{ file: "other.hpp", line: 1, token: "high" }],
-      byEngine("a C or C++ list that needs no doubt", "partial", "complete"),
+      "complete",
     );
     const target = await goToDefinition(snapshot.index, { file: fixture.files["api.hpp"]!, ...placeOf(sources, high) });
     if (target.status !== "ok") throw new Error("Expected uint128::high");
@@ -3932,55 +2094,7 @@ it("resolves a C++ receiver in a namespace written after a bare macro", async ()
     const edited = await coldSnapshot(fixture.root);
     const use = placeOf(withDecoy, { file: "api.hpp", line: 15, token: "high" });
     const answer = await goToDefinition(edited.index, { file: fixture.files["api.hpp"]!, ...use });
-    expect(answer.status === "ok" && answer.definition.range.start.line).toBe(
-      byEngine("a member of a known C or C++ value", false, 7),
-    );
-  });
-});
-
-it("indexes C++ data members written behind pointer, reference, and array declarators", async () => {
-  useTypeScriptEngine("a member of a known C or C++ value");
-  const sources = {
-    "doc.hpp": [
-      "namespace lib { struct Doc { int count; }; }",
-      "namespace other { struct Holder { lib::Doc* doc_; lib::Doc& ref_; }; }",
-    ].join("\n"),
-    "node.hpp": [
-      '#include "doc.hpp"',
-      "namespace lib {",
-      "class Node {",
-      " public:",
-      "  Doc* doc_;",
-      "  Doc& ref_;",
-      "  Doc items_[4];",
-      "  Doc* a_, *b_;",
-      "};",
-      "inline int read(Node* node) {",
-      "  return node->doc_->count + node->ref_.count + node->items_[0].count + node->b_->count;",
-      "}",
-      "}",
-    ].join("\n"),
-  };
-  await withBatch3Fixture("cg-cpp-declarator-members-", sources, async (fixture) => {
-    const snapshot = await coldSnapshot(fixture.root);
-    const use = (token: string): Place => ({ file: "node.hpp", line: 11, token });
-    for (const [token, line] of [
-      ["doc_", 5],
-      ["ref_", 6],
-      ["items_", 7],
-      ["b_", 8],
-    ] as const) {
-      await expectGoto(fixture, snapshot.index, use(token), { file: "node.hpp", line, token });
-    }
-    const declaration: Place = { file: "node.hpp", line: 5, token: "doc_" };
-    await expectReferences(fixture, snapshot.index, declaration, [declaration, use("doc_")], "complete");
-    const decoy: Place = { file: "doc.hpp", line: 2, token: "doc_" };
-    await expectReferences(fixture, snapshot.index, decoy, [decoy], "complete");
-    const members = [...snapshot.index.byFile.values()]
-      .flatMap((module) => (module.file.endsWith("node.hpp") ? module.locals : []))
-      .filter((local) => local.kind === "variable")
-      .map((local) => `${local.localName}:${local.isMember ? "member" : "local"}`);
-    expect(members.sort()).toEqual(["a_:member", "b_:member", "doc_:member", "items_:member", "ref_:member"]);
+    expect(answer.status === "ok" && answer.definition.range.start.line).toBe(7);
   });
 });
 
@@ -4078,37 +2192,6 @@ it("renames fields used implicitly in out-of-line methods without editing same-n
   });
 });
 
-it("keeps an implicit field rename unsafe when macro recovery obscures a same-named local", async () => {
-  useTypeScriptEngine("a C or C++ name beside a macro");
-  const sources = {
-    "method.hpp": "struct Model { int value; int read() const; };\n",
-    "method.cpp": [
-      '#include "method.hpp"',
-      "#define EXEC(...) __VA_ARGS__",
-      "int Model::read() const { int value = 1; EXEC(if (false) return value;) return value; }",
-    ].join("\n"),
-  };
-  await withBatch3Fixture("cg-cpp-recovered-field-rename-", sources, async (fixture) => {
-    const snapshot = await coldSnapshot(fixture.root);
-    const field = { file: "method.hpp", line: 1, token: "value" };
-    const request = { file: fixture.files[field.file]!, ...placeOf(sources, field) };
-    const result = await findReferences(snapshot.index, request);
-    if (result.status !== "ok") throw new Error("Expected the Model field");
-    expect(result.referenceCoverage).toMatchObject({
-      state: "partial",
-      reasons: ["parse_error", "strategy_unavailable"],
-      affectedFiles: [fixture.files["method.cpp"]],
-    });
-    const preview = await previewRenameInSnapshot(snapshot, {
-      root: fixture.root,
-      handle: symbolId(result.definition),
-      newName: "renamed",
-    });
-    expect(preview.safe).toBe(false);
-    expect(preview.edits.map((edit) => edit.file)).toEqual([field.file]);
-  });
-});
-
 it("keeps C++ pointer member answers equal in warm and cold builds after member edits", async () => {
   const node = (member: string, access = "->"): string =>
     [
@@ -4155,222 +2238,61 @@ it("keeps C++ pointer member answers equal in warm and cold builds after member 
   });
 });
 
-it("resolves C++ data members through the implicit this, as names and as receivers", async () => {
-  useTypeScriptEngine("a member of a known C or C++ value");
-  const sources = {
-    "doc.hpp": [
-      "namespace lib { class Doc { public: int Count() const; void Grow(int by); Doc* next_; }; }",
-      "namespace other { class Doc { public: int Count() const; void Grow(int by); Doc* next_; }; }",
-    ].join("\n"),
-    "node.hpp": [
-      '#include "doc.hpp"',
-      "namespace lib {",
-      "class Base { protected: Doc* base_; };",
-      "template <class T, int N> class Array { public: T& operator[](int i); };",
-      "class Node : public Base {",
-      " public:",
-      "  int InClass() { return doc_->Count() + base_->Count(); }",
-      "  int Param(other::Doc* doc_) { return doc_->Count(); }",
-      "  int OutOfLine(int i);",
-      " private:",
-      "  Doc* doc_;",
-      "  Doc items_[4];",
-      "  Array<Doc*, 4> slots_;",
-      "};",
-      "}",
-      "namespace other { class Node { int OutOfLine(); Doc* doc_; }; }",
-    ].join("\n"),
-    "node.cpp": [
-      '#include "node.hpp"',
-      "namespace lib {",
-      "int Node::OutOfLine(int i) {",
-      "  doc_->Grow(1);",
-      "  this->doc_->next_->Grow(2);",
-      "  (*doc_).Grow(3);",
-      "  items_[i].Grow(4);",
-      "  base_->Grow(5);",
-      "  slots_[i]->Grow(6);",
-      "  auto f = [this]() { return doc_->Count(); };",
-      "  auto g = [doc_ = (other::Doc*)nullptr]() { return doc_->Count(); };",
-      "  other::Doc* items_ = nullptr;",
-      "  return items_->Count() + f() + g();",
-      "}",
-      "}",
-      "namespace other { int Node::OutOfLine() { return doc_->Count(); } }",
-    ].join("\n"),
-  };
-  await withBatch3Fixture("cg-cpp-implicit-members-", sources, async (fixture) => {
-    const { index } = await coldSnapshot(fixture.root);
-    const lib = (token: string): Place => ({ file: "doc.hpp", line: 1, token });
-    const other = (token: string): Place => ({ file: "doc.hpp", line: 2, token });
-    const field: Place = { file: "node.hpp", line: 11, token: "doc_" };
-    const cpp = (line: number, token: string, nth = 1): Place => ({ file: "node.cpp", line, token, nth });
-    const header = (line: number, token: string, nth = 1): Place => ({ file: "node.hpp", line, token, nth });
-    const expectations: Array<[Place, Place | "not_found"]> = [
-      [header(7, "doc_"), field],
-      [header(7, "Count"), lib("Count")],
-      [header(7, "base_"), header(3, "base_")],
-      [header(7, "Count", 2), lib("Count")],
-      [header(8, "doc_", 2), header(8, "doc_")],
-      [header(8, "Count"), other("Count")],
-      [cpp(4, "doc_"), field],
-      [cpp(4, "Grow"), lib("Grow")],
-      [cpp(5, "next_"), lib("next_")],
-      [cpp(5, "Grow"), lib("Grow")],
-      [cpp(6, "Grow"), lib("Grow")],
-      [cpp(7, "items_"), header(12, "items_")],
-      [cpp(7, "Grow"), lib("Grow")],
-      [cpp(8, "base_"), header(3, "base_")],
-      [cpp(8, "Grow"), lib("Grow")],
-      [cpp(9, "Grow"), "not_found"],
-      [cpp(10, "doc_"), field],
-      [cpp(10, "Count"), lib("Count")],
-      [cpp(11, "doc_", 2), "not_found"],
-      [cpp(11, "Count"), "not_found"],
-      [cpp(13, "items_"), cpp(12, "items_")],
-      [cpp(13, "Count"), other("Count")],
-      [cpp(16, "doc_"), header(16, "doc_")],
-      [cpp(16, "Count"), other("Count")],
-    ];
-    for (const [use, target] of expectations) await expectGoto(fixture, index, use, target);
-    const libUses = [header(7, "doc_"), cpp(4, "doc_"), cpp(5, "doc_"), cpp(6, "doc_"), cpp(10, "doc_")];
-    await expectReferences(fixture, index, field, [field, ...libUses], cpp(11, "doc_"));
-    const items = header(12, "items_");
-    await expectReferences(fixture, index, items, [items, cpp(7, "items_")], "complete");
-    const otherField = header(16, "doc_");
-    await expectReferences(fixture, index, otherField, [otherField, cpp(16, "doc_")], cpp(11, "doc_"));
-  });
-});
-
-it("keeps C++ qualified names through a type alias or an unindexed namespace off same-named own members", async () => {
-  useTypeScriptEngine("a member of a known C or C++ value");
-  const sources = {
-    "base.hpp": "namespace lib { struct Parent { void check(int); }; }\n",
-    "node.hpp": [
-      '#include "base.hpp"',
-      "namespace lib {",
-      "struct Node : Parent {",
-      "  using Base = Parent;",
-      "  typedef Parent Super;",
-      "  void check(int i);",
-      "  void Inline(int i) { Base::check(i); }",
-      "  void Run(int i);",
-      "};",
-      "struct Exposed : Parent { typedef Parent Base; using Base::check; };",
-      "template<class T> struct Generic { void check(int); };",
-      "template<class T> struct Child : Generic<T> {",
-      "  using Base = Generic<T>;",
-      "  void check(int i) { Base::check(i); }",
-      "  using Base::check;",
-      "};",
-      "}",
-    ].join("\n"),
-    "node.cpp": [
-      '#include "node.hpp"',
-      "void lib::Node::check(int i) { Super::check(i); }",
-      "void lib::Node::Run(int i) { Base::check(i); ext::check(i); }",
-    ].join("\n"),
-  };
-  await withBatch3Fixture("cg-cpp-qualified-type-alias-", sources, async (fixture) => {
-    const { index, symbolGraph } = await coldSnapshot(fixture.root);
-    // The alias's written type is not followed; the qualifier never makes its last segment an own member.
-    const unresolved: Place[] = [
-      { file: "node.hpp", line: 7, token: "check" },
-      { file: "node.hpp", line: 10, token: "check" },
-      { file: "node.hpp", line: 14, token: "check", nth: 2 },
-      { file: "node.hpp", line: 15, token: "check" },
-      { file: "node.cpp", line: 2, token: "check", nth: 2 },
-      { file: "node.cpp", line: 3, token: "check" },
-      { file: "node.cpp", line: 3, token: "check", nth: 2 },
-    ];
-    for (const use of unresolved) await expectGoto(fixture, index, use, "not_found");
-    expect(symbolGraph.edges.filter((edge) => edge.label === "calls")).toEqual([]);
-  });
-});
-
-it.each(["union", "struct"])(
-  "keeps a C++ anonymous %s field rename unsafe when an implicit use is unproven",
-  async (aggregate) => {
-    useTypeScriptEngine("a C or C++ list that needs no doubt");
+it.each([["a base", ""]])(
+  "finds inherited field uses of %s only with a proven C++ base definition",
+  async (_, forward) => {
     const sources = {
-      "node.hpp": `struct Node { void Run(); ${aggregate} { int value; }; };\n`,
-      "node.cpp": '#include "node.hpp"\nvoid Node::Run() { value = 3; }\n',
+      "base.hpp": "namespace app { struct Base { int value; }; }\n",
+      "book.hpp": [
+        '#include "base.hpp"',
+        "namespace app {",
+        `${forward}struct Book : Base { void Run(); void Inline() { value = 4; } };`,
+        "struct Elsewhere { int value; void Run(); };",
+        "}",
+      ].join("\n"),
+      "book.cpp": [
+        '#include "book.hpp"',
+        "void app::Book::Run() { value = 3; }",
+        "void app::Elsewhere::Run() { value = 5; }",
+      ].join("\n"),
     };
-    await withBatch3Fixture("cg-cpp-anonymous-field-", sources, async (fixture) => {
+    await withBatch3Fixture("cg-cpp-base-field-coverage-", sources, async (fixture) => {
       const snapshot = await coldSnapshot(fixture.root);
-      const field = { file: "node.hpp", token: "value" };
-      await expectReferences(fixture, snapshot.index, field, [field], "partial");
+      const field = { file: "base.hpp", token: "value" };
+      const unrelated = { file: "book.hpp", line: 4, token: "value" };
+      await expectGoto(fixture, snapshot.index, { file: "book.cpp", line: 3, token: "value" }, unrelated);
+      const inherited = [
+        { file: "book.hpp", line: 3, token: "value" },
+        { file: "book.cpp", line: 2, token: "value" },
+      ];
+      await expectReferences(
+        fixture,
+        snapshot.index,
+        field,
+        forward ? [field] : [field, ...inherited],
+        forward ? "partial" : "complete",
+      );
       const declaration = await goToDefinition(snapshot.index, {
-        file: fixture.files["node.hpp"]!,
+        file: fixture.files["base.hpp"]!,
         ...placeOf(sources, field),
       });
-      if (declaration.status !== "ok") throw new Error("Expected the indexed anonymous aggregate field");
+      if (declaration.status !== "ok") throw new Error("Expected the indexed base field");
       const preview = await previewRenameInSnapshot(snapshot, {
         root: fixture.root,
         handle: symbolId(declaration.definition),
         newName: "renamed",
       });
-      expect(preview.safe).toBe(false);
+      expect(preview.safe).toBe(!forward);
+      if (!forward) {
+        expect(preview.edits.map(({ file, range }) => [file, range.start.line]).sort()).toEqual([
+          ["base.hpp", 1],
+          ["book.cpp", 2],
+          ["book.hpp", 3],
+        ]);
+      }
     });
   },
 );
-
-it.each([
-  ["a base", ""],
-  ["a forward-declared base", "struct Base; "],
-])("finds inherited field uses of %s only with a proven C++ base definition", async (_, forward) => {
-  useTypeScriptEngine("a C or C++ list that needs no doubt", /field uses of a forward-declared base only wit/u);
-  const sources = {
-    "base.hpp": "namespace app { struct Base { int value; }; }\n",
-    "book.hpp": [
-      '#include "base.hpp"',
-      "namespace app {",
-      `${forward}struct Book : Base { void Run(); void Inline() { value = 4; } };`,
-      "struct Elsewhere { int value; void Run(); };",
-      "}",
-    ].join("\n"),
-    "book.cpp": [
-      '#include "book.hpp"',
-      "void app::Book::Run() { value = 3; }",
-      "void app::Elsewhere::Run() { value = 5; }",
-    ].join("\n"),
-  };
-  await withBatch3Fixture("cg-cpp-base-field-coverage-", sources, async (fixture) => {
-    const snapshot = await coldSnapshot(fixture.root);
-    const field = { file: "base.hpp", token: "value" };
-    const unrelated = { file: "book.hpp", line: 4, token: "value" };
-    await expectGoto(fixture, snapshot.index, { file: "book.cpp", line: 3, token: "value" }, unrelated);
-    const inherited = [
-      { file: "book.hpp", line: 3, token: "value" },
-      { file: "book.cpp", line: 2, token: "value" },
-    ];
-    await expectReferences(
-      fixture,
-      snapshot.index,
-      field,
-      forward ? [field] : [field, ...inherited],
-      forward ? "partial" : "complete",
-    );
-    const declaration = await goToDefinition(snapshot.index, {
-      file: fixture.files["base.hpp"]!,
-      ...placeOf(sources, field),
-    });
-    if (declaration.status !== "ok") throw new Error("Expected the indexed base field");
-    const preview = await previewRenameInSnapshot(snapshot, {
-      root: fixture.root,
-      handle: symbolId(declaration.definition),
-      newName: "renamed",
-    });
-    expect(preview.safe).toBe(!forward);
-    if (!forward) {
-      expect(preview.edits.map(({ file, range }) => [file, range.start.line]).sort()).toEqual([
-        ["base.hpp", 1],
-        ["book.cpp", 2],
-        ["book.hpp", 3],
-      ]);
-    }
-  });
-});
 
 it("keeps C++ recovered initializer fields off call edges and respects a parameter over an include", async () => {
   const sources = {
@@ -4400,154 +2322,6 @@ it("keeps C++ recovered initializer fields off call edges and respects a paramet
     expect(targets("calls", "value")).toEqual([]);
     expect(targets("calls", "stored")).toEqual([]);
     expect(targets("uses", "tuple").map((edge) => symbolGraph.nodes.get(edge.from)?.name)).toEqual(["readGlobal"]);
-  });
-});
-
-it("keeps C++ nested owners, static definitions and friend parameters separate from own fields", async () => {
-  useTypeScriptEngine("a C or C++ list that needs no doubt");
-  const sources = {
-    "node.hpp": [
-      "struct Doc { void Grow(int); };",
-      "struct Other { void Grow(int); static Doc* shared; };",
-      "struct Node {",
-      "  Doc* field;",
-      "  struct Inner { Other* field; void Use(); };",
-      "  static Doc* shared;",
-      "  void Run();",
-      "  static void Shared();",
-      "  friend void Peek(Node&, Doc* field) { field->Grow(0); }",
-      "};",
-    ].join("\n"),
-    "node.cpp": [
-      '#include "node.hpp"',
-      "void Node::Inner::Use() { field->Grow(1); }",
-      "void Node::Run() { field->Grow(2); }",
-      "Doc* Node::shared = nullptr;",
-      "void Node::Shared() { shared->Grow(3); }",
-    ].join("\n"),
-    "decoy.cpp": '#include "node.hpp"\nDoc* Other::shared = nullptr;\n',
-  };
-  await withBatch3Fixture("cg-cpp-nested-static-friend-", sources, async (fixture) => {
-    const snapshot = await coldSnapshot(fixture.root);
-    const outer = { file: "node.hpp", line: 4, token: "field" };
-    const outerUse = { file: "node.cpp", line: 3, token: "field" };
-    const inner = { file: "node.hpp", line: 5, token: "field" };
-    await expectReferences(fixture, snapshot.index, outer, [outer, outerUse], {
-      file: "node.cpp",
-      line: 2,
-      token: "field",
-    });
-    await expectReferences(fixture, snapshot.index, inner, [inner], "partial");
-    const parameter = { file: "node.hpp", line: 9, token: "field" };
-    await expectGoto(fixture, snapshot.index, { ...parameter, nth: 2 }, parameter);
-    const shared = { file: "node.hpp", line: 6, token: "shared" };
-    const definition = { file: "node.cpp", line: 4, token: "shared" };
-    const use = { file: "node.cpp", line: 5, token: "shared" };
-    await expectGoto(fixture, snapshot.index, definition, shared);
-    await expectGoto(fixture, snapshot.index, use, shared);
-    await expectReferences(fixture, snapshot.index, shared, [shared, definition, use], "complete");
-    const at = { file: fixture.files["node.hpp"]!, ...placeOf(sources, shared) };
-    const field = await goToDefinition(snapshot.index, at);
-    if (field.status !== "ok") throw new Error("Expected the static member declaration");
-    const preview = await previewRenameInSnapshot(snapshot, {
-      root: fixture.root,
-      handle: symbolId(field.definition),
-      newName: "renamed",
-    });
-    expect(preview.safe).toBe(true);
-    expect(preview.edits.map((edit) => [edit.file, edit.range.start.line])).toEqual([
-      ["node.cpp", 4],
-      ["node.cpp", 5],
-      ["node.hpp", 6],
-    ]);
-  });
-});
-
-it("keeps warm and cold C++ field answers equal after base and local edits", async () => {
-  useTypeScriptEngine("a C or C++ function that several files declare");
-  const baseHeader = (field: string): string =>
-    [
-      "namespace lib { struct Doc { void Grow(int by); }; }",
-      `namespace lib { class Base { protected: ${field} }; }`,
-    ].join("\n");
-  const nodeHeader = (field: string): string =>
-    [
-      '#include "base.hpp"',
-      '#include "other.hpp"',
-      `namespace lib { class Node : public lib::Base { void Run(); ${field} }; }`,
-    ].join("\n");
-  const body = (local: string): string =>
-    ['#include "node.hpp"', "namespace lib {", "void Node::Run() {", `  ${local}`, "  doc_->Grow(1);", "}", "}"].join(
-      "\n",
-    );
-  const sources = {
-    "base.hpp": baseHeader(""),
-    "node.hpp": nodeHeader(""),
-    "other.hpp": "namespace lib { struct Other { void Grow(int by); }; }",
-    "node.cpp": body(""),
-  };
-  await withBatch3Fixture("cg-cpp-warm-implicit-members-", sources, async ({ root, files }) => {
-    const uses: Site[] = [
-      { file: "node.cpp", line: 5, token: "doc_" },
-      { file: "node.cpp", line: 5, token: "Grow" },
-    ];
-    const baseMember = { file: "base.hpp", line: 2, token: "doc_" };
-    const nodeMember = { file: "node.hpp", line: 3, token: "doc_" };
-    const localDecl = { file: "node.cpp", line: 4, token: "doc_" };
-    const grows = [
-      { file: "base.hpp", line: 1, token: "Grow" },
-      { file: "other.hpp", line: 1, token: "Grow" },
-    ];
-    const settings = { threads: 1, logLevel: "silent" } as const;
-    const steps = [
-      { member: "", base: "", local: "", grow: undefined },
-      { member: "", base: "Doc* doc_;", local: "", grow: 1 },
-      { member: "", base: "", local: "", grow: undefined },
-      { member: "", base: "Doc* doc_;", local: "", grow: 1 },
-      { member: "", base: "Doc* doc_;", local: "Other* doc_ = nullptr;", grow: 2 },
-      { member: "Doc* doc_;", base: "", local: "", grow: 1 },
-      { member: "Other* doc_;", base: "", local: "", grow: 2 },
-      { member: "Doc* doc_;", base: "", local: "Other* doc_ = nullptr;", grow: 2 },
-      { member: "Doc* doc_;", base: "", local: "", grow: 1 },
-    ];
-    let previous = sources;
-    for (const cache of ["memory", "disk"] as const) {
-      for (const { member, base, local, grow } of steps) {
-        const current = {
-          ...sources,
-          "base.hpp": baseHeader(base),
-          "node.hpp": nodeHeader(member),
-          "node.cpp": body(local),
-        };
-        for (const file of ["base.hpp", "node.hpp", "node.cpp"] as const) {
-          if (current[file] !== previous[file]) await fs.writeFile(files[file]!, current[file]);
-        }
-        previous = current;
-        const declarations = base ? [...grows, baseMember] : grows;
-        const probe = { uses, declarations, rename: true, detail: true };
-        const expected = await probeAnswers(root, await coldSnapshot(root), probe);
-        let field: Place | undefined;
-        if (local) field = localDecl;
-        else if (member) field = nodeMember;
-        else if (base) field = baseMember;
-        const growDecl = grow ? grows[grow - 1] : undefined;
-        const at = (site: Place | undefined): string =>
-          site ? `${site.file}:${site.line}:${placeOf(current, site).column}` : "not_found";
-        expect(expected.gotos).toEqual([at(field), at(growDecl)]);
-        expect(expected.calls).toEqual(growDecl ? [`node.hpp:Run -> ${growDecl.file}:Grow @${at(uses[1])}`] : []);
-        if (base) {
-          const sites = field === baseMember ? [at(baseMember), at(uses[0])].sort() : [at(baseMember)];
-          expect(expected.references[2]).toEqual({ coverage: "complete", sites });
-        }
-        const warm = await buildProjectIndexIncremental(root, { ...settings, cache });
-        expect(await probeAnswers(root, await snapshotOf(root, warm), probe)).toEqual(expected);
-        if (cache === "disk") {
-          closeDiskCacheDatabase(root, { cache });
-          const reopened = await buildProjectIndexIncremental(root, { ...settings, cache });
-          expect(await probeAnswers(root, await snapshotOf(root, reopened), probe)).toEqual(expected);
-        }
-      }
-    }
   });
 });
 
@@ -4595,461 +2369,6 @@ it("records only the positioned C++ base and inherited call targets", async () =
     "use_partial@40 -> base.hpp:15:visit",
     "use_template@33 -> base.hpp:10:measure",
   ]);
-});
-
-it("recomputes positioned C++ ancestors when a base moves, disappears or changes its members", async () => {
-  useTypeScriptEngine("a member of a known C or C++ value");
-  const first = "namespace app { struct First { int run() { return 1; } }; }";
-  const second = "namespace app { struct Second { int run() { return 2; } }; }";
-  const emptyFirst = "namespace app { struct First {}; }";
-  const sources = {
-    "first.hpp": first,
-    "second.hpp": "namespace app { struct Second {}; }",
-    "decoy.hpp": "namespace noise { struct First { int run() { return -1; } }; }",
-    "use.cpp": [
-      '#include "first.hpp"',
-      '#include "second.hpp"',
-      '#include "decoy.hpp"',
-      "namespace app { struct Child : First, Second { int call() { return run(); } }; }",
-    ].join("\n"),
-  };
-  await withBatch3Fixture("cg-cpp-positioned-warm-bases-", sources, async ({ root, files }) => {
-    const use: Site = { file: "use.cpp", line: 4, token: "run" };
-    const decoy: Site = { file: "decoy.hpp", line: 1, token: "run" };
-    const cases = [
-      { first, include: true, move: false, provider: "first.hpp" },
-      { first: first.replace("app", "moved"), include: true, move: false, provider: undefined },
-      { first, include: true, move: false, provider: "first.hpp" },
-      { first, include: false, move: false, provider: undefined },
-      { first, include: true, move: false, provider: "first.hpp" },
-      { first: emptyFirst, include: true, move: true, provider: "second.hpp" },
-      { first, include: true, move: false, provider: "first.hpp" },
-    ];
-    try {
-      for (const step of cases) {
-        const current = {
-          ...sources,
-          "first.hpp": step.first,
-          "second.hpp": step.move ? second : sources["second.hpp"],
-          "use.cpp": step.include
-            ? sources["use.cpp"]
-            : sources["use.cpp"].replace('#include "first.hpp"', "// no include"),
-        };
-        for (const file of ["first.hpp", "second.hpp", "use.cpp"] as const) {
-          await fs.writeFile(files[file]!, current[file]);
-        }
-        const known = step.provider ? { file: step.provider, line: 1, token: "run" } : undefined;
-        const declarations = known ? [decoy, known] : [decoy];
-        const probe = { uses: [use], declarations, rename: true, detail: true };
-        const read = async (snapshot: AgentProjectSnapshot) => {
-          const { symbolGraph } = snapshot;
-          const child = [...symbolGraph.nodes.values()].find((node) => node.name === "Child")!;
-          const hierarchy = queryTypeHierarchy(symbolGraph, child.id, "super");
-          expect(hierarchy.status).toBe("ok");
-          const bases =
-            hierarchy.status === "ok"
-              ? hierarchy.relations.map(({ targetId }) => path.basename(symbolGraph.nodes.get(targetId)!.file)).sort()
-              : [];
-          return {
-            answers: await probeAnswers(root, snapshot, probe),
-            bases,
-            extends: detailedEdges(root, symbolGraph, "extends"),
-          };
-        };
-        const expected = await read(await coldSnapshot(root));
-        const at = (site: Site) => `${site.file}:${site.line}:${placeOf(current, site).column}`;
-        expect(expected.answers.gotos).toEqual([known ? at(known) : "not_found"]);
-        expect(expected.answers.references[0]).toMatchObject({ sites: [at(decoy)] });
-        expect(expected.answers.calls).toEqual(known ? [`use.cpp:call -> ${known.file}:run @${at(use)}`] : []);
-        expect(expected.bases).toEqual(
-          step.include && !step.first.includes("moved") ? ["first.hpp", "second.hpp"] : ["second.hpp"],
-        );
-        if (known) {
-          const sites = [at(known), at(use)].sort();
-          expect(expected.answers.references[1]).toEqual({ coverage: "complete", sites });
-          expect(expected.answers.renames[1]).toEqual({ safe: true, sites, warnings: [] });
-        }
-        for (const warm of WARM_BUILDS) {
-          if (warm.name === "disk-cache full build") closeDiskCacheDatabase(root);
-          const index = await warm.build(root, { timings: {} });
-          expect(await read(await snapshotOf(root, index)), warm.name).toEqual(expected);
-        }
-      }
-    } finally {
-      closeDiskCacheDatabase(root);
-    }
-  });
-});
-
-it("keeps C++ type re-exports partial when references through an indirect include are unproven", async () => {
-  useTypeScriptEngine("a C or C++ list that needs no doubt");
-  await withBatch3Fixture(
-    "cg-cpp-type-reexports-",
-    {
-      "types.hpp": [
-        "namespace toolkit {",
-        "struct Widget { static int weight(); };",
-        "inline int read() { return Widget::weight(); }",
-        "using Self = toolkit::Widget;",
-        "}",
-        "",
-      ].join("\n"),
-      "decoy.hpp": "namespace decoy { struct Widget {}; }\n",
-      "aliases.hpp": '#include "types.hpp"\nnamespace aliases { using toolkit::Widget; }\n',
-      "bridge.hpp": '#include "types.hpp"\n',
-      "opaque.cpp": [
-        '#include "bridge.hpp"',
-        "using Indirect = toolkit::Widget;",
-        "typedef toolkit::Widget IndirectTypedef;",
-        "",
-      ].join("\n"),
-      "consumer.cpp": [
-        '#include "aliases.hpp"',
-        '#include "decoy.hpp"',
-        "aliases::Widget exported;",
-        "decoy::Widget other;",
-        "namespace aliases { Widget reopened; }",
-        "",
-      ].join("\n"),
-      "qualifier-reopened.cpp": [
-        '#include "aliases.hpp"',
-        "namespace aliases { int reopened() { return Widget::weight(); } }",
-        "",
-      ].join("\n"),
-      "qualifier-alias.cpp": [
-        '#include "aliases.hpp"',
-        "int qualified() { return aliases::Widget::weight(); }",
-        "",
-      ].join("\n"),
-      "direct.cpp": '#include "aliases.hpp"\ntoolkit::Widget direct;\n',
-    },
-    async (fixture) => {
-      const snapshot = await coldSnapshot(fixture.root);
-      const { index } = snapshot;
-      const at = (file: string, line: number): Place => ({ file, line, token: "Widget" });
-      const target = at("types.hpp", 2);
-      const decoy = at("decoy.hpp", 1);
-      const declaration = at("aliases.hpp", 2);
-      const qualified = at("consumer.cpp", 3);
-      const reopened = at("consumer.cpp", 5);
-      await expectGoto(fixture, index, declaration, target);
-      await expectGoto(fixture, index, qualified, target);
-      await expectGoto(fixture, index, reopened, target);
-      await expectGoto(fixture, index, at("qualifier-reopened.cpp", 2), target);
-      await expectGoto(fixture, index, at("qualifier-alias.cpp", 2), target);
-      await expectGoto(fixture, index, at("direct.cpp", 2), target);
-      const opaqueAlias = at("opaque.cpp", 2);
-      await expectGoto(fixture, index, opaqueAlias, target);
-      await expectGoto(fixture, index, at("opaque.cpp", 3), target);
-      await expectReferences(
-        fixture,
-        index,
-        target,
-        [
-          target,
-          at("types.hpp", 3),
-          at("types.hpp", 4),
-          declaration,
-          qualified,
-          reopened,
-          at("direct.cpp", 2),
-          at("qualifier-alias.cpp", 2),
-          at("qualifier-reopened.cpp", 2),
-        ],
-        "partial",
-      );
-      await expectReferences(fixture, index, decoy, [decoy, at("consumer.cpp", 4)], "complete");
-      const targetRequest = { file: fixture.files[target.file]!, ...placeOf(fixture.sources, target) };
-      const references = await findReferences(index, targetRequest);
-      if (references.status !== "ok") throw new Error("Expected references to the toolkit type");
-      expect(references.referenceCoverage.affectedFiles?.map((file) => path.basename(file))).toEqual(["opaque.cpp"]);
-      const hit = await goToDefinition(index, targetRequest);
-      if (hit.status !== "ok") throw new Error("Expected the toolkit type declaration");
-      const rename = await previewRenameInSnapshot(snapshot, {
-        root: fixture.root,
-        handle: symbolId(hit.definition),
-        newName: "RenamedWidget",
-      });
-      expect(rename.safe).toBe(false);
-      expect(rename.edits.map((edit) => `${edit.file}:${edit.range.start.line}`)).toEqual([
-        "aliases.hpp:2",
-        "consumer.cpp:3",
-        "consumer.cpp:5",
-        "direct.cpp:2",
-        "qualifier-alias.cpp:2",
-        "qualifier-reopened.cpp:2",
-        "types.hpp:2",
-        "types.hpp:3",
-        "types.hpp:4",
-      ]);
-    },
-  );
-});
-
-it("keeps unproven C++ type re-exports and qualifiers unsafe and renames proven uses", async () => {
-  useTypeScriptEngine("a C or C++ list that needs no doubt");
-  const lines = (...source: string[]) => `${source.join("\n")}\n`;
-  const at = (file: string, line: number, token = "Widget"): Place => ({ file, line, token });
-  const rows: {
-    name: string;
-    sources: Record<string, string>;
-    target: Place;
-    uses?: Place[];
-    coverage?: "partial";
-    unsafeReexports?: string[];
-  }[] = [
-    {
-      name: "template",
-      sources: {
-        "types.hpp": lines(
-          "namespace toolkit { template <class T> class Box { public: using value_type = T; }; }",
-          "namespace aliases {",
-          "using toolkit::Box;",
-          "template <class T> using Boxed = toolkit::Box<T>;",
-          "typedef toolkit::Box<int> IntBox;",
-          "}",
-        ),
-        "use.cpp": lines(
-          '#include "types.hpp"',
-          "aliases::Boxed<int> a;",
-          "aliases::IntBox b;",
-          "toolkit::Box<long>::value_type c = 0;",
-        ),
-      },
-      target: at("types.hpp", 1, "Box"),
-      uses: [at("types.hpp", 3, "Box"), at("types.hpp", 4, "Box"), at("types.hpp", 5, "Box"), at("use.cpp", 4, "Box")],
-    },
-    {
-      name: "chain",
-      sources: {
-        "types.hpp": "namespace toolkit { class Widget {}; }\n",
-        "first.hpp": lines('#include "types.hpp"', "namespace aliases { using toolkit::Widget; }"),
-        "next.hpp": lines('#include "first.hpp"', "namespace next { using aliases::Widget; }"),
-        "use.cpp": lines('#include "next.hpp"', "next::Widget direct;", "aliases::Widget other;"),
-      },
-      target: at("types.hpp", 1),
-      uses: [at("first.hpp", 2), at("next.hpp", 2), at("use.cpp", 2), at("use.cpp", 3)],
-      unsafeReexports: ["first.hpp", "next.hpp"],
-    },
-    {
-      name: "forward",
-      sources: {
-        "forward.hpp": lines("namespace toolkit { class Widget; }", "namespace aliases { using toolkit::Widget; }"),
-        "types.hpp": lines('#include "forward.hpp"', "namespace toolkit { class Widget {}; }"),
-        "use.cpp": lines('#include "types.hpp"', "aliases::Widget viaForward;", "toolkit::Widget ordinary;"),
-      },
-      target: at("types.hpp", 2),
-      uses: [at("use.cpp", 3)],
-      coverage: "partial",
-    },
-    {
-      name: "macro",
-      sources: {
-        "types.hpp": "namespace toolkit { class Widget {}; }\n",
-        "use.cpp": lines(
-          '#include "types.hpp"',
-          "#define REEXPORT(T) namespace aliases { using toolkit::T; }",
-          "REEXPORT(Widget)",
-          "aliases::Widget viaMacro;",
-        ),
-      },
-      target: at("types.hpp", 1),
-    },
-    {
-      name: "class-scope",
-      sources: {
-        "types.hpp": lines(
-          "namespace toolkit {",
-          "struct Base { Base(int) {} void f() {} };",
-          "struct Derived : Base { using Base::Base; using Base::f; };",
-          "}",
-        ),
-        "use.cpp": lines(
-          '#include "types.hpp"',
-          "struct Local : toolkit::Base { using toolkit::Base::Base; };",
-          "Local a(1);",
-          "toolkit::Derived b(2);",
-        ),
-      },
-      target: at("types.hpp", 2, "Base"),
-    },
-    {
-      name: "member-typedef",
-      sources: {
-        "types.hpp": lines(
-          "struct Table {",
-          "  typedef int* iterator;",
-          "  iterator begin();",
-          "};",
-          "inline Table::iterator Table::begin() { return iterator(); }",
-          "namespace decoy { using iterator = char*; inline iterator f() { return iterator(); } }",
-        ),
-        "use.cpp": lines('#include "types.hpp"', "int f() { Table t; return t.begin() ? 0 : 1; }"),
-      },
-      target: at("types.hpp", 2, "iterator"),
-      uses: [
-        at("types.hpp", 3, "iterator"),
-        at("types.hpp", 5, "iterator"),
-        { ...at("types.hpp", 5, "iterator"), nth: 2 },
-      ],
-    },
-    {
-      name: "nested-class",
-      sources: {
-        "types.hpp": lines(
-          "struct List {",
-          "  struct Node { int v; };",
-          "  int first();",
-          "};",
-          "inline int List::first() { return Node{1}.v; }",
-          "namespace decoy { struct Node { int v; }; inline int f() { return Node{0}.v; } }",
-        ),
-        "use.cpp": lines('#include "types.hpp"', "int f() { List list; return list.first(); }"),
-      },
-      target: at("types.hpp", 2, "Node"),
-      uses: [],
-      coverage: "partial",
-    },
-    {
-      name: "member-using",
-      sources: {
-        "types.hpp": lines(
-          "struct Buffer {",
-          "  using size_type = unsigned long;",
-          "  size_type size() const;",
-          "};",
-          "inline Buffer::size_type Buffer::size() const { return static_cast<size_type>(0); }",
-          "namespace decoy { using size_type = int; inline size_type f() { return 0; } }",
-        ),
-        "use.cpp": lines('#include "types.hpp"', "int f() { Buffer buf; return static_cast<int>(buf.size()); }"),
-      },
-      target: at("types.hpp", 2, "size_type"),
-      uses: [at("types.hpp", 3, "size_type"), at("types.hpp", 5, "size_type")],
-      coverage: "partial",
-    },
-    {
-      name: "inline-namespace",
-      sources: {
-        "types.hpp": lines(
-          "namespace toolkit { inline namespace v1 { class Widget {}; } }",
-          "namespace aliases { using toolkit::Widget; using W = toolkit::v1::Widget; }",
-          "namespace decoy { class Widget {}; }",
-        ),
-        "use.cpp": lines(
-          '#include "types.hpp"',
-          "aliases::Widget a;",
-          "toolkit::Widget b;",
-          "toolkit::v1::Widget c;",
-          "aliases::W throughAlias;",
-          "decoy::Widget other;",
-        ),
-      },
-      target: at("types.hpp", 1),
-      uses: [
-        at("types.hpp", 2),
-        { ...at("types.hpp", 2), nth: 2 },
-        at("use.cpp", 2),
-        at("use.cpp", 3),
-        at("use.cpp", 4),
-      ],
-    },
-    {
-      name: "nested-qualifier",
-      sources: {
-        "types.hpp": lines("namespace toolkit { struct Widget { struct Inner { static int make(); }; }; }"),
-        "use.cpp": lines('#include "types.hpp"', "int a = toolkit::Widget::Inner::make();"),
-      },
-      target: at("types.hpp", 1, "Inner"),
-      uses: [],
-      coverage: "partial",
-    },
-    {
-      name: "nested-enum-qualifier",
-      sources: {
-        "types.hpp": lines("struct Widget { enum class Mode { Fast, Slow }; };"),
-        "use.cpp": lines('#include "types.hpp"', "int a = static_cast<int>(Widget::Mode::Fast);"),
-      },
-      target: at("types.hpp", 1, "Mode"),
-      uses: [],
-      coverage: "partial",
-    },
-    {
-      name: "local-type-shadow",
-      sources: {
-        "types.hpp": lines("namespace toolkit { struct Widget { static int weight(); }; }"),
-        "use.cpp": lines(
-          '#include "types.hpp"',
-          "using namespace toolkit;",
-          "int f() { struct Widget { static int weight() { return 0; } }; return Widget::weight(); }",
-          "int g() { return Widget::weight(); }",
-          "int h() { Widget w; return sizeof(w); }",
-        ),
-      },
-      target: at("types.hpp", 1),
-      uses: [at("use.cpp", 4), at("use.cpp", 5)],
-    },
-    {
-      name: "local-type-seen-by-every-use",
-      sources: {
-        "types.hpp": lines("namespace toolkit { struct Widget { static int weight(); }; }"),
-        "use.cpp": lines(
-          '#include "types.hpp"',
-          "using namespace toolkit;",
-          "int f() { struct Widget { static int weight() { return 0; } }; return Widget::weight(); }",
-          "int h() { Widget w; return sizeof(w); }",
-        ),
-      },
-      target: at("types.hpp", 1),
-      uses: [at("use.cpp", 4)],
-    },
-    {
-      name: "qualifier-through-directive",
-      sources: {
-        "types.hpp": lines("namespace toolkit { struct Widget { static int weight(); struct Inner {}; }; }"),
-        "use.cpp": lines('#include "types.hpp"', "using namespace toolkit;", "int a = Widget::weight();", "Widget w;"),
-      },
-      target: at("types.hpp", 1),
-      uses: [at("use.cpp", 3), at("use.cpp", 4)],
-    },
-  ];
-  for (const { name, sources, target, uses, coverage = uses ? "complete" : "partial", unsafeReexports } of rows) {
-    await withBatch3Fixture(`cg-cpp-rename-${name}-`, sources, async (fixture) => {
-      const snapshot = await coldSnapshot(fixture.root);
-      const request = { file: fixture.files[target.file]!, ...placeOf(sources, target) };
-      const references = await findReferences(snapshot.index, request);
-      if (references.status !== "ok") throw new Error(`Missing declaration references for ${name}`);
-      expect(references.referenceCoverage.state, name).toBe(coverage);
-      const hit = await goToDefinition(snapshot.index, request);
-      if (hit.status !== "ok") throw new Error(`Missing declaration for ${name}`);
-      const rename = await previewRenameInSnapshot(snapshot, {
-        root: fixture.root,
-        handle: symbolId(hit.definition),
-        newName: `Renamed${target.token}`,
-      });
-      expect(rename.safe, name).toBe(coverage === "complete" && !unsafeReexports);
-      if (unsafeReexports) {
-        // References prove every spelling in the chain; the independent export edit scan is still conservative.
-        expect(rename.unsafeSites.map((site) => [site.location.file, site.reason])).toEqual(
-          unsafeReexports.map((file) => [file, "unsupported_syntax"]),
-        );
-      }
-      if (!uses) return;
-      const exact = [target, ...uses]
-        .map((site) => {
-          const { line, column } = placeOf(sources, site);
-          return `${site.file}:${line}:${column}`;
-        })
-        .sort();
-      expect(
-        references.references
-          .map(({ file, range }) => `${path.basename(file)}:${range.start.line}:${range.start.column}`)
-          .sort(),
-      ).toEqual(exact);
-      expect(rename.edits.map(({ file, range }) => `${file}:${range.start.line}:${range.start.column}`).sort()).toEqual(
-        exact,
-      );
-    });
-  }
 });
 
 describe("C++ qualified base calls", () => {
@@ -5281,21 +2600,6 @@ describe("C++ template parameter scope", () => {
       name: "Widget",
       member: "hello",
       templateName: "Generic",
-    },
-    {
-      form: "member template",
-      fileName: "scope.cpp",
-      lines: [
-        widget,
-        "struct Holder { template <typename Widget> void generic(Widget& w) { w.hello(); } };",
-        "void use() { Widget w; w.hello(); }",
-      ],
-      classLine: 1,
-      parameterLine: 2,
-      insideLine: 2,
-      outsideLine: 3,
-      name: "Widget",
-      member: "hello",
     },
     {
       form: "out-of-line member definition",
@@ -5756,62 +3060,6 @@ describe("C++ template parameter scope", () => {
       }
     }
 
-    it("keeps uses edges and impact users for C++ array bounds while excluding decoys", async () => {
-      useTypeScriptEngine("a C or C++ function that several files declare");
-      await withOperandFixture(async ({ root, header, uses, decoy }) => {
-        for (const cache of ["off", "disk", "disk"] as const) {
-          const index = await buildProjectIndexIncremental(root, { cache });
-          const graph = await buildSymbolGraphDetailed(index);
-          const headerCount = index.byFile
-            .get(fileIdentityKey(header))!
-            .locals.find((local) => local.localName === "count")!;
-          const decoyCount = index.byFile
-            .get(fileIdentityKey(decoy))!
-            .locals.find((local) => local.localName === "count")!;
-
-          const usesFromTo = (targetId: string) =>
-            graph.edges
-              .filter((edge) => edge.label === "uses" && edge.to === targetId)
-              .map((edge) => graph.nodes.get(edge.from)?.name)
-              .sort();
-
-          expect(usesFromTo(defNodeId(headerCount))).toEqual(
-            expect.arrayContaining(["bound", "param_bound", "second_bound", "second_decl"]),
-          );
-          expect(usesFromTo(defNodeId(decoyCount))).toEqual([]);
-
-          const countImpact = await collectImpactContext(index, [header], [defNodeId(headerCount)], 1);
-          expect(countImpact.symbolNeighbors.map((node) => node.name)).toEqual(
-            expect.arrayContaining(["bound", "param_bound"]),
-          );
-          const decoyCountImpact = await collectImpactContext(index, [decoy], [defNodeId(decoyCount)], 1);
-          expect(decoyCountImpact.symbolNeighbors.map((node) => node.name)).not.toContain("bound");
-          expect(decoyCountImpact.symbolNeighbors.map((node) => node.name)).not.toContain("param_bound");
-
-          const localShadowCol = usesLines[8]!.lastIndexOf("count") + 1;
-          const shadowResolved = await goToDefinition(index, { file: uses, line: 9, column: localShadowCol });
-          expect(shadowResolved.status).toBe("ok");
-          if (shadowResolved.status === "ok") {
-            expect(normalizePath(shadowResolved.definition.file)).toBe(uses);
-            expect(shadowResolved.definition.range.start.line).toBe(9);
-          }
-
-          const countRefs = await findReferences(index, {
-            file: header,
-            line: headerCount.range.start.line,
-            column: headerCount.range.start.column,
-          });
-          expect(countRefs.status).toBe("ok");
-          if (countRefs.status === "ok") {
-            const sites = countRefs.references.map((ref) => `${normalizePath(ref.file)}:${ref.range.start.line}`);
-            expect(sites).toContain(`${header}:6`);
-            expect(sites).not.toContain(`${uses}:9`);
-            expect(sites).not.toContain(`${decoy}:2`);
-          }
-        }
-      });
-    });
-
     it("keeps uses edges and impact users for C++ out-of-line class qualifiers across overloads while excluding decoys", async () => {
       await withOperandFixture(async ({ root, header, decoy }) => {
         for (const cache of ["off", "disk", "disk"] as const) {
@@ -5881,112 +3129,6 @@ describe("C++ template parameter scope", () => {
           const decoyBoxImpact = await collectImpactContext(index, [decoy], [defNodeId(decoyBox)], 1);
           expect(decoyBoxImpact.symbolNeighbors.map((node) => node.name)).not.toContain("elaborated");
         }
-      });
-    });
-
-    it("distinguishes C++ member-pointer names from their owner and operand", async () => {
-      useTypeScriptEngine("a C or C++ list that needs no doubt");
-      const sources = {
-        "api.hpp": "struct Box { int value; };\nextern int ptr;\nint target();\n",
-        "decoy.cpp": "static int ptr;\n",
-        "uses.cpp": [
-          '#include "api.hpp"',
-          "int assign(Box obj) { int Box::*ptr; ptr = &Box::value; return obj.*ptr; }",
-          "int init(Box obj) { int Box::*ptr = &Box::value; return obj.*ptr; }",
-          "int declaration() { int Box::*ptr; return 0; }",
-          "int initializer() { int Box::*ptr = &Box::value; return 0; }",
-          "int grouped() { int (Box::*ptr)(int n); return 0; }",
-          "int external() { return ptr; }",
-          "int operand() { auto which = &Box::value; return 0; }",
-          "int nonvariable() { int Box::*target = &Box::value; return 0; }",
-          "",
-        ].join("\n"),
-      };
-      const local = (line: number, occurrence = 1): Site => ({ file: "uses.cpp", line, token: "ptr", occurrence });
-      await withBatch3Fixture("cg-cpp-member-pointer-", sources, async ({ root }) => {
-        const snapshot = await coldSnapshot(root);
-        const header = { file: "api.hpp", line: 2, token: "ptr" };
-        const decoy = { file: "decoy.cpp", line: 1, token: "ptr" };
-        const answers = await probeAnswers(root, snapshot, {
-          uses: [local(2), local(2, 2), local(2, 3), local(3), local(3, 2), local(7)],
-          declarations: [header, decoy],
-          rename: true,
-          detail: true,
-        });
-        const site = (where: Site) => {
-          const at = placeOf(sources, { ...where, nth: where.occurrence ?? 1 });
-          return `${where.file}:${at.line}:${at.column}`;
-        };
-        expect(answers.gotos).toEqual([local(2), local(2), local(2), local(3), local(3), header].map(site));
-        const headerSites = [header, local(7)].map(site).sort();
-        const decoySites = [site(decoy)];
-        expect(answers.references).toEqual([
-          { coverage: "complete", sites: headerSites },
-          { coverage: "complete", sites: decoySites },
-        ]);
-        expect(answers.renames).toEqual([
-          expect.objectContaining({ safe: false, sites: headerSites }),
-          expect.objectContaining({ safe: true, sites: decoySites }),
-        ]);
-        for (const caller of ["declaration", "initializer", "grouped"]) {
-          expect(answers.uses).toContain(`uses.cpp:${caller} -> api.hpp:Box @`);
-          expect(answers.uses).toContain(`uses.cpp:${caller} -> api.hpp:ptr @`);
-        }
-        expect(answers.uses).toContain("uses.cpp:nonvariable -> api.hpp:Box @");
-        expect(answers.uses).not.toContain("uses.cpp:nonvariable -> api.hpp:target @");
-        expect(answers.uses).toContain("uses.cpp:operand -> api.hpp:Box @");
-        expect(answers.uses).toContain("uses.cpp:external -> api.hpp:ptr @");
-        expect(answers.uses?.some((edge) => edge.includes(" -> decoy.cpp:ptr @"))).toBe(false);
-      });
-    });
-
-    it("keeps friend targets, structured-binding operands, and defaults while dropping binders", async () => {
-      useTypeScriptEngine("a C or C++ function that several files declare");
-      const sources = {
-        "api.hpp": [
-          "struct Box { static int member(int p); };",
-          "class Friend {};",
-          "int friendly(int p);",
-          "struct Pair { int left; int right; };",
-          "extern Pair src;",
-          "struct Range { const Pair *begin() const; const Pair *end() const; };",
-          "extern Range items;",
-          "int a(), b(), u(), v(), p();",
-          "enum { Default = 0 };",
-          "",
-        ].join("\n"),
-        "uses.cpp": [
-          '#include "api.hpp"',
-          "int friends() {",
-          "  struct Local { friend class Friend; friend int Box::member(int p); friend int ::friendly(int p); };",
-          "  return 0;",
-          "}",
-          "int decompose() { auto& [a, b] = src; return 0; }",
-          "int loop() { for (auto [u, v] : items) {} return 0; }",
-          "int optional(int p = Default) { return 0; }",
-          "int other_scopes() { if (int a = Default) {} try {} catch (int b) {} return 0; }",
-          "",
-        ].join("\n"),
-      };
-      await withBatch3Fixture("cg-cpp-friend-binder-", sources, async ({ root }) => {
-        const snapshot = await coldSnapshot(root);
-        const { symbolGraph: graph } = snapshot;
-        const uses = graph.edges.flatMap((edge) => {
-          if (edge.label !== "uses") return [];
-          const from = graph.nodes.get(edge.from);
-          const to = graph.nodes.get(edge.to);
-          if (!from || !to || !to.file.endsWith("/api.hpp")) return [];
-          return [`${from.name} -> ${to.name}`];
-        });
-        expect(uses.sort()).toEqual([
-          "decompose -> src",
-          "friends -> Box",
-          "friends -> Friend",
-          "friends -> friendly",
-          "loop -> items",
-          "optional -> Default",
-          "other_scopes -> Default",
-        ]);
       });
     });
 

@@ -4,12 +4,25 @@
 use super::*;
 use crate::engine::facts::flags::scss as marks;
 use crate::engine::facts::{Forward, PublicApi};
-use crate::engine::tables::{directory_of, join, Key, Row, Standing as Path};
+use crate::engine::tables::{directory_of, join, Key, Manifest, Row, Standing as Path};
 use std::borrow::Cow;
+
+// The sheets of whose scope an old-style partial is a part.
+#[derive(Default)]
+struct Inherited {
+    callers: Vec<FileId>,
+    /// What they load before the partial.
+    before: Vec<FileId>,
+    /// At which of its loads each caller takes the partial.
+    turns: Vec<(FileId, usize)>,
+    is_uncertain: bool,
+}
 
 #[derive(Default)]
 pub(crate) struct Memory {
-    inherited: OnceCell<(Vec<FileId>, bool)>,
+    inherited: OnceCell<Inherited>,
+    /// What the callers load after the partial. Only a body can read that, and few ask.
+    after: OnceCell<Vec<FileId>>,
     unread: OnceCell<HashSet<(ScopeId, Name)>>,
     unknown_slot: OnceCell<Option<u32>>,
     paths: RefCell<HashedMap<(FileId, Name, bool), ImportTarget>>,
@@ -31,8 +44,9 @@ pub(crate) fn published(path: &str) -> Name {
     Name(crate::engine::name::hash_of(("sheet", sheet_name(path).1)))
 }
 
-fn path(reader: &Reader, file: FileId, from: &str, legacy: bool) -> ImportTarget {
-    if from.contains(':') || from.starts_with("//") { return ImportTarget::Outside; }
+// The other half says that nobody reads the file, such as one that Git ignores. `tried` gets the places without a sheet.
+fn path(reader: &Reader, file: FileId, from: &str, legacy: bool, tried: &mut Vec<String>) -> (ImportTarget, bool) {
+    if from.contains(':') || from.starts_with("//") { return (ImportTarget::Outside, false); }
     let here = reader.path_of(file);
     let directory = directory_of(here).unwrap_or_default();
     let full = join(directory, from);
@@ -41,16 +55,18 @@ fn path(reader: &Reader, file: FileId, from: &str, legacy: bool) -> ImportTarget
         _ => (full.as_str(), ""),
     };
     let sass = here.ends_with(".scss");
-    let tier = |base: &str, suffix: &str, suffixes: &[&str]| {
+    let mut tier = |base: &str, suffix: &str, suffixes: &[&str]| {
         let (dir, leaf) = base.rsplit_once('/').unwrap_or(("", base));
         let mut known = None;
         for extension in suffixes {
             for partial in ["", "_"] {
                 if !sass && !partial.is_empty() { continue; }
                 let candidate = format!("{dir}/{partial}{leaf}{suffix}.{extension}");
-                match reader.standing(&candidate) {
-                    Some(Path::File(id, Some(_))) if known.is_none() => known = Some(ImportTarget::File(id)),
-                    Some(_) => return Some(ImportTarget::Missing),
+                let found = reader.standing(&candidate);
+                if !matches!(found, Some(Path::File(_, Some(_)))) { tried.push(candidate); }
+                match found {
+                    Some(Path::File(id, language)) if known.is_none() => known = Some((ImportTarget::File(id), language.is_none())),
+                    Some(_) => return Some((ImportTarget::Missing, false)),
                     None => {}
                 }
             }
@@ -63,7 +79,7 @@ fn path(reader: &Reader, file: FileId, from: &str, legacy: bool) -> ImportTarget
         (false, "") => &["css"][..],
         (_, _) => std::slice::from_ref(&ext),
     };
-    let find = |stem: &str| {
+    let mut find = |stem: &str| {
         if sass && legacy && ext != "css" {
             if let Some(found) = tier(stem, ".import", regular) { return Some(found); }
         }
@@ -73,7 +89,16 @@ fn path(reader: &Reader, file: FileId, from: &str, legacy: bool) -> ImportTarget
     if sass && ext.is_empty() {
         if let Some(found) = find(&format!("{base}/index")) { return found; }
     }
-    ImportTarget::Missing
+    // What the options of the build say counts for a name that leads nowhere.
+    let Some(Manifest::Redirects(rows)) = reader.manifest(&format!("{directory}/.redirects")) else { return (ImportTarget::Missing, false) };
+    let told = rows.iter().find(|(name, _)| *name == Name::new(from)).map(|(_, [path, _])| path);
+    match told.and_then(|path| reader.standing(path)) {
+        Some(Path::File(id, language)) => (ImportTarget::File(id), language.is_none()),
+        _ => {
+            tried.extend(told.map(|path| path.to_string()));
+            (ImportTarget::Missing, false)
+        }
+    }
 }
 
 // The prefix follows '$' in a variable. A visibility list names a callable in both spaces.
@@ -109,12 +134,24 @@ fn selector(text: &str) -> bool { text.starts_with(['%', '.', '#']) }
 impl<'g> Resolver<'g> {
     fn sheet(&self, file: FileId, from: &str, legacy: bool) -> ImportTarget {
         let key = (file, Name::new(from), legacy);
-        *self.memory.scss.paths.borrow_mut().entry(key).or_insert_with(|| path(&self.reader, file, from, legacy))
+        *self.memory.scss.paths.borrow_mut().entry(key).or_insert_with(|| {
+            // Nobody knows what a sheet has that nobody reads.
+            let (target, is_unread) = path(&self.reader, file, from, legacy, &mut Vec::new());
+            if is_unread { ImportTarget::Missing } else { target }
+        })
     }
 
     pub(crate) fn stylesheet(&self, id: Option<ImportId>, from: &str) -> Lead<ImportTarget> {
         let legacy = id.is_some_and(|id| self.facts.imports[id].kind == ImportKind::Whole);
-        let relative = self.sheet(self.file, from, legacy);
+        let mut tried = Vec::new();
+        let (relative, is_unread) = path(&self.reader, self.file, from, legacy, &mut tried);
+        if let (ImportTarget::File(file), true) = (relative, is_unread) {
+            self.reached.borrow_mut().push(file);
+            return Lead { is_dependency_only: true, ..Lead::only(relative) };
+        }
+        if relative == ImportTarget::Missing && !from.is_empty() && !from.starts_with('~') {
+            self.sought.borrow_mut().extend(tried.into_iter().map(|path| (path.into(), "".into(), 0)));
+        }
         if relative != ImportTarget::Missing || !self.reader.is_trusting || from.starts_with(['.', '/']) {
             return Lead::only(relative);
         }
@@ -135,12 +172,15 @@ impl<'g> Resolver<'g> {
         let (from, _, _) = at.import(id);
         match self.sheet(at.file(), from, false) {
             ImportTarget::File(file) => Ty::Module(Module::File(file)),
+            // Sass itself brings these modules, so a name in them is never one of the project.
+            _ if from.starts_with("sass:") => Ty::Outside(Origin::Closed),
             _ => Ty::Unknown,
         }
     }
 
     pub(crate) fn sass_member(&self, ask: &Ask, ty: &Ty<'g>) -> Said {
         let ty = if let Ty::TypeName(inner) = ty { inner.as_ref() } else { ty };
+        if matches!(ty, Ty::Outside(_)) { return Said::Given; }
         let (Some(id), Ty::Module(Module::File(file))) = (ask.id, ty) else { return Said::No };
         let site = &self.facts.uses[id];
         // A composition reads a class directly from a loaded sheet. A Sass member goes through a namespace.
@@ -210,12 +250,31 @@ impl<'g> Resolver<'g> {
         found
     }
 
-    // An old-style partial executes in its caller's scope. Only earlier loads can contribute.
+    fn loads(&self, file: FileId, skipped: usize) -> impl Iterator<Item = FileId> + use<'_, 'g> {
+        let old = self.reader.imports(file).filter(|i| i.file_scope && i.kind == ImportKind::Whole);
+        old.skip(skipped).filter_map(move |import| match self.sheet(file, &import.from, true) {
+            ImportTarget::File(other) => Some(other),
+            _ => None,
+        })
+    }
+
+    // A previously imported file can in turn import other partials. Expand that
+    // frontier once per reader, not once for each use in the following file.
+    fn all_loads(&self, mut open: Vec<FileId>, mut known: HashSet<FileId>) -> Vec<FileId> {
+        let mut found = Vec::new();
+        while let Some(file) = open.pop() {
+            if !known.insert(file) { continue; }
+            found.push(file);
+            open.extend(self.loads(file, 0));
+        }
+        found
+    }
+
+    // An old-style partial executes in its caller's scope. What runs at once sees only the earlier loads.
     // A configured load path is evidence only for a likely answer.
-    fn inherited_sheets(&self) -> &(Vec<FileId>, bool) {
+    fn inherited_sheets(&self) -> &Inherited {
         self.memory.scss.inherited.get_or_init(|| {
-            let mut uncertain = false;
-            let mut visible = Vec::new();
+            let mut all = Inherited::default();
             let mut prior = Vec::new();
             let mut visited = HashSet::new();
             let mut pending = vec![self.file];
@@ -234,11 +293,12 @@ impl<'g> Resolver<'g> {
                         // root. An existing file beside the caller always wins.
                         let loaded = self.sheet(parent, &import.from, true);
                         if loaded != ImportTarget::File(child) && loaded != ImportTarget::Missing { continue; }
-                        uncertain |= loaded == ImportTarget::Missing;
+                        all.is_uncertain |= loaded == ImportTarget::Missing;
                         pending.push(parent);
-                        visible.push(parent);
-                        for earlier in self.reader.imports(parent).filter(|i| i.file_scope && i.kind == ImportKind::Whole) {
-                            if earlier.from == import.from { break; }
+                        all.callers.push(parent);
+                        let old = self.reader.imports(parent).filter(|i| i.file_scope && i.kind == ImportKind::Whole);
+                        for (turn, earlier) in old.enumerate() {
+                            if earlier.from == import.from { all.turns.push((parent, turn)); break; }
                             if let ImportTarget::File(other) = self.sheet(parent, &earlier.from, true) { prior.push(other); }
                         }
                     }
@@ -251,33 +311,42 @@ impl<'g> Resolver<'g> {
                     if let Some((up, folder)) = directory.rsplit_once('/') { look(up, folder); }
                 }
             }
-            // A previously imported file can in turn import other partials. Expand that
-            // frontier once per reader, not once for each use in the following file.
+            all.before = self.all_loads(prior, HashSet::from([self.file]));
             let mut unique = HashSet::from([self.file]);
-            let mut loaded = Vec::new();
-            while let Some(file) = prior.pop() {
-                if !unique.insert(file) { continue; }
-                loaded.push(file);
-                for import in self.reader.imports(file).filter(|i| i.file_scope && i.kind == ImportKind::Whole) {
-                    if let ImportTarget::File(other) = self.sheet(file, &import.from, true) { prior.push(other); }
-                }
-            }
-            visible.retain(|file| unique.insert(*file));
-            visible.extend(loaded);
-            (visible, uncertain)
+            all.callers.retain(|file| unique.insert(*file));
+            all
         })
     }
 
-    fn from_importers(&self, text: &str, assigning: bool) -> Said {
-        let (sources, uncertain) = self.inherited_sheets();
+    fn later_sheets(&self) -> &[FileId] {
+        self.memory.scss.after.get_or_init(|| {
+            let Inherited { before, turns, .. } = self.inherited_sheets();
+            let open = turns.iter().flat_map(|&(file, turn)| self.loads(file, turn + 1)).collect();
+            self.all_loads(open, before.iter().copied().chain([self.file]).collect())
+        })
+    }
+
+    // A body runs once everything is loaded. By then a variable still has its first slot, and a later function or mixin
+    // can have taken the place of the first.
+    fn from_importers(&self, text: &str, assigning: bool, is_body: bool) -> Said {
+        let Inherited { callers, before, is_uncertain, .. } = self.inherited_sheets();
         let name = Name::new(text);
-        let choices = sources.iter().filter_map(|file| {
+        let has = |file: &FileId, late: Option<bool>| {
             let mut known = self.reader.names(UnitId::file(*file), Meaning::VALUE, name);
-            known.found.retain(|item| !marks::after_imports(item.flags));
+            known.found.retain(|item| late.is_none_or(|late| marks::after_imports(item.flags) == late));
             (!known.found.is_empty()).then(|| self.said(&known))
-        });
-        match self.equals(choices) {
-            Said::Here(found) if assigning || *uncertain || !text.starts_with(['$', ':']) => Said::Here(self.unless_hidden(found)),
+        };
+        // Each importer is right for its own entry. Whoever wants a likely answer gets the first of them.
+        let most = if self.reader.is_trusting { 1 } else { usize::MAX };
+        let early = before.iter().filter_map(|file| has(file, None)).chain(callers.iter().filter_map(|file| has(file, Some(false))));
+        let mut said = self.equals(early.take(most));
+        if is_body && (matches!(said, Said::No) || !text.starts_with('$')) {
+            let late = callers.iter().filter_map(|file| has(file, Some(true)));
+            let late = late.chain(self.later_sheets().iter().filter_map(|file| has(file, None)));
+            said = self.equals(std::iter::once(said).chain(late.take(most)));
+        }
+        match said {
+            Said::Here(found) if assigning || *is_uncertain => Said::Here(self.unless_hidden(found)),
             other => other,
         }
     }
@@ -327,13 +396,13 @@ impl<'g> Resolver<'g> {
                 }
             }
         }
-        let (earlier, uncertain) = self.inherited_sheets();
-        for &file in earlier {
+        let Inherited { callers, before, is_uncertain, .. } = self.inherited_sheets();
+        for &file in callers.iter().chain(before) {
             if !visited.insert((file, true)) { continue; }
             let here = self.reader.names(UnitId::file(file), Meaning::VALUE, name);
             targets.extend(here.found.into_iter().map(|item| item.symbol));
         }
-        if *uncertain && !earlier.is_empty() { rest = Some(Resolution::Unresolved(Reason::MayBeHidden)); }
+        if *is_uncertain { rest = Some(Resolution::Unresolved(Reason::MayBeHidden)); }
         // A local rule is a useful landing place. Without it no upstream rule takes precedence.
         if targets.len() > 1 && targets[0].file != self.file {
             return self.at_most(targets.into_iter(), Reason::SeveralMembers);
@@ -366,8 +435,14 @@ impl<'g> Resolver<'g> {
         if unknown.is_some_and(|start| start < decl.span.start) { return Resolution::Unresolved(Reason::MayBeHidden); }
         let text = spelling(self.facts.text(decl.name), self.facts.name(decl.name));
         let from = self.before(&text, decl.scope, decl.span.start, Some(flow));
+        let is_own = matches!(site.place, Place::Declaration(_));
+        // Whatever a lost sheet declares, a later read has what this line writes. Its own name leaves open whose slot that is.
+        if !is_own && from == Said::Unread(Reason::MissingModule) && !self.may_be_lost(&text, decl.span.start) { return found; }
         // A guarded write can create its own slot in one build and use the caller's in another.
-        if matches!(site.place, Place::Declaration(_)) || decl.flags.has(Flags::OPTIONAL) {
+        if is_own || decl.flags.has(Flags::OPTIONAL) {
+            // What one entry sets for itself is less likely than the line here, unlike what a shared sheet has set before.
+            let is_of_caller = |file| self.inherited_sheets().callers.contains(&file);
+            if self.reader.is_trusting && matches!(from, Said::Here(Resolution::Target(other)) if is_of_caller(other.file)) { return found; }
             if let Said::Here(other @ Resolution::OneOf(_)) = from {
                 return self.one_of_these(&[found, other], Reason::MayBeHidden);
             }
@@ -375,21 +450,29 @@ impl<'g> Resolver<'g> {
         self.answer(from, found)
     }
 
+    // Whether a sheet that a search root could lead one of the lost loads to has the name.
+    fn may_be_lost(&self, text: &str, at: u32) -> bool {
+        let lost = self.facts.imports.iter().map(|(_, import)| import).filter(|import| {
+            import.place < at && self.sheet(self.file, &import.from, import.kind == ImportKind::Whole) == ImportTarget::Missing
+        });
+        let mut sheets = lost.flat_map(|import| self.reader.qualified_module(self.facts.language.family(), published(&import.from)));
+        sheets.any(|file| self.surface(file, text, true, &mut vec![self.file]) != Said::No)
+    }
+
     pub(crate) fn sass_bare(&self, ask: &Ask) -> Said {
         let Some(id) = ask.id else { return Said::No };
         let site = &self.facts.uses[id];
         if site.usage == Usage::Qualifier {
-            return self.from_importers(&format!(":{}", self.facts.text(site.name)), false);
+            return self.from_importers(&format!(":{}", self.facts.text(site.name)), false, false);
         }
         let text = spelling(self.facts.text(site.name), ask.name);
         let found = self.before(&text, site.scope, site.span.start, None);
         // A plain eager call with no function in scope emits CSS. A mixin can run later,
         // and a partial can be given another function by a caller.
-        if matches!(found, Said::No) && matches!(ask.usage, Usage::Call(_)) && !text.starts_with('@')
-            && self.facts.enclosing_function(site.scope, true).is_none() && self.inherited_sheets().0.is_empty()
-        {
-            return Said::Given;
-        }
+        let is_css = || matches!(ask.usage, Usage::Call(_)) && !text.starts_with('@')
+            && self.facts.enclosing_function(site.scope, true).is_none() && self.inherited_sheets().callers.is_empty();
+        let has_built_in = || self.facts.imports.iter().any(|(_, each)| each.kind == ImportKind::Star && each.from.starts_with("sass:"));
+        if matches!(found, Said::No) && (has_built_in() || is_css()) { return Said::Given; }
         found
     }
 
@@ -410,7 +493,7 @@ impl<'g> Resolver<'g> {
         });
         match self.equals(choices) {
             // In a partial even the first declaration can update the caller's existing variable.
-            Said::No => self.from_importers(text, slot.is_some()),
+            Said::No => self.from_importers(text, slot.is_some(), slot.is_none() && self.facts.enclosing_function(scope, true).is_some()),
             other => other,
         }
     }

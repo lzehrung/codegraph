@@ -15,16 +15,8 @@
  */
 
 import type { SyntaxNodeLike } from "../languages/types.js";
-import { cFieldSelector } from "../languages/definitions/c.js";
-import { zigInitializerFieldKey, zigNonLexicalParameterName } from "../languages/definitions/zig.js";
-import {
-  CPP_RANGE_BINDING_PARENTS,
-  cppMemberInitializerName,
-  cppRangeBindingVisibleAt,
-} from "../languages/definitions/cpp.js";
 
 import type { Range } from "../types.js";
-import { kotlinArgumentLabel, kotlinBindingVisibleAt } from "../languages/kotlin-graph.js";
 import { fieldIncludesNode } from "../util/ast.js";
 import {
   isSwiftCallArgumentLabel,
@@ -34,61 +26,8 @@ import {
   isSwiftQualifiedExtensionSuffix,
   isSwiftTypeName,
 } from "../util/swift-tree.js";
-import { isCsharpMemberDesignator } from "../util/csharp-designators.js";
-import { isJavaAnnotationElementName, isJavaSwitchLabelName } from "../util/java-designators.js";
-import { csharpTypeArgumentArity } from "../util/csharp-tree.js";
-import {
-  rubyCallMayReadLocal,
-  rubyCallReadsLocal,
-  rubyLambdaParameterShadows,
-  rubyNamesLocalVariable,
-  rubyMethodNameLiteral,
-} from "../util/ruby-tree.js";
-import {
-  csharpBindingVisibleAt,
-  csharpDeclarationOutsideScope,
-  isCsharpDiscardName,
-  csharpUnparsedReference,
-  isCsharpPointerExpression,
-} from "../util/csharp-bindings.js";
-import { javaPatternBindingVisibleAt, javaPatternVariableName } from "../util/java-patterns.js";
-import { csharpAttributeParameterCoversUse } from "./name-lookup-policies/csharp-attribute-parameters.js";
-import { blocksCsharpJavaSelectorBinding } from "./name-lookup-policies/csharp-java-selectors.js";
-import { SymbolKind, type ImportBinding, type ParseErrorRange } from "./types.js";
-import type {
-  Binding,
-  BindingBeforeDeclaration,
-  Scope,
-  ScopeBindingRules,
-  ScopeIndex,
-  ScopeLookup,
-  ScopeNameReadWalk,
-  ScopePatternBinder,
-  ScopePatternShadow,
-} from "./scope-types.js";
-import {
-  cppDeclarationOutsidePrototype,
-  cppTypeUseSkipsBinding,
-  isCppTemplateArgumentName,
-} from "./scope-binding-policies/cpp-binding.js";
-import { csharpQualifiedScopeBinding, wrongCsharpTypeArity } from "./scope-binding-policies/csharp-binding.js";
-import {
-  createRustNameReadWalk,
-  rustDoubtfulPatternRead,
-  rustFieldReadSelector,
-  rustMacroFieldSelector,
-  rustPatternBindingVisibleAt,
-} from "./scope-binding-policies/rust-binding.js";
-import {
-  rustImportAlias,
-  rustImportOwner,
-  rustModuleAt,
-  rustNameReaches,
-  rustOpensParent,
-  rustPathBefore,
-} from "./scope-binding-policies/rust-modules.js";
-import { rustAcceptsOrdinaryLocal, rustStatementPatterns } from "./scope-binding-policies/rust-pattern-syntax.js";
-import { bindRustPattern } from "./scope-binding-policies/rust-patterns.js";
+import { SymbolKind } from "./types.js";
+import type { Binding, Scope, ScopeBindingRules, ScopeIndex, ScopeLookup, ScopeNameReadWalk } from "./scope-types.js";
 import {
   isSwiftCaptureBindingName,
   isSwiftCaptureRead,
@@ -105,19 +44,10 @@ import { phpPromotedVariablesInClass } from "./scope-binding-policies/php-bindin
 export type ScopeNodeRow = {
   /** Ancestor node types that mark an identifier as a parameter rather than a declaration. */
   parameterParents?: ReadonlySet<string>;
-  /** Header parameters whose names stay in the surrounding type scope rather than its enclosing file. */
-  typeScopeParameterParents?: ReadonlySet<string>;
   /** Same-scope binding behavior; absent uses the generic binding rules. */
   bindingRules?: ScopeBindingRules;
   /** Reject a language-specific nonbinding name in native captures and lexical declarations. */
   acceptLocalCapture?: (name: SyntaxNodeLike) => boolean;
-  /**
-   * A declaration in this scope's outer-evaluated expression, or one the language binds outside the scope (a Python
-   * assignment expression in a comprehension), belongs in the enclosing scope instead.
-   */
-  declarationOutsideScope?: (name: SyntaxNodeLike, scope: SyntaxNodeLike) => boolean;
-  /** A declaration can cover an earlier use even though it does not cover the whole scope. */
-  bindingCoversBeforeDeclaration?: BindingBeforeDeclaration;
   /** Node types whose `name` field is registered in the enclosing scope before the body scope is pushed. */
   functionNameTypes?: ReadonlySet<string>;
   /**
@@ -132,59 +62,13 @@ export type ScopeNodeRow = {
   classNameTypes?: ReadonlySet<string>;
   /** Node types whose `name` field is registered as a type. */
   typeNameTypes?: ReadonlySet<string>;
-  /** Node types that push a dedicated scope for the type parameters they declare. */
-  typeScopeTypes?: ReadonlySet<string>;
-  /**
-   * Type declarations whose header parameter list binds names in the declaration's own scope, so the header and the body
-   * see them: a C# record's positional parameters, a C# class's or struct's primary-constructor parameters, and a Java
-   * record's components. `listTypes` names the parameter-list node, so a delegate's or method's list is not read as one.
-   * Each declaration type must also be a `typeScopeTypes` entry.
-   */
-  headerParameters?: {
-    declarationTypes: ReadonlySet<string>;
-    listTypes: ReadonlySet<string>;
-    /** Header parameters whose generated properties are also receiver-reference candidates. */
-    propertyDeclarationTypes?: Readonly<Record<string, true>>;
-    /**
-     * A parameter named like its own type (C# `Widget Widget`, Color Color; Java `Money Money`) stays unbound: a receiver
-     * spelled that way may name the type for its static and nested members, which only the type lookup answers, and a
-     * type position never names a parameter.
-     */
-    leavesTypeNamedUnbound?: true;
-  };
   /** Node types whose member names become module-level extra bindings instead of lexical bindings. */
   enumMemberTypes?: ReadonlySet<string>;
-  /** Enum-member node types registered in the current scope instead of as extra bindings. */
-  enumMemberLocalTypes?: ReadonlySet<string>;
-  /** Pattern node types whose `name` field is a bound variable (C# `is` patterns). */
-  declarationPatternTypes?: ReadonlySet<string>;
-  /** Pattern names without a `name` field, their scope boundaries, and flow-sensitive visibility. */
-  declarationPatternName?: (node: SyntaxNodeLike) => SyntaxNodeLike | null;
-  declarationPatternScopeTypes?: ReadonlySet<string>;
   patternBindingVisibleAt?: (declaration: SyntaxNodeLike, use: SyntaxNodeLike) => boolean;
-  patternBinder?: ScopePatternBinder;
-  /** Syntax-only fallback when a name read has no active walk. */
-  patternMayShadow?: ScopePatternShadow;
   /** Exhaustive declaration parents that the visibility hook can hide; absent means every binding needs it. */
   conditionalBindingParents?: ReadonlySet<string>;
-  /**
-   * A local declaration and the nodes that wrap its names. A name starts after the outermost of them, so its
-   * initializer reads the outer binding (Go `x := f(x)`, Kotlin `val x = x ?: return`).
-   */
-  declaredAfterTypes?: ReadonlySet<string>;
-  /** Node types that introduce type parameters (including defaulted and variadic forms). */
-  typeParameterTypes?: ReadonlySet<string>;
-  /** Parent types whose child names occur only in a type position. */
-  typeOnlyParentTypes?: ReadonlySet<string>;
   /** Special type-position predicate; absent falls back to the type-only node tables. */
   typeOnlyName?: (node: SyntaxNodeLike) => boolean;
-  /**
-   * Pattern node types mapped to the field that holds a default-value expression. The default is a read of an
-   * enclosing name, never a name the pattern binds (ECMAScript `a = K` in a parameter or destructuring pattern).
-   */
-  patternDefaultValueFields?: Readonly<Record<string, string>>;
-  /** Non-type parameter declarations in a C++ template list (not function parameters). */
-  templateValueParameterTypes?: ReadonlySet<string>;
   /** Node types the variable-declaration walker inspects. */
   variableDeclarationTypes?: ReadonlySet<string>;
   /** Child node types that carry the declared name inside a variable declaration. */
@@ -193,40 +77,15 @@ export type ScopeNodeRow = {
   assignmentDeclarationTypes?: ReadonlySet<string>;
   /** Child node types registered directly inside an `assignmentDeclarationTypes` node. */
   assignmentIdentifierTypes?: ReadonlySet<string>;
-  /** Node types whose `pattern` or `name` field is registered as a local. */
-  patternBindingTypes?: ReadonlySet<string>;
-  /**
-   * The patterns a statement declares as locals of the scope it opens. A statement that declares any must create a
-   * block scope.
-   */
-  statementDeclarations?: (node: SyntaxNodeLike) => readonly SyntaxNodeLike[] | undefined;
-  /** Explicit unqualified calls use the method namespace, not same-named local variables. */
-  explicitMethodCallTypes?: ReadonlySet<string>;
-  /** A command-call shape whose method token is proven to read a local instead (Ruby operands). */
-  explicitCallReadsLocal?: (node: SyntaxNodeLike) => boolean;
-  /** Pattern nodes whose type field, and parameter default-value field, contain reads rather than names. */
-  destructuringTypeFieldTypes?: ReadonlySet<string>;
-  /** Type-field node type that retains its existing pattern binding instead of becoming a read. */
-  destructuringTypeFieldBindingTypes?: Readonly<Record<string, string>>;
   /** Node types that count as member functions when they nest inside a member container. */
   memberFunctionTypes?: ReadonlySet<string>;
   /** Node types that make a nested function a member rather than a file-scope declaration. */
   memberContainerTypes?: ReadonlySet<string>;
-  /** Node types whose body is a member scope rather than an ordinary block (C++ classes). */
-  memberScopeTypes?: ReadonlySet<string>;
   /** Child node types skipped when they hold the name or parameters of a name-registering node,
    * or repeat a parent identifier's spelling (PHP `variable_name > name`). */
   childSkipNameTypes?: ReadonlySet<string>;
   /** Node types that are the file root, so no block scope is pushed for them. */
   moduleRootTypes?: ReadonlySet<string>;
-  /** Declarations whose direct names are recognized by `isDeclarationName`, not a grammar field. */
-  variableDeclarationNameChildren?: Readonly<Record<string, true>>;
-  /** Scoped-enum rule: an enumerator under one of these declarations whose text matches
-   * `scopedKeywordPattern` is scoped to its enum and does not bind a file-scope name (C++). */
-  scopedEnum?: {
-    enumDeclarationTypes: ReadonlySet<string>;
-    scopedKeywordPattern: RegExp;
-  };
   /**
    * Scope kinds whose bindings cover the whole scope, including uses that textually precede
    * the declaration. JS `let`/`const` still name the inner binding from the start of the block
@@ -235,8 +94,6 @@ export type ScopeNodeRow = {
    * blocks, Rust `let`, Go locals). Only C++ class member scopes cover earlier uses.
    */
   wholeScopeKinds?: ReadonlySet<Scope["kind"]>;
-  /** A later point-declared local shadows an outer name even for an invalid earlier read (C#). */
-  laterLocalBlocksOuterKinds?: ReadonlySet<Scope["kind"]>;
   /**
    * Declaration node types that cover their whole scope even when the scope kind is absent from
    * `wholeScopeKinds`. Matched against the name's parent, or that parent's parent when the name
@@ -244,25 +101,6 @@ export type ScopeNodeRow = {
    * text; a `let` in the same block is not.
    */
   wholeScopeDeclarationTypes?: ReadonlySet<string>;
-  /** Declaration forms visible before their text only when directly inside a member container. */
-  wholeScopeMemberDeclarationTypes?: ReadonlySet<string>;
-  /**
-   * Node types that start a scope the local variables of the enclosing scopes do not reach into (Ruby `def`, `class`,
-   * `module`, `class << self`). A block is not one: it closes over the locals around it.
-   */
-  localScopeGateTypes?: ReadonlySet<string>;
-  /**
-   * Gate node types whose body is a scope for the body's own local variables alone. Every other declaration made in
-   * the body (a method, a class, a constant) binds outside it, as in the file scope, so a name keeps its reach.
-   */
-  localOnlyScopeTypes?: ReadonlySet<string>;
-  /** Name node types of local variables, which a gate hides, unlike constants and methods. */
-  localVariableNameTypes?: ReadonlySet<string>;
-  /**
-   * Fields that a function scope's node evaluates outside its own scope: the receiver of a Ruby `def object.name` is
-   * read where the `def` stands, so the locals around the `def` are still the receiver's.
-   */
-  outerEvaluatedFields?: Readonly<Record<string, string>>;
   /**
    * Node types whose identifier children are selector positions: Swift member suffixes and argument labels, or
    * Rust path segments. The binding policy below distinguishes lexical variables from items and namespaces.
@@ -275,10 +113,6 @@ export type ScopeNodeRow = {
   memberSelectorFields?: Readonly<Record<string, string>>;
   /** Labels that the grammar leaves unfielded or mixes with expression children (Swift patterns). */
   memberSelectorAt?: (node: SyntaxNodeLike) => boolean;
-  /** Receiver fields distinguish receiverless calls and type/namespace segments of a qualified value path. */
-  memberSelectorReceiverFields?: Readonly<Record<string, string>>;
-  /** Whether a selector rejects this lexical binding; member declarations can share a binding kind with locals. */
-  memberSelectorRejectsBinding?: (binding: Pick<Binding, "kind" | "node">) => boolean;
   /**
    * Skip this same-scope binding because the use reads another namespace. Lookup then continues to
    * the earlier binding of that name, and a use seen before the matching declaration stays queued.
@@ -292,221 +126,23 @@ export type ScopeNodeRow = {
   /** A syntactic member or argument designator cannot be an occurrence of a lexical binding. */
   nonLexicalUse?: (node: SyntaxNodeLike) => boolean;
   /** Occurrences whose target needs the shared name resolver rather than lexical scope alone. */
-  referenceNeedsVerification?: (
-    node: SyntaxNodeLike,
-    errors: readonly ParseErrorRange[] | undefined,
-    imports: readonly ImportBinding[],
-    normalizeIdentifier: (name: string) => string,
-  ) => boolean;
-  /** Skip the verification hook in files with no parse errors. */
-  referenceVerificationRequiresParseError?: true;
+  referenceNeedsVerification?: (node: SyntaxNodeLike, normalizeIdentifier: (name: string) => string) => boolean;
   /**
    * The bindings a node may name without an identifier occurrence that proves the use: a Rust macro's `name =` label
    * or the `{name}` of a string in its tokens. Each keeps its occurrences incomplete; no occurrence is added or removed.
    * A file-local walk collects these bindings together with ordinary occurrences.
    */
   unprovenNameReads?: (lookup: ScopeLookup) => ScopeNameReadWalk;
-  /** Modules declared inside a file: where an import binds, and which of the file's scopes a path reads. */
-  inlineModules?: Readonly<{
-    importOwner: (imp: ImportBinding, root: SyntaxNodeLike) => SyntaxNodeLike | null;
-    opensParent: (imp: ImportBinding) => boolean;
-    pathBefore: (name: SyntaxNodeLike) => string[] | undefined;
-    /** Null: the path leaves the file. Undefined: the scopes of the file do not place it. */
-    moduleAt: (
-      from: Scope,
-      path: readonly string[],
-      normalize: (name: string) => string,
-      returns?: boolean,
-    ) => Scope | null | undefined;
-    /** Whether a wildcard import in `scope` sees this name of `module`. */
-    reaches: (scope: Scope, module: Scope, binding: Binding, root: SyntaxNodeLike) => boolean;
-    /** Declarations whose textual scope reaches into the modules after them. */
-    textualDeclaration: string;
-    aliasDeclaration: string;
-  }>;
 };
 
-const RUST_ITEM_DECLARATION_TYPES: ReadonlySet<string> = new Set([
-  "function_item",
-  "struct_item",
-  "enum_item",
-  "trait_item",
-  "const_item",
-  "static_item",
-  "mod_item",
-  "union_item",
-  "type_item",
-  "macro_definition",
-]);
-const RUST_TYPE_NAMESPACE_DECLARATIONS: ReadonlySet<string> = new Set([
-  "mod_item",
-  "enum_item",
-  "trait_item",
-  "type_item",
-  "union_item",
-]);
-
-/** These identifier parents do not denote bare value uses. */
-const RUST_NON_VALUE_IDENTIFIER_PARENTS: ReadonlySet<string> = new Set([
-  "scoped_identifier",
-  "scoped_type_identifier",
-  "scoped_use_list",
-  "use_declaration",
-  "use_as_clause",
-  "use_list",
-  "use_wildcard",
-  "visibility_modifier",
-  "macro_invocation",
-  "token_tree",
-  "token_repetition",
-  "token_tree_pattern",
-  "token_repetition_pattern",
-]);
-
-/** Paths under imports and macro token trees are not value uses. */
-const RUST_NON_VALUE_PATH_ANCESTORS: ReadonlySet<string> = new Set([
-  "use_declaration",
-  "visibility_modifier",
-  "scoped_type_identifier",
-  "macro_invocation",
-  "token_tree",
-  "token_repetition",
-  "token_tree_pattern",
-  "token_repetition_pattern",
-]);
-
-const RUST_VALUE_ROOTS: ReadonlySet<string> = new Set(["crate", "self", "super"]);
-
-function rustScopedValueName(use: SyntaxNodeLike): boolean {
-  const parent = use.parent;
-  if (!parent || parent.type !== "scoped_identifier") return false;
-  const qualifier = parent.childForFieldName("path");
-  if (!qualifier || !RUST_VALUE_ROOTS.has(qualifier.type)) return false;
-  const name = parent.childForFieldName("name");
-  if (!name || name.startIndex !== use.startIndex || name.endIndex !== use.endIndex) return false;
-  for (let current = parent.parent; current; current = current.parent) {
-    if (RUST_NON_VALUE_PATH_ANCESTORS.has(current.type)) return false;
-  }
-  return true;
-}
-
-const RUST_GENERIC_OWNERS: ReadonlySet<string> = new Set([
-  ...["function_item", "function_signature_item", "impl_item", "trait_item"],
-  ...["struct_item", "enum_item", "union_item", "type_item"],
-]);
-
-/** Whether a type name, alone or before `::`, is a type parameter of a declaration around it. */
-export function rustTypeParameter(use: SyntaxNodeLike, normalizeIdentifier: (name: string) => string): boolean {
-  if (use.type !== "type_identifier" && use.parent?.childForFieldName("path")?.id !== use.id) return false;
-  let name: string | undefined;
-  for (let owner = use.parent; owner; owner = owner.parent) {
-    if (!RUST_GENERIC_OWNERS.has(owner.type)) continue;
-    const parameters = owner.childForFieldName("type_parameters");
-    if (!parameters) continue;
-    name ??= normalizeIdentifier(use.text);
-    for (const parameter of parameters.namedChildren) {
-      if (parameter.type !== "type_parameter") continue;
-      const declared = parameter.childForFieldName("name");
-      if (declared && normalizeIdentifier(declared.text) === name) return true;
-    }
-  }
-  return false;
-}
-
-/** Value names skip declarations that only occupy Rust's type namespace. */
-function rustNamespaceHidesBinding(
-  row: ScopeNodeRow,
-  binding: Pick<Binding, "kind" | "node" | "earlierSameScope">,
-  use: SyntaxNodeLike,
-  normalizeIdentifier: (name: string) => string,
-): boolean {
-  if (!use.parent) return false;
-  if (rustTypeParameter(use, normalizeIdentifier)) return true;
-  if (use.type === "type_identifier") {
-    if (binding.kind === "param") {
-      // A closure binds values, not the types in its signature or body.
-      for (let parent = binding.node?.parent; parent && parent.type !== "parameters"; parent = parent.parent) {
-        if (parent.type === "closure_parameters") return true;
-      }
-    }
-    const parent = use.parent;
-    const recordName = parent.type === "struct_expression" && fieldIncludesNode(parent, "name", use);
-    const bareReturn = parent.type === "function_item" && fieldIncludesNode(parent, "return_type", use);
-    if (recordName || bareReturn) return isValueNamespaceBinding(binding);
-    return false;
-  }
-  if (use.type !== "identifier") return false;
-  const ownDeclaration = binding.node?.startIndex === use.startIndex && binding.node.endIndex === use.endIndex;
-  if (ownDeclaration) return false;
-  if (RUST_ITEM_DECLARATION_TYPES.has(use.parent.type)) {
-    const name = use.parent.childForFieldName("name");
-    if (name && name.startIndex === use.startIndex && name.endIndex === use.endIndex) return true;
-  }
-  // A qualifier may skip a value item only when an earlier type or namespace is present. If
-  // none is known, retaining the value blocks fallback to an unrelated same-named function.
-  if (isValuePathQualifier(row, use)) {
-    if (!isValueNamespaceBinding(binding)) return false;
-    const declaration = binding.node?.parent;
-    const localValue = !declaration || !RUST_ITEM_DECLARATION_TYPES.has(declaration.type);
-    if (localValue && rustScopedValueName(use)) return true;
-    const earlier = binding.earlierSameScope;
-    return !!earlier?.import || earlier?.kind === "class" || earlier?.kind === "type";
-  }
-  const parent = use.parent;
-  const qualifiedTuplePattern =
-    parent.type === "scoped_identifier" &&
-    parent.parent?.type === "tuple_struct_pattern" &&
-    parent.parent.childForFieldName("type")?.id === parent.id;
-  if (RUST_NON_VALUE_IDENTIFIER_PARENTS.has(parent.type) && !rustScopedValueName(use) && !qualifiedTuplePattern)
-    return false;
-  if (binding.kind === "namespace") return true;
-  const declaration = binding.node?.parent;
-  if (!declaration) return false;
-  if (RUST_TYPE_NAMESPACE_DECLARATIONS.has(declaration.type)) return true;
-  return declaration.type === "struct_item" && declaration.childForFieldName("body")?.type === "field_declaration_list";
-}
-
 const WHOLE_FILE_SCOPE: ReadonlySet<Scope["kind"]> = new Set(["module"]);
-const CPP_MEMBER_SCOPE: ReadonlySet<Scope["kind"]> = new Set(["member"]);
-/**
- * C# type syntax does not bind a same-named value. The grammar parses a bare `is A` operand as a constant pattern;
- * alias lookup can prove that spelling is a type, while ordinary constant patterns must remain value reads.
- */
-export function csharpTypeOnlyName(node: SyntaxNodeLike, typeAliasPattern = false): boolean {
-  for (let current = node, parent = node.parent; parent; current = parent, parent = current.parent) {
-    const parentType = parent.type;
-    if (parentType === "pointer_type" && isCsharpPointerExpression(parent.parent ?? parent)) return false;
-    if (parent.childForFieldName("type")?.id === current.id) return true;
-    if (parent.childForFieldName("returns")?.id === current.id) return true;
-    const typeOperand = parentType === "as_expression" || parentType === "is_expression";
-    if (typeOperand && parent.childForFieldName("right")?.id === current.id) return true;
-    if (typeAliasPattern && parentType === "constant_pattern") {
-      return parent.parent?.type === "is_pattern_expression";
-    }
-    if (parentType === "type_argument_list" || parentType === "attribute") return true;
-    const nameWrapper =
-      parentType === "qualified_name" ||
-      parentType === "alias_qualified_name" ||
-      parentType === "generic_name" ||
-      parentType === "nullable_type" ||
-      parentType === "array_type";
-    if (!nameWrapper) return false;
-  }
-  return false;
-}
-
 /**
  * Kotlin user_type names occupy the type namespace, including qualified and nested type arguments. A Swift
  * extension header names the type it extends, so a same-named function or variable cannot bind it. A row's
  * `typeOnlyUseTypes` lists the node types that appear only in type syntax.
  */
 export function typeOnlyName(row: ScopeNodeRow, node: SyntaxNodeLike): boolean {
-  if (row.typeOnlyName) return row.typeOnlyName(node);
-  if (row.typeOnlyParentTypes) {
-    const parent = node.parent;
-    return !!parent && row.typeOnlyParentTypes.has(parent.type);
-  }
-  return false;
+  return !!row.typeOnlyName?.(node);
 }
 
 /** A type-position name never binds a variable, parameter, or function of the same spelling. */
@@ -515,76 +151,21 @@ export function isValueNamespaceBinding(binding: { kind: Binding["kind"] }): boo
 }
 
 /**
- * Whether a gate between a use and `binding` hides it: a local variable bound outside a Ruby `def`, `class`, or
- * `module` is not that local inside it, while a method, a class, and a constant keep their reach.
- */
-export function localHiddenByGate(
-  row: ScopeNodeRow,
-  binding: { kind?: Binding["kind"]; node?: SyntaxNodeLike },
-): boolean {
-  if (row.inlineModules) return binding.node?.parent?.type !== row.inlineModules.textualDeclaration;
-  const isLocal = binding.kind === "local" || binding.kind === "param";
-  return isLocal && !!binding.node && !!row.localVariableNameTypes?.has(binding.node.type);
-}
-
-/** Whether leaving `scope` for its parent crosses a gate the locals of the outer scopes do not reach through. */
-export function scopeIsLocalGate(scope: Scope): boolean {
-  return !!scope.gate;
-}
-
-/**
- * A class or module body that declared no local: nothing in it can name a use, and climbing out of it only crosses its
- * gate. No use is ever barred from such a body, so a lookup skips it without the checks a scope with bindings needs.
- */
-export function scopeIsEmptyBody(scope: Scope): boolean {
-  return scope.gate === "body" && !scope.map.size;
-}
-
-/** Whether the language hides a method declared at `binding.node` from a bare name at `useNode`. */
-function methodHiddenFrom(
-  binding: { kind?: Binding["kind"]; node?: SyntaxNodeLike; generatedOwner?: SyntaxNodeLike },
-  useNode: SyntaxNodeLike | undefined,
-  support: { methodVisibleAt?: (declaration: SyntaxNodeLike, use: SyntaxNodeLike) => boolean },
-): boolean {
-  const declaration = binding.node;
-  if (binding.generatedOwner || binding.kind !== "function" || !declaration || !useNode) return false;
-  return !!support.methodVisibleAt && !support.methodVisibleAt(declaration, useNode);
-}
-
-/** Whether `use` stands in the local declaration of `name`, whose scope starts only after it. */
-function inOwnDeclaration(types: ReadonlySet<string>, name: SyntaxNodeLike, use: SyntaxNodeLike): boolean {
-  let declaration = name;
-  while (declaration.parent && types.has(declaration.parent.type)) declaration = declaration.parent;
-  return use.startIndex !== name.startIndex && use.startIndex < declaration.endIndex;
-}
-
-/**
- * Whether the closest binding lies in another namespace than the use, or behind a gate: a method call never reads a
- * local variable, a type-position name never reads a value, a gate crossed on the way to the binding hides its local
- * variables, and in a language that keeps types and values apart (`typeOnlyUseTypes`) a type parameter exists only in
- * type syntax, so any other use passes it by and reaches the outer value of that spelling.
+ * Whether the closest binding lies in another namespace than the use: a type-position name never reads a value, and in
+ * a language that keeps types and values apart (`typeOnlyUseTypes`) a type parameter exists only in type syntax, so any
+ * other use passes it by and reaches the outer value of that spelling.
  */
 export function bindingHiddenFromUse(
   row: ScopeNodeRow,
   binding: Pick<Binding, "kind" | "node" | "earlierSameScope" | "conditionalVisibility" | "coversEnclosingScope">,
   use: SyntaxNodeLike | undefined,
-  methodCall: boolean,
   typeOnly: boolean,
-  crossedGate: boolean,
   normalizeIdentifier: (name: string) => string,
-  patternMayShadow = row.patternMayShadow,
 ): boolean {
-  if (methodCall && binding.kind === "local") return true;
   if (typeOnly && isValueNamespaceBinding(binding)) return true;
-  if (crossedGate && localHiddenByGate(row, binding)) return true;
-  if (use && patternMayShadow?.(use, binding.node)) return true;
   if (use && binding.node && row.patternBindingVisibleAt) {
     const needsCheck = !row.conditionalBindingParents || binding.conditionalVisibility;
     if (needsCheck && !row.patternBindingVisibleAt(binding.node, use)) return true;
-  }
-  const declaredAfter = row.declaredAfterTypes;
-  if (use && declaredAfter && binding.node && !binding.coversEnclosingScope) {
-    if (inOwnDeclaration(declaredAfter, binding.node, use)) return true;
   }
   if (use && row.namespaceHidesBinding?.(row, binding, use, normalizeIdentifier)) return true;
   return false;
@@ -595,48 +176,23 @@ export function bindingHiddenFromUse(
  * Whole-scope bindings name every use in the scope. Every other binding names only uses at
  * or after its declaration. Python also rejects a function's own eager default before its
  * name is bound; other declaration-type coverage is recorded when the binding is registered.
- * A generated member names only the uses its language says its owner reaches, and a method only the uses its
- * language says the type that declares it reaches.
  */
 export function bindingCoversUse(
   row: ScopeNodeRow,
   scope: Pick<Scope, "kind" | "parent" | "map">,
   binding: Partial<Binding>,
   useStartIndex: number,
-  useNode: SyntaxNodeLike | undefined,
-  support: {
-    generatedMemberVisibleAt?: (owner: SyntaxNodeLike, use: SyntaxNodeLike) => boolean;
-    methodVisibleAt?: (declaration: SyntaxNodeLike, use: SyntaxNodeLike) => boolean;
-  },
-  collectingScopes?: readonly Scope[],
 ): boolean {
-  const owner = binding.generatedOwner;
-  if (owner && !(useNode && support.generatedMemberVisibleAt?.(owner, useNode))) return false;
-  if (methodHiddenFrom(binding, useNode, support)) return false;
   if (binding.coversEnclosingScope || row.wholeScopeKinds?.has(scope.kind)) return true;
   const defIndex = binding.def?.start.index;
-  if (defIndex === undefined) return true;
-  if (defIndex <= useStartIndex) return true;
-  return !!useNode && !!row.bindingCoversBeforeDeclaration?.(binding, useNode, scope, collectingScopes);
+  return defIndex === undefined || defIndex <= useStartIndex;
 }
-
-const C_SCOPE_NODES: ScopeNodeRow = {
-  parameterParents: new Set(["parameter_declaration"]),
-  functionNameTypes: new Set(["function_definition"]),
-  typeNameTypes: new Set(["enum_specifier"]),
-  enumMemberTypes: new Set(["enumerator"]),
-  enumMemberLocalTypes: new Set(["enumerator"]),
-  destructuringTypeFieldTypes: new Set(["parameter_declaration"]),
-  childSkipNameTypes: new Set(["identifier", "type_identifier"]),
-};
 
 const DOCUMENT_SCOPE_NODES: ScopeNodeRow = {};
 
 const STYLE_SCOPE_NODES: ScopeNodeRow = {
   childSkipNameTypes: new Set(["identifier"]),
 };
-
-const ZIG_MEMBER_CONTAINERS = new Set(["struct_declaration", "enum_declaration", "union_declaration"]);
 
 export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
   php: {
@@ -676,276 +232,6 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
       "enum_declaration",
     ]),
   },
-  java: {
-    functionNameTypes: new Set(["method_declaration"]),
-    unnamedFunctionScopeTypes: new Set(["constructor_declaration", "lambda_expression"]),
-    classNameTypes: new Set(["class_declaration"]),
-    typeNameTypes: new Set(["interface_declaration", "enum_declaration"]),
-    // A record's components are bound in the record's own scope, which the header and the body share.
-    typeScopeTypes: new Set(["record_declaration"]),
-    headerParameters: {
-      declarationTypes: new Set(["record_declaration"]),
-      listTypes: new Set(["formal_parameters"]),
-      leavesTypeNamedUnbound: true,
-    },
-    enumMemberTypes: new Set(["enum_constant"]),
-    // Enhanced-`for`, `catch`, and try-with-resources variables bind in their statement's own scope, like a pattern
-    // variable in its statement; `patternBindingVisibleAt` limits each to the code the language puts in its scope.
-    declarationPatternTypes: new Set([
-      "instanceof_expression",
-      "type_pattern",
-      "record_pattern_component",
-      "enhanced_for_statement",
-      "catch_formal_parameter",
-      "resource",
-    ]),
-    declarationPatternName: javaPatternVariableName,
-    declarationPatternScopeTypes: new Set([
-      "if_statement",
-      "switch_rule",
-      "enhanced_for_statement",
-      "catch_clause",
-      "try_with_resources_statement",
-    ]),
-    patternBindingVisibleAt: javaPatternBindingVisibleAt,
-    variableDeclarationTypes: new Set(["field_declaration", "local_variable_declaration"]),
-    destructuringTypeFieldTypes: new Set(["formal_parameter"]),
-    variableDeclaratorTypes: new Set(["variable_declarator"]),
-    memberFunctionTypes: new Set(["method_declaration"]),
-    memberContainerTypes: new Set(["class_body", "class_declaration"]),
-    childSkipNameTypes: new Set(["identifier", "type_identifier"]),
-    moduleRootTypes: new Set(["program"]),
-    memberSelectorFields: { field_access: "field", method_invocation: "name" },
-    memberSelectorReceiverFields: { method_invocation: "object" },
-    memberSelectorRejectsBinding: blocksCsharpJavaSelectorBinding,
-    nonLexicalUse: isJavaAnnotationElementName,
-    referenceNeedsVerification: isJavaSwitchLabelName,
-    wholeScopeKinds: WHOLE_FILE_SCOPE,
-    wholeScopeDeclarationTypes: new Set([
-      "method_declaration",
-      "constructor_declaration",
-      "class_declaration",
-      "field_declaration",
-    ]),
-  },
-  csharp: {
-    bindingRules: {
-      nameOnlyPatternTypes: new Set(["parameter"]),
-      qualifiedNameBinding: csharpQualifiedScopeBinding,
-      typeArgumentArity: csharpTypeArgumentArity,
-      rejectsTypeArity: wrongCsharpTypeArity,
-    },
-    acceptLocalCapture: (name) => !isCsharpPointerExpression(name) && !isCsharpDiscardName(name),
-    typeOnlyName: csharpTypeOnlyName,
-    referenceNeedsVerification: (node, errors) => !!errors && csharpUnparsedReference(node, errors),
-    referenceVerificationRequiresParseError: true,
-    declarationOutsideScope: csharpDeclarationOutsideScope,
-    parameterParents: new Set(["parameter"]),
-    bindingCoversBeforeDeclaration: csharpAttributeParameterCoversUse,
-    functionNameTypes: new Set(["method_declaration", "local_function_statement"]),
-    unnamedFunctionScopeTypes: new Set([
-      "constructor_declaration",
-      "destructor_declaration",
-      "operator_declaration",
-      "conversion_operator_declaration",
-      "lambda_expression",
-    ]),
-    classNameTypes: new Set(["class_declaration", "struct_declaration", "record_declaration"]),
-    typeNameTypes: new Set(["interface_declaration", "enum_declaration", "delegate_declaration"]),
-    typeScopeTypes: new Set([
-      "class_declaration",
-      "struct_declaration",
-      "record_declaration",
-      "interface_declaration",
-      "delegate_declaration",
-    ]),
-    // Record positional parameters and C# 12 primary-constructor parameters are bound in the declaration's own scope.
-    headerParameters: {
-      declarationTypes: new Set(["record_declaration", "class_declaration", "struct_declaration"]),
-      listTypes: new Set(["parameter_list"]),
-      leavesTypeNamedUnbound: true,
-      propertyDeclarationTypes: { record_declaration: true },
-    },
-    typeParameterTypes: new Set(["type_parameter"]),
-    enumMemberTypes: new Set(["enum_member_declaration"]),
-    declarationPatternTypes: new Set(["declaration_pattern"]),
-    conditionalBindingParents: new Set([
-      "declaration_expression",
-      "declaration_pattern",
-      "recursive_pattern",
-      "foreach_statement",
-      "tuple_pattern",
-      "from_clause",
-      "join_clause",
-      "join_into_clause",
-      "let_clause",
-      "query_expression",
-    ]),
-    patternBindingVisibleAt: csharpBindingVisibleAt,
-    variableDeclarationTypes: new Set(["variable_declaration", "field_declaration"]),
-    destructuringTypeFieldTypes: new Set(["parameter"]),
-    variableDeclaratorTypes: new Set(["variable_declarator"]),
-    memberFunctionTypes: new Set(["method_declaration"]),
-    memberContainerTypes: new Set(["class_declaration"]),
-    childSkipNameTypes: new Set(["identifier"]),
-    memberSelectorParentTypes: new Set(["member_binding_expression"]),
-    memberSelectorFields: { member_access_expression: "name" },
-    memberSelectorRejectsBinding: blocksCsharpJavaSelectorBinding,
-    nonLexicalUse: isCsharpMemberDesignator,
-    wholeScopeDeclarationTypes: new Set([
-      "method_declaration",
-      "local_function_statement",
-      "constructor_declaration",
-      "class_declaration",
-      "struct_declaration",
-      "record_declaration",
-      "interface_declaration",
-      "enum_declaration",
-      "delegate_declaration",
-      "field_declaration",
-      "property_declaration",
-    ]),
-    laterLocalBlocksOuterKinds: new Set(["function", "block"]),
-  },
-  rust: {
-    parameterParents: new Set(["parameter", "closure_parameters"]),
-    functionNameTypes: new Set(["function_item"]),
-    classNameTypes: new Set(["struct_item", "mod_item"]),
-    typeNameTypes: new Set(["trait_item", "enum_item", "type_item", "union_item"]),
-    enumMemberTypes: new Set(["enum_variant"]),
-    variableDeclarationTypes: new Set(["let_declaration", "const_item", "static_item"]),
-    patternBindingTypes: new Set(["let_declaration", "const_item", "static_item"]),
-    patternBindingVisibleAt: rustPatternBindingVisibleAt,
-    patternBinder: bindRustPattern,
-    patternMayShadow: rustDoubtfulPatternRead,
-    acceptLocalCapture: rustAcceptsOrdinaryLocal,
-    statementDeclarations: rustStatementPatterns,
-    bindingRules: { nonLexicalUse: (node) => rustMacroFieldSelector(node) || !!rustImportAlias(node) },
-    nonLexicalUse: rustFieldReadSelector,
-    memberContainerTypes: new Set(["impl_item"]),
-    // A parameter's `type` field is a sibling of its `pattern`, not a nested pattern. A tuple or
-    // struct pattern's `type` likewise names the matched type (`let Tuple(value) = Tuple(1)`).
-    // Without this, the pattern walk registers that type name as a local at the pattern, and the
-    // constructor resolves to the pattern instead of the struct.
-    destructuringTypeFieldTypes: new Set(["parameter", "tuple_struct_pattern", "struct_pattern"]),
-    // Preserve the prior binding for qualified struct patterns until their variant owner is proven.
-    destructuringTypeFieldBindingTypes: { struct_pattern: "scoped_type_identifier" },
-    childSkipNameTypes: new Set(["identifier", "parameters"]),
-    memberSelectorFields: { scoped_identifier: "name" },
-    memberSelectorParentTypes: new Set(["scoped_identifier"]),
-    memberSelectorReceiverFields: { scoped_identifier: "path" },
-    memberSelectorRejectsBinding: (binding) => {
-      const declaration = binding.node?.parent;
-      return !declaration || !RUST_ITEM_DECLARATION_TYPES.has(declaration.type);
-    },
-    namespaceHidesBinding: rustNamespaceHidesBinding,
-    wholeScopeKinds: WHOLE_FILE_SCOPE,
-    wholeScopeDeclarationTypes: RUST_ITEM_DECLARATION_TYPES,
-    // A macro's tokens are not parsed: a `name =` label and a `{name}` capture may name a variable in scope.
-    unprovenNameReads: createRustNameReadWalk,
-    inlineModules: {
-      importOwner: rustImportOwner,
-      opensParent: rustOpensParent,
-      pathBefore: rustPathBefore,
-      moduleAt: rustModuleAt,
-      reaches: rustNameReaches,
-      textualDeclaration: "macro_definition",
-      aliasDeclaration: "type_item",
-    },
-  },
-  c: {
-    ...C_SCOPE_NODES,
-    bindingRules: { functionRedeclarations: "shared-occurrences", usesTagNamespace: true },
-    memberSelectorAt: cFieldSelector,
-  },
-  cpp: {
-    ...C_SCOPE_NODES,
-    variableDeclarationTypes: new Set(["field_declaration"]),
-    acceptLocalCapture: (name) => {
-      if (name.type !== "type_identifier") return true;
-      const parent = name.parent;
-      const headName = parent?.type === "template_type" ? parent : name;
-      const ownerType = (headName === name ? parent : headName.parent)?.type;
-      if (ownerType !== "class_specifier" && ownerType !== "struct_specifier" && ownerType !== "union_specifier")
-        return true;
-      // A skipped preprocessor directive can make the real class name look like an attribute macro.
-      let recovered = false;
-      for (let sibling = headName.previousNamedSibling; sibling; sibling = sibling.previousNamedSibling) {
-        if (sibling.type === "attribute_macro" && recovered) return false;
-        if (sibling.type === "ERROR") recovered = true;
-      }
-      return true;
-    },
-    bindingRules: {
-      functionRedeclarations: "overload-group",
-      qualifiedFunctionNames: true,
-      functionOutsideTypeScopeParents: new Set(["template_declaration"]),
-      nestedTypeScopeParents: { template_parameter_list: "template_template_parameter_declaration" },
-      declarationNameIsUse: isCppTemplateArgumentName,
-      nonLexicalMemberAccess: true,
-    },
-    declarationOutsideScope: cppDeclarationOutsidePrototype,
-    nonLexicalUse: cppMemberInitializerName,
-    namespaceHidesBinding: (_row, binding, use) => cppTypeUseSkipsBinding(binding, use),
-    memberSelectorAt(node) {
-      const parent = node.parent;
-      if (parent?.type !== "field_expression" || !fieldIncludesNode(parent, "field", node)) return false;
-      // The right operand of .* and ->* is a lexical expression, not a member name.
-      const operator = parent.childForFieldName("operator")?.type;
-      return operator === "." || operator === "->";
-    },
-    memberSelectorRejectsBinding: (binding) => binding.kind === "param",
-    conditionalBindingParents: CPP_RANGE_BINDING_PARENTS,
-    patternBindingVisibleAt: cppRangeBindingVisibleAt,
-    parameterParents: new Set([
-      "parameter_declaration",
-      "optional_parameter_declaration",
-      "variadic_parameter_declaration",
-    ]),
-    memberScopeTypes: new Set(["field_declaration_list"]),
-    // The template's own name remains in its enclosing scope; only its parameters stay here.
-    typeScopeTypes: new Set(["template_declaration"]),
-    wholeScopeKinds: CPP_MEMBER_SCOPE,
-    typeParameterTypes: new Set([
-      "type_parameter_declaration",
-      "optional_type_parameter_declaration",
-      "variadic_type_parameter_declaration",
-    ]),
-    templateValueParameterTypes: new Set([
-      "parameter_declaration",
-      "optional_parameter_declaration",
-      "variadic_parameter_declaration",
-    ]),
-    destructuringTypeFieldTypes: new Set(["parameter_declaration", "variadic_parameter_declaration"]),
-    scopedEnum: {
-      enumDeclarationTypes: new Set(["enum_specifier"]),
-      scopedKeywordPattern: /^\s*enum\s+(?:class|struct)\b/,
-    },
-  },
-  kotlin: {
-    acceptLocalCapture: (name) => name.text !== "_",
-    nonLexicalUse: (node) => {
-      const label = node.parent && kotlinArgumentLabel(node.parent);
-      return !!label && label.startIndex === node.startIndex;
-    },
-    typeOnlyParentTypes: new Set(["user_type"]),
-    parameterParents: new Set(["parameter", "class_parameter", "lambda_parameters"]),
-    typeScopeParameterParents: new Set(["class_parameter"]),
-    patternBindingVisibleAt: kotlinBindingVisibleAt,
-    declaredAfterTypes: new Set(["variable_declaration", "multi_variable_declaration", "property_declaration"]),
-    functionNameTypes: new Set(["function_declaration"]),
-    classNameTypes: new Set(["class_declaration"]),
-    enumMemberTypes: new Set(["enum_entry"]),
-    typeScopeTypes: new Set(["class_declaration", "type_alias"]),
-    typeParameterTypes: new Set(["type_parameter"]),
-    unnamedFunctionScopeTypes: new Set(["lambda_literal"]),
-    variableDeclarationTypes: new Set(["variable_declaration"]),
-    memberContainerTypes: new Set(["class_body", "class_declaration"]),
-    childSkipNameTypes: new Set(["identifier"]),
-    wholeScopeKinds: WHOLE_FILE_SCOPE,
-    wholeScopeDeclarationTypes: new Set(["function_declaration", "class_declaration"]),
-    wholeScopeMemberDeclarationTypes: new Set(["property_declaration"]),
-  },
   swift: {
     bindingRules: {
       classNameExclusion: { field: "declaration_kind", keyword: "extension" },
@@ -973,8 +259,7 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
         return outer ? [own, outer] : [own];
       },
     }),
-    referenceNeedsVerification: (node, _errors, _imports, normalize) =>
-      !!swiftUnprovenPatternScope(node, normalize(node.text)),
+    referenceNeedsVerification: (node, normalize) => !!swiftUnprovenPatternScope(node, normalize(node.text)),
     acceptLocalCapture: (name) => {
       if (name.parent?.type === "capture_list_item") return isSwiftCaptureBindingName(name);
       if (swiftConditionalBindingParents.has(name.parent?.type ?? "")) return isSwiftVariableBindingName(name);
@@ -1018,62 +303,6 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
       return !!parent && isSwiftDottedSelector(node) && fieldIncludesNode(parent, "condition", node);
     },
   },
-  ruby: {
-    parameterParents: new Set(["lambda_parameters"]),
-    patternDefaultValueFields: { optional_parameter: "value", keyword_parameter: "value" },
-    functionNameTypes: new Set(["method", "singleton_method"]),
-    classNameTypes: new Set(["class", "module"]),
-    variableDeclarationTypes: new Set(["assignment"]),
-    assignmentDeclarationTypes: new Set(["assignment"]),
-    assignmentIdentifierTypes: new Set(["identifier"]),
-    explicitMethodCallTypes: new Set(["call"]),
-    explicitCallReadsLocal: rubyCallReadsLocal,
-    memberFunctionTypes: new Set(["method", "singleton_method"]),
-    memberContainerTypes: new Set(["class"]),
-    childSkipNameTypes: new Set(["identifier"]),
-    moduleRootTypes: new Set(["program", "module"]),
-    wholeScopeDeclarationTypes: new Set(["class", "module", "method", "singleton_method"]),
-    localScopeGateTypes: new Set(["method", "singleton_method", "class", "module", "singleton_class"]),
-    localOnlyScopeTypes: new Set(["class", "module", "singleton_class"]),
-    localVariableNameTypes: new Set(["identifier"]),
-    referenceNeedsVerification: rubyLambdaParameterShadows,
-    nonLexicalUse: rubyMethodNameLiteral,
-    namespaceHidesBinding: (row, binding, use) => {
-      if (binding.kind === "param" && isExplicitMethodCall(row, use)) return !rubyCallMayReadLocal(use);
-      if (binding.kind !== "function") return false;
-      let earlier = binding.earlierSameScope;
-      while (earlier && earlier.kind !== "local" && earlier.kind !== "param") earlier = earlier.earlierSameScope;
-      return !!earlier && rubyNamesLocalVariable(use);
-    },
-    outerEvaluatedFields: { singleton_method: "object" },
-    memberSelectorFields: { call: "method" },
-    memberSelectorReceiverFields: { call: "receiver" },
-  },
-  zig: {
-    acceptLocalCapture: (name) => name.text !== "_",
-    nonLexicalUse: (name) => name.text === "_" || zigInitializerFieldKey(name),
-    parameterParents: new Set(["parameter"]),
-    functionNameTypes: new Set(["function_declaration"]),
-    typeNameTypes: new Set(["enum_declaration"]),
-    variableDeclarationTypes: new Set(["variable_declaration"]),
-    variableDeclarationNameChildren: { variable_declaration: true },
-    // Zig has no implicit member scope: inside a container, a sibling member is reachable only
-    // through `Self.`, `@This()`, or an instance, so a member function's name must not land in the
-    // file scope.
-    memberContainerTypes: ZIG_MEMBER_CONTAINERS,
-    memberSelectorFields: { field_expression: "member" },
-    memberSelectorReceiverFields: { field_expression: "object" },
-    namespaceHidesBinding: (_row, binding, use) => binding.kind === "param" && zigNonLexicalParameterName(use),
-    // A file is a container too. Only declarations in a lexical block are definitely not members.
-    memberSelectorRejectsBinding({ node }) {
-      for (let parent = node?.parent; parent; parent = parent.parent) {
-        if (parent.type === "block") return true;
-        if (ZIG_MEMBER_CONTAINERS.has(parent.type) || parent.type === "opaque_declaration") return false;
-      }
-      return false;
-    },
-    wholeScopeKinds: WHOLE_FILE_SCOPE,
-  },
   sql: {
     parameterParents: new Set(["parameter"]),
     functionNameTypes: new Set(["function_declaration"]),
@@ -1082,11 +311,6 @@ export const SCOPE_NODE_ROWS: Record<string, ScopeNodeRow> = {
     assignmentIdentifierTypes: new Set(["identifier"]),
     childSkipNameTypes: new Set(["identifier"]),
     moduleRootTypes: new Set(["program"]),
-  },
-  // Terraform declarations are order-independent across the module; references resolve in
-  // src/languages/terraform/, so the scope walker registers no Terraform node shapes.
-  terraform: {
-    wholeScopeKinds: WHOLE_FILE_SCOPE,
   },
   scss: {
     parameterParents: new Set(["parameter"]),
@@ -1116,47 +340,6 @@ export function scopeNodesFor(languageId: string): ScopeNodeRow {
   return SCOPE_NODE_ROWS[languageId] ?? EMPTY_SCOPE_NODES;
 }
 
-/** Whether `node` is the name a generic type-parameter declaration introduces. */
-export function isTypeParameterName(languageId: string, node: SyntaxNodeLike): boolean {
-  return isTypeParameterNameIn(scopeNodesFor(languageId), node);
-}
-
-function isTypeParameterNameIn(row: ScopeNodeRow, node: SyntaxNodeLike): boolean {
-  const typeParameterTypes = row.typeParameterTypes;
-  const parentType = node.parent?.type;
-  if (!parentType || !typeParameterTypes) return false;
-  return typeParameterTypes.has(parentType);
-}
-
-/**
- * The declaration whose header parameter list declares `name`, a parameter's name node (a record component, or a
- * primary-constructor parameter), per the language's `headerParameters` row. Any other parameter has no such owner.
- */
-export function headerParameterOwner(languageId: string, name: SyntaxNodeLike): SyntaxNodeLike | null {
-  const header = scopeNodesFor(languageId).headerParameters;
-  if (!header) return null;
-  // The name sits in a parameter, or in a declarator inside a varargs parameter, below the list.
-  let current = name.parent;
-  for (let hop = 0; current && hop < 3 && !header.listTypes.has(current.type); hop += 1) current = current.parent;
-  const owner = current && header.listTypes.has(current.type) ? current.parent : null;
-  return owner && header.declarationTypes.has(owner.type) ? owner : null;
-}
-
-/** Whether a header parameter's declared type is spelled like its own name (`Widget Widget`, `Lib.Widget? Widget`). */
-export function headerParameterNamedLikeType(
-  parameter: SyntaxNodeLike,
-  name: SyntaxNodeLike,
-  normalizeIdentifier: (value: string) => string,
-): boolean {
-  const type = parameter.childForFieldName("type");
-  if (!type) return false;
-  const text = type.text.replace(/\?$/u, "");
-  // A generic or array type is not the simple name the parameter spells.
-  if (/[<[(]/u.test(text)) return false;
-  const simple = text.split(/\.|::/u).at(-1)!.trim();
-  return normalizeIdentifier(simple) === normalizeIdentifier(name.text);
-}
-
 /** Preserve sigils on variable nodes so they cannot collide with import, type, or function names. */
 export function scopeIdentifierKey(
   row: ScopeNodeRow,
@@ -1178,21 +361,10 @@ export function scopeIdentifierKey(
  */
 export function isDeclaredNameNode(
   support: { isDeclarationName: (node: SyntaxNodeLike) => boolean },
-  row: ScopeNodeRow,
   node: SyntaxNodeLike,
 ): boolean {
   if (!support.isDeclarationName(node)) return false;
-  if (row.bindingRules?.declarationNameIsUse?.(node)) return false;
   return true;
-}
-
-/** A call with a method name but no receiver does not name a local variable (Ruby). */
-export function isExplicitMethodCall(row: ScopeNodeRow, node: SyntaxNodeLike): boolean {
-  const call = node.parent;
-  if (!call || !row.explicitMethodCallTypes?.has(call.type) || call.childForFieldName("receiver")) return false;
-  const method = call.childForFieldName("method");
-  if (!method || node.startIndex < method.startIndex || node.endIndex > method.endIndex) return false;
-  return !row.explicitCallReadsLocal?.(node);
 }
 
 /** Identify selector positions before applying their binding and namespace policy. */
@@ -1204,26 +376,7 @@ export function isNonLexicalValueUse(row: ScopeNodeRow, useNode: SyntaxNodeLike)
   if (row.memberSelectorParentTypes?.has(parent.type)) return true;
   const field = row.memberSelectorFields?.[parent.type];
   if (!field) return false;
-  const receiverField = row.memberSelectorReceiverFields?.[parent.type];
-  if (receiverField && !parent.childForFieldName(receiverField)) return false;
   return fieldIncludesNode(parent, field, useNode);
-}
-
-/** Namespace qualifier fields apply to every nonterminal segment of a qualified path. */
-function isValuePathQualifier(row: ScopeNodeRow, useNode: SyntaxNodeLike): boolean {
-  const qualifierFields = row.memberSelectorReceiverFields;
-  if (!qualifierFields) return false;
-  let segment = useNode;
-  for (let path = segment.parent; path; path = path.parent) {
-    if (!row.memberSelectorParentTypes?.has(path.type) || !qualifierFields[path.type]) return false;
-    const nameField = row.memberSelectorFields?.[path.type];
-    if (nameField && fieldIncludesNode(path, nameField, segment)) {
-      segment = path;
-      continue;
-    }
-    return true;
-  }
-  return false;
 }
 
 /** One selector decision for both scope occurrences and lexical name resolution. */
@@ -1233,61 +386,25 @@ export function rejectsLexicalBindingAtSelector(
   useNode: SyntaxNodeLike,
 ): boolean {
   if (!isNonLexicalValueUse(row, useNode)) return false;
-  if (!binding) return !row.memberSelectorRejectsBinding;
-  if (!isValueNamespaceBinding(binding)) return false;
-  if (isValuePathQualifier(row, useNode)) return true;
-  return row.memberSelectorRejectsBinding?.(binding) ?? true;
+  return !binding || isValueNamespaceBinding(binding);
 }
 
 /** Python function signatures use enclosing scopes; class bodies are not closures for nested runtime scopes. */
-export function scopeAllowsUse(row: ScopeNodeRow, scope: Scope, use: SyntaxNodeLike): boolean {
+export function scopeAllowsUse(scope: Scope, use: SyntaxNodeLike): boolean {
   const scopeType = scope.node.type;
-  const outerField = scope.kind === "function" ? row.outerEvaluatedFields?.[scopeType] : undefined;
-  const outerExpression = outerField ? scope.node.childForFieldName(outerField) : null;
-  if (outerExpression && use.startIndex >= outerExpression.startIndex && use.endIndex <= outerExpression.endIndex) {
-    return false;
-  }
   // A C# lambda's parameter defaults and types are evaluated outside its parameter bindings.
   if (scopeType === "lambda_expression") {
     const parameters = scope.node.childForFieldName("parameters");
     const inParameters = parameters && use.startIndex >= parameters.startIndex && use.endIndex <= parameters.endIndex;
     if (inParameters) {
-      const parameter = use.parent?.type === "parameter" || use.parent?.type === "formal_parameter";
+      const parameter = use.parent?.type === "parameter";
       const parameterName = parameter && use.parent?.childForFieldName("name")?.id === use.id;
-      const inferred = use.parent?.type === "inferred_parameters" || parameters?.id === use.id;
-      const spreadDeclarator =
-        use.parent?.type === "variable_declarator" && use.parent.parent?.type === "spread_parameter";
-      const spreadName = spreadDeclarator && use.parent?.childForFieldName("name")?.id === use.id;
-      const declaresParameter = use.type === "implicit_parameter" || parameterName || inferred || spreadName;
+      const inferred = parameters?.id === use.id;
+      const declaresParameter = parameterName || inferred;
       if (!declaresParameter) return false;
     }
   }
   return true;
-}
-
-/** A later or not-yet-bound local makes an earlier outer-name read invalid. */
-export function laterLocalBlocksOuterUse(
-  row: ScopeNodeRow,
-  scope: Scope,
-  canonicalName: string,
-  useStartIndex: number,
-  normalizeIdentifier: (name: string) => string,
-  useNode?: SyntaxNodeLike,
-): boolean {
-  if (!row.laterLocalBlocksOuterKinds?.has(scope.kind)) return false;
-  for (let binding = scope.map.get(canonicalName); binding; binding = binding.earlierSameScope) {
-    const declarationIndex = binding.def?.start.index;
-    if (
-      binding.kind === "local" &&
-      !binding.coversEnclosingScope &&
-      declarationIndex !== undefined &&
-      declarationIndex > useStartIndex
-    ) {
-      if (useNode && bindingHiddenFromUse(row, binding, useNode, false, false, false, normalizeIdentifier)) continue;
-      return true;
-    }
-  }
-  return false;
 }
 
 /**

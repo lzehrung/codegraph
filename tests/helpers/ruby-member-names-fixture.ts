@@ -7,7 +7,7 @@ import { fileIdentityKey } from "../../src/util/paths.js";
  * `Gauge` declares `?` and `!` methods, `attr_*` accessors (symbol and string arguments), and a writer beside its
  * reader. `Dial` repeats each name in another file as a same-named decoy.
  */
-export const RUBY_MEMBER_LINES: Record<string, string[]> = {
+const RUBY_MEMBER_LINES: Record<string, string[]> = {
   "gauge.rb": [
     "class Gauge",
     '  attr_reader :level, "unit"',
@@ -100,10 +100,10 @@ export const RUBY_MEMBER_SOURCES: Record<string, string> = Object.fromEntries(
 );
 
 /** A file, a 1-based line, a token on it, and which occurrence of the token (default the first). */
-export type RubyMemberSite = readonly [file: string, line: number, token: string, occurrence?: number];
+type RubyMemberSite = readonly [file: string, line: number, token: string, occurrence?: number];
 
 /** 1-based source position of a token; a generated member is declared at its argument (`:level`, `"unit"`). */
-export function rubyMemberSite(
+function rubyMemberSite(
   paths: Readonly<Record<string, string>>,
   [file, line, token, occurrence = 0]: RubyMemberSite,
 ): { file: string; line: number; column: number } {
@@ -121,26 +121,25 @@ export function rubyMemberSite(
 }
 
 /** Use site, then the line and name of the declaration it must reach. */
-export const RUBY_MEMBER_GOTO: ReadonlyArray<readonly [use: RubyMemberSite, file: string, line: number, name: string]> =
-  [
-    [["gauge.rb", 26, "full?"], "gauge.rb", 5, "full?"],
-    [["gauge.rb", 27, "full"], "gauge.rb", 9, "full"],
-    [["gauge.rb", 6, "level"], "gauge.rb", 2, "level"],
-    [["gauge.rb", 14, "mode"], "gauge.rb", 3, "mode="],
-    [["gauge.rb", 31, "mode"], "gauge.rb", 3, "mode"],
-    [["gauge.rb", 29, "label"], "gauge.rb", 17, "label="],
-    [["gauge.rb", 30, "label"], "gauge.rb", 21, "label"],
-    [["use.rb", 4, "full?"], "gauge.rb", 5, "full?"],
-    [["use.rb", 5, "level"], "gauge.rb", 2, "level"],
-    [["use.rb", 6, "unit"], "gauge.rb", 2, "unit"],
-    [["use.rb", 7, "label"], "gauge.rb", 17, "label="],
-    [["use.rb", 8, "full?"], "dial.rb", 3, "full?"],
-    [["use.rb", 9, "level"], "dial.rb", 2, "level"],
-    [["use.rb", 10, "label"], "dial.rb", 6, "label="],
-  ];
+const RUBY_MEMBER_GOTO: ReadonlyArray<readonly [use: RubyMemberSite, file: string, line: number, name: string]> = [
+  [["gauge.rb", 26, "full?"], "gauge.rb", 5, "full?"],
+  [["gauge.rb", 27, "full"], "gauge.rb", 9, "full"],
+  [["gauge.rb", 6, "level"], "gauge.rb", 2, "level"],
+  [["gauge.rb", 14, "mode"], "gauge.rb", 3, "mode="],
+  [["gauge.rb", 31, "mode"], "gauge.rb", 3, "mode"],
+  [["gauge.rb", 29, "label"], "gauge.rb", 17, "label="],
+  [["gauge.rb", 30, "label"], "gauge.rb", 21, "label"],
+  [["use.rb", 4, "full?"], "gauge.rb", 5, "full?"],
+  [["use.rb", 5, "level"], "gauge.rb", 2, "level"],
+  [["use.rb", 6, "unit"], "gauge.rb", 2, "unit"],
+  [["use.rb", 7, "label"], "gauge.rb", 17, "label="],
+  [["use.rb", 8, "full?"], "dial.rb", 3, "full?"],
+  [["use.rb", 9, "level"], "dial.rb", 2, "level"],
+  [["use.rb", 10, "label"], "dial.rb", 6, "label="],
+];
 
 /** Declaration, then every site `findReferences` lists for it: the declaration itself and each proven use. */
-export const RUBY_MEMBER_REFERENCES: ReadonlyArray<readonly [declaration: RubyMemberSite, sites: RubyMemberSite[]]> = [
+const RUBY_MEMBER_REFERENCES: ReadonlyArray<readonly [declaration: RubyMemberSite, sites: RubyMemberSite[]]> = [
   [
     ["gauge.rb", 5, "full?"],
     [
@@ -220,7 +219,7 @@ export const RUBY_MEMBER_REFERENCES: ReadonlyArray<readonly [declaration: RubyMe
 ];
 
 /** The methods each caller reaches through a `calls` edge. A bare `full` is no local, so it calls `full`, not `full?`. */
-export const RUBY_MEMBER_CALLS: Readonly<Record<string, readonly string[]>> = {
+const RUBY_MEMBER_CALLS: Readonly<Record<string, readonly string[]>> = {
   check: ["drain!", "full", "full?", "label", "label=", "mode"],
   "drain!": ["mode="],
 };
@@ -283,7 +282,7 @@ export async function expectRubyMemberCalls(
 }
 
 /** A caller that never requires the declaring file, as under Rails or Zeitwerk. */
-export const RUBY_SUFFIX_LINES: Record<string, string[]> = {
+const RUBY_SUFFIX_LINES: Record<string, string[]> = {
   "box.rb": [
     "class Box",
     "  def empty?; true; end",

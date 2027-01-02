@@ -259,6 +259,28 @@ static class More57 {
     ]);
   });
 
+  it("opens an internal type from another file of the project, and not one of another namespace", async () => {
+    await write("src/Hidden.cs", "namespace App;\ninternal class Hidden { }\n");
+    await write("src/Other.cs", "namespace Elsewhere;\ninternal class Hidden { }\n");
+    const use = "namespace App;\nclass Consumer { object Make() => new Hidden(); }\n";
+    await write("src/Consumer.cs", use);
+    const index = await buildProjectIndex(root, COLD);
+    const column = use.split("\n")[1]!.indexOf("Hidden") + 1;
+    const found = await goToDefinition(index, { file: at("src/Consumer.cs"), line: 2, column });
+    expect(found).toMatchObject({
+      status: "ok",
+      definition: { file: at("src/Hidden.cs"), range: { start: { line: 2 } } },
+    });
+
+    const filesOf = async (file: string): Promise<string[]> => {
+      const uses = await findReferences(index, { file: at(file), line: 2, column: 16 });
+      if (uses.status !== "ok") throw new Error(uses.reason);
+      return uses.references.map((reference) => path.basename(reference.file)).sort();
+    };
+    expect(await filesOf("src/Hidden.cs")).toEqual(["Consumer.cs", "Hidden.cs"]);
+    expect(await filesOf("src/Other.cs")).toEqual(["Other.cs"]);
+  });
+
   it("shows an interface, an alias and a marked name for what they are", async () => {
     await Promise.all(Object.keys(FILES).map(async (file) => await fsp.rm(at(file))));
     await write(
@@ -474,8 +496,7 @@ static class More57 {
     };
     expect(await doubted()).toEqual([]);
     await write("Page.razor", '@attribute [Mark]\n<Box Size="3" />\n<b @onclick="() => Save(Click: 1)">Load</b>\n');
-    // For the TypeScript engine a parameter is as local as a variable.
-    const inRazor = ["Save", ...(engine === "rust" ? ["Click"] : []), "Size", "MarkAttribute"];
+    const inRazor = ["Save", "Click", "Size", "MarkAttribute"];
     expect(await doubted()).toEqual(inRazor.map((name) => `${name} Page.razor`));
     await fsp.rm(at("Page.razor"));
     await write("Page.xaml", '<Button Tapped="Save" Width="{Binding Size}" Content="{local:Text Load}" />\n');

@@ -5,14 +5,7 @@ import {
   type CallableIdentity,
 } from "../languages/callable-arity.js";
 import type { SyntaxNodeLike } from "../languages/types.js";
-import type { Range } from "../types.js";
 import type { CallableIdentityArgs, CallableIdentityPolicy } from "./callable-identity-policy-types.js";
-import {
-  cppCallableHasInternalLinkage,
-  cppCallableIsDefinition,
-  cppCallableOwnerPath,
-  cppCallableSignatureForNode,
-} from "./cpp-callables.js";
 
 function callableDeclaration(node: SyntaxNodeLike | undefined): SyntaxNodeLike | undefined {
   for (let current = node; current; current = current.parent ?? undefined) {
@@ -25,7 +18,7 @@ function callableDeclaration(node: SyntaxNodeLike | undefined): SyntaxNodeLike |
 /** Only syntax and the declaring file are known here; imports and using-directives remain query-time facts. */
 export function callableIdentityForDeclaration(
   args: CallableIdentityArgs,
-  { keyShape, declarationParameters }: CallableIdentityPolicy,
+  { declarationParameters }: CallableIdentityPolicy,
 ): CallableIdentity {
   const { file, name, range, languageId, source, node } = args;
   const declaration = callableDeclaration(node);
@@ -38,47 +31,11 @@ export function callableIdentityForDeclaration(
     arity,
     ...(facts?.unboundArity ? { unboundArity: facts.unboundArity } : {}),
   };
-  if (keyShape === "file-name" || keyShape === "qualified-signature") {
-    const signature = node ? cppCallableSignatureForNode(node, arity) : null;
-    const owner = keyShape === "qualified-signature" && node ? cppCallableOwnerPath(node) : "";
-    let key = uniqueKey;
-    if (keyShape === "file-name") key = `${file}\0${name}`;
-    else if (signature) {
-      const qualifiedSignature = `${owner}\0${name}\0${signature}`;
-      key = node && cppCallableHasInternalLinkage(node) ? `${file}\0${qualifiedSignature}` : qualifiedSignature;
-    }
-    return {
-      ...base,
-      owner,
-      key,
-      ...(signature ? { signature } : {}),
-      definition: !!node && cppCallableIsDefinition(node),
-    };
-  }
   if (declaration && declarationParameters) {
     const parameters = declarationParameters(declaration);
     if (parameters) return { ...base, owner: "", key: uniqueKey, swiftParameters: parameters };
   }
   return { ...base, owner: "", key: uniqueKey };
-}
-
-/**
- * A method generated at an argument token (Ruby `attr_reader :name`) has no parameter list; the generator fixes how
- * many arguments it takes. The key has the shape of any declaration's, so two methods of one token stay distinct.
- */
-export function callableIdentityForGeneratedMember(args: {
-  file: string;
-  name: string;
-  range: Range;
-  arity: number;
-}): CallableIdentity {
-  const { file, name, range, arity } = args;
-  return {
-    kind: "function",
-    arity: { minArgs: arity, maxArgs: arity },
-    owner: "",
-    key: `${file}\0${name}\0${range.start.index ?? -1}\0${range.end.index ?? -1}`,
-  };
 }
 
 /** Rebase file-scoped keys; external C++ signature keys have no file prefix. */

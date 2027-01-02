@@ -308,7 +308,7 @@ fn names_of_imported_partials_follow_the_order_of_the_calling_file() {
         ("main.scss", "@import 'kit', 'visual', 'later';")]);
     let go = |now: &crate::engine::generation::Generation, q| ask(now, "_visual.scss", src, q);
     let now = project.now();
-    assert_eq!(go(&now, "|paint"), ["one of _paint.scss:1:8 paint"]);
+    assert_eq!(go(&now, "|paint"), ["_paint.scss:1:8 paint"]);
     assert!(!go(&now, "|later").join(",").contains("_later.scss:"));
     let moved = project.edit("main.scss", Some("@import 'visual', 'kit';"));
     assert!(!go(&moved, "|paint").join(",").contains("_paint.scss:"));
@@ -695,6 +695,36 @@ $menu: (shade: blue);
 }
 
 #[test]
+fn a_comment_before_a_declaration_documents_it() {
+    let text = "/** Centers it. */\n@mixin center { color: red; }\n// Twice.\n// Of a length.\n@function twice($x) { @return $x * 2; }\n\
+        // The gap.\n$gap: 1px; // about the gap\n$other: 2px;\n";
+    let g = Fixture::new(&[("a.scss", text)]).now();
+    let facts = g.facts(super::support::file_id(&g, "a.scss")).unwrap();
+    let docs: Vec<_> = facts.decls.iter().map(|(_, decl)| (facts.text(decl.name), decl.doc.as_deref())).collect();
+    let wanted = [("center", Some("Centers it.")), ("twice", Some("Twice.\nOf a length.")), ("$x", None), ("$gap", Some("The gap.")), ("$other", None)];
+    assert_eq!(docs, wanted);
+}
+
+#[test]
+fn a_function_of_sass_itself_is_no_use_of_an_own_one() {
+    use super::support::declared_in;
+    use crate::engine::answers::{references, Purpose};
+    let own = "@function div($n) { @return $n; }\n@function get($n) { @return $n; }\n";
+    for (source, complete) in [
+        ("@use 'sass:math';\n@use 'sass:map';\n.a { width: math.div(1, 2); height: map.get((a: 1), a); }", true),
+        ("@use 'sass:math' as m;\n@use 'sass:map' as n;\n.a { width: m.div(1, 2); height: n.get((a: 1), a); }", true),
+        // A package that nobody has read can forward them.
+        ("@use 'vendor/kit';\n.a { width: kit.div(1); height: kit.get(1); }", false),
+    ] {
+        let g = Fixture::new(&[("_own.scss", own), ("a.scss", source)]).now();
+        for at in ["@function |div", "@function |get"] {
+            let found = references(&g, declared_in(&g, "_own.scss", own, at), Purpose::Read, 1);
+            assert_eq!((found.is_complete(), found.sites.len()), (complete, 0), "{at} beside {source}");
+        }
+    }
+}
+
+#[test]
 fn only_executed_reflection_can_observe_a_local() {
     use super::support::declared_in;
     use crate::engine::answers::{references, Purpose};
@@ -742,5 +772,143 @@ $shade: red; .card { color: $shade; ready: variable-exists('shade'); }"#;
     assert!(rename_references(&now, shade, "$tint", 1).is_complete());
     for name in ["scale-num", "map_get", "rgba", "var", "calc"] {
         assert!(!f("|other", name).obstacles.is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn a_word_of_css_at_file_level_declares_no_variable() {
+    for line in ["$i: url('a.png');", "$i: url(a.png);", "$i: if($tone == red, 1px, 2px);", "$i: (a: url('a.png'));",
+        "@import url('https://test/a.css');", "@font-face { src: url(a.woff); }", "@keyframes spin { from { top: 0; } }"] {
+        let text = format!("$tone: red;\n{line}\n$after: blue;\n.x {{ color: $after; }}");
+        let now = Fixture::new(&[("main.scss", &text)]).now();
+        assert_eq!(ask(&now, "main.scss", &text, "color: |$after"), ["main.scss:3:1 $after"], "{line}");
+        let list = super::support::uses_of(&now, "main.scss", &text, "|$after: blue", crate::engine::answers::Purpose::Read);
+        assert_eq!(list, ["main.scss:4:13 $after"], "{line}");
+    }
+}
+
+#[test]
+fn a_global_block_exports_nothing_and_leaves_the_local_class_alone() {
+    let app = "import s from './a.module.EXT'; const out = [s.title, s.ant, s.own, s.deep, s.wrap];";
+    for (ext, global) in [("scss", true), ("less", true), ("css", false)] {
+        let app = app.replace("EXT", ext);
+        let file = format!("a.module.{ext}");
+        for head in [".wrap { :global {", ".wrap { &:global {", ".wrap :global { .own {", ":global .wrap { .own {"] {
+            if !global && head.contains('&') { continue; }
+            let text = format!("{head} .title {{}} .ant {{}} :local .own {{ .deep {{}} }} }} }}\n.title {{}}\n");
+            let now = Fixture::new(&[("use.ts", &app), (&file, &text)]).now();
+            let at = |q| ask(&now, "use.ts", &app, q).join(",");
+            assert_eq!(at("s.|title") == format!("{file}:2:2 title"), global, "{text} {}", at("s.|title"));
+            assert_eq!(at("s.|ant").contains(&file), !global, "{text} {}", at("s.|ant"));
+            assert!(at("s.|own").contains(&file) && at("s.|deep").contains(&file), "{text}");
+            if ext == "scss" {
+                assert_eq!(ask(&now, &file, &text, "} .|ant"), [format!("{file}:1:{} ant", text.find("ant").unwrap() + 1)]);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_mixin_from_the_importers_has_its_uses_unless_they_disagree() {
+    use super::support::{declared_in, listed_as};
+    use crate::engine::answers::rename_references;
+    let kit = "@mixin row { a: b; } @function half($n) { @return $n * .5; }";
+    let grid = ".x { @include row; w: half(2); }";
+    let main = "@import 'kit', 'grid';";
+    for (other, same) in [("", true), ("@import 'kit'; @import 'grid';", true), ("@mixin row { c: d; } @function half($n) { @return 1; } @import 'grid';", false)] {
+        let now = Fixture::new(&[("_kit.scss", kit), ("_grid.scss", grid), ("main.scss", main), ("other.scss", other)]).now();
+        for (own, site) in [("@mixin |row", "_grid.scss:1:15 row"), ("@function |half", "_grid.scss:1:23 half")] {
+            let found = rename_references(&now, declared_in(&now, "_kit.scss", kit, own), "other-name", 1);
+            let list = listed_as(&now, &found);
+            assert_eq!(found.is_complete() && found.obstacles.is_empty(), same, "{other}: {list:?}");
+            assert_eq!(found.sites.len() == 1 && list[0] == site, same, "{other}: {list:?}");
+        }
+    }
+}
+
+#[test]
+fn a_body_reads_what_the_entry_loads_later_but_a_rule_does_not() {
+    use super::stored::{kept, reopen};
+    use super::support::everything;
+    let part = "@function twice($n: $gap) { @return $n + $gap; }\n@mixin pad { a: $gap; @include later; }\n.x { b: $gap; }";
+    let mut project = Fixture::new(&[("_hover.scss", part), ("_vars.scss", "$gap: 1px; @mixin later {}"), ("main.scss", "@import 'hover', 'vars';"),
+        ("_more.scss", "$gap: 2px; @mixin later {}")]);
+    for (main, target) in [("@import 'hover', 'vars';", "_vars.scss:1:1 $gap"), ("@import 'hover'; $gap: 3px;", "main.scss:1:18 $gap"),
+        ("@import 'vars', 'hover', 'more';", "_vars.scss:1:1 $gap"), ("@import 'hover', 'vars', 'more';", "one of")] {
+        let now = project.edit("main.scss", Some(main));
+        let at = |q| ask(&now, "_hover.scss", part, q).join(",");
+        for read in ["$n: |$gap", "$n + |$gap", "a: |$gap"] { assert!(at(read).starts_with(target), "{main} {read}: {}", at(read)); }
+        assert_eq!(at("b: |$gap").contains(".scss:"), main.starts_with("@import 'vars'"), "{main}: {}", at("b: |$gap"));
+        // The second mixin of a name takes the place of the first, which a variable never does.
+        assert_eq!(at("include |later").starts_with("_vars.scss:"), main.contains("vars") && !main.contains("more"), "{main}: {}", at("include |later"));
+        let want = everything(&project.fresh());
+        assert_eq!(everything(&now), want);
+        assert_eq!(everything(&reopen(&project, &kept(&now)).0), want);
+    }
+}
+
+#[test]
+fn a_written_variable_is_where_its_own_name_leads_beside_a_lost_load() {
+    use super::support::{declared_in, file_id, listed_as};
+    use crate::engine::answers::{definition, references, Answer, Declared, Purpose};
+    let lib = "$gap: 9px;";
+    for (load, lib_name, sure) in [("@import '~kit/functions';", "_other.scss", true), ("@use '@kit/theme' as *;", "_other.scss", true),
+        ("@import 'kit/functions';", "src/kit/_functions.scss", false)] {
+        let text = format!("{load}\n$gap: 4px;\n$wide: $gap * 2;\n.x {{ margin: $gap; }}");
+        let now = Fixture::new(&[("a.scss", &text), (lib_name, lib)]).now();
+        let (file, own) = (file_id(&now, "a.scss"), declared_in(&now, "a.scss", &text, "|$gap: 4px"));
+        assert!(matches!(definition(&now, file, 2, 1), Answer::Found(Declared { file: at, decl }, ..) if at == file && decl == own.decl), "{load}");
+        let list = references(&now, own, Purpose::Read, 1);
+        assert!(!list.is_complete(), "{load}");
+        assert_eq!(list.sites.len(), if sure { 2 } else { 0 }, "{load}: {:?}", listed_as(&now, &list));
+    }
+    let part = "$value: 99 !default;\n.a { w: $value; }";
+    let now = Fixture::new(&[("main.scss", "$value: 17; @import 'part';"), ("_part.scss", part)]).now();
+    let (file, own) = (file_id(&now, "_part.scss"), declared_in(&now, "_part.scss", part, "|$value"));
+    for (line, column) in [(1, 1), (2, 9)] {
+        assert!(matches!(definition(&now, file, line, column), Answer::Likely(to, _) if to == own), "{line}");
+    }
+    assert!(!references(&now, own, Purpose::Read, 1).is_complete());
+    // A sheet that the entry loads before the partial has set it for every entry that loads both.
+    let now = Fixture::new(&[("main.scss", "@import 'set', 'part';"), ("_set.scss", "$value: 17;"), ("_part.scss", part)]).now();
+    let set = declared_in(&now, "_set.scss", "$value: 17;", "|$value");
+    assert!(matches!(definition(&now, file_id(&now, "_part.scss"), 2, 9), Answer::Likely(to, _) if to == set));
+}
+
+#[test]
+fn a_suffix_of_the_parent_selector_is_a_name_of_its_own() {
+    use super::support::declared_in;
+    use crate::engine::answers::{references, Purpose};
+    let text = ".card { &__title {} &--big:hover {} &.on {} &#{$x}__y {} .b & {} @at-root &__root {} }";
+    let app = "import s from './card.module.scss'; s.__title;";
+    let now = Fixture::new(&[("card.module.scss", text), ("use.ts", app)]).now();
+    for (at, name) in [("&|__title", "card.module.scss:1:10 __title"), ("&|--big", "card.module.scss:1:22 --big"), ("&|__root", "card.module.scss:1:76 __root")] {
+        assert_eq!(ask(&now, "card.module.scss", text, at), [name]);
+        assert!(!references(&now, declared_in(&now, "card.module.scss", text, at), Purpose::Read, 1).is_complete());
+    }
+    let facts = now.facts(super::support::file_id(&now, "card.module.scss")).unwrap();
+    let names: Vec<_> = facts.decls.iter().map(|(_, decl)| facts.text(decl.name)).collect();
+    assert_eq!(names, ["card", "__title", "--big", "on", "b", "__root"]);
+    assert!(!ask(&now, "use.ts", app, "s.|__title").join(",").contains(".scss:"));
+}
+
+#[test]
+fn a_bare_call_of_sass_or_css_is_no_use_of_an_unrelated_function() {
+    use super::support::{declared_in, listed_as};
+    use crate::engine::answers::rename_references;
+    let own = "@function div($n) { @return $n; }\n@function scale($n) { @return $n; }\n@function floor($n) { @return $n; }";
+    // Dart Sass runs its own `div` after `as *`, writes `scale(1)` as CSS, and runs the one of `own` only where that is loaded.
+    for (source, used) in [
+        ("@use 'sass:math' as *;\n.a { w: div(4, 2); x: floor(1.5); }\n@mixin m { w: div(1, 2); }", false),
+        (".a { transform: scale(1); w: div(1); x: floor(1.5); }", false),
+        ("@use 'own' as *;\n.a { transform: scale(1); w: div(1); x: floor(1.5); }", true),
+    ] {
+        let g = Fixture::new(&[("_own.scss", own), ("a.scss", source)]).now();
+        for at in ["@function |div", "@function |scale", "@function |floor"] {
+            let found = rename_references(&g, declared_in(&g, "_own.scss", own, at), "other", 1);
+            let list = listed_as(&g, &found);
+            assert!(found.is_complete() && found.obstacles.is_empty(), "{at} beside {source}: {list:?}");
+            assert_eq!(!found.sites.is_empty(), used, "{at} beside {source}: {list:?}");
+        }
     }
 }

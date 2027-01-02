@@ -32,7 +32,7 @@ const exec = promisify(execFile);
 const BUILD = { threads: 1, useNativeWorkers: false, logLevel: "silent" } satisfies BuildOptions;
 const DEBOUNCE = 120_000; // Keep the burst open: each client checks freshness itself, never after a sleep.
 
-export type Question = {
+type Question = {
   kind: "goto" | "refs" | "rename" | "callers" | "search" | "impact" | "graph";
   /** Position for goto/refs, file::symbol for rename/callers/graph, query for search, Git head for impact. */
   at: string;

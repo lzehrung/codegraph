@@ -148,13 +148,6 @@ export type IndexManifest = {
    * Missing when no inputs apply; older configured manifests rebuild before reuse.
    */
   resolverEnvironmentFingerprint?: string;
-  /**
-   * Declared-container index (container name to project-relative declaring files) as of the last
-   * build. An incremental build compares it to the index rebuilt from modules to invalidate the
-   * consumers whose imports name a container declaration that changed. Values are relative so a
-   * relocated project root does not spuriously invalidate.
-   */
-  declaredContainers?: Record<string, string[]>;
   /** Relative JSON resolution candidates, including higher-priority source files, and their importers. */
   jsonCandidates?: JsonCandidateRecord[];
   /**
@@ -317,33 +310,6 @@ function validateUnlistedSymlinkTargets(stored: IndexManifest["unlistedSymlinkTa
     }
   }
   return stored;
-}
-
-/**
- * Re-anchor a stored declared-container index against the current project root. Entries whose
- * declaring files no longer fall under either root are dropped, which makes the next build treat
- * those containers as removed and re-resolve their consumers.
- */
-function resolveManifestDeclaredContainers(
-  projectRoot: string,
-  storedProjectRoot: string,
-  containers: unknown,
-): Record<string, string[]> | undefined {
-  if (containers === undefined) return undefined;
-  if (!containers || typeof containers !== "object" || Array.isArray(containers)) return undefined;
-  const resolved: Record<string, string[]> = {};
-  for (const [name, files] of Object.entries(containers as Record<string, unknown>)) {
-    if (!Array.isArray(files)) continue;
-    const absoluteFiles: string[] = [];
-    for (const file of files) {
-      if (typeof file !== "string") continue;
-      const storedFile = cacheAbsolutePath(storedProjectRoot, file);
-      if (!isFilePathWithinRoot(storedProjectRoot, storedFile)) continue;
-      absoluteFiles.push(cacheAbsolutePath(projectRoot, cacheRelativePath(storedProjectRoot, storedFile)));
-    }
-    if (absoluteFiles.length) resolved[name] = absoluteFiles;
-  }
-  return resolved;
 }
 
 /**
@@ -519,7 +485,6 @@ function restoreManifest(
   // A recorded `symlinkDirectories` hint from an earlier version is not read, and its keys are not carried forward:
   // only a root-level change refreshed it.
   const {
-    declaredContainers: storedDeclaredContainers,
     gitDirtyFiles: storedGitDirtyFiles,
     gitDirtySubmodules: storedGitDirtySubmodules,
     gitFlaggedFiles: storedGitFlaggedFiles,
@@ -538,11 +503,6 @@ function restoreManifest(
   const gitFlaggedFiles = resolveRecordedRelativePaths(projectRoot, storedGitFlaggedFiles);
   const symlinks = resolveRecordedRelativePaths(projectRoot, storedSymlinks);
   const unlistedSymlinkTargets = validateUnlistedSymlinkTargets(storedUnlistedSymlinkTargets);
-  const declaredContainers = resolveManifestDeclaredContainers(
-    projectRoot,
-    stored.projectRoot,
-    storedDeclaredContainers,
-  );
   const migrated: IndexManifest = {
     ...storedWithoutDerivedPaths,
     version: MANIFEST_VERSION,
@@ -551,7 +511,6 @@ function restoreManifest(
     transientFiles: sanitizeManifestTransientFilesForRoot(projectRoot, stored.projectRoot, stored.transientFiles),
     ...(symlinks !== undefined ? { symlinks } : {}),
     ...(unlistedSymlinkTargets !== undefined ? { unlistedSymlinkTargets } : {}),
-    ...(declaredContainers !== undefined ? { declaredContainers } : {}),
     ...(gitDirtyFiles !== undefined ? { gitDirtyFiles } : {}),
     ...(gitDirtySubmodules !== undefined ? { gitDirtySubmodules } : {}),
     ...(gitFlaggedFiles !== undefined ? { gitFlaggedFiles } : {}),

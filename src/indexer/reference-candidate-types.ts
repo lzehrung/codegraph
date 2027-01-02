@@ -2,6 +2,6 @@ import type { FileId } from "../types.js";
 
 export type ReferenceCandidateIndex = {
   byTargetFile: Map<FileId, Set<FileId>>;
-  /** Derived from indexed bindings, never persisted. A relative Rust import may have no file edge yet. */
+  /** @deprecated Always absent, since the Rust engine reads Rust. */
   unresolvedRustImportsByName?: ReadonlyMap<string, ReadonlySet<FileId>>;
 };

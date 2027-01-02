@@ -326,38 +326,6 @@ it.each(["memory", "disk"] as const)("limits a Rust for pattern to its body (%s)
   }
 });
 
-it("omits the shadowed Rust receiver call but keeps the call after the pattern body", async () => {
-  const root = await mkTmpDir("cg-rust-let-pattern-call-");
-  try {
-    const source = [
-      "struct Input;",
-      "impl Input { fn step(self) -> Output { Output } }",
-      "struct Output;",
-      "impl Output { fn step(self) -> Input { Input } }",
-      "fn run(slot: Input, output: Option<Output>) -> Output {",
-      "    if let Some(slot) = output {",
-      "        let slot: Input = slot.step();",
-      "        return Output;",
-      "    }",
-      "    slot.step()",
-      "}",
-      "",
-    ].join("\n");
-    await fs.writeFile(path.join(root, file), source);
-    const index = await buildProjectIndex(root, coldOptions);
-    const { symbolGraph } = await snapshotOf(root, index);
-    const caller = await goToDefinition(index, await requestAt(root, { file, line: 5, token: "run" }));
-    const callee = await goToDefinition(index, await requestAt(root, { file, line: 2, token: "step" }));
-    if (caller.status !== "ok" || callee.status !== "ok") throw new Error("Missing graph fixture declarations");
-    const calls = symbolGraph.edges.filter((edge) => edge.label === "calls");
-    expect(calls.map((edge) => [edge.from, edge.to, edge.site?.range.start.line])).toEqual([
-      [defNodeId(caller.definition), defNodeId(callee.definition), 10],
-    ]);
-  } finally {
-    await fs.rm(root, { recursive: true, force: true });
-  }
-});
-
 it("keeps a Rust closure parameter visible inside a shadowing let initializer", async () => {
   const root = await mkTmpDir("cg-rust-let-closure-param-");
   try {

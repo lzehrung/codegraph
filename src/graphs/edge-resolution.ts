@@ -17,7 +17,6 @@ type ResolvedSpecifierEdge = {
   typeOnly?: boolean;
   resolved?: ModuleSpecifier["resolved"];
   confidence?: number;
-  includeForm?: ModuleSpecifier["includeForm"];
   nameOnly?: true;
 };
 
@@ -51,7 +50,6 @@ function withSpecifierMetadata(entry: ModuleSpecifier, to: EdgeTo): ResolvedSpec
     ...(entry.typeOnly !== undefined ? { typeOnly: entry.typeOnly } : {}),
     ...(entry.resolved !== undefined ? { resolved: entry.resolved } : {}),
     ...(entry.confidence !== undefined ? { confidence: entry.confidence } : {}),
-    ...(entry.includeForm ? { includeForm: entry.includeForm } : {}),
     ...(entry.nameOnly && to.type === "file" ? { nameOnly: true } : {}),
   };
 }
@@ -76,15 +74,10 @@ export async function resolveModuleSpecifierEdges(
       resolveNodeModules: !!context.resolveNodeModules,
       ...(context.resolutionHints ? { resolutionHints: context.resolutionHints } : {}),
       ...(context.languageExtensions ? { languageExtensions: context.languageExtensions } : {}),
-      ...(entry.jvmPackageWildcard ? { jvmPackageWildcard: true } : {}),
       ...(entry.raw !== undefined ? { rawSpecifier: entry.raw } : {}),
       ...(entry.phpImportType ? { phpImportType: entry.phpImportType } : {}),
       ...(entry.resolutionKind ? { resolutionKind: entry.resolutionKind } : {}),
       ...(entry.exportCondition ? { exportCondition: entry.exportCondition } : {}),
-      ...(entry.pathAttribute ? { pathAttribute: entry.pathAttribute } : {}),
-      ...(entry.statementStartIndex !== undefined ? { statementStartIndex: entry.statementStartIndex } : {}),
-      ...(entry.includeForm ? { includeForm: entry.includeForm } : {}),
-      ...(entry.rubyLoadForm ? { rubyLoadForm: entry.rubyLoadForm } : {}),
       ...(resolutionExtensions ? { resolutionExtensions } : {}),
       ...(context.report ? { report: context.report } : {}),
       ...(context.parsedFiles ? { parsedFiles: context.parsedFiles } : {}),
@@ -95,6 +88,6 @@ export async function resolveModuleSpecifierEdges(
   if (targets.files.length) {
     return targets.files.map((targetPath) => withSpecifierMetadata(entry, edgeToResolvedFile(targetPath)));
   }
-  if (!targets.retainExternalEdge && entry.dropIfUnresolved) return null;
+  if (entry.dropIfUnresolved) return null;
   return [withSpecifierMetadata(entry, edgeToExternal(targets.externalName))];
 }

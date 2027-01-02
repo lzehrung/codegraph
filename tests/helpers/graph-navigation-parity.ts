@@ -25,9 +25,52 @@ import {
 import type { DetailedSymbolGraph } from "../../src/graphs/symbol-graph-detailed.js";
 import type { ParsedFileContext } from "../../src/indexer/parse-context.js";
 import type { SyntaxNodeLike } from "../../src/languages/types.js";
-import { rustTokenTreeHoldsExpressions } from "../../src/util/member-access.js";
-import { cppStarImportClosure } from "../../src/indexer/navigation-cpp.js";
 import { fileIdentityKey, normalizePath } from "../../src/util/paths.js";
+
+/**
+ * Standard Rust macros whose arguments are ordinary expressions (after an optional format string
+ * or target). Any other macro, and every `macro_rules!` definition, takes raw tokens whose meaning
+ * depends on its expansion, so `name(...)` inside them is not a proven call.
+ */
+const RUST_EXPRESSION_ARGUMENT_MACROS = new Set([
+  "assert",
+  "assert_eq",
+  "assert_ne",
+  "debug_assert",
+  "debug_assert_eq",
+  "debug_assert_ne",
+  "dbg",
+  "eprint",
+  "eprintln",
+  "format",
+  "format_args",
+  "panic",
+  "print",
+  "println",
+  "todo",
+  "unimplemented",
+  "unreachable",
+  "vec",
+  "write",
+  "writeln",
+]);
+
+const RUST_STANDARD_CRATES = new Set(["std", "core", "alloc"]);
+
+/** Whether a Rust token tree is (nested in) the arguments of a standard expression macro. */
+function rustTokenTreeHoldsExpressions(tokenTree: SyntaxNodeLike): boolean {
+  let current: SyntaxNodeLike | null = tokenTree;
+  while (current?.type === "token_tree") current = current.parent;
+  if (current?.type !== "macro_invocation") return false;
+  const macro = current.childForFieldName("macro");
+  if (!macro) return false;
+  // `my_dsl::println!` is a custom macro that only shares a name; a path proves a standard macro
+  // only when it is rooted at a standard crate (`std::println!`, `::core::assert!`).
+  const segments = macro.text.replace(/\s+/g, "").replace(/^::/, "").split("::");
+  const name = segments.pop()!;
+  const standardPath = !segments.length || (segments.length === 1 && RUST_STANDARD_CRATES.has(segments[0]!));
+  return standardPath && RUST_EXPRESSION_ARGUMENT_MACROS.has(name);
+}
 
 export type GraphNavigationMismatch = {
   /** `missing`: goto resolves, the graph has no matching edge. `wrong`: the graph edge targets
@@ -381,13 +424,9 @@ export async function collectGraphNavigationMismatches(
     }
     const lines = parsed.source.split("\n");
     const fileEdges = edgesByFile.get(file) ?? [];
-    // A C++ out-of-line definition folds into a class declared in any header its includes reach.
     const visibleFiles = new Set([
       file,
       ...module.imports.flatMap((imp) => (typeof imp.resolved === "string" ? [normalizePath(imp.resolved)] : [])),
-      ...(parsed.sup.id === "cpp"
-        ? cppStarImportClosure(index, module).map((reachable) => normalizePath(reachable.file))
-        : []),
     ]);
     for (const { call, name: nameNode } of callSites(parsed.tree.rootNode, parsed.source)) {
       const owners = enclosingCallers(call, file, visibleFiles, callers);

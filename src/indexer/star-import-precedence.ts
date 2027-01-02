@@ -1,14 +1,8 @@
-import { supportForFileWithoutHeaderSample } from "../languages.js";
 import { fileIdentityKey } from "../util/paths.js";
 import type { ImportBinding } from "./import-types.js";
-import { csharpShadowedStarsMayHold, resolveImported } from "./navigation-resolve.js";
-import { localExportsByName } from "./reference-query-index.js";
+import { resolveImported } from "./navigation-resolve.js";
 import { sameDef } from "./reference-context.js";
 import type { ModuleIndex, ProjectIndex, SymbolDef } from "./types.js";
-import { createUnionFind } from "../util/collections.js";
-import { compareStrings } from "../util/strings.js";
-import { importNamePolicyFor } from "./name-lookup-policies/imports.js";
-import type { StarImportRules } from "./import-name-types.js";
 
 /**
  * What a language does when more than one star import can see the same simple name.
@@ -16,36 +10,15 @@ import type { StarImportRules } from "./import-name-types.js";
  * `last-wins` — Python. A later `from module import *` rebinds every public name it
  * defines, so the last star (or a later explicit binding) is the name. Overlap is not
  * an ambiguity.
- * `explicit-beats-star` — Java, Kotlin, and Rust. A single-type import or an explicit
- * `use` beats every wildcard/glob, in either source order. Two wildcards or globs that
- * export the same simple name are a compile error.
- * `ambiguous` — Ruby `require` / `require_relative` / `load` / `autoload`, C and C++
- * `#include`, PHP `include`, Go dot-imports, Swift module imports, and C# `using`
- * namespace directives. Two distinct definitions are unresolved. An explicit named
- * import still wins when the language has one (a C# `using` alias), because that
- * binding is not a star import.
- *
- * Ruby stays `ambiguous` only when the same simple name is two qualified paths.
- * A Ruby constant has one path across the project, independent of load edges.
- * C and C++ functions are grouped by the callable
- * family in `navigation.ts` (same qualified name and signature); different
- * signatures are overloads, not star ambiguity. Same-name typedefs and structs
- * stay ambiguous.
+ * `ambiguous` - PHP `include`, Go dot-imports, and Swift module imports. Two distinct definitions are unresolved.
  */
-export type StarImportPrecedence = "last-wins" | "explicit-beats-star" | "ambiguous";
+export type StarImportPrecedence = "last-wins" | "ambiguous";
 
 export const STAR_IMPORT_PRECEDENCE: Readonly<Record<string, StarImportPrecedence>> = {
   python: "last-wins",
-  java: "explicit-beats-star",
-  kotlin: "explicit-beats-star",
-  rust: "explicit-beats-star",
-  ruby: "ambiguous",
-  c: "ambiguous",
-  cpp: "ambiguous",
   php: "ambiguous",
   go: "ambiguous",
   swift: "ambiguous",
-  csharp: "ambiguous",
 };
 
 export function starImportPrecedence(languageId: string): StarImportPrecedence {
@@ -170,7 +143,7 @@ export function effectiveExplicitBinding(
   const candidates = starImportPrecedence(languageId) === "last-wins" ? [...imports].reverse() : imports;
   return candidates.find((binding) => {
     if (isExpandedStarBinding(binding, imports) || !matches(binding)) return false;
-    if (referenceIndex === undefined || binding.csharpGlobal) return true;
+    if (referenceIndex === undefined) return true;
     const startIndex = explicitBindingStartIndex(binding);
     return startIndex !== undefined && startIndex <= referenceIndex;
   });
@@ -209,125 +182,29 @@ export function resolveStarImportedDefinition(
   index: ProjectIndex,
   imp: ImportBinding,
   name: string,
-  languageId: string,
-  cNamespace?: "tag" | "ordinary",
   argumentCount?: number,
   isCallableUse = argumentCount !== undefined,
-  csharpGenericArity?: number,
   typeOnly = false,
 ): SymbolDef | null {
-  if (imp.kind !== "star" || imp.staticMembersOf) return null;
-  const rules = importNamePolicyFor(languageId).star;
+  if (imp.kind !== "star") return null;
   const result = resolveImported(index, imp, name, {
-    ...(cNamespace ? { cNamespace } : {}),
     ...(argumentCount !== undefined ? { argumentCount } : {}),
     ...(isCallableUse ? { isCallableUse } : {}),
-    ...(csharpGenericArity !== undefined ? { csharpGenericArity } : {}),
     ...(typeOnly ? { typeOnly } : {}),
-    // Ruby star expansion already publishes exported constants. Local fallback would
-    // resurrect a nested class as a bare name the exports query omitted.
-    ...(rules?.localFallback === "exports-only" ? { allowLocalFallback: false } : {}),
   });
-  if (!result || "namespace" in result || (rules?.excludeMembers && result.isMember)) return null;
+  if (!result || "namespace" in result) return null;
   return result;
 }
 
-function sameStarIdentity(
-  index: ProjectIndex,
-  rules: StarImportRules | undefined,
-  left: SymbolDef,
-  right: SymbolDef,
-): boolean {
-  if (sameDef(left, right, index.languageExtensions)) return true;
-  return rules?.sameIdentity?.(index, left, right) ?? false;
-}
-
-function compareSymbolDefs(left: SymbolDef, right: SymbolDef): number {
-  const byFile = compareStrings(fileIdentityKey(left.file), fileIdentityKey(right.file));
-  if (byFile !== 0) return byFile;
-  const leftIndex = left.range.start.index ?? 0;
-  const rightIndex = right.range.start.index ?? 0;
-  if (leftIndex !== rightIndex) return leftIndex - rightIndex;
-  if (left.range.start.line !== right.range.start.line) return left.range.start.line - right.range.start.line;
-  return left.range.start.column - right.range.start.column;
-}
-
-function groupStarDefinitions(
-  index: ProjectIndex,
-  rules: StarImportRules | undefined,
-  defs: readonly SymbolDef[],
-): SymbolDef[][] {
-  const { find, unite } = createUnionFind(defs.length);
-  for (let left = 0; left < defs.length; left += 1) {
-    for (let right = left + 1; right < defs.length; right += 1) {
-      if (sameStarIdentity(index, rules, defs[left]!, defs[right]!)) unite(left, right);
-    }
-  }
-  const groups = new Map<number, SymbolDef[]>();
-  for (let defIndex = 0; defIndex < defs.length; defIndex += 1) {
-    const root = find(defIndex);
-    const group = groups.get(root);
-    if (group) group.push(defs[defIndex]!);
-    else groups.set(root, [defs[defIndex]!]);
-  }
-  return [...groups.values()];
-}
-
-/**
- * The part a Ruby use site loads first. Other languages, and a single declaration,
- * keep the definition the star import resolved.
- */
-function representativeDefinition(
-  index: ProjectIndex,
-  rules: StarImportRules | undefined,
-  group: readonly SymbolDef[],
-  ordered: readonly SymbolDef[],
-  useFile?: string,
-): SymbolDef {
-  if (rules?.representative && group.length >= 2 && useFile) {
-    const specialized = rules.representative(index, group, useFile);
-    if (specialized) return specialized;
-  }
-  for (const candidate of ordered) {
-    const found = group.find((part) => sameDef(part, candidate, index.languageExtensions));
-    if (found) return found;
-  }
-  return [...group].sort(compareSymbolDefs)[0]!;
-}
-
-/**
- * `blocked` marks a star import that may hold the name but resolved nothing. Unread Kotlin package
- * declarations likewise prevent another wildcard from proving a callable target.
- */
+/** What several star imports make of one name: the definition that all of them bring, or nothing certain. */
 export function decideStarImportCandidates(
   index: ProjectIndex,
-  languageId: string,
   candidates: readonly StarImportCandidate[],
-  useFile?: string,
-  blocked = false,
-  isCallableUse = false,
 ): StarImportDecision {
-  if (!candidates.length) return { status: "none" };
-  const rules = importNamePolicyFor(languageId).star;
-  const incompleteWildcard = rules?.blocksCandidates?.(index, candidates, isCallableUse, useFile);
-  if (blocked || incompleteWildcard) return { status: "ambiguous" };
-  const groups = groupStarDefinitions(
-    index,
-    rules,
-    candidates.map((candidate) => candidate.def),
-  );
-  if (groups.length !== 1) return { status: "ambiguous" };
-  const group = groups[0]!;
-  const definition = representativeDefinition(
-    index,
-    rules,
-    group,
-    candidates.map((candidate) => candidate.def),
-    useFile,
-  );
-  const match = candidates.find((candidate) => sameDef(candidate.def, definition, index.languageExtensions));
-  if (!match) return { status: "ambiguous" };
-  return { status: "resolved", imp: match.imp, definition };
+  const first = candidates[0];
+  if (!first) return { status: "none" };
+  const isOne = candidates.every(({ def }) => sameDef(def, first.def, index.languageExtensions));
+  return isOne ? { status: "resolved", imp: first.imp, definition: first.def } : { status: "ambiguous" };
 }
 
 /**
@@ -344,16 +221,14 @@ export function resolveStarImportedName(
   const candidates: StarImportCandidate[] = [];
   for (const imp of mod.imports) {
     if (imp.kind !== "star") continue;
-    const def = resolveStarImportedDefinition(index, imp, name, languageId);
+    const def = resolveStarImportedDefinition(index, imp, name);
     if (def) candidates.push({ imp, def });
   }
   if (starImportPrecedence(languageId) === "last-wins") {
     const last = candidates.at(-1);
     return last ? { status: "resolved", imp: last.imp, definition: last.def } : { status: "none" };
   }
-  const namespaceLookup = importNamePolicyFor(languageId).namespaceLookup;
-  const blocked = !!namespaceLookup && csharpShadowedStarsMayHold(index, mod, name);
-  return decideStarImportCandidates(index, languageId, candidates, mod.file, blocked);
+  return decideStarImportCandidates(index, candidates);
 }
 
 /**
@@ -369,7 +244,7 @@ export function resolveStarImportedNamespace(
 ): StarImportNamespaceDecision {
   const candidates: StarImportNamespaceCandidate[] = [];
   for (const imp of mod.imports) {
-    if (imp.kind !== "star" || imp.staticMembersOf) continue;
+    if (imp.kind !== "star") continue;
     const result = resolveImported(index, imp, name);
     if (!result || !("namespace" in result)) continue;
     candidates.push({ imp, namespace: result.namespace });
@@ -383,19 +258,4 @@ export function resolveStarImportedNamespace(
   if (namespaces.size !== 1) return { status: "ambiguous" };
   const first = candidates[0]!;
   return { status: "resolved", imp: first.imp, namespace: first.namespace };
-}
-
-export type RubyReopenedConstant = {
-  /** Other declarations of this constant. The queried declaration is not included. */
-  parts: SymbolDef[];
-  /** Conflicting declarations prevent treating every opening as one reference family. */
-  incomplete: boolean;
-};
-
-/** Other declarations of this project-wide constant. */
-export function findRubyReopenedConstantParts(index: ProjectIndex, def: SymbolDef): RubyReopenedConstant {
-  const languageId = supportForFileWithoutHeaderSample(def.file, index.languageExtensions)?.id;
-  const reopenedParts = importNamePolicyFor(languageId).star?.reopenedParts;
-  if (!reopenedParts) return { parts: [], incomplete: false };
-  return reopenedParts(index, def, localExportsByName(index));
 }

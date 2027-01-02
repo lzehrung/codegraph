@@ -5,6 +5,7 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { isMainThread } from "node:worker_threads";
 import type { GraphBuildOptions } from "../graphs/types.js";
+import type { Edge } from "../types.js";
 import { engineFactsStore } from "../indexer/build-cache/module-cache.js";
 import { normalizeGraphOptions } from "../indexer/build-cache/options.js";
 import { initCacheReport, recordFileFailure } from "../indexer/build-cache/reports.js";
@@ -37,7 +38,7 @@ import { readCargoManifests } from "../util/resolution/cargo-targets.js";
 import { readPythonManifests } from "../util/resolution/python-roots.js";
 import { parseSyntaxTree } from "../util/syntax-tree.js";
 import { loadWorkspaceConfig, type WorkspaceConfig } from "../util/workspace.js";
-import { addBlocks, scriptsOf } from "./components.js";
+import { addBlocks, scriptsOf, type StoredEdges } from "./components.js";
 import type { EngineBinding, EngineGeneration, EngineManifest } from "./contracts.js";
 import {
   decodeDeclarations,
@@ -67,14 +68,20 @@ export type EngineBuildInput = {
   opts: BuildOptions | undefined;
   history: EngineHistory | undefined;
   workspaceConfig: WorkspaceConfig | undefined;
-  /** Whether the caller has the file graph already, so that nobody has to work out its edges. */
+  /** Whether the caller has the file graph already, so that nobody has to work out its edges. Nothing has changed then. */
   hasGraph?: boolean;
+  /** The edges that the build before this one found for a file, if its text is still the same. */
+  storedEdges?: (file: string) => readonly Edge[] | undefined;
+  /** Whether that build did not have all of `files`. */
+  hasNewFiles?: boolean;
   onRead?: () => void;
 };
 
 export type EngineBuild = {
   /** What the engine made of each owned file, by its listed spelling. */
   rows: ReadonlyMap<string, EngineModule>;
+  /** What answers questions about these files, also before an index has them. */
+  view: EngineView;
   /** The files for which this build could not restore source facts. */
   read: ReadonlySet<string>;
   /** Names this engine and all texts that the answers follow. */
@@ -89,7 +96,7 @@ export type EngineBuild = {
    * Lets a finished index answer from this build, and the next build of the owner start from it. With a disk cache the
    * next process can start from it too. Until somebody calls it the build leaves no trace.
    */
-  publish(index: ProjectIndex): void;
+  publish(index?: ProjectIndex): void;
 };
 
 let leavesMemory = false;
@@ -101,25 +108,32 @@ function leaveMemoryAtExit({ EngineGeneration }: EngineBinding): void {
   process.once("exit", () => EngineGeneration.leaveMemory());
 }
 
-/** Reads some files for somebody who keeps no state of them. */
+/** Reads some files for somebody who has no index of them. */
 export async function readWithEngine(
   selection: EngineSelection,
   projectRoot: string,
   files: readonly string[],
-  { opts, knownText }: Pick<EngineBuildInput, "opts" | "knownText">,
+  {
+    opts,
+    knownText,
+    signatureOf = () => undefined,
+    history,
+  }: Pick<EngineBuildInput, "opts" | "knownText"> & Partial<Pick<EngineBuildInput, "signatureOf" | "history">>,
 ): Promise<EngineBuild> {
-  return await buildWithEngine({
+  const build = await buildWithEngine({
     selection,
     projectRoot,
     files,
-    signatureOf: () => undefined,
+    signatureOf,
     ...(knownText ? { knownText } : {}),
     readBytes: (file) => fsp.readFile(file).catch(() => null),
     readManifest: (file) => fsp.readFile(file, "utf8"),
     opts,
-    history: undefined,
+    history,
     workspaceConfig: await loadWorkspaceConfig(projectRoot),
   });
+  if (history) build.publish();
+  return build;
 }
 
 export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBuild> {
@@ -296,8 +310,15 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   }
   const { view, angular } = createView(engine, generation, listed, base, guessesImports, !input.hasGraph);
   const collecting = { ...opts, ...graphOptions };
+  const storedFor = ({ module: { file } }: EngineModule): StoredEdges | undefined => {
+    // Whoever keeps the probes of a build compares all of them with those of the next one.
+    const edges = probes ? undefined : input.storedEdges?.(file);
+    return edges && { edges, isCurrent: !!input.hasGraph, hasNewFiles: !!input.hasNewFiles };
+  };
   await withResolutionProbes(probes, () =>
-    mapLimit([...view.files.values()], READ_CONCURRENCY, (row) => addBlocks(row, projectRoot, workspace, collecting)),
+    mapLimit([...view.files.values()], READ_CONCURRENCY, (row) =>
+      addBlocks(row, projectRoot, workspace, collecting, row.note ? storedFor(row) : undefined),
+    ),
   );
   if (probes) await collectResolutionProbes(root, probes, inputs);
   const readText = async (file: string): Promise<string | null> =>
@@ -321,6 +342,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
   const rows = new Map(Array.from(view.files.values(), (row) => [row.module.file, row]));
   return {
     rows,
+    view,
     read: new Set(stale.map(({ file }) => file)),
     texts: `${engineBuild}:${generation.texts()}`,
     inputs,
@@ -352,7 +374,7 @@ export async function buildWithEngine(input: EngineBuildInput): Promise<EngineBu
       }
     },
     publish: (index) => {
-      attachEngineView(index, view);
+      if (index) attachEngineView(index, view);
       // Another build may have finished in between. Its state is as good a start for the next one.
       if (history && history.newest === base) history.newest = view;
       if (store && stale.length + rekeyed.length) store.keep(factsRead());

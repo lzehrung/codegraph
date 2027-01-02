@@ -1,0 +1,1 @@
+Use the Rust engine by default for SCSS, CSS and Less indexes, reference lists and symbol graphs.

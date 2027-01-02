@@ -4,10 +4,7 @@ import { expect } from "vitest";
 import { createAgentSession } from "../../src/agent/session.js";
 import { closeDiskCacheDatabase } from "../../src/indexer/build-cache.js";
 import { withBatch3Fixture } from "./csharp-java-batch3-fixture.js";
-import { isInRust } from "./engine.js";
 import { coldSnapshot, probeAnswers, requestAt, type Site } from "./warm-builds.js";
-
-const RUST_ENGINE = isInRust("rust");
 
 const lib = "src/lib.rs";
 const tools = "src/tools.rs";
@@ -225,10 +222,9 @@ export async function expectRustQualifiedTypeEdges(cache: "off" | "memory" | "di
         session.invalidate();
         const cold = await probeAnswers(root, await coldSnapshot(root), probe);
         const listed = retarget ? decoy : dataFile;
-        const item = retarget ? `${lib}:1:15` : `${lib}:1:5`;
         expect(cold.gotos).toEqual([
           ...[dataFile, dataFile, dataFile, listed, decoy].map((file) => `${file}:1:12`),
-          RUST_ENGINE ? `${listed}:1:1` : item,
+          `${listed}:1:1`,
           `${listed}:2:12`,
           `${listed}:2:12`,
         ]);

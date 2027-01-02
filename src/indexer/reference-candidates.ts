@@ -1,28 +1,17 @@
 import type { FileId } from "../types.js";
 import { fileIdentityKey } from "../util/paths.js";
-import { isRustRelativeSpecifier } from "../util/resolution/rust.js";
-import type { ImportBinding, ModuleIndex } from "./types.js";
+import type { ModuleIndex } from "./types.js";
 import type { ReferenceCandidateIndex } from "./reference-candidate-types.js";
-import { rustPatternName } from "./scope-binding-policies/rust-pattern-syntax.js";
-
-/** Imports that can name declarations of the importing file through a second spelling. */
-export function canReferenceThroughOwnImport(binding: ImportBinding | undefined): boolean {
-  if (binding?.kind === "namespace") {
-    return false;
-  }
-  return binding?.kind === "named" && !!binding.importedRange && binding.rustStatementStartIndex !== undefined;
-}
 
 export function buildReferenceCandidateIndex(modules: ReadonlyMap<FileId, ModuleIndex>): ReferenceCandidateIndex {
   const byTargetFile = new Map<FileId, Set<FileId>>();
-  let unresolvedRustImportsByName: Map<string, Set<FileId>> | undefined;
   for (const moduleIndex of modules.values()) {
     if (!moduleIndex.imports.length) continue;
     const fileId = moduleIndex.file;
     const importerKey = fileIdentityKey(fileId);
-    const recordTarget = (targetFile: FileId, binding?: ImportBinding): void => {
+    const recordTarget = (targetFile: FileId): void => {
       const targetKey = fileIdentityKey(targetFile);
-      if (targetKey === importerKey && !canReferenceThroughOwnImport(binding)) return;
+      if (targetKey === importerKey) return;
       const files = byTargetFile.get(targetKey);
       if (files) files.add(fileId);
       else byTargetFile.set(targetKey, new Set([fileId]));
@@ -31,19 +20,13 @@ export function buildReferenceCandidateIndex(modules: ReadonlyMap<FileId, Module
       if (imp.kind === "star" && imp.jvmPackageFiles) {
         for (const targetFile of imp.jvmPackageFiles) recordTarget(targetFile);
       } else if (typeof imp.resolved === "string") {
-        recordTarget(imp.resolved, imp);
+        recordTarget(imp.resolved);
         // A Python `import a.b.c` names the package `a` and loads the module `a.b.c`.
         if (imp.kind === "namespace" && imp.loadedModule) recordTarget(imp.loadedModule);
-      } else if (imp.kind === "named" && isRustRelativeSpecifier(imp.from)) {
-        const name = rustPatternName(imp.imported);
-        unresolvedRustImportsByName ??= new Map();
-        const files = unresolvedRustImportsByName.get(name);
-        if (files) files.add(importerKey);
-        else unresolvedRustImportsByName.set(name, new Set([importerKey]));
       }
     }
   }
-  return { byTargetFile, ...(unresolvedRustImportsByName ? { unresolvedRustImportsByName } : {}) };
+  return { byTargetFile };
 }
 
 export function candidateFilesImportingTarget(

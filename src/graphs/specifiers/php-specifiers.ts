@@ -123,7 +123,7 @@ export const PHP_SPECIFIER_COLLECTION: SpecifierCollectionHooks = {
       })();
     if (tree) extractPhpQualifiedSpecifiersFromTree(source, tree, output);
   },
-  statement(stmtText, _source, file, _startIndex, output) {
+  statement(stmtText, _source, file, output) {
     for (const parsed of parsePhpImportStatement(stmtText, file)) {
       output.push({
         spec: parsed.from,

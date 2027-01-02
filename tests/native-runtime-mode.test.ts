@@ -111,9 +111,9 @@ describe("required native runtime", () => {
       },
     });
     const report: BuildReport = { timings: {} };
-    const support = supportById("c")!;
-    const imports = collectModuleSpecifiersFromSource(support, '#include "bar.h"\n', {
-      file: "main.c",
+    const support = supportById("swift")!;
+    const imports = collectModuleSpecifiersFromSource(support, "import Bar\n", {
+      file: "main.swift",
       report,
     });
 
@@ -121,8 +121,8 @@ describe("required native runtime", () => {
     expect(report.backend?.native.fallbackReasons.queryFailure).toBe(1);
     expect(report.backend?.native.errors).toEqual([
       expect.objectContaining({
-        file: "main.c",
-        languageId: "c",
+        file: "main.swift",
+        languageId: "swift",
         reason: "queryFailure",
         message: "forced import query failure",
       }),

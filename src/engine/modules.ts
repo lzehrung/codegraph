@@ -129,6 +129,8 @@ const BLOCK_KINDS: readonly SymbolKind[] = [
 
 /** The number of an interface, which only C# has a kind of its own for. */
 const INTERFACE = 2;
+/** The number of a `DeclKind` for a namespace of C#. */
+const NAMESPACE = 5;
 
 /** The mark of an export beside the one for types: it is the one value that the module hands out. */
 const WHOLE_VALUE = 2;
@@ -485,6 +487,12 @@ export class EngineDeclarations {
     return place === undefined ? undefined : this.look(place).callable;
   }
 
+  /** Whether the declaration with this number is a namespace, which the index only calls a type. */
+  isNamespace(number: number): boolean {
+    const place = this.placeOf(number);
+    return place !== undefined && (this.word(place, 2) & DECL_KIND_MASK) === NAMESPACE;
+  }
+
   private word(place: number, at: number): number {
     return this.decls[place * DECL_WORDS + at]!;
   }
@@ -525,6 +533,23 @@ export function visitLocals(
 /** The definition at the place where {@link visitLocals} has just shown it, as the lists of the module hold it. */
 export function localAt(module: ModuleIndex, place: number): SymbolDef {
   return unreadDeclarations(module)?.make(place) ?? module.locals[place]!;
+}
+
+/**
+ * The declaration with a handle that no list, outline or search has, such as the namespace of a Sass `@use`.
+ * Go-to-definition opens it, so its handle has to work.
+ */
+export function unlistedLocal(
+  module: ModuleIndex,
+  name: string,
+  isMeant: (local: SymbolDef) => boolean,
+): SymbolDef | undefined {
+  const all = listsOf.get(module)?.(module);
+  for (let place = 0; place < (all?.length ?? 0); place += 1) {
+    const isHidden = all!.has(place, FLAG.unlisted) && all!.has(place, FLAG.outlineHidden);
+    if (isHidden && all!.nameAt(place) === name && isMeant(all!.look(place))) return all!.make(place);
+  }
+  return undefined;
 }
 
 /** Exported places in {@link visitLocals} when both lists still come from the engine's columns. */

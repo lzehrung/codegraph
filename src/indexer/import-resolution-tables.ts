@@ -1,7 +1,5 @@
-import { GO_IDENTIFIER_SOURCE, normalizeKotlinIdentifier, normalizeKotlinQualifiedName } from "../util/identifiers.js";
-import type { CargoManifestRead } from "../util/resolution/cargo-targets.js";
+import { GO_IDENTIFIER_SOURCE, normalizeKotlinQualifiedName } from "../util/identifiers.js";
 import { pythonChangedModuleMatcher } from "../util/resolution/python.js";
-import { rustChangedSpecifierMatcher } from "../util/resolution/rust.js";
 import { scssPartialSpecifierStems } from "../util/resolution/scss-partials.js";
 
 /**
@@ -24,7 +22,7 @@ import { scssPartialSpecifierStems } from "../util/resolution/scss-partials.js";
  * How an added file can satisfy an external import specifier.
  * Separator names stay data; the incremental plan compiles them into patterns.
  */
-export type ExternalSpecifierSeparator = "path" | "slash" | "dot" | "python" | "rust";
+export type ExternalSpecifierSeparator = "path" | "slash" | "dot" | "python";
 
 export type AddedSpecifierMatcher = (
   importer: string,
@@ -39,16 +37,12 @@ export type ExternalSpecifierResolutionData = {
    * Any added file with one of these extensions re-resolves this language's importers.
    */
   reResolveAnyAddedExtensions?: readonly string[];
-  /** An added file stem may match any module segment, not only the last. */
-  matchesModuleSegments?: boolean;
   /** A removed path can change resolution without being a previous target, for example by removing a conflict. */
-  recheckDeletedPaths?: "matcher" | "matcher-and-stems";
+  recheckDeletedPaths?: "matcher";
   /** Additional specifier candidates that do not name any added file's stem. */
   addedSpecifierMatcher?: (
     projectRoot: string,
     addedFiles: readonly string[],
-    manifests: readonly CargoManifestRead[],
-    editedDeclarations: readonly string[],
   ) => Promise<AddedSpecifierMatcher> | undefined;
 };
 
@@ -63,19 +57,11 @@ export type ImplicitCompilationUnitKind = "package" | "namespace" | "module";
 export type PackageSyntax = Readonly<{
   packageNodeType?: string;
   packageNameField?: string;
-  importNodeType?: string;
   normalizeQualifiedName?: (name: string) => string;
-  normalizeImportName?: (name: string) => string;
   /** A source-read package clause; absent package syntax reads the module's indexed facts. */
   sourcePattern?: RegExp;
-  /** Top-level declaration node types and the fields that spell their importable names. */
-  topLevelNames?: Readonly<Record<string, string>>;
-  /** Declarations that another language's type imports can name. */
-  peerTypeDeclarations?: Readonly<Record<string, true>>;
   /** A package import names only types, or any top-level declaration. */
   importKind?: "type" | "declaration";
-  /** The other language sharing this package identity. */
-  peerLanguageId?: "java" | "kotlin";
 }>;
 
 export type ImportResolutionRow = {
@@ -85,8 +71,6 @@ export type ImportResolutionRow = {
   packageSyntax?: PackageSyntax;
   /** Per-importer path mapping inputs. */
   resolutionConfig?: "tsconfig";
-  /** Ancestor manifests read while resolving this language's imports. */
-  resolverManifests?: readonly string[];
   /**
    * Specifier stems an added file satisfies beyond its own file name, by the resolver's naming rules for this
    * importer language: a Sass partial `_c.scss` satisfies `c`, and `lib/_index.scss` satisfies `lib`. The hook runs
@@ -117,6 +101,7 @@ export type ImportResolutionRow = {
   externalSpecifierResolutionOmittedReason?: string;
 };
 
+const READ_BY_THE_RUST_ENGINE = "The Rust engine finds again what an import leads to when a file comes or goes.";
 const ECMASCRIPT_DECLARATION_OMITTED = "An import names a module specifier, not a declaration in another file.";
 const ECMASCRIPT_UNIT_OMITTED = "A cross-file name arrives through an import; files are not bare-name peers.";
 const ECMASCRIPT_SPECIFIER_OMITTED =
@@ -130,8 +115,6 @@ const ECMASCRIPT_ROW: ImportResolutionRow = {
   externalSpecifierResolutionOmittedReason: ECMASCRIPT_SPECIFIER_OMITTED,
 };
 
-const JVM_DECLARATION_EXTENSIONS = [".java", ".kt", ".kts", ".ktm"];
-
 export const IMPORT_RESOLUTION_ROWS: Record<string, ImportResolutionRow> = {
   adoc: { omittedReason: "AsciiDoc document format; embedded code blocks parse as their own language." },
   astro: { omittedReason: "Astro document format; scripts parse as js/ts and templates as html." },
@@ -143,21 +126,16 @@ export const IMPORT_RESOLUTION_ROWS: Record<string, ImportResolutionRow> = {
       "Include paths use the default path separator and match the header file stem.",
   },
   cpp: {
-    resolvesImportsFromDeclarations: true,
+    resolvesImportsFromDeclarationsOmittedReason: READ_BY_THE_RUST_ENGINE,
     implicitCompilationUnitOmittedReason:
       "Each translation unit is one file; a cross-file name arrives through an include or module import.",
-    externalSpecifierResolutionOmittedReason:
-      "Includes use the default path separator; named modules re-resolve from declaration history, not an extension rule.",
+    externalSpecifierResolutionOmittedReason: READ_BY_THE_RUST_ENGINE,
   },
   css: { omittedReason: STYLESHEET_OMITTED },
   csharp: {
-    resolvesImportsFromDeclarations: true,
-    packageSyntax: { importNodeType: "using_directive" },
+    resolvesImportsFromDeclarationsOmittedReason: READ_BY_THE_RUST_ENGINE,
     implicitCompilationUnit: "namespace",
-    externalSpecifierResolution: {
-      separator: "path",
-      reResolveAnyAddedExtensions: [".cs", ".csx"],
-    },
+    externalSpecifierResolutionOmittedReason: READ_BY_THE_RUST_ENGINE,
   },
   go: {
     resolvesImportsFromDeclarationsOmittedReason:
@@ -176,51 +154,23 @@ export const IMPORT_RESOLUTION_ROWS: Record<string, ImportResolutionRow> = {
   hbs: { omittedReason: "Handlebars document format; embedded scripts parse as their own language." },
   html: { omittedReason: "Document format; embedded scripts parse as their own language." },
   java: {
-    resolvesImportsFromDeclarations: true,
+    resolvesImportsFromDeclarationsOmittedReason: READ_BY_THE_RUST_ENGINE,
     implicitCompilationUnit: "package",
     implicitCompilationUnitGroup: "jvm",
-    packageSyntax: {
-      packageNodeType: "package_declaration",
-      importNodeType: "import_declaration",
-      topLevelNames: {
-        class_declaration: "name",
-        interface_declaration: "name",
-        enum_declaration: "name",
-        record_declaration: "name",
-        annotation_type_declaration: "name",
-      },
-      importKind: "type",
-      peerLanguageId: "kotlin",
-    },
-    externalSpecifierResolution: {
-      separator: "dot",
-      reResolveAnyAddedExtensions: JVM_DECLARATION_EXTENSIONS,
-    },
+    packageSyntax: { packageNodeType: "package_declaration", importKind: "type" },
+    externalSpecifierResolutionOmittedReason: READ_BY_THE_RUST_ENGINE,
   },
   js: ECMASCRIPT_ROW,
   kotlin: {
-    resolvesImportsFromDeclarations: true,
+    resolvesImportsFromDeclarationsOmittedReason: READ_BY_THE_RUST_ENGINE,
     implicitCompilationUnit: "package",
     implicitCompilationUnitGroup: "jvm",
     packageSyntax: {
       packageNodeType: "package_header",
-      importNodeType: "import",
       normalizeQualifiedName: normalizeKotlinQualifiedName,
-      normalizeImportName: normalizeKotlinIdentifier,
-      topLevelNames: {
-        class_declaration: "name",
-        object_declaration: "name",
-        type_alias: "type",
-        function_declaration: "name",
-      },
-      peerTypeDeclarations: { class_declaration: true, object_declaration: true },
       importKind: "declaration",
-      peerLanguageId: "java",
     },
-    externalSpecifierResolution: {
-      separator: "dot",
-      reResolveAnyAddedExtensions: JVM_DECLARATION_EXTENSIONS,
-    },
+    externalSpecifierResolutionOmittedReason: READ_BY_THE_RUST_ENGINE,
   },
   less: { omittedReason: STYLESHEET_OMITTED },
   markdown: { omittedReason: "Document format; fenced code blocks parse as their own language." },
@@ -257,13 +207,7 @@ export const IMPORT_RESOLUTION_ROWS: Record<string, ImportResolutionRow> = {
     resolvesImportsFromDeclarationsOmittedReason:
       "A use path names a module file, not a declaration discovered by scanning other files.",
     implicitCompilationUnitOmittedReason: "A cross-file name arrives through a use or mod item.",
-    resolverManifests: ["Cargo.toml"],
-    externalSpecifierResolution: {
-      separator: "rust",
-      matchesModuleSegments: true,
-      recheckDeletedPaths: "matcher-and-stems",
-      addedSpecifierMatcher: rustChangedSpecifierMatcher,
-    },
+    externalSpecifierResolutionOmittedReason: READ_BY_THE_RUST_ENGINE,
   },
   scss: { omittedReason: STYLESHEET_OMITTED, addedFileStems: scssPartialSpecifierStems },
   sql: {
@@ -274,12 +218,7 @@ export const IMPORT_RESOLUTION_ROWS: Record<string, ImportResolutionRow> = {
     resolvesImportsFromDeclarationsOmittedReason:
       "A module source names a directory, not a declaration in another file.",
     implicitCompilationUnit: "module",
-    // A module source names a directory, possibly through `..`, so an added `.tf` file anywhere
-    // can join a called module and re-resolves the calls.
-    externalSpecifierResolution: {
-      separator: "path",
-      reResolveAnyAddedExtensions: [".tf"],
-    },
+    externalSpecifierResolutionOmittedReason: READ_BY_THE_RUST_ENGINE,
   },
   "ruby-template": { omittedReason: "Templates such as ERB; nothing parses the Ruby in them." },
   "terraform-values": { omittedReason: "Terraform variable values; nothing parses them." },

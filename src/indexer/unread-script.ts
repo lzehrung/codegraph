@@ -28,7 +28,6 @@ type UnreadScriptOptions = {
   isRename?: boolean;
   isHidden?: boolean;
   isParameter?: boolean;
-  canReach?: (entry: Pick<ReferenceModuleEntry, "file" | "key" | "module">) => boolean;
 };
 
 /**
@@ -40,7 +39,7 @@ type UnreadScriptOptions = {
 export function* unreadScriptUses(
   index: ProjectIndex,
   definition: SymbolDef,
-  { isRename = false, isHidden = false, isParameter = false, canReach }: UnreadScriptOptions = {},
+  { isRename = false, isHidden = false, isParameter = false }: UnreadScriptOptions = {},
 ): Generator<FileId, undefined> {
   const language = supportForFileWithoutHeaderSample(definition.file, index.languageExtensions)?.id;
   const family = language && dependencyFamilyOfLanguage(language);
@@ -50,7 +49,7 @@ export function* unreadScriptUses(
   const isShared = scripts.some(({ support }) => support?.unreadScriptSharesNames);
   // Nothing else inside a function has a name outside of it.
   if (isShared ? definition.functionScoped && !isParameter : isHidden) return undefined;
-  const reaches = canReach ?? (isShared ? () => true : reachesDefinition(index, definition));
+  const reaches = isShared ? () => true : reachesDefinition(index, definition);
   // A clause can give it another name on the way, which a rename leaves alone. The loop also reaches what it adds.
   const names = new Set([definition.localName]);
   const modules = isRename ? [] : reverseReachableModules(index, [definition.file]).modules;

@@ -187,7 +187,7 @@ jobs:
           overwrite: true
           retention-days: 7
 
-  # The coverage shards run every suite with the Rust engine. This is the other one, until its older rules for C, C++, C#, Java, Kotlin, PHP, Ruby, Rust, SQL, Terraform and Zig go.
+  # The coverage shards run every suite with the Rust engine. This is the other one, until the last older rules of a language that Rust reads are gone.
   typescript-engine:
     name: TypeScript engine
     needs: build-linux
@@ -213,7 +213,7 @@ jobs:
       - name: Mark downloaded dist fresh
         run: find dist -type f -exec touch {} +
 
-      - name: Run the suites about C, C++, C#, Java, Kotlin, PHP, Ruby, Rust, SQL, Terraform and Zig
+      - name: Run the suites that older rules can answer
         env:
           CODEGRAPH_NATIVE_REQUIRED: "1"
         run: npm run test:engine:guard

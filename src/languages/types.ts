@@ -1,5 +1,4 @@
 import type { ChunkKind } from "../chunking/types.js";
-import type { Range } from "../types.js";
 
 export interface SyntaxPositionLike {
   row: number;
@@ -218,61 +217,10 @@ export interface LanguageDefinition {
   membersAreImplicitlyInScope?: boolean;
 
   /**
-   * The methods one node defines without a `def`. Any other node defines none. Indexing, lexical scope, and the
-   * detailed graph all read this, so a generated method resolves wherever a declared one does.
-   */
-  generatedMembers?: (node: SyntaxNodeLike) => readonly GeneratedMember[];
-
-  /**
-   * Text every call that generates members contains (Ruby `attr_`). A file without it generates nothing, so the walks
-   * that look for generated members skip it.
-   */
-  generatedMembersMarker?: string;
-
-  /**
-   * Whether the class or module `owner` that declares a generated method names it at `use`. Every class of a file shares
-   * the file scope, so scope alone would bind the method in unrelated classes: Ruby `attr_reader :name` is a method of
-   * its own class, reached by a bare name only inside that class's instance methods.
-   */
-  generatedMemberVisibleAt?: (owner: SyntaxNodeLike, use: SyntaxNodeLike) => boolean;
-
-  /**
-   * Whether a bare name at `use` can name the method declared at the name token `declaration`. Every type of a Ruby file
-   * shares the file scope, so scope alone would bind a method of one class in an unrelated class that comes before or
-   * after it. A language that answers lets scope lookup skip the methods of types its rules do not reach from `use`.
-   */
-  methodVisibleAt?: (declaration: SyntaxNodeLike, use: SyntaxNodeLike) => boolean;
-
-  /**
    * Whether the member-access property `property` calls two methods through one spelling, so editing its text renames
    * a call of each: Ruby `x.total += 1` and `x.total ||= 2` call the reader `total` and the writer `total=`.
    */
   siteCallsMemberPair?: (property: SyntaxNodeLike) => boolean;
-
-  /**
-   * Whether the receiver `self` at `use` is an instance of the enclosing class, rather than the class itself. A
-   * generated method is an instance method, so `self.name` reaches it only where `self` is an instance: Ruby inside an
-   * instance method, never in a singleton method, a `class << self` body, or a class body.
-   */
-  selfIsInstanceAt?: (use: SyntaxNodeLike) => boolean;
-
-  /**
-   * The method that a member-access property invokes, when its text does not say so: Ruby `x.name = value` invokes
-   * the writer `name=`.
-   */
-  invokedMemberName?: (property: SyntaxNodeLike) => string;
-
-  /**
-   * How call sites spell a declared method name, for reference candidates: Ruby writes the setter `name=` as `name`.
-   */
-  useSiteMemberName?: (declared: string) => string;
-
-  /**
-   * Whether the name token `node` only spells a declaration, though its text equals the use-site spelling of another
-   * name: the `name` of Ruby `def name=(value)` declares the writer `name=` and is no use of a reader `name`. Reference
-   * candidates skip it.
-   */
-  isDeclarationSpelling?: (node: SyntaxNodeLike) => boolean;
 
   /**
    * Reference candidate key after identifier normalization, or null for a nested spelling already covered by its
@@ -286,13 +234,9 @@ export interface LanguageDefinition {
     addCandidate?: (name: string, node: SyntaxNodeLike) => void,
   ) => string | null;
 
-  /** The editable name inside an opted-in reference token, such as the name after Ruby's symbol colon. */
-  referenceRange?: (node: SyntaxNodeLike) => Range;
-
-  /**
-   * The identifier token a Bloom filter holds for a method name that is not one itself: Ruby `empty?` is stored as
-   * `empty`, because `?` is no identifier character.
-   */
+  /** Other spellings of a declared name at its uses: a C# attribute list writes `MarkerAttribute` as `Marker`. */
+  alternateUseNames?: (declared: string) => readonly string[];
+  /** The identifier token that a Bloom filter holds for a name which is none itself: a filter has no `@name`. */
   bloomProbeName?: (name: string) => string;
 
   /**
@@ -325,16 +269,6 @@ export interface LanguageDefinition {
 
   /** Set for a language of the Rust engine that the TypeScript engine can read as well (`CODEGRAPH_ENGINE=typescript`). */
   hasOlderRules?: true;
-
-  /** Mark files whose identifier spellings cannot be ruled out by a single normalized Bloom probe. */
-  bloomUnprobeableIdentifiers?: boolean;
-
-  /**
-   * Other spellings under which a use can name a declaration, for reference candidates: a C# attribute class
-   * `MarkerAttribute` is written `Marker` in an attribute list. A token with one of these names is only a candidate;
-   * navigation decides whether it names the declaration.
-   */
-  alternateUseNames?: (declared: string) => readonly string[];
 
   /**
    * Whether the language supports cross-module symbol resolution.
@@ -379,17 +313,6 @@ export interface LanguageDefinition {
    * Optional native-runtime compatibility hooks for grammar/query differences.
    */
   native?: NativeCompatibility;
-}
-
-/**
- * A method that a declaration-like call defines without a `def`, such as Ruby's `attr_reader :name`. `node` is the
- * argument token that names it, so go-to-definition lands there.
- */
-export interface GeneratedMember {
-  name: string;
-  node: SyntaxNodeLike;
-  /** Positional arguments the generated method accepts. */
-  arity: number;
 }
 
 export interface BlockDefinition {

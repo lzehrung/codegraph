@@ -82,7 +82,7 @@ goto modules.html:8:14 "./about.html" -> not_found "No matching local or importe
 goto modules.html:8:35 "a" -> not_found "No matching local or imported definition"
 goto modules.html:8:6 "a" -> not_found "No matching local or imported definition"
 goto modules.html:9:5 "body" -> not_found "No matching local or imported definition"
-goto styles.css:1:2 "main" -> not_found "No matching local or imported definition"
+goto styles.css:1:2 "main" -> not_found "The syntax around the name is not supported"
 project tests/samples/html files=9 goto=72 declarations=3 referenceTargets=3
 ref app.js:1:17-1:23 function "runApp" -> app.js:1:17-1:23 order=0
 ref commented.js:1:14-1:23 variable "commented" -> commented.js:1:14-1:23 order=0

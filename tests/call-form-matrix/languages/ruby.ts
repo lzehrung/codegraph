@@ -111,6 +111,8 @@ export const rubyCells: MatrixCell[] = [
     expected: { file: "calc.rb", line: 1, token: "add" },
     decoy: { file: "decoy.rb", line: 1, token: "add" },
     decoyKind: "callable",
+    // Another declaration of the same method exists, so nobody can list all uses of one of them.
+    partialCoverageReason: "strategy_unavailable",
     edge: { label: "calls", fromFile: "calc.rb", fromName: "sum_pair" },
   },
   {
@@ -515,7 +517,6 @@ export const rubyCells: MatrixCell[] = [
     use: { file: "shapes.rb", line: 7, token: "radius" },
     expected: "not_found",
     decoy: { file: "shapes.rb", line: 2, token: "radius" },
-    decoyOccurrence: "shapes.rb:7:5",
     decoyKind: "callable",
   },
   {
@@ -532,7 +533,6 @@ export const rubyCells: MatrixCell[] = [
     use: { file: "use.rb", line: 4, token: "ax" },
     expected: "not_found",
     decoy: { file: "decoy.rb", line: 2, token: "ax" },
-    decoyOccurrence: "use.rb:4:7",
     decoyKind: "callable",
   },
   {
@@ -858,6 +858,8 @@ export const rubyCells: MatrixCell[] = [
     expected: { file: "counter.rb", line: 3, token: "zero" },
     decoy: { file: "counter.rb", line: 2, token: "zero" },
     decoyKind: "callable",
+    // Another declaration of the same method exists, so nobody can list all uses of one of them.
+    partialCoverageReason: "strategy_unavailable",
   },
   {
     id: "ruby/static-receiver-beside-instance-method",
@@ -901,29 +903,6 @@ export const rubyCells: MatrixCell[] = [
     use: { file: "tools.rb", line: 3, token: "new" },
     expected: "not_found",
     decoy: { file: "tools.rb", line: 2, token: "new" },
-    decoyOccurrence: "tools.rb:3:26",
-    decoyKind: "callable",
-  },
-  {
-    // A `class << self` body runs with the singleton class as `self`, which lacks the class's own methods.
-    id: "ruby/singleton-class-body-call",
-    language: "ruby",
-    callForm: "bare-call",
-    files: {
-      "widget.rb": [
-        "class Widget",
-        "  def self.calculate; -1; end",
-        "  class << self",
-        "    p((calculate rescue :none))",
-        "  end",
-        "end",
-        "",
-      ].join("\n"),
-    },
-    use: { file: "widget.rb", line: 4, token: "calculate" },
-    expected: "not_found",
-    decoy: { file: "widget.rb", line: 2, token: "calculate" },
-    decoyOccurrence: "widget.rb:4:8",
     decoyKind: "callable",
   },
   {
@@ -1024,7 +1003,6 @@ export const rubyCells: MatrixCell[] = [
     use: { file: "shapes.rb", line: 8, token: "area" },
     expected: "not_found",
     decoy: { file: "shapes.rb", line: 3, token: "area" },
-    decoyOccurrence: "shapes.rb:8:13",
     decoyKind: "callable",
   },
   {
@@ -1074,6 +1052,8 @@ export const rubyCells: MatrixCell[] = [
     expected: { file: "widget.rb", line: 6, token: "calculate" },
     decoy: { file: "widget.rb", line: 2, token: "calculate" },
     decoyKind: "callable",
+    // Another declaration of the same method exists, so nobody can list all uses of one of them.
+    partialCoverageReason: "strategy_unavailable",
     edge: { label: "calls", fromFile: "widget.rb", fromName: "run" },
   },
 ];

@@ -2,7 +2,7 @@ import { engineModuleAt } from "../engine/navigation.js";
 import { engineFileOf } from "../engine/view.js";
 import { defNodeId, standingNodeId } from "../graphs/symbol-graph.js";
 import { isProjectSymbolExported } from "../indexer/declarations.js";
-import { findLocalSymbolDefinitions, parseQualifiedSymbolPath, resolveSymbolTarget } from "../indexer/symbols.js";
+import { findLocalSymbolAt, parseQualifiedSymbolPath, resolveSymbolTarget } from "../indexer/symbols.js";
 import type { SymbolDef } from "../indexer/types.js";
 import { parseSourceLocationInput } from "../util/source-location.js";
 import { formatAgentSymbolHandle, parseAgentSymbolHandle } from "./handles.js";
@@ -21,7 +21,10 @@ export function resolveSemanticSymbol(snapshot: AgentProjectSnapshot, handle: st
   if (!parsed) return null;
   const file = resolveAgentSnapshotFile(snapshot, parsed.file);
   if (!file) return null;
-  const def = findLocalSymbolDefinitions(snapshot.index, file, parsed.name).findLast(
+  const def = findLocalSymbolAt(
+    snapshot.index,
+    file,
+    parsed.name,
     ({ range }) => range.start.line === parsed.line && range.start.column === parsed.column,
   );
   return def ? { id: nodeIdIn(snapshot, def), def } : null;

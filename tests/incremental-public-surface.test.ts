@@ -1,9 +1,11 @@
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildProjectIndex,
   buildProjectIndexIncremental,
+  goToDefinition,
   type BuildReport,
   type ImportBinding,
   type ModuleIndex,
@@ -12,7 +14,7 @@ import {
 import { supportById, type LanguageSupport } from "../src/languages.js";
 import * as filePrep from "../src/languages/file-prep.js";
 import * as specifierTargets from "../src/util/resolution/specifier-targets.js";
-import { NATIVE_WORKER_AUTO_BYTES } from "../src/indexer/build-workers.js";
+import * as publicSurface from "../src/indexer/public-surface.js";
 import { collectDirectDependents } from "../src/indexer/incremental-plan.js";
 import {
   computeApiSurface,
@@ -23,8 +25,6 @@ import {
   publicSurfaceKind,
 } from "../src/indexer/public-surface.js";
 import type { DeclarationNameChanges } from "../src/indexer/public-surface-types.js";
-import * as publicSurface from "../src/indexer/public-surface.js";
-import { cacheFolder, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 
 const roots = createTempRootRegistry();
@@ -86,57 +86,7 @@ function importsOf(index: ProjectIndex, root: string, file: string): ModuleIndex
   return mod.imports;
 }
 
-const RUBY_PROJECT = {
-  "b.rb": "def b(x)\n  x + 1\nend\n",
-  "a.rb": "require_relative 'b'\ndef a\n  b(1)\nend\n",
-  "c.rb": "require_relative 'a'\ndef c\n  a\nend\n",
-  "lonely.rb": "def lonely\n  1\nend\n",
-};
-
 describe("incremental updates extract importers only for a changed public surface", () => {
-  it("extracts only the edited file for a body edit", async () => {
-    useTypeScriptEngine("importers of an edit");
-    const root = await indexedProject(RUBY_PROJECT);
-    await fsp.writeFile(path.join(root, "b.rb"), "def b(x)\n  doubled = x * 2\n  doubled + 1\nend\n", "utf8");
-    const { index, extracted, report } = await update(root);
-    expect(extracted).toEqual(["b.rb"]);
-    expect(report.files?.changed).toBe(1);
-    expect(report.files?.parsed).toBe(1);
-    await expectSameAsColdBuild(root, index);
-  });
-
-  it("extracts only the edited file for an added optional parameter", async () => {
-    useTypeScriptEngine("importers of an edit");
-    const root = await indexedProject(RUBY_PROJECT);
-    await fsp.writeFile(path.join(root, "b.rb"), "def b(x, extra = 0)\n  x + 1\nend\n", "utf8");
-    const { index, extracted } = await update(root);
-    expect(extracted).toEqual(["b.rb"]);
-    await expectSameAsColdBuild(root, index);
-  });
-
-  it("extracts the direct importers of a renamed export, and not theirs", async () => {
-    useTypeScriptEngine("importers of an edit");
-    const root = await indexedProject(RUBY_PROJECT);
-    await fsp.writeFile(path.join(root, "b.rb"), "def b_renamed(x)\n  x + 1\nend\n", "utf8");
-    const { index, extracted } = await update(root);
-    expect(extracted).toEqual(["a.rb", "b.rb"]);
-    await expectSameAsColdBuild(root, index);
-  });
-
-  it("extracts the importers of an export that is added or removed", async () => {
-    useTypeScriptEngine("importers of an edit");
-    const root = await indexedProject(RUBY_PROJECT);
-    await fsp.writeFile(path.join(root, "b.rb"), `${RUBY_PROJECT["b.rb"]}\nclass Extra\nend\n`, "utf8");
-    const added = await update(root);
-    expect(added.extracted).toEqual(["a.rb", "b.rb"]);
-    await expectSameAsColdBuild(root, added.index);
-
-    await fsp.writeFile(path.join(root, "b.rb"), RUBY_PROJECT["b.rb"], "utf8");
-    const removed = await update(root);
-    expect(removed.extracted).toEqual(["a.rb", "b.rb"]);
-    await expectSameAsColdBuild(root, removed.index);
-  });
-
   it("updates a chain of star re-exports like a cold build", async () => {
     const root = await indexedProject({
       "leaf.ts": "export const leaf = 1;\nexport function run() {\n  return leaf;\n}\n",
@@ -160,77 +110,6 @@ describe("incremental updates extract importers only for a changed public surfac
     );
     const body = await update(root);
     await expectSameAsColdBuild(root, body.index);
-  });
-
-  it("extracts only the importer when it drops an import", async () => {
-    useTypeScriptEngine("importers of an edit");
-    const root = await indexedProject(RUBY_PROJECT);
-    await fsp.writeFile(path.join(root, "a.rb"), "def a\n  1\nend\n", "utf8");
-    const { index, extracted } = await update(root);
-    expect(extracted).toEqual(["a.rb"]);
-    expect(index.graph.edges.some((edge) => normalize(edge.from).endsWith("/a.rb"))).toBe(false);
-    await expectSameAsColdBuild(root, index);
-  });
-
-  it("extracts the importers of an importer whose own exports changed", async () => {
-    useTypeScriptEngine("importers of an edit");
-    const root = await indexedProject(RUBY_PROJECT);
-    await fsp.writeFile(path.join(root, "a.rb"), `${RUBY_PROJECT["a.rb"]}\nclass More\nend\n`, "utf8");
-    const { index, extracted } = await update(root);
-    expect(extracted).toEqual(["a.rb", "c.rb"]);
-    await expectSameAsColdBuild(root, index);
-  });
-
-  it("extracts the importers of a deleted file, and not theirs", async () => {
-    useTypeScriptEngine("importers of an edit");
-    const root = await indexedProject(RUBY_PROJECT);
-    await fsp.rm(path.join(root, "b.rb"));
-    const { index, extracted } = await update(root);
-    expect(extracted).toEqual(["a.rb"]);
-    expect(importsOf(index, root, "a.rb")[0]?.resolved).toEqual({ external: "b" });
-    await expectSameAsColdBuild(root, index);
-  });
-
-  it("falls back to extracting the importers when the manifest has no recorded surface", async () => {
-    useTypeScriptEngine("importers of an edit");
-    const root = await indexedProject(RUBY_PROJECT);
-    const manifestPath = path.join(cacheFolder(root), "manifest.json");
-    const manifest = JSON.parse(await fsp.readFile(manifestPath, "utf8")) as {
-      files: Record<string, { surface?: string }>;
-    };
-    for (const entry of Object.values(manifest.files)) delete entry.surface;
-    await fsp.writeFile(manifestPath, JSON.stringify(manifest), "utf8");
-
-    await fsp.writeFile(path.join(root, "b.rb"), "def b(x)\n  y = x\n  y + 1\nend\n", "utf8");
-    const first = await update(root);
-    expect(first.extracted).toEqual(["a.rb", "b.rb"]);
-    await expectSameAsColdBuild(root, first.index);
-
-    // The update recorded the surfaces again, so the next body edit is confined to its file.
-    await fsp.writeFile(path.join(root, "b.rb"), "def b(x)\n  y = x + 2\n  y + 1\nend\n", "utf8");
-    const second = await update(root);
-    expect(second.extracted).toEqual(["b.rb"]);
-    await expectSameAsColdBuild(root, second.index);
-  });
-
-  it("starts the worker pool for a later wave of importers that is large enough to need one", async () => {
-    useTypeScriptEngine("importers of an edit");
-    const files: Record<string, string> = { "hub.rb": "def hub\n  1\nend\n" };
-    const padding = `# ${"x".repeat(NATIVE_WORKER_AUTO_BYTES / 40)}\n`;
-    for (let index = 0; index < 40; index += 1) {
-      files[`user${index}.rb`] = `require_relative 'hub'\ndef user${index}\n  hub + ${index}\nend\n${padding}`;
-    }
-    const root = await indexedProject(files);
-    await fsp.writeFile(path.join(root, "hub.rb"), `${files["hub.rb"]}\nclass HubToo\nend\n`, "utf8");
-
-    const { index, report } = await update(root);
-
-    // One file starts the update, which is below the pool threshold; its 40 importers are the wave that starts it.
-    expect(report.files?.changed).toBe(41);
-    expect(report.workerPool?.enabled).toBe(true);
-    expect(report.workerPool?.tasksSubmitted).toBe(40);
-    expect(report.workerPool?.tasksFailed).toBe(0);
-    await expectSameAsColdBuild(root, index);
   });
 });
 
@@ -266,7 +145,6 @@ describe("incremental updates of star-import and declaration languages", () => {
   });
 
   it("re-resolves the importers of a Java file whose package changes", async () => {
-    useTypeScriptEngine("importers of an edit");
     const root = await indexedProject({
       "q/B.java": "package q;\n\npublic class B {\n  public void run() {}\n}\n",
       "p/A.java": "package p;\n\nimport q.B;\n\npublic class A {\n  B field;\n}\n",
@@ -277,25 +155,10 @@ describe("incremental updates of star-import and declaration languages", () => {
       "package q2;\n\npublic class B {\n  public void run() {}\n}\n",
       "utf8",
     );
-    const { index, extracted } = await update(root);
-    expect(extracted).toEqual(expect.arrayContaining(["p/A.java", "q/B.java"]));
-    await expectSameAsColdBuild(root, index);
-  });
-
-  it("extracts the transitive importers of a Java file again, because they resolve through its declarations", async () => {
-    useTypeScriptEngine("importers of an edit");
-    const root = await indexedProject({
-      "q/B.java": "package q;\n\npublic class B {\n  public void run() {}\n}\n",
-      "p/A.java": "package p;\n\nimport q.B;\n\npublic class A {\n  B field;\n}\n",
-      "r/C.java": "package r;\n\nimport p.A;\n\npublic class C {\n  A held;\n}\n",
+    const { index } = await update(root);
+    expect(await goToDefinition(index, { file: path.join(root, "p/A.java"), line: 6, column: 3 })).toMatchObject({
+      status: "not_found",
     });
-    await fsp.writeFile(
-      path.join(root, "q/B.java"),
-      "package q;\n\npublic class B {\n  public void run() {\n    int steps = 1;\n  }\n}\n",
-      "utf8",
-    );
-    const { index, extracted } = await update(root);
-    expect(extracted).toEqual(["p/A.java", "q/B.java", "r/C.java"]);
     await expectSameAsColdBuild(root, index);
   });
 
@@ -309,68 +172,6 @@ describe("incremental updates of star-import and declaration languages", () => {
     await fsp.writeFile(path.join(root, "pkg/__init__.py"), "# edited\nfrom .base import value\n", "utf8");
     const { index } = await update(root);
     await expectSameAsColdBuild(root, index);
-  });
-
-  it("expands a C include again only when the header's names or tags change", async () => {
-    useTypeScriptEngine("a synthetic C-family import symbol");
-    const root = await indexedProject({
-      "a.h": "struct foo { int x; };\nint f(int v);\n",
-      "b.c": '#include "a.h"\nint g(void) {\n  struct foo s;\n  return f(s.x);\n}\n',
-      "d.c": '#include "b.c"\nint h(void) {\n  return g();\n}\n',
-    });
-    const bound = (index: ProjectIndex): string[] =>
-      importsOf(index, root, "b.c")
-        .flatMap((binding) => (binding.kind === "named" ? [`${binding.local}/${binding.cNamespace}`] : []))
-        .sort();
-
-    await fsp.writeFile(path.join(root, "a.h"), "/* edited */\nstruct foo { int x; };\nint f(int v);\n", "utf8");
-    const comment = await update(root);
-    expect(comment.extracted).toEqual(["a.h"]);
-    expect(bound(comment.index)).toEqual(["f/ordinary", "foo/tag"]);
-    await expectSameAsColdBuild(root, comment.index);
-
-    await fsp.writeFile(path.join(root, "a.h"), "typedef struct foo { int x; } foo;\nint f(int v);\n", "utf8");
-    const retyped = await update(root);
-    expect(retyped.extracted).toEqual(["a.h", "b.c"]);
-    expect(bound(retyped.index)).toEqual(["f/ordinary", "foo/ordinary", "foo/tag"]);
-    await expectSameAsColdBuild(root, retyped.index);
-  });
-
-  it("expands a Ruby require again only when the required file's top-level names change", async () => {
-    useTypeScriptEngine("importers of an edit");
-    const root = await indexedProject({
-      "base.rb": "class Base\n  def run\n    1\n  end\nend\n\ndef helper\n  2\nend\n",
-      "use.rb": "require_relative 'base'\n\nclass Use < Base\n  def go\n    helper\n  end\nend\n",
-      "top.rb": "require_relative 'use'\n\nUse.new.go\n",
-    });
-    const bound = (index: ProjectIndex): string[] => {
-      const names: string[] = [];
-      for (const binding of importsOf(index, root, "use.rb")) {
-        if (binding.kind === "named") names.push(binding.local);
-        else if (binding.kind === "namespace") names.push(binding.localNS);
-      }
-      return names.sort();
-    };
-
-    await fsp.writeFile(
-      path.join(root, "base.rb"),
-      "class Base\n  def run\n    42\n  end\nend\n\ndef helper\n  2\nend\n",
-      "utf8",
-    );
-    const body = await update(root);
-    expect(body.extracted).toEqual(["base.rb"]);
-    expect(bound(body.index)).toEqual(["Base", "helper"]);
-    await expectSameAsColdBuild(root, body.index);
-
-    await fsp.writeFile(
-      path.join(root, "base.rb"),
-      "class Base\n  def run\n    42\n  end\nend\n\nclass Extra\nend\n\ndef helper\n  2\nend\n",
-      "utf8",
-    );
-    const added = await update(root);
-    expect(added.extracted).toEqual(["base.rb", "use.rb"]);
-    expect(bound(added.index)).toEqual(["Base", "Extra", "helper"]);
-    await expectSameAsColdBuild(root, added.index);
   });
 });
 
@@ -418,13 +219,25 @@ describe("public surface signatures", () => {
   });
 
   it("classifies files whose dependents read their declarations as content surfaces", () => {
-    for (const file of ["A.java", "B.kt", "C.cs", "d.php", "e.cpp", "f.rs"]) {
-      expect(publicSurfaceKind(file)).toBe("content");
-    }
-    for (const file of ["a.ts", "b.tsx", "c.js", "d.go", "pkg/mod.py", "e.scss", "f.c", "g.rb", "README.md"]) {
+    expect(publicSurfaceKind("d.php")).toBe("content");
+    for (const file of [
+      "A.java",
+      "C.cs",
+      "e.cpp",
+      "f.rs",
+      "a.ts",
+      "b.tsx",
+      "c.js",
+      "d.go",
+      "pkg/mod.py",
+      "e.scss",
+      "f.c",
+      "g.rb",
+      "README.md",
+    ]) {
       expect(publicSurfaceKind(file)).toBe("api");
     }
-    expect(publicSurfaceKind("legacy.jvm", { ".jvm": "kotlin" })).toBe("content");
+    expect(publicSurfaceKind("page.legacy", { ".legacy": "php" })).toBe("content");
   });
 });
 
@@ -473,53 +286,20 @@ describe("declaration import rechecks are bounded by changed declaration names",
     return files;
   };
 
-  it("does no unrelated import-resolution work after a body-only C# edit beside many external imports", async () => {
-    const files = externalImportFiles();
-    const root = await indexedProject(files);
-    const edited = path.join(root, "units/C0.cs");
-    const resolve = vi.spyOn(specifierTargets, "resolveSpecifierTargets");
-    const recheck = vi.spyOn(publicSurface, "declarationImportRecheck");
-    await fsp.writeFile(edited, files["units/C0.cs"]!.replace("=> 1;", "=> 2;"), "utf8");
-    const { index, extracted, report } = await update(root);
-    expect(extracted).toEqual(["units/C0.cs"]);
-    expect(report.files).toMatchObject({ total: 40, parsed: 1, changed: 1, cached: 39 });
-    const unrelatedLookups = resolve.mock.calls.filter(([file]) => normalize(file) !== normalize(edited));
-    expect(unrelatedLookups).toEqual([]);
-    // No declaration name changed, so no cached importer binding was examined at all.
-    expect(recheck).not.toHaveBeenCalled();
-    resolve.mockRestore();
-    recheck.mockRestore();
-    await expectSameAsColdBuild(root, index);
-  });
-
-  it("rechecks only the newly named alias target after a C# rename beside many external imports", async () => {
+  it("binds a C# alias to a newly named target beside many external imports", async () => {
     const root = await indexedProject({
       ...externalImportFiles(),
       "lib/Library.cs": "namespace Lib;\npublic class Different {}\n",
       "app/Use.cs": "using Gadget = Lib.Gadget;\nclass Use { Gadget value; }\n",
     });
     const edited = path.join(root, "lib/Library.cs");
-    const consumer = path.join(root, "app/Use.cs");
-    const resolve = vi.spyOn(specifierTargets, "resolveSpecifierTargets");
     await fsp.writeFile(edited, "namespace Lib;\npublic class Gadget {}\n", "utf8");
-    const { index, extracted, report } = await update(root);
-    expect(extracted).toEqual(["app/Use.cs", "lib/Library.cs"]);
-    expect(report.files).toMatchObject({ total: 42, parsed: 2, changed: 2, cached: 40 });
-    const unrelatedLookups = resolve.mock.calls.filter(([file]) => {
-      const normalized = normalize(file);
-      return normalized !== normalize(edited) && normalized !== normalize(consumer);
-    });
-    expect(unrelatedLookups).toEqual([]);
-    expect(
-      resolve.mock.calls.some(
-        ([file, specifier]) => normalize(file) === normalize(consumer) && specifier === "Lib.Gadget",
-      ),
-    ).toBe(true);
-    resolve.mockRestore();
+    const { index } = await update(root);
+    expect(importsOf(index, root, "app/Use.cs").map(({ resolved }) => resolved)).toEqual([normalize(edited)]);
     await expectSameAsColdBuild(root, index);
   });
 
-  it("resolves a duplicate import after a C# deletion, rechecking only the importers that name the deleted type", async () => {
+  it("resolves a C# alias after deleting one of two declarers without binding a namesake alias", async () => {
     const duplicate = "namespace Lib;\npublic class Gadget {}\n";
     const root = await indexedProject({
       ...externalImportFiles(),
@@ -528,30 +308,14 @@ describe("declaration import rechecks are bounded by changed declaration names",
       "app/Use.cs": "using Gadget = Lib.Gadget;\nclass Use { Gadget value; }\n",
       "app/Unrelated.cs": "using Gadget = Missing.Gadget;\nclass Unrelated { Gadget value; }\n",
     });
-    const consumer = path.join(root, "app/Use.cs");
-    const unrelated = path.join(root, "app/Unrelated.cs");
     await fsp.rm(path.join(root, "lib/Second.cs"));
-    const resolve = vi.spyOn(specifierTargets, "resolveSpecifierTargets");
-    const { index, extracted, report } = await update(root);
-    expect(extracted).toEqual(["app/Use.cs"]);
-    expect(report.files).toMatchObject({ total: 43, parsed: 1, changed: 1, cached: 42 });
-    // Only the two importers of a `Gadget` were looked up again: the 40 files that import only
-    // `System` namespaces were never touched.
-    const lookedUp = new Set(resolve.mock.calls.map(([file]) => normalize(path.relative(root, file))));
-    expect([...lookedUp].sort()).toEqual(["app/Unrelated.cs", "app/Use.cs"]);
-    expect(
-      resolve.mock.calls.filter(([file]) => normalize(file) === normalize(unrelated)).map(([, specifier]) => specifier),
-    ).toEqual(["Missing.Gadget"]);
-    expect(
-      resolve.mock.calls.some(
-        ([file, specifier]) => normalize(file) === normalize(consumer) && specifier === "Lib.Gadget",
-      ),
-    ).toBe(true);
-    resolve.mockRestore();
-    const bindings = importsOf(index, root, "app/Use.cs");
-    expect(
-      bindings.map((binding) => (typeof binding.resolved === "string" ? normalize(binding.resolved) : null)),
-    ).toEqual([normalize(path.join(root, "lib/First.cs"))]);
+    const { index } = await update(root);
+    expect(importsOf(index, root, "app/Use.cs").map(({ resolved }) => resolved)).toEqual([
+      normalize(path.join(root, "lib/First.cs")),
+    ]);
+    expect(importsOf(index, root, "app/Unrelated.cs").map(({ resolved }) => resolved)).toEqual([
+      { external: "Missing.Gadget" },
+    ]);
     await expectSameAsColdBuild(root, index);
   });
 
@@ -564,58 +328,20 @@ describe("declaration import rechecks are bounded by changed declaration names",
       "app/Use.cs": "using Gadget = Lib.Gadget;\nclass Use { Gadget value; }\n",
     });
     const edited = path.join(root, "lib/Second.cs");
-    const consumer = path.join(root, "app/Use.cs");
-    const unrelatedLookups = (calls: ReadonlyArray<readonly [string, ...unknown[]]>): string[] =>
-      calls
-        .map(([file]) => normalize(file))
-        .filter((file) => file !== normalize(edited) && file !== normalize(consumer));
-
-    const resolve = vi.spyOn(specifierTargets, "resolveSpecifierTargets");
     await fsp.writeFile(edited, "namespace Lib;\npublic class Different {}\n", "utf8");
     const renamed = await update(root);
-    expect(renamed.extracted).toEqual(["app/Use.cs", "lib/Second.cs"]);
-    expect(renamed.report.files).toMatchObject({ total: 43, parsed: 2, changed: 2, cached: 41 });
-    expect(unrelatedLookups(resolve.mock.calls)).toEqual([]);
-    expect(importsOf(renamed.index, root, "app/Use.cs").map((binding) => typeof binding.resolved)).toEqual(["string"]);
+    expect(importsOf(renamed.index, root, "app/Use.cs").map(({ resolved }) => resolved)).toEqual([
+      normalize(path.join(root, "lib/First.cs")),
+    ]);
     await expectSameAsColdBuild(root, renamed.index);
 
-    // The same name returns to the same file. The importer's resolved alias names it exactly, so only that
-    // importer extracts again; the external-import files stay cached and are never looked up.
-    resolve.mockClear();
     await fsp.writeFile(edited, duplicate, "utf8");
     const restored = await update(root);
-    expect(restored.extracted).toEqual(["app/Use.cs", "lib/Second.cs"]);
-    expect(restored.report.files).toMatchObject({ total: 43, parsed: 2, changed: 2, cached: 41 });
-    expect(unrelatedLookups(resolve.mock.calls)).toEqual([]);
-    expect(importsOf(restored.index, root, "app/Use.cs").map((binding) => typeof binding.resolved)).toEqual(["object"]);
-    resolve.mockRestore();
-    await expectSameAsColdBuild(root, restored.index);
-  });
-
-  it("does not extract an importer of a same-named type in another namespace when a duplicate is renamed away and back", async () => {
-    const duplicate = "namespace Lib;\npublic class Gadget {}\n";
-    const root = await indexedProject({
-      "lib/First.cs": duplicate,
-      "lib/Second.cs": duplicate,
-      "other/Gadget.cs": "namespace Other;\npublic class Gadget {}\n",
-      "app/Use.cs": "using Gadget = Lib.Gadget;\nclass Use { Gadget value; }\n",
-      "app/Decoy.cs": "using Gadget = Other.Gadget;\nclass Decoy { Gadget value; }\n",
-    });
-    const edited = path.join(root, "lib/Second.cs");
-    await fsp.writeFile(edited, "namespace Lib;\npublic class Different {}\n", "utf8");
-    const renamed = await update(root);
-    expect(renamed.extracted).toEqual(["app/Use.cs", "lib/Second.cs"]);
-    expect(renamed.report.files).toMatchObject({ total: 5, parsed: 2, changed: 2, cached: 3 });
-    await expectSameAsColdBuild(root, renamed.index);
-    await fsp.writeFile(edited, duplicate, "utf8");
-    const restored = await update(root);
-    expect(restored.extracted).toEqual(["app/Use.cs", "lib/Second.cs"]);
-    expect(restored.report.files).toMatchObject({ total: 5, parsed: 2, changed: 2, cached: 3 });
+    expect(importsOf(restored.index, root, "app/Use.cs")).toEqual([]);
     await expectSameAsColdBuild(root, restored.index);
   });
 
   it("resolves a duplicate Kotlin import after a deletion beside many external imports", async () => {
-    useTypeScriptEngine("importers of an edit");
     const files: Record<string, string> = {};
     for (let index = 0; index < 40; index += 1) {
       files[`units/U${index}.kt`] = `package units\nimport kotlin.collections.List\nclass U${index}\n`;
@@ -628,34 +354,10 @@ describe("declaration import rechecks are bounded by changed declaration names",
       "app/Use.kt": "package app\nimport lib.Gadget\nfun use(value: Gadget): Gadget = value\n",
     });
     await fsp.rm(path.join(root, "lib/Second.kt"));
-    const resolve = vi.spyOn(specifierTargets, "resolveSpecifierTargets");
-    const { index, extracted, report } = await update(root);
-    expect(extracted).toEqual(["app/Use.kt"]);
-    expect(report.files).toMatchObject({ total: 42, parsed: 1, changed: 1, cached: 41 });
-    expect(new Set(resolve.mock.calls.map(([file]) => normalize(path.relative(root, file))))).toEqual(
-      new Set(["app/Use.kt"]),
-    );
-    resolve.mockRestore();
-    await expectSameAsColdBuild(root, index);
-  });
-
-  it("does no importer recheck after a body-only Kotlin edit of a declarer", async () => {
-    useTypeScriptEngine("importers of an edit");
-    const files: Record<string, string> = {};
-    for (let index = 0; index < 40; index += 1) {
-      files[`units/U${index}.kt`] = `package units\nimport kotlin.collections.List\nclass U${index}\n`;
-    }
-    const root = await indexedProject({
-      ...files,
-      "lib/Gadget.kt": "package lib\nclass Gadget { fun run() = 1 }\n",
-      "app/Use.kt": "package app\nimport missing.Gadget\nfun use(value: Gadget): Gadget = value\n",
-    });
-    const recheck = vi.spyOn(publicSurface, "declarationImportRecheck");
-    await fsp.writeFile(path.join(root, "lib/Gadget.kt"), "package lib\nclass Gadget { fun run() = 2 }\n", "utf8");
-    const { index, extracted } = await update(root);
-    expect(extracted).toEqual(["lib/Gadget.kt"]);
-    expect(recheck).not.toHaveBeenCalled();
-    recheck.mockRestore();
+    const { index } = await update(root);
+    expect(importsOf(index, root, "app/Use.kt").map(({ resolved }) => resolved)).toEqual([
+      normalize(path.join(root, "lib/First.kt")),
+    ]);
     await expectSameAsColdBuild(root, index);
   });
 
@@ -794,8 +496,6 @@ describe("declaration name changes and import recheck decisions", () => {
   ): DeclarationNameChanges => ({
     added: new Set(added),
     removed: new Set(removed),
-    uncertainPackages: new Set(),
-    uncertainAnyPackage: false,
     unknownRemoval: false,
     ...extra,
   });
@@ -811,18 +511,6 @@ describe("declaration name changes and import recheck decisions", () => {
     from,
     ...(resolved ? { resolved } : {}),
   });
-  const kotlinModule = (
-    file: string,
-    symbols: string[],
-    packageName: string | null = "lib",
-    incomplete = false,
-  ): ModuleIndex => ({
-    file,
-    exports: [],
-    imports: [],
-    locals: [],
-    jvmFacts: { packageName, symbols, ...(incomplete ? { incomplete: true as const } : {}) },
-  });
   const phpModule = (identities: string[], flags: Partial<ModuleIndex> = {}): ModuleIndex => ({
     file: "/p/decl/Thing.php",
     exports: [],
@@ -832,27 +520,6 @@ describe("declaration name changes and import recheck decisions", () => {
     ...flags,
   });
 
-  it("reports no change for a body edit and the exact names of a rename", () => {
-    const kotlin = support("kotlin");
-    const before = kotlinModule("/p/Second.kt", ["Gadget"]);
-    expect(declarationNameChanges(before, kotlinModule("/p/Second.kt", ["Gadget"]), kotlin, "/p")).toBeUndefined();
-    const renamed = declarationNameChanges(before, kotlinModule("/p/Second.kt", ["Different"]), kotlin, "/p");
-    expect(renamed).toEqual(changes(["Different", "lib.Different"], ["Gadget", "lib.Gadget"]));
-    // Without the previous module every current name is new and no removal is known.
-    expect(declarationNameChanges(undefined, kotlinModule("/p/Second.kt", ["Gadget"]), kotlin, "/p")).toEqual(
-      changes(["lib", "Gadget", "lib.Gadget"]),
-    );
-  });
-
-  it("names everything a deleted declaration file declared, and nothing without its module", () => {
-    const kotlin = support("kotlin");
-    expect(deletedDeclarationNameChanges(kotlinModule("/p/Second.kt", ["Gadget"]), kotlin)).toEqual(
-      changes([], ["lib", "Gadget", "lib.Gadget"]),
-    );
-    // Without its module nothing it declared is known, so any unresolved binding of the language can resolve.
-    expect(deletedDeclarationNameChanges(undefined, kotlin)).toEqual(changes([], [], { unknownRemoval: true }));
-  });
-
   it("resolves an unresolved binding again only when a changed name can be its own", () => {
     const kotlin = support("kotlin");
     const unresolved = named("lib.Gadget", "Gadget");
@@ -860,67 +527,6 @@ describe("declaration name changes and import recheck decisions", () => {
     expect(declarationImportRecheck(unresolved, kotlin, changes(["lib.Gadget"]))).toBe("resolve");
     expect(declarationImportRecheck(unresolved, kotlin, changes([], ["lib.Widget", "Widget"]))).toBe("none");
     expect(declarationImportRecheck(unresolved, kotlin, changes())).toBe("none");
-  });
-
-  it("tracks whether JVM declarations are certain in both directions, per package", () => {
-    const kotlin = support("kotlin");
-    const known = kotlinModule("/p/B.kt", ["H"]);
-    const broken = kotlinModule("/p/B.kt", ["H"], "lib", true);
-    // The names never change, so the certainty alone reports the package.
-    expect(declarationNameChanges(known, broken, kotlin, "/p")).toEqual(
-      changes([], [], { uncertainPackages: new Set(["lib"]) }),
-    );
-    expect(declarationNameChanges(broken, known, kotlin, "/p")).toEqual(
-      changes([], [], { uncertainPackages: new Set(["lib"]) }),
-    );
-    // A file that stays incomplete in one package changes no certainty.
-    expect(declarationNameChanges(broken, kotlinModule("/p/B.kt", ["H"], "lib", true), kotlin, "/p")).toBeUndefined();
-    // Moving while incomplete names both packages.
-    expect(declarationNameChanges(broken, kotlinModule("/p/B.kt", ["H"], "lib2", true), kotlin, "/p")).toMatchObject({
-      uncertainPackages: new Set(["lib", "lib2"]),
-    });
-    // An added or deleted incomplete file names its package; a complete one adds no certainty.
-    expect(declarationNameChanges(undefined, broken, kotlin, "/p")).toMatchObject({
-      uncertainPackages: new Set(["lib"]),
-    });
-    expect(deletedDeclarationNameChanges(broken, kotlin)).toMatchObject({ uncertainPackages: new Set(["lib"]) });
-    expect(deletedDeclarationNameChanges(known, kotlin).uncertainPackages.size).toBe(0);
-    // An incomplete file whose package clause was lost may belong to any package.
-    expect(declarationNameChanges(known, kotlinModule("/p/B.kt", ["H"], null, true), kotlin, "/p")).toMatchObject({
-      uncertainAnyPackage: true,
-    });
-    // Other languages never record JVM certainty.
-    expect(declarationNameChanges(known, broken, support("csharp"), "/p")?.uncertainPackages.size ?? 0).toBe(0);
-  });
-
-  it("extracts a JVM binding again, resolved or not, only when it names the package that changed certainty", () => {
-    const kotlin = support("kotlin");
-    const uncertain = changes([], [], { uncertainPackages: new Set(["lib"]) });
-    for (const binding of [
-      named("lib.Gadget", "Gadget"),
-      named("lib.Gadget", "Gadget", "/p/First.kt"),
-      named("lib.Outer.Inner", "Inner", "/p/First.kt"),
-      star("lib"),
-      star("lib", "/p/First.kt"),
-    ]) {
-      expect(declarationImportRecheck(binding, kotlin, uncertain)).toBe("reextract");
-      expect(declarationImportRecheck(binding, support("java"), uncertain)).toBe("reextract");
-    }
-    for (const binding of [
-      named("lib2.Gadget", "Gadget", "/p/First.kt"),
-      named("library.Gadget", "Gadget"),
-      named("other.lib.Gadget", "Gadget"),
-    ]) {
-      expect(declarationImportRecheck(binding, kotlin, uncertain)).toBe("none");
-    }
-    // A file of unknown package may be in any package.
-    const anywhere = changes([], [], { uncertainAnyPackage: true });
-    expect(declarationImportRecheck(named("elsewhere.Thing", "Thing", "/p/First.kt"), kotlin, anywhere)).toBe(
-      "reextract",
-    );
-    expect(declarationImportRecheck(named("elsewhere.Thing", "Thing"), kotlin, anywhere)).toBe("reextract");
-    // C# never reads JVM certainty.
-    expect(declarationImportRecheck(named("lib.Gadget", "Gadget"), support("csharp"), uncertain)).toBe("none");
   });
 
   it("re-resolves every unresolved binding, and no resolved one, when a deleted file left no record of its names", () => {
@@ -933,23 +539,6 @@ describe("declaration name changes and import recheck decisions", () => {
     }
   });
 
-  it.each(
-    [
-      { language: "kotlin", file: "/p/lib/Gadget.kt", whenIncomplete: "reextract" },
-      { language: "java", file: "/p/lib/Gadget.java", whenIncomplete: "reextract" },
-      { language: "csharp", file: "/p/lib/Gadget.cs", whenIncomplete: "none" },
-    ].flatMap((fixture) => (["named", "star"] as const).map((kind) => ({ ...fixture, kind }))),
-  )("checks package certainty after unknown removal for a resolved $language $kind import", (fixture) => {
-    const { language, file, whenIncomplete, kind } = fixture;
-    const lang = support(language);
-    const unknown = changes([], [], { unknownRemoval: true });
-    const binding = kind === "star" ? star("lib", file) : named("lib.Gadget", "Gadget", file);
-    const incomplete = { ...binding, jvmPackageIncomplete: true };
-    const complete = { ...binding, jvmPackageIncomplete: false };
-    expect(declarationImportRecheck(incomplete, lang, unknown)).toBe(whenIncomplete);
-    expect(declarationImportRecheck(complete, lang, unknown)).toBe("none");
-  });
-
   it("extracts a resolved binding again only for an added declaration of its exact name", () => {
     const kotlin = support("kotlin");
     const resolved = named("lib.Gadget", "Gadget", "/p/First.kt");
@@ -958,22 +547,6 @@ describe("declaration name changes and import recheck decisions", () => {
     expect(declarationImportRecheck(resolved, kotlin, changes(["other.Gadget", "Gadget", "other"]))).toBe("none");
     expect(declarationImportRecheck(resolved, kotlin, changes([], ["lib.Gadget"]))).toBe("none");
     expect(declarationImportRecheck(star("lib", "/p/First.kt"), kotlin, changes(["lib"]))).toBe("reextract");
-  });
-
-  it("matches a C# alias by the type it names, whether it keeps the type or its namespace as `from`", () => {
-    const csharp = support("csharp");
-    expect(declarationImportRecheck(named("Lib", "Gadget", "/p/First.cs"), csharp, changes(["Lib.Gadget"]))).toBe(
-      "reextract",
-    );
-    expect(
-      declarationImportRecheck(named("Lib.Gadget", "Gadget", "/p/First.cs"), csharp, changes(["Lib.Gadget"])),
-    ).toBe("reextract");
-    expect(declarationImportRecheck(named("Lib", "Gadget", "/p/First.cs"), csharp, changes(["Other.Gadget"]))).toBe(
-      "none",
-    );
-    expect(declarationImportRecheck(named("Lib.Gadget", "Gadget"), csharp, changes([], ["Lib.Gadget"]))).toBe(
-      "resolve",
-    );
   });
 
   it("compares PHP declarations by role, namespace prefix, and the package that holds them", () => {
@@ -1041,15 +614,5 @@ describe("declaration name changes and import recheck decisions", () => {
       // Other languages never read the marker.
       expect(declarationImportRecheck(named("Missing.Gadget", "Gadget"), support("kotlin"), certainty)).toBe("none");
     }
-  });
-
-  it("rechecks C++ named modules exactly and never an include", () => {
-    const cpp = support("cpp");
-    expect(declarationImportRecheck(star("lib"), cpp, changes([], ["lib"]))).toBe("resolve");
-    expect(declarationImportRecheck(star("lib", "/p/First.cpp"), cpp, changes(["lib"]))).toBe("reextract");
-    expect(declarationImportRecheck(star("lib"), cpp, changes([], ["other"]))).toBe("none");
-    const include: ImportBinding = { kind: "star", from: "lib.h", includeForm: "literal" };
-    expect(declarationImportRecheck(include, cpp, changes([], ["lib.h"]))).toBe("none");
-    expect(declarationImportRecheck(star("dir/lib.h"), cpp, changes([], ["dir/lib.h"]))).toBe("none");
   });
 });

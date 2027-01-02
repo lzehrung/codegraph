@@ -8,7 +8,7 @@ import { buildProjectIndex, buildProjectIndexIncremental, findReferences, goToDe
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { fileIdentityKey, normalizePath } from "../src/util/paths.js";
 import { referenceDoubtSite } from "./helpers/coverage-witness.js";
-import { byEngine, isInRust, useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { coldSnapshot, snapshotOf, writeFiles } from "./helpers/warm-builds.js";
 
@@ -120,33 +120,6 @@ const CONTAINERS: ContainerCase[] = [
     ...({ target: true } as const),
   },
   {
-    name: "Kotlin same-spelled local",
-    files: {
-      "main.kt": `class Thing { fun @member@name(): String = "" }
-fun <T> open(xs: List<T>): T = xs[0]
-fun run(things: List<Thing>) {
-    val @decoy@name = open(things)
-    val v = name.@use@name()
-}
-`,
-    },
-    memberPartial: true,
-    decoyPartial: true,
-  },
-  {
-    name: "C++ lambda local in the initializer",
-    files: {
-      "main.cpp": `#include <functional>
-struct Thing { std::function<int()> name; };
-template <class F> Thing pick(Thing x, F f) { return x; }
-int probe(Thing t) {
-    auto x = pick(t, [] { int @decoy@name = 1; return name; });
-    return x.@use@name();
-}
-`,
-    },
-  },
-  {
     name: "PHP function declared in the initializer",
     files: {
       "main.php": `<?php
@@ -163,39 +136,10 @@ function run() {
     decoyRenameUnsafe: byEngine("a PHP name that code works out", false, true),
   },
   {
-    name: "Ruby method declared in the initializer",
-    files: {
-      "main.rb": `class Thing
-  def @member@name; ""; end
-end
-def make; Thing.new; end
-def run
-  x = (def @decoy@name; end; make)
-  x.@use@name()
-end
-`,
-    },
-    memberPartial: true,
-    decoyPartial: true,
-  },
-  {
-    name: "Rust closure parameter in the initializer",
-    files: {
-      "main.rs": `struct Thing { id: u32 }
-impl Thing { fn @member@name(&self) {} }
-fn run(things: &[Thing]) {
-    let x = things.iter().max_by_key(|@decoy@name| name.id).unwrap();
-    x.@use@name();
-}
-`,
-    },
-    memberPartial: true,
-  },
-  {
     name: "Zig same-spelled local",
-    target: isInRust("zig"),
+    target: true,
     files: {
-      "main.zig": `const Thing = struct { ${isInRust("zig") ? "@member@" : ""}name: *const fn () void };
+      "main.zig": `const Thing = struct { @member@name: *const fn () void };
 fn pick(t: Thing) Thing { return t; }
 fn run(t: Thing) void {
     const @decoy@name = pick(t);
@@ -240,20 +184,6 @@ fn run(t: Thing) void {
     },
     target: true,
     caller: "probe",
-  },
-  {
-    name: "Kotlin enum entry body",
-    files: {
-      "main.kt": `enum class TimeoutFactory {
-    Base { override fun @member@newTimeout() = 1 },
-    Forwarding { override fun newTimeout() = Base.@use@newTimeout() };
-    abstract fun newTimeout(): Int
-}
-`,
-      "other.kt": "package other\nfun @decoy@newTimeout() = 0\n",
-    },
-    target: true,
-    memberRenameUnsafe: true,
   },
   ...["struct S", "struct", "class S"].map(
     (specifier): ContainerCase => ({
@@ -361,19 +291,6 @@ func run(o interface{ @member@goCall() }) { o.@use@goCall() }
     ...({ memberRenameUnsafe: true, decoyRenameUnsafe: true } as const),
   },
   {
-    name: "Ruby runtime class factory",
-    files: {
-      "main.rb": `@decoy@make = 0
-Kls = Class.new do
-  def self.@member@make; 1; end
-end
-Kls.@use@make
-`,
-    },
-    memberPartial: true,
-    decoyDoubt: "main.rb:5:5",
-  },
-  {
     name: "Swift same-spelled local",
     files: {
       "main.swift": `struct Thing { func @member@name() {} }
@@ -389,9 +306,6 @@ func run(_ things: [Thing]) {
 ];
 
 it.each(CONTAINERS)("resolves members only through a proven container: $name", async (row) => {
-  useTypeScriptEngine("a Ruby call on a known value", /Ruby/);
-  useTypeScriptEngine("a member of a known C or C++ value", /en container: 'C\+\+ lambda local in the initializer'/u);
-  useTypeScriptEngine("a member of a known Java or Kotlin value", /\bKotlin\b/);
   const scratch = await mkTmpDir("cg-receiver-container-");
   const root = path.join(scratch, "project");
   const disk = { cache: "disk", cacheDir: path.join(scratch, "cache"), threads: 1, logLevel: "silent" } as const;
@@ -514,36 +428,6 @@ func run(others []Inner) {
     resolvedShadow: "decoy",
   },
   {
-    name: "Java lambda parameter over a field",
-    file: "Main.java",
-    source: `import java.util.List;
-class Outer { void @member@use() {} }
-class Inner { void @decoy@use() {} }
-class Main {
-    Outer item = new Outer();
-    void run(List<Inner> others) {
-        others.forEach(BINDER -> item.@use@use());
-    }
-}
-`,
-  },
-  {
-    name: "C++ structured binding",
-    file: "main.cpp",
-    source: `#include <utility>
-struct Outer { void @member@use() {} };
-struct Inner { void @decoy@use() {} };
-void run(std::pair<Inner, int>& pair) {
-    Outer item;
-    {
-        auto& [BINDER, n] = pair;
-        item.@use@use();
-    }
-    item.use();
-}
-`,
-  },
-  {
     name: "Ruby block parameter",
     file: "main.rb",
     source: `class Outer
@@ -557,23 +441,6 @@ def run(others)
   others.each { |BINDER| item.@use@use }
   item.use
 end
-`,
-  },
-  {
-    name: "Rust match binding",
-    file: "main.rs",
-    source: `struct Outer;
-impl Outer { fn @member@apply(&self) {} }
-struct Inner;
-impl Inner { fn @decoy@apply(&self) {} }
-fn run(value: Option<Inner>) {
-    let item = Outer;
-    match value {
-        Some(BINDER) => { item.@use@apply(); }
-        None => {}
-    }
-    item.apply();
-}
 `,
   },
   {
@@ -603,8 +470,6 @@ func run(_ source: Inner) {
 ];
 
 it.each(SHADOWS)("takes a receiver type only from its binding: $name", async (row) => {
-  useTypeScriptEngine("a member of a known C or C++ value", / its binding: 'C\+\+ structured binding'/u);
-  useTypeScriptEngine("a member of a known Java or Kotlin value", /\bJava\b/);
   const scratch = await mkTmpDir("cg-receiver-binding-");
   const root = path.join(scratch, "project");
   const disk = { cache: "disk", cacheDir: path.join(scratch, "cache"), threads: 1, logLevel: "silent" } as const;

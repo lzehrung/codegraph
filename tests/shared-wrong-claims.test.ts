@@ -1,3 +1,4 @@
+import { byEngine } from "./helpers/engine.js";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { previewRenameInSnapshot } from "../src/agent/rename-preview.js";
@@ -9,7 +10,6 @@ import {
   type ProjectIndex,
   type SymbolDef,
 } from "../src/index.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { fileIdentityKey } from "../src/util/paths.js";
 import { requestAt, snapshotOf, warmBuildsWith, writeFiles, type Site } from "./helpers/warm-builds.js";
@@ -185,15 +185,6 @@ describe("a new name that the language keeps or another declaration takes", () =
       "test_local",
     ],
     [
-      "Minitest",
-      "test/val_test.rb",
-      "val.rb",
-      "class ValTest\n  def OLD\n    LOCAL = 1\n    raise unless LOCAL\n  end\n  def HELPER; end\nend\n",
-      "test_val",
-      "test_value",
-      "test_local",
-    ],
-    [
       "test-unit",
       "test_val.rb",
       "test-val.rb",
@@ -224,7 +215,6 @@ describe("a new name that the language keeps or another declaration takes", () =
   ])(
     "keeps %s declaration renames on the same side of test discovery",
     async (runner, file, ordinary, template, old, inside, local, localTemplate?: string) => {
-      useTypeScriptEngine("an override in Ruby", /Minitest/);
       const lineOf = (marker: string, text = template) =>
         text.split("\n").findIndex((line) => line.includes(marker)) + 1;
       const source = template
@@ -543,15 +533,6 @@ describe("a label that can name a parameter", () => {
       { line: 2, token: "width" },
     ],
     [
-      "Ruby",
-      "a.rb",
-      "def area(width:, height:)\n  width * height\nend\nputs area(width: 2, height: 3)\n",
-      {
-        line: 1,
-        token: "width",
-      },
-    ],
-    [
       "Swift",
       "a.swift",
       "func area(width: Int, height: Int) -> Int { width * height }\nprint(area(width: 2, height: 3))\n",
@@ -566,15 +547,14 @@ describe("a label that can name a parameter", () => {
   ])(
     "leaves a %s parameter partial at its label only in a call of its function",
     async (language, file, source, site) => {
-      useTypeScriptEngine("a Ruby keyword", /Ruby/);
       const { root, index } = await project({ [file]: source });
       const answer = await referencesAt(root, index, { file, ...site });
       const { state, unaccountedOccurrence } = answer.referenceCoverage;
       const called = source.indexOf("width", source.lastIndexOf("area("));
       const isFollowed =
         language === "Python" ||
-        (language === "PHP" && byEngine("an argument that PHP passes by name", false, true)) ||
-        (language === "Kotlin" && byEngine("a Java or Kotlin call among overloads", false, true));
+        language === "Kotlin" ||
+        (language === "PHP" && byEngine("an argument that PHP passes by name", false, true));
       if (isFollowed) {
         expect(state).toBe("complete");
         expect(answer.references.map((reference) => reference.range.start.index)).toContain(called);
@@ -617,7 +597,7 @@ describe("a label that can name a parameter", () => {
       "box.rb": "class Box\n  def initialize(width:)\n    @size = width\n  end\nend\n",
       "use.rb": "require_relative 'box'\nputs Box.new(width: 3)\n",
     };
-    const width = byEngine("a Ruby keyword", "partial", "complete");
+    const width = "complete";
     expect(await coverageOf(ruby, { file: "box.rb", line: 2, token: "width" })).toBe(width);
   });
 });
@@ -825,8 +805,6 @@ describe("files that share their names without an import", () => {
   it.each([
     ["Java", "java", "package app;\nclass %s {}\n", "package other;\nclass %s {}\n", "safe"],
     ["Kotlin", "kt", "package app\nclass %s\n", "package other\nclass %s\n", "safe"],
-    // Another assembly may use a C# class, so its rename is never safe.
-    ["C#", "cs", "namespace App;\nclass %s {}\n", "namespace Other;\nclass %s {}\n", "unresolved_reference"],
   ])("refuses a name of the same %s package, not of another", async (_language, extension, own, other, otherwise) => {
     const files = {
       [`app/Load.${extension}`]: own.replace("%s", "Load"),

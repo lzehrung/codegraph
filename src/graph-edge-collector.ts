@@ -6,7 +6,6 @@ import type { WorkspaceConfig } from "./util/workspace.js";
 import type { ModuleSpecifier } from "./util/specifiers.js";
 import { fileIdentityKey } from "./util/paths.js";
 import { edgeKey } from "./util/graph-edges.js";
-import { parseSyntaxTree, readsSyntaxTree } from "./util/syntax-tree.js";
 import type { LogLevel } from "./logging.js";
 import {
   graphOnlyLanguageSupportsImportAliases,
@@ -15,7 +14,7 @@ import {
 } from "./document-links.js";
 import { getCompactImportsExecution } from "./native/tree-sitter-native.js";
 import type { CompactQueryResults, NativeQueryResults } from "./native/tree-sitter-native.js";
-import { recordNativeExecutionOutcome, recordParserBackendDegradation } from "./native/native-backend-report.js";
+import { recordNativeExecutionOutcome } from "./native/native-backend-report.js";
 import { DEFAULT_NATIVE_SOURCE_MAX_BYTES } from "./native/source-limits.js";
 import { collectEdgeModuleSpecifiers } from "./graphs/specifiers.js";
 import { resolveModuleSpecifierEdges } from "./graphs/edge-resolution.js";
@@ -172,7 +171,7 @@ export async function collectEdgesForFile(
   let src = parsed?.source;
   let embeddedBlocks = parsed?.embeddedBlocks ?? [];
   let compactNativeImports: CompactQueryResults | null = null;
-  let tree = parsed?.tree;
+  const tree = parsed?.tree;
   let graphOnlyLanguage = sup ? isGraphOnlyLanguage(sup.id) : false;
   if (!sup || src === undefined) {
     const prep = await prepareSourceInput(file, { languageExtensions: opts.languageExtensions });
@@ -193,10 +192,7 @@ export async function collectEdgesForFile(
     emitCacheEntry([]);
     return [];
   }
-  // C# and the JVM languages read their directives from one syntax tree, so the imports query would parse the file a
-  // second time.
-  const readsTree = readsSyntaxTree(sup.id);
-  const queriesImports = !parsed && !graphOnlyLanguage && !readsTree;
+  const queriesImports = !parsed && !graphOnlyLanguage;
   if (queriesImports) {
     const compactExecution = getCompactImportsExecution(src, sup);
     compactNativeImports = compactExecution.results;
@@ -207,30 +203,6 @@ export async function collectEdgesForFile(
       ...(compactExecution.fallbackReason ? { fallbackReason: compactExecution.fallbackReason } : {}),
       ...(compactExecution.error ? { error: compactExecution.error } : {}),
     });
-  }
-  // A tree-bound file collected without a parsed context has not been accounted for, so its one tree parse is
-  // recorded here.
-  if (!parsed && readsTree) {
-    const outcome = parseSyntaxTree(src, sup);
-    recordNativeExecutionOutcome(opts.report, {
-      file: normalizedFile,
-      support: sup,
-      results: outcome.tree,
-      ...(outcome.fallbackReason ? { fallbackReason: outcome.fallbackReason } : {}),
-      ...(outcome.error ? { error: outcome.error } : {}),
-    });
-    if (!outcome.tree) {
-      // Reading the directives would parse the file again, so the failed parse is recorded once and ends collection.
-      recordParserBackendDegradation(opts.report, {
-        file: normalizedFile,
-        languageId: sup.id,
-        ...(outcome.fallbackReason ? { nativeFallbackReason: outcome.fallbackReason } : {}),
-        ...(outcome.error ? { nativeError: outcome.error } : {}),
-      });
-      emitCacheEntry([]);
-      return [];
-    }
-    tree = outcome.tree;
   }
   const collection = specifierExtractionPolicyFor(sup.id).collect;
   if (collection?.fileEdges) {
@@ -318,7 +290,7 @@ export async function resolveSpecifierEdges(
   for (const resolvedEdge of await Promise.all(edgeResolutionTasks)) {
     if (!resolvedEdge) continue;
     for (const edgeEntry of resolvedEdge) {
-      const { to, spec, raw, typeOnly, resolved, confidence, includeForm, nameOnly } = edgeEntry;
+      const { to, spec, raw, typeOnly, resolved, confidence, nameOnly } = edgeEntry;
       const spelling = raw ?? spec;
       if (onFileSpecifier && to.type === "file") onFileSpecifier(spelling);
       edges.push({
@@ -328,7 +300,6 @@ export async function resolveSpecifierEdges(
         ...(typeOnly !== undefined && { typeOnly }),
         ...(resolved !== undefined && { resolved }),
         ...(confidence !== undefined && { confidence }),
-        ...(includeForm ? { includeForm } : {}),
         ...(nameOnly ? { nameOnly: true } : {}),
       });
     }

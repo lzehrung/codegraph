@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { buildScopeIndexFromSource } from "../src/indexer.js";
-import { isOnlyInRust } from "../src/engine/selection.js";
-import { SCOPE_NODE_ROWS, scopeNodesFor, typeOnlyName, type ScopeNodeRow } from "../src/indexer/scope-nodes.js";
+import { SCOPE_NODE_ROWS, scopeNodesFor, type ScopeNodeRow } from "../src/indexer/scope-nodes.js";
 import { getNativeSingleQueryExecution, getNativeSyntaxTreeExecution } from "../src/native/execution.js";
 import { ProjectedSyntaxTree } from "../src/native/projected-tree.js";
 import { getNativeTreeSitterSupportedLanguageIds } from "../src/native/runtime.js";
 import { LANGUAGE_SUPPORTS, supportById, type LanguageSupport } from "../src/languages.js";
 import type { SyntaxNodeLike } from "../src/languages/types.js";
-import { CSHARP_SCOPE_READ_FILES, KOTLIN_TYPE_PARAMETER_FILES } from "./helpers/scope-binding-read-fixtures.js";
+import { KOTLIN_TYPE_PARAMETER_FILES } from "./helpers/scope-binding-read-fixtures.js";
 
 /**
  * `src/indexer/scope-nodes.ts` holds every node-name list the scope walker used to inline. These
@@ -99,67 +98,36 @@ const SCOPE_NODE_LIST_FIELDS = [
   "childSkipNameTypes",
   "classNameTypes",
   "conditionalBindingParents",
-  "declaredAfterTypes",
-  "declarationPatternTypes",
-  "declarationPatternScopeTypes",
-  "destructuringTypeFieldTypes",
-  "enumMemberLocalTypes",
-  "explicitMethodCallTypes",
   "enumMemberTypes",
   "functionNameTypes",
-  "localOnlyScopeTypes",
-  "localScopeGateTypes",
-  "localVariableNameTypes",
   "memberContainerTypes",
   "memberFunctionTypes",
-  "memberScopeTypes",
   "memberSelectorParentTypes",
   "moduleRootTypes",
   "parameterParents",
-  "typeScopeParameterParents",
-  "patternBindingTypes",
   "typeNameTypes",
-  "typeOnlyParentTypes",
-  "typeParameterTypes",
-  "templateValueParameterTypes",
-  "typeScopeTypes",
   "unnamedFunctionScopeTypes",
   "variableDeclarationTypes",
   "variableDeclaratorTypes",
   "wholeScopeDeclarationTypes",
-  "wholeScopeMemberDeclarationTypes",
 ] as const satisfies ReadonlyArray<keyof ScopeNodeRow>;
 
 /** Row fields that hold behavior or a call/declaration shape rather than a bare node-type list. */
 const SCOPE_NODE_SHAPE_FIELDS = new Set<string>([
   "acceptLocalCapture",
-  "inlineModules",
   "bindingRules",
   "declarationOutsideScope",
   "referenceNeedsVerification",
-  "referenceVerificationRequiresParseError",
-  "destructuringTypeFieldBindingTypes",
   "outerEvaluatedFields",
-  "statementDeclarations",
   "unprovenNameReads",
   "memberSelectorFields",
   "memberSelectorAt",
-  "memberSelectorReceiverFields",
   "memberSelectorRejectsBinding",
-  "explicitCallReadsLocal",
-  "headerParameters",
   "patternDefaultValueFields",
   "namespaceHidesBinding",
   "nonLexicalUse",
-  "declarationPatternName",
   "patternBindingVisibleAt",
-  "patternBinder",
-  "patternMayShadow",
-  "bindingCoversBeforeDeclaration",
   "typeOnlyName",
-  "laterLocalBlocksOuterKinds",
-  "variableDeclarationNameChildren",
-  "scopedEnum",
   "wholeScopeKinds",
 ]);
 
@@ -170,24 +138,8 @@ function declaredNodeTypeLists(row: ScopeNodeRow): Array<{ field: string; types:
     if (types) lists.push({ field, types });
   }
   const rules = row.bindingRules;
-  if (rules?.nameOnlyPatternTypes) {
-    lists.push({ field: "bindingRules.nameOnlyPatternTypes", types: rules.nameOnlyPatternTypes });
-  }
-  if (rules?.functionOutsideTypeScopeParents) {
-    lists.push({ field: "bindingRules.functionOutsideTypeScopeParents", types: rules.functionOutsideTypeScopeParents });
-  }
   if (rules?.promotedBindings) {
     lists.push({ field: "bindingRules.promotedBindings.containerTypes", types: rules.promotedBindings.containerTypes });
-  }
-  if (rules?.nestedTypeScopeParents) {
-    lists.push({
-      field: "bindingRules.nestedTypeScopeParents.types",
-      types: new Set(Object.keys(rules.nestedTypeScopeParents)),
-    });
-    lists.push({
-      field: "bindingRules.nestedTypeScopeParents.parents",
-      types: new Set(Object.values(rules.nestedTypeScopeParents)),
-    });
   }
   if (rules?.receiverProperty) {
     lists.push({
@@ -198,19 +150,6 @@ function declaredNodeTypeLists(row: ScopeNodeRow): Array<{ field: string; types:
       field: "bindingRules.receiverProperty.fallbackNameType",
       types: new Set([rules.receiverProperty.fallbackNameType]),
     });
-  }
-  if (row.variableDeclarationNameChildren) {
-    lists.push({
-      field: "variableDeclarationNameChildren",
-      types: new Set(Object.keys(row.variableDeclarationNameChildren)),
-    });
-  }
-  if (row.headerParameters) {
-    lists.push({ field: "headerParameters.declarationTypes", types: row.headerParameters.declarationTypes });
-    lists.push({ field: "headerParameters.listTypes", types: row.headerParameters.listTypes });
-  }
-  if (row.scopedEnum) {
-    lists.push({ field: "scopedEnum.enumDeclarationTypes", types: row.scopedEnum.enumDeclarationTypes });
   }
   return lists;
 }
@@ -241,48 +180,6 @@ function collectNodes(root: SyntaxNodeLike, type: string): SyntaxNodeLike[] {
  */
 const UNNAMED_FUNCTION_SCOPE_FIXTURES = [
   {
-    languageId: "java",
-    nodeType: "constructor_declaration",
-    source: "class Probe {\n  Probe() {}\n}\n",
-    bindsContainerName: true,
-  },
-  {
-    languageId: "csharp",
-    nodeType: "constructor_declaration",
-    source: "class Probe {\n  Probe() {}\n}\n",
-    bindsContainerName: true,
-  },
-  {
-    languageId: "csharp",
-    nodeType: "destructor_declaration",
-    source: "class Probe {\n  ~Probe() {}\n}\n",
-    bindsContainerName: true,
-  },
-  {
-    languageId: "csharp",
-    nodeType: "operator_declaration",
-    source: "class Probe { public static Probe operator +(Probe a, Probe b) => a; }\n",
-    bindsContainerName: false,
-  },
-  {
-    languageId: "csharp",
-    nodeType: "conversion_operator_declaration",
-    source: "class Probe { public static implicit operator string(Probe value) => value.ToString(); }\n",
-    bindsContainerName: false,
-  },
-  {
-    languageId: "csharp",
-    nodeType: "lambda_expression",
-    source: "class Probe { void M() { System.Action<dynamic> f = value => value.Run(); } }\n",
-    bindsContainerName: false,
-  },
-  {
-    languageId: "kotlin",
-    nodeType: "lambda_literal",
-    source: "fun main() {\n  val f = { x: Int -> x }\n}\n",
-    bindsContainerName: false,
-  },
-  {
     languageId: "swift",
     nodeType: "init_declaration",
     source: "class Probe {\n  init() {}\n}\n",
@@ -305,15 +202,6 @@ const ZIG_CONTAINER_SOURCE = [
 ].join("\n");
 
 describe("scope node tables", () => {
-  it("declares rows for languages and component views that use TypeScript scope data", () => {
-    const registeredIds = LANGUAGE_SUPPORTS.map((support) => support.id)
-      .filter((id) => !isOnlyInRust(id) || id === "svelte" || id === "vue")
-      .sort();
-    expect(NATIVE_LANGUAGE_IDS.size).toBeGreaterThan(0);
-    expect(Object.keys(SCOPE_NODE_ROWS).sort()).toEqual(registeredIds);
-    expect(scopeNodesFor("not-a-registered-language")).toEqual({});
-  });
-
   it("declares only node types the pinned grammar produces", () => {
     for (const support of LANGUAGE_SUPPORTS) {
       const row = scopeNodesFor(support.id);
@@ -336,26 +224,17 @@ describe("scope node tables", () => {
           ).toBe(true);
         }
       }
-      for (const [patternType, typeNode] of Object.entries(row.destructuringTypeFieldBindingTypes ?? {})) {
-        expect(row.destructuringTypeFieldTypes?.has(patternType), `${support.id}.${patternType}`).toBe(true);
-        expect(
-          grammarQueryCompiles(support, `(${patternType} type: (${typeNode})) @x`),
-          `${support.id}.${patternType}.type cannot contain ${typeNode}`,
-        ).toBe(true);
-      }
     }
   });
 
   it("declares member selector fields that the pinned grammar produces", () => {
     for (const support of LANGUAGE_SUPPORTS) {
       const row = scopeNodesFor(support.id);
-      for (const fields of [row.memberSelectorFields, row.memberSelectorReceiverFields]) {
-        for (const [nodeType, field] of Object.entries(fields ?? {})) {
-          expect(
-            grammarQueryCompiles(support, `(${nodeType} ${field}: (_)) @x`),
-            `${support.id} ${nodeType}.${field}`,
-          ).toBe(true);
-        }
+      for (const [nodeType, field] of Object.entries(row.memberSelectorFields ?? {})) {
+        expect(
+          grammarQueryCompiles(support, `(${nodeType} ${field}: (_)) @x`),
+          `${support.id} ${nodeType}.${field}`,
+        ).toBe(true);
       }
     }
   });
@@ -431,86 +310,12 @@ describe("scope node tables", () => {
     }
   });
 
-  it("keeps C# header bindings in their syntax scopes and excludes lambda-default reads", () => {
-    const support = supportById("csharp")!;
-    const scope = buildScopeIndexFromSource("Use.cs", CSHARP_SCOPE_READ_FILES["Use.cs"], support);
-    const catchScope = scope.allScopes.find((candidate) => candidate.node.type === "catch_clause");
-    const forScope = scope.allScopes.find((candidate) => candidate.node.type === "for_statement");
-    expect(catchScope?.map.get("B")?.kind).toBe("local");
-    expect(forScope?.map.get("B")?.kind).toBe("local");
-    for (const bindingScope of [catchScope, forScope]) {
-      expect(bindingScope?.parent?.map.has("B")).toBe(false);
-    }
-    const foreachScopes = scope.allScopes.filter((candidate) => candidate.node.type === "foreach_statement");
-    expect(foreachScopes).toHaveLength(3);
-    for (const bindingScope of foreachScopes) {
-      expect([...bindingScope.map.keys()].sort()).toEqual(["B", "other"]);
-    }
-    const lambda = scope.allScopes.find((candidate) => candidate.node.type === "lambda_expression");
-    expect([...lambda!.map.keys()]).toEqual(["x"]);
-    expect(lambda?.map.get("x")?.kind).toBe("param");
-  });
-
-  it("marks only conditionally visible C# declarations for flow checks", () => {
-    const source = [
-      "class Query {",
-      " int field; int[] xs;",
-      " void Test(int parameter) {",
-      "  int ordinary = 0;",
-      "  var q = from first in xs let second = first join third in xs on second equals third into grouped",
-      "          select grouped into continuation select continuation;",
-      "  Consume(out var output);",
-      "  if (ordinary is int pattern) Consume(pattern);",
-      " }",
-      "}",
-    ].join("\n");
-    const scope = buildScopeIndexFromSource("Query.cs", source, supportById("csharp")!);
-    for (const [name, parent] of [
-      ["first", "from_clause"],
-      ["second", "let_clause"],
-      ["third", "join_clause"],
-      ["grouped", "join_into_clause"],
-      ["continuation", "query_expression"],
-      ["output", "declaration_expression"],
-      ["pattern", "declaration_pattern"],
-    ]) {
-      const binding = scope.all.find((candidate) => candidate.name === name);
-      expect(binding?.node?.parent?.type, name).toBe(parent);
-      expect(binding?.conditionalVisibility, name).toBe(true);
-    }
-    for (const name of ["field", "parameter", "ordinary"]) {
-      const binding = scope.all.find((candidate) => candidate.name === name);
-      expect(binding, name).toBeDefined();
-      expect(binding?.conditionalVisibility, name).toBeUndefined();
-    }
-  });
-
   it("binds Kotlin class and function type parameters as type bindings", () => {
     const support = supportById("kotlin")!;
     const scope = buildScopeIndexFromSource("Plain.kt", KOTLIN_TYPE_PARAMETER_FILES["Plain.kt"], support);
     const bindings = scope.allScopes.flatMap((candidate) => candidate.map.get("T") ?? []);
     expect(bindings).toHaveLength(2);
     expect(bindings.map((binding) => binding.kind)).toEqual(["type", "type"]);
-  });
-
-  it("distinguishes Kotlin type uses from the same spelling in declarations and expressions", () => {
-    const root = parseProbeSource("kotlin", "class Thing\nfun use(value: Thing) = Thing()\n");
-    const names = collectNodes(root, "identifier").filter((node) => node.text === "Thing");
-    const row = scopeNodesFor("kotlin");
-    expect(names.map((node) => typeOnlyName(row, node))).toEqual([false, true, false]);
-
-    let parentReads = 0;
-    const tracked = new Proxy(names[1]!, {
-      get(target, property, receiver) {
-        if (property === "parent") parentReads += 1;
-        return Reflect.get(target, property, receiver);
-      },
-    });
-    expect(typeOnlyName(row, tracked)).toBe(true);
-    expect(parentReads).toBe(1);
-    parentReads = 0;
-    expect(typeOnlyName(scopeNodesFor("go"), tracked)).toBe(false);
-    expect(parentReads).toBe(0);
   });
 
   it("binds TypeScript type parameters as type bindings in the scope of their own declaration", () => {

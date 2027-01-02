@@ -6,6 +6,8 @@ import { STYLESHEET_IMPACT_DEFINITIONS } from "./stylesheet-imports.js";
 export const LESS_DEF: LanguageDefinition = {
   id: "less",
   extensions: [".less"],
+  rustEngineManifests: "include-path",
+  hasOlderRules: true,
   impactDefinitionTypes: STYLESHEET_IMPACT_DEFINITIONS,
   structure: cssLikeStructure(),
   graph: cssLikeGraph(),

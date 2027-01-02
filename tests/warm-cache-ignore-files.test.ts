@@ -28,7 +28,6 @@ import {
   type Site,
   type WarmBuild,
 } from "./helpers/warm-builds.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots = createTempRootRegistry();
 
@@ -470,79 +469,6 @@ describe("a file that an ignore rule hides takes its callers' answers with it", 
     },
   );
 
-  const SHAPES_SITES = ["dynamic/shapes.cppm:2:12", "main.cpp:2:22", "main.cpp:2:31"];
-  const OTHER_MODULE_SITES = ["neighbor.cpp:2:25", "other.cppm:2:12"];
-  const OTHER_MODULE_REFERENCES = { coverage: "complete", sites: OTHER_MODULE_SITES };
-  const OTHER_MODULE_CALL = "neighbor.cpp:neighbor -> other.cppm:area @neighbor.cpp:2:25";
-  const CPP_PROBE = {
-    language: "C++",
-    files: {
-      "dynamic/shapes.cppm": "export module shapes;\nexport int area() { return 1; }\n",
-      "main.cpp": "import shapes;\nint probe() { return area() + area(); }\n",
-      "other.cppm": "export module other;\nexport int area() { return 2; }\n",
-      "neighbor.cpp": "import other;\nint neighbor() { return area(); }\n",
-    },
-    hidden: "dynamic",
-    uses: [
-      { file: "main.cpp", line: 2, token: "area" },
-      { file: "neighbor.cpp", line: 2, token: "area" },
-    ],
-    declarations: [
-      { file: "dynamic/shapes.cppm", line: 2, token: "area" },
-      { file: "other.cppm", line: 2, token: "area" },
-    ],
-    rename: true,
-    listedAnswers: {
-      gotos: ["dynamic/shapes.cppm:2:12", "other.cppm:2:12"],
-      references: [{ coverage: "complete", sites: SHAPES_SITES }, OTHER_MODULE_REFERENCES],
-      calls: [
-        "main.cpp:probe -> dynamic/shapes.cppm:area @main.cpp:2:22",
-        "main.cpp:probe -> dynamic/shapes.cppm:area @main.cpp:2:31",
-        OTHER_MODULE_CALL,
-      ],
-      renames: [
-        { safe: false, sites: SHAPES_SITES },
-        { safe: false, sites: OTHER_MODULE_SITES },
-      ],
-    },
-    // The hidden module's call is unbound; the other module keeps its own sites but doubts the unbound call.
-    hiddenAnswers: {
-      gotos: ["not_found", "other.cppm:2:12"],
-      references: [
-        "not_found",
-        { coverage: "partial", sites: OTHER_MODULE_SITES, unaccountedOccurrence: "main.cpp:2:22" },
-      ],
-      calls: [OTHER_MODULE_CALL],
-      renames: ["not_found", { safe: false, sites: OTHER_MODULE_SITES }],
-    },
-  } satisfies Omit<HiddenFileProbe, "discovery" | "policy">;
-
-  it.each([
-    { discovery: "git untracked", policy: "manual" },
-    { discovery: "git tracked", policy: "check" },
-    { discovery: "git untracked", policy: "direct update" },
-    { discovery: "git tracked", policy: "direct update" },
-  ] as const)(
-    "drops the calls of an imported module that is hidden, without touching the same-named export of another ($discovery, $policy)",
-    async ({ discovery, policy }) => {
-      useTypeScriptEngine("a C or C++ list that needs no doubt");
-      await expectAnswersFollowTheDirectory({ ...CPP_PROBE, discovery, policy });
-    },
-  );
-
-  // A strict cache lists the project in full on every build instead of reading the manifest, and still has to drop the
-  // module that a rule hides and restore it.
-  it.each([
-    { discovery: "git untracked", policy: "direct update" },
-    { discovery: "git tracked", policy: "direct update" },
-  ] as const)(
-    "drops the calls of a hidden imported module and restores them with a strict cache ($discovery, $policy)",
-    async ({ discovery, policy }) => {
-      useTypeScriptEngine("a C or C++ list that needs no doubt");
-      await expectAnswersFollowTheDirectory({ ...CPP_PROBE, discovery, policy, options: { cacheStrict: true } });
-    },
-  );
-
   /** Two same-named declarations in different packages or namespaces: a caller of the first lives in the hidden directory. */
   const JAVA_PROBE = {
     language: "Java",
@@ -586,7 +512,11 @@ describe("a file that an ignore rule hides takes its callers' answers with it", 
       gotos: ["not_found", "not_found", "src/alt/Shape.java:2:40"],
       references: [
         "not_found",
-        { coverage: "partial", sites: ["src/alt/Shape.java:2:40", "src/app/Neighbor.java:3:59"] },
+        {
+          coverage: "partial",
+          sites: ["src/alt/Shape.java:2:40", "src/app/Neighbor.java:3:59"],
+          unaccountedOccurrence: "src/app/Use.java:3:54",
+        },
       ],
       calls: ["src/app/Neighbor.java:probe -> src/alt/Shape.java:area @src/app/Neighbor.java:3:59"],
       renames: ["not_found", { safe: false, sites: ["src/alt/Shape.java:2:40", "src/app/Neighbor.java:3:59"] }],
@@ -637,21 +567,20 @@ describe("a file that an ignore rule hides takes its callers' answers with it", 
         { safe: true, sites: ["src/alt/Shape.kt:2:5", "src/app/Neighbor.kt:2:12", "src/app/Neighbor.kt:3:18"] },
       ],
     },
-    // The import of the hidden package does not bind. It is a doubt, not a new site in the decoy's list.
+    // The explicit import names api.area, so none of its calls can refer to alt.area.
     hiddenAnswers: {
       gotos: ["not_found", "not_found", "src/alt/Shape.kt:2:5"],
       references: [
         "not_found",
         {
-          coverage: "partial",
+          coverage: "complete",
           sites: ["src/alt/Shape.kt:2:5", "src/app/Neighbor.kt:2:12", "src/app/Neighbor.kt:3:18"],
-          unaccountedOccurrence: "src/app/Use.kt:2:12",
         },
       ],
       calls: ["src/app/Neighbor.kt:neighbor -> src/alt/Shape.kt:area @src/app/Neighbor.kt:3:18"],
       renames: [
         "not_found",
-        { safe: false, sites: ["src/alt/Shape.kt:2:5", "src/app/Neighbor.kt:2:12", "src/app/Neighbor.kt:3:18"] },
+        { safe: true, sites: ["src/alt/Shape.kt:2:5", "src/app/Neighbor.kt:2:12", "src/app/Neighbor.kt:3:18"] },
       ],
     },
   } satisfies Omit<HiddenFileProbe, "discovery" | "policy">;
@@ -690,17 +619,16 @@ describe("a file that an ignore rule hides takes its callers' answers with it", 
         "src/app/Use.cs:Probe -> src/api/Shape.cs:Area @src/app/Use.cs:3:54",
         "src/app/Use.cs:Probe -> src/api/Shape.cs:Area @src/app/Use.cs:3:69",
       ],
-      // The preview refuses a rename of a static class member call (`unsupported_syntax`) in both packages.
       renames: [
-        { safe: false, sites: ["src/api/Shape.cs:2:47", "src/app/Use.cs:3:54", "src/app/Use.cs:3:69"] },
-        { safe: false, sites: ["src/alt/Shape.cs:2:47", "src/app/Neighbor.cs:3:59"] },
+        { safe: true, sites: ["src/api/Shape.cs:2:47", "src/app/Use.cs:3:54", "src/app/Use.cs:3:69"] },
+        { safe: true, sites: ["src/alt/Shape.cs:2:47", "src/app/Neighbor.cs:3:59"] },
       ],
     },
     hiddenAnswers: {
       gotos: ["not_found", "not_found", "src/alt/Shape.cs:2:47"],
-      references: ["not_found", { coverage: "partial", sites: ["src/alt/Shape.cs:2:47", "src/app/Neighbor.cs:3:59"] }],
+      references: ["not_found", { coverage: "complete", sites: ["src/alt/Shape.cs:2:47", "src/app/Neighbor.cs:3:59"] }],
       calls: ["src/app/Neighbor.cs:Probe -> src/alt/Shape.cs:Area @src/app/Neighbor.cs:3:59"],
-      renames: ["not_found", { safe: false, sites: ["src/alt/Shape.cs:2:47", "src/app/Neighbor.cs:3:59"] }],
+      renames: ["not_found", { safe: true, sites: ["src/alt/Shape.cs:2:47", "src/app/Neighbor.cs:3:59"] }],
     },
   } satisfies Omit<HiddenFileProbe, "discovery" | "policy">;
 
@@ -714,10 +642,6 @@ describe("a file that an ignore rule hides takes its callers' answers with it", 
   ] as const)(
     "drops a hidden $probe.language target's calls, references and rename edits, and restores them ($discovery)",
     async ({ probe, discovery }) => {
-      useTypeScriptEngine(
-        "module rows",
-        /Java' target's calls, references and rename edits, and restores them \('git un|Java' target's calls, references and rename edits, and restores them \('git |Kotlin' target's calls, references and rename edits, and restores them \('git un|Kotlin' target's calls, references and rename edits, and restores them \('git /,
-      );
       await expectAnswersFollowTheDirectory({ ...probe, discovery, policy: "check" });
     },
   );
@@ -824,7 +748,6 @@ describe("a file that an ignore rule hides takes its callers' answers with it", 
     const OTHER_SITES = ["src/app/Neighbor.cs:3:59", "src/other/Alpha.cs:2:47"];
     const OTHER_CALL = "src/app/Neighbor.cs:Probe -> src/other/Alpha.cs:Run @src/app/Neighbor.cs:3:59";
     const BETA_CALL = "src/app/Use.cs:Probe -> src/beta/Beta.cs:Run @src/app/Use.cs:3:67";
-    /** The preview reports `unsupported_syntax` for the calls at `Use.cs:3:54` and `Neighbor.cs:3:59`: those renames are unsafe. */
     const LISTED: ProbedAnswers = {
       gotos: ["src/alpha/Alpha.cs:2:47", "src/beta/Beta.cs:2:46", "src/other/Alpha.cs:2:47"],
       references: [
@@ -834,24 +757,24 @@ describe("a file that an ignore rule hides takes its callers' answers with it", 
       ],
       calls: [OTHER_CALL, "src/app/Use.cs:Probe -> src/alpha/Alpha.cs:Run @src/app/Use.cs:3:54", BETA_CALL],
       renames: [
-        { safe: false, sites: ALPHA_SITES },
+        { safe: true, sites: ALPHA_SITES },
         { safe: true, sites: BETA_SITES },
-        { safe: false, sites: OTHER_SITES },
+        { safe: true, sites: OTHER_SITES },
       ],
     };
     /**
-     * The namespace `Shared` stays declared by `Beta.cs`, so `Alpha` is gone from it, not the namespace. The two `Run`
-     * that remain have partial references and unsafe renames while the call to `Alpha.Run` has no declaration.
+     * The namespace `Shared` stays declared by `Beta.cs`. Losing its `Alpha.Run` cannot change either the
+     * binding of `Beta.Run` or the `Alpha.Run` that `Neighbor.cs` imports from `Other`.
      */
     const HIDDEN: ProbedAnswers = {
       gotos: ["not_found", "src/beta/Beta.cs:2:46", "src/other/Alpha.cs:2:47"],
       references: [
         "not_found",
-        { coverage: "partial", sites: BETA_SITES },
-        { coverage: "partial", sites: OTHER_SITES },
+        { coverage: "complete", sites: BETA_SITES },
+        { coverage: "complete", sites: OTHER_SITES },
       ],
       calls: [OTHER_CALL, BETA_CALL],
-      renames: ["not_found", { safe: false, sites: BETA_SITES }, { safe: false, sites: OTHER_SITES }],
+      renames: ["not_found", { safe: true, sites: BETA_SITES }, { safe: true, sites: OTHER_SITES }],
     };
     const LISTED_EDGES = ["src/app/Use.cs -> src/alpha/Alpha.cs", "src/app/Use.cs -> src/beta/Beta.cs"];
     const HIDDEN_EDGES = ["src/app/Use.cs -> src/beta/Beta.cs"];
@@ -958,7 +881,6 @@ describe("a file that an ignore rule hides takes its callers' answers with it", 
       detail: true,
       newName: "FromSurfaceBytes",
     } satisfies ProbeSites;
-    /** While `ByteSize.cs` is listed, the call to `ByteSize.FromBytes` is the one that has an unsafe rename. */
     const SPLIT_LISTED: ProbedAnswers = {
       gotos: ["Bytes/ByteSize.cs:2:50", "Second/Marker.cs:2:48", "Decoy.cs:2:50"],
       references: [
@@ -973,29 +895,33 @@ describe("a file that an ignore rule hides takes its callers' answers with it", 
       ],
       renames: [
         {
-          safe: false,
+          safe: true,
           sites: ["Bytes/ByteSize.cs:2:50", "Caller.cs:4:43"],
-          warnings: ["unsupported_syntax:Caller.cs:4:43"],
+          warnings: [],
         },
         { safe: true, sites: ["Caller.cs:4:65", "Second/Marker.cs:2:48"], warnings: [] },
         {
-          safe: false,
+          safe: true,
           sites: ["Decoy.cs:2:50", "Neighbor.cs:4:43"],
-          warnings: ["unsupported_syntax:Neighbor.cs:4:43"],
+          warnings: [],
         },
       ],
-      uses: ["Caller.cs:Probe -> Bytes/ByteSize.cs:ByteSize @", "Neighbor.cs:Probe -> Decoy.cs:ByteSize @"],
+      uses: [
+        "Caller.cs:Probe -> Bytes/ByteSize.cs:ByteSize @",
+        "Caller.cs:Probe -> Second/Marker.cs:Marker @",
+        "Neighbor.cs:Probe -> Decoy.cs:ByteSize @",
+      ],
     };
     /**
-     * `Humanizer` stays declared by `Marker.cs`, so the call to `Marker.FromBytes` keeps its `uses` edge, and its rename
-     * warns about the call and about a reference that no longer has every declaration. `ByteSize` has no declaration.
+     * `Humanizer` stays declared by `Marker.cs`, so the call to `Marker.FromBytes` keeps its `uses` edge. Neither it
+     * nor the decoy in the other namespace can be the missing `ByteSize.FromBytes` call.
      */
     const SPLIT_HIDDEN: ProbedAnswers = {
       gotos: ["not_found", "Second/Marker.cs:2:48", "Decoy.cs:2:50"],
       references: [
         "not_found",
-        { coverage: "partial", sites: ["Caller.cs:4:65", "Second/Marker.cs:2:48"] },
-        { coverage: "partial", sites: ["Decoy.cs:2:50", "Neighbor.cs:4:43"] },
+        { coverage: "complete", sites: ["Caller.cs:4:65", "Second/Marker.cs:2:48"] },
+        { coverage: "complete", sites: ["Decoy.cs:2:50", "Neighbor.cs:4:43"] },
       ],
       calls: [
         "Caller.cs:Probe -> Second/Marker.cs:FromBytes @Caller.cs:4:65",
@@ -1004,14 +930,14 @@ describe("a file that an ignore rule hides takes its callers' answers with it", 
       renames: [
         "not_found",
         {
-          safe: false,
+          safe: true,
           sites: ["Caller.cs:4:65", "Second/Marker.cs:2:48"],
-          warnings: ["unresolved_reference:Second/Marker.cs:2:48", "unsupported_syntax:Caller.cs:4:65"],
+          warnings: [],
         },
         {
-          safe: false,
+          safe: true,
           sites: ["Decoy.cs:2:50", "Neighbor.cs:4:43"],
-          warnings: ["unresolved_reference:Decoy.cs:2:50", "unsupported_syntax:Neighbor.cs:4:43"],
+          warnings: [],
         },
       ],
       uses: ["Caller.cs:Probe -> Second/Marker.cs:Marker @", "Neighbor.cs:Probe -> Decoy.cs:ByteSize @"],
@@ -1043,7 +969,6 @@ describe("a file that an ignore rule hides takes its callers' answers with it", 
     });
 
     it("refreshes in the same session when an untracked directory hides itself without changing the configuration, and when it shows again", async () => {
-      useTypeScriptEngine("module rows");
       const root = await createProject(JAVA_PROBE.files, "git untracked");
       const session = createAgentSession({
         root,

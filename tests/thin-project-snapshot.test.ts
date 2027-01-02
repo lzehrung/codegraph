@@ -214,17 +214,17 @@ describe("thin project snapshot", () => {
     useTypeScriptEngine("module rows");
     const root = await roots.create("cg-module-docstring-marker-");
     await fsp.writeFile(
-      path.join(root, "api.zig"),
-      "/// documented\npub fn documented() void {}\npub fn undocumented() void {}\n",
+      path.join(root, "api.scss"),
+      "/** documented */\n@function documented() { @return 1; }\n@function undocumented() { @return 2; }\n",
       "utf8",
     );
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
     const db = new DatabaseSync(sqlitePath(root));
     try {
-      const row = db.prepare("SELECT payload FROM module_cache WHERE file = ?").get("api.zig") as
+      const row = db.prepare("SELECT payload FROM module_cache WHERE file = ?").get("api.scss") as
         | { payload: Uint8Array }
         | undefined;
-      if (!row) throw new Error("Expected cached api.zig module.");
+      if (!row) throw new Error("Expected cached api.scss module.");
       const module = JSON.parse(brotliDecompressSync(row.payload).toString("utf8")) as {
         docstringsChecked?: unknown;
         exports: Array<{ type: string; target?: { localName: string; docstring?: string } }>;
@@ -237,7 +237,7 @@ describe("thin project snapshot", () => {
       delete documented.target.docstring;
       db.prepare("UPDATE module_cache SET payload = ? WHERE file = ?").run(
         brotliCompressSync(JSON.stringify(module)),
-        "api.zig",
+        "api.scss",
       );
     } finally {
       db.close();
@@ -451,26 +451,22 @@ describe("thin project snapshot", () => {
 
   it("expands star imports after hydrating SQLite module bodies", async () => {
     const root = await roots.create("cg-thin-snapshot-star-");
-    await fsp.writeFile(
-      path.join(root, "Shared.cs"),
-      "namespace Shared { public class Widget { public static int Value = 1; } }\n",
-      "utf8",
-    );
-    await fsp.writeFile(path.join(root, "Consumer.cs"), "using Shared;\n", "utf8");
-    await fsp.writeFile(path.join(root, "Other.cs"), "public class Other {}\n", "utf8");
+    await fsp.writeFile(path.join(root, "shared.php"), "<?php\nfunction widget() { return 1; }\n", "utf8");
+    await fsp.writeFile(path.join(root, "consumer.php"), "<?php\nrequire 'shared.php';\nwidget();\n", "utf8");
+    await fsp.writeFile(path.join(root, "other.php"), "<?php\nclass Other {}\n", "utf8");
     await buildProjectIndex(root, { cache: "disk", threads: 1 });
 
-    const consumerKey = fileIdentityKey(normalizePath(path.join(root, "Consumer.cs")));
+    const consumerKey = fileIdentityKey(normalizePath(path.join(root, "consumer.php")));
     const hasWidget = (index: {
       byFile: Map<string, { imports: Array<{ kind: string; imported?: string; local?: string }> }>;
     }): boolean =>
       Boolean(
         index.byFile
           .get(consumerKey)
-          ?.imports.some((binding) => binding.kind === "named" && binding.local === "Widget"),
+          ?.imports.some((binding) => binding.kind === "named" && binding.local === "widget"),
       );
 
-    await fsp.writeFile(path.join(root, "Other.cs"), "public class Other { public static int Value = 2; }\n", "utf8");
+    await fsp.writeFile(path.join(root, "other.php"), "<?php\nclass Other { const VALUE = 2; }\n", "utf8");
     const updated = await buildProjectIndexIncremental(root, { cache: "disk", threads: 1 });
     expect(hasWidget(updated)).toBe(true);
 

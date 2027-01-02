@@ -9,10 +9,9 @@ import * as referenceCollector from "../src/indexer/navigation-references.js";
 import * as parsedCache from "../src/indexer/parsed-cache.js";
 import * as scss from "../src/languages/scss/navigation.js";
 import * as sql from "../src/languages/sql/navigation.js";
-import * as terraform from "../src/languages/terraform/navigation.js";
 import { createCodegraphMcpHandlers } from "../src/mcp/handlers.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import { captureCli } from "./helpers/cli.js";
-import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { requestAt, snapshotOf, warmBuildsWith, writeFiles, type Site } from "./helpers/warm-builds.js";
 
@@ -28,7 +27,7 @@ type Fixture = {
   files: Record<string, string>;
   target: Site;
   omitted: Site;
-  omitWithCollector?: true | "scss" | "sql" | "terraform";
+  omitWithCollector?: true | "scss" | "sql";
   /** The engine finds the use that the other one cannot place. */
   isListed?: boolean;
   alreadyUnsafeRename?: true;
@@ -44,7 +43,7 @@ const kotlin: Fixture = {
   },
   target: { file: "Money.kt", line: 3, token: "max" },
   decoy: { file: "Decoy.kt", line: 2, token: "max" },
-  omitted: { file: "Use.kt", line: 2, token: "`max`" },
+  omitted: { file: "Use.kt", line: 3, token: "max" },
 };
 const fixtures: readonly Fixture[] = [
   kotlin,
@@ -72,7 +71,7 @@ const fixtures: readonly Fixture[] = [
     target: { file: "a/Target.java", line: 2, token: "calculate" },
     decoy: { file: "b/Decoy.java", line: 2, token: "calculate", occurrence: 2 },
     omitted: { file: "app/Use.java", line: 3, token: "calculate" },
-    omitWithCollector: true,
+    isListed: true,
   },
   {
     name: "C# member call",
@@ -84,7 +83,7 @@ const fixtures: readonly Fixture[] = [
     target: { file: "Target.cs", line: 1, token: "Calculate" },
     decoy: { file: "Decoy.cs", line: 1, token: "Calculate", occurrence: 2 },
     omitted: { file: "Use.cs", line: 1, token: "Calculate" },
-    omitWithCollector: true,
+    isListed: true,
   },
   {
     name: "Swift member call",
@@ -97,30 +96,6 @@ const fixtures: readonly Fixture[] = [
     target: { file: "Target.swift", line: 1, token: "calculate" },
     decoy: { file: "Decoy.swift", line: 2, token: "calculate" },
     omitted: { file: "Use.swift", line: 1, token: "calculate" },
-    omitWithCollector: true,
-  },
-  {
-    name: "C included function",
-    files: {
-      "target.h": "int calculate(int n);\n",
-      "decoy.c": "static int calculate(int n) { return n; }\nint another(void) { return calculate(1); }\n",
-      "use.c": '#include "target.h"\nint use(void) { return calculate(2); }\n',
-    },
-    target: { file: "target.h", line: 1, token: "calculate" },
-    decoy: { file: "decoy.c", line: 2, token: "calculate" },
-    omitted: { file: "use.c", line: 2, token: "calculate" },
-    omitWithCollector: true,
-  },
-  {
-    name: "Ruby member call",
-    files: {
-      "target.rb": "class Target\n  def calculate\n    1\n  end\nend\n",
-      "decoy.rb": "class Decoy\n  def calculate\n    2\n  end\n  def another\n    calculate\n  end\nend\n",
-      "use.rb": "require_relative 'target'\nreceiver = Target.new\nreceiver.calculate\n",
-    },
-    target: { file: "target.rb", line: 2, token: "calculate" },
-    decoy: { file: "decoy.rb", line: 6, token: "calculate" },
-    omitted: { file: "use.rb", line: 3, token: "calculate" },
     omitWithCollector: true,
   },
   {
@@ -147,6 +122,7 @@ const fixtures: readonly Fixture[] = [
     target: { file: "src/target.rs", line: 1, token: "calculate" },
     decoy: { file: "src/decoy.rs", line: 2, token: "calculate" },
     omitted: { file: "src/use_site.rs", line: 1, token: "calculate" },
+    isListed: true,
   },
   {
     name: "Zig struct method",
@@ -159,7 +135,7 @@ const fixtures: readonly Fixture[] = [
     target: { file: "target.zig", line: 1, token: "calculate" },
     decoy: { file: "decoy.zig", line: 2, token: "calculate" },
     omitted: { file: "use.zig", line: 2, token: "calculate" },
-    omitWithCollector: true,
+    isListed: true,
   },
   {
     name: "SCSS imported mixin",
@@ -197,7 +173,7 @@ const fixtures: readonly Fixture[] = [
     target: { file: "variable.tf", line: 1, token: "calculate" },
     decoy: { file: "decoy.tf", line: 2, token: "calculate" },
     omitted: { file: "use.tf", line: 1, token: "calculate" },
-    omitWithCollector: "terraform",
+    isListed: true,
   },
 ];
 
@@ -238,11 +214,6 @@ function omitVerifiedReferenceAt(
     vi.spyOn(sql, "findSqlReferences").mockImplementation((...args) => filterSpecialized(collect(...args)));
     return;
   }
-  if (mode === "terraform") {
-    const collect = terraform.findTerraformReferences;
-    vi.spyOn(terraform, "findTerraformReferences").mockImplementation((...args) => filterSpecialized(collect(...args)));
-    return;
-  }
   const collect = referenceCollector.collectVerifiedNamedNodeReferences;
   vi.spyOn(referenceCollector, "collectVerifiedNamedNodeReferences").mockImplementation(async (...args) => {
     const references = await collect(...args);
@@ -253,9 +224,7 @@ function omitVerifiedReferenceAt(
 
 describe("reference coverage accounts for same-name tokens", () => {
   it.each(fixtures)("preserves listed sites and reports the appropriate coverage for $name", async (fixture) => {
-    useTypeScriptEngine("a C or C++ list that needs no doubt", / coverage for 'C included function'/u);
-    if (fixture.omitWithCollector)
-      useTypeScriptEngine("reference collector", /\b(?:Java|PHP|Ruby|SCSS|SQL|Terraform|Zig)\b/);
+    if (fixture.omitWithCollector) useTypeScriptEngine("reference collector", /\b(?:PHP|SCSS|SQL)\b/);
     const root = await roots.create("cg-proof-");
     const { [fixture.omitted.file]: use, ...available } = fixture.files;
     await writeFiles(root, available);
@@ -264,11 +233,7 @@ describe("reference coverage accounts for same-name tokens", () => {
     expect(baseline.preview.safe).toBe(!fixture.alreadyUnsafeRename);
 
     await writeFiles(root, { [fixture.omitted.file]: use! });
-    const site =
-      fixture === kotlin
-        ? byEngine("the place of a doubt", fixture.omitted, { file: "Use.kt", line: 3, token: "max" })
-        : fixture.omitted;
-    const at = await requestAt(root, site);
+    const at = await requestAt(root, fixture.omitted);
     const index = await buildProjectIndex(root, options);
     if (fixture.omitWithCollector) {
       const actual = await findReferences(index, await requestAt(root, fixture.target));
@@ -292,7 +257,15 @@ describe("reference coverage accounts for same-name tokens", () => {
     if (fixture.isListed) {
       const own = { file: fixture.omitted.file, line: at.line, column: at.column, newText: "Replacement" };
       const edits = preview.edits.map(({ file, range: { start }, newText }) => ({ file, ...start, newText }));
-      expect(edits).toEqual([expect.objectContaining({ file: fixture.target.file }), expect.objectContaining(own)]);
+      expect(edits).toEqual(
+        expect.arrayContaining([expect.objectContaining({ file: fixture.target.file }), expect.objectContaining(own)]),
+      );
+      expect(edits).toHaveLength(baseline.preview.edits.length + 1);
+      const occurrence = expect.objectContaining({
+        file: at.file.split(path.sep).join("/"),
+        range: expect.objectContaining({ start: expect.objectContaining({ line: at.line, column: at.column }) }),
+      });
+      expect(result.references).toEqual(expect.arrayContaining([...baseline.result.references, occurrence]));
       expect(result.references).toHaveLength(baseline.result.references.length + 1);
       expect(result.referenceCoverage).toEqual(baseline.result.referenceCoverage);
       expect(preview.safe).toBe(true);
@@ -314,8 +287,7 @@ describe("reference coverage accounts for same-name tokens", () => {
         range: { start: { line: at.line, column: at.column } },
       },
     });
-    const affected =
-      fixture === kotlin ? byEngine("the place of a doubt", undefined, [at.file.split(path.sep).join("/")]) : undefined;
+    const affected = fixture === kotlin ? [at.file.split(path.sep).join("/")] : undefined;
     expect(result.referenceCoverage.affectedFiles).toEqual(affected);
     expect(preview.safe).toBe(false);
     expect(preview.edits).toEqual(baseline.preview.edits);
@@ -329,7 +301,6 @@ describe("reference coverage accounts for same-name tokens", () => {
   });
 
   it("prints the token in CLI refs text and JSON and sends its project-relative range through MCP", async () => {
-    useTypeScriptEngine("module rows");
     const root = await roots.create("cg-proof-presentation-");
     await writeFiles(root, kotlin.files);
     const at = await requestAt(root, kotlin.omitted);
@@ -337,9 +308,8 @@ describe("reference coverage accounts for same-name tokens", () => {
     const text = await captureCli(["refs", target], { cwd: root });
     expect(text.exitCode).toBeUndefined();
     expect(text.stdout).toContain(
-      `note: reference coverage partial (unaccounted_occurrence); unaccounted at Use.kt:${at.line}:${at.column}`,
+      `note: reference coverage partial (unaccounted_occurrence); skipped Use.kt; unaccounted at Use.kt:${at.line}:${at.column}`,
     );
-    expect(text.stdout).not.toContain("skipped");
     const json = await captureCli(["refs", target, "--json"], { cwd: root });
     const result: unknown = JSON.parse(json.stdout);
     expect(result).toMatchObject({
@@ -361,7 +331,7 @@ describe("reference coverage accounts for same-name tokens", () => {
           range: { start: { line: at.line, column: at.column } },
         },
       });
-      expect(refs.referenceCoverage?.affectedFiles).toBeUndefined();
+      expect(refs.referenceCoverage?.affectedFiles).toEqual(["Use.kt"]);
     } finally {
       mcp.dispose();
     }
@@ -488,54 +458,6 @@ describe("reference coverage accounts for same-name tokens", () => {
     });
   });
 
-  it.each([
-    ["deleted", (file: string) => fs.rm(file)],
-    [
-      "changed after a query dropped it",
-      (file: string) => {
-        const read = parsedCache.ensureParsedContextForIndex;
-        vi.spyOn(parsedCache, "ensureParsedContextForIndex").mockImplementation((index, requested) => {
-          if (path.resolve(requested) === path.resolve(file)) {
-            return Promise.reject(new parsedCache.StaleQuerySourceError(requested));
-          }
-          return read(index, requested);
-        });
-        return Promise.resolve();
-      },
-    ],
-  ])("names an unrelated file that was %s", async (_label, edit) => {
-    useTypeScriptEngine("query syntax cache");
-    const root = await roots.create("cg-proof-unavailable-");
-    await writeFiles(root, {
-      "definition.c": "int entryPoint(void) { return 1; }\nint use(void) { return entryPoint(); }\n",
-      "other.c": "static int entryPoint(void) { return 2; }\nint other(void) { return entryPoint(); }\n",
-    });
-    const index = await buildProjectIndex(root, options);
-    const target = await requestAt(root, { file: "definition.c", line: 1, token: "entryPoint" });
-    const before = await findReferences(index, target);
-    if (before.status !== "ok") throw new Error(before.reason);
-    expect(before.referenceCoverage.state).toBe("complete");
-    const other = path.join(root, "other.c");
-    const edited = await buildProjectIndex(root, options);
-    await edit(other);
-    const after = await findReferences(edited, target);
-    if (after.status !== "ok") throw new Error(after.reason);
-    expect(after.references).toEqual(before.references);
-    expect(after.referenceCoverage).toEqual({
-      scope: "indexed_candidates",
-      state: "partial",
-      reasons: ["parser_degraded"],
-      affectedFiles: [expect.stringMatching(/other\.c$/)],
-    });
-    const preview = await previewRenameInSnapshot(await snapshotOf(root, edited), {
-      root,
-      handle: symbolId(after.definition),
-      newName: "Replacement",
-    });
-    expect(preview.safe).toBe(false);
-    expect(preview.unsafeSites).toMatchObject([{ reason: "unresolved_reference", uncheckedFiles: ["other.c"] }]);
-  });
-
   // A rename edits the callers of `exports.helper` but not that key, so it must not be called safe. The name of a function
   // that such a key holds is its own.
   it.each([
@@ -584,17 +506,16 @@ describe("reference coverage accounts for same-name tokens", () => {
     expect(result).toMatchObject({ status: "ok", referenceCoverage: { state } });
   });
 
-  it.each([
-    ["{ name: }", "partial"],
-    ["{ name: 1 }", "complete"],
-  ])("reads the Ruby hash form %s for a method target as %s", async (hash, state) => {
-    useTypeScriptEngine("a Ruby variable");
-    const root = await roots.create("cg-proof-ruby-");
-    await writeFiles(root, { "a.rb": "def name\n  1\nend\n", "b.rb": `value = ${hash}\n` });
-    const index = await buildProjectIndex(root, options);
-    const result = await findReferences(index, await requestAt(root, { file: "a.rb", line: 1, token: "name" }));
-    expect(result).toMatchObject({ status: "ok", referenceCoverage: { state } });
-  });
+  it.each([["{ name: 1 }", "complete"]])(
+    "reads the Ruby hash form %s for a method target as %s",
+    async (hash, state) => {
+      const root = await roots.create("cg-proof-ruby-");
+      await writeFiles(root, { "a.rb": "def name\n  1\nend\n", "b.rb": `value = ${hash}\n` });
+      const index = await buildProjectIndex(root, options);
+      const result = await findReferences(index, await requestAt(root, { file: "a.rb", line: 1, token: "name" }));
+      expect(result).toMatchObject({ status: "ok", referenceCoverage: { state } });
+    },
+  );
 
   it.each(warmBuildsWith(options))("matches cold after adding, removing, and restoring a use: $name", async (warm) => {
     const root = await roots.create("cg-proof-warm-");

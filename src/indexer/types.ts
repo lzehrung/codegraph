@@ -10,10 +10,7 @@ import type { Edge, FileId, Graph, ProgressUpdate, Range } from "../types.js";
 import type { ProjectDiscoveryContext, ProjectFileDiscoveryOptions, ProjectFileInfo } from "../util/project-files.js";
 import type { ImportBinding } from "./import-types.js";
 import type { CallableIdentity } from "../languages/callable-arity.js";
-import type { CsharpNamespaceFacts } from "../util/csharp-tree.js";
 import type { CsharpProjectUsingFacts } from "../util/csharp-project-usings.js";
-import type { JvmFileFacts } from "../util/jvm-tree.js";
-import type { RubyConstantDeclaration } from "../util/ruby-tree.js";
 import type { AngularJsFileFacts } from "../languages/frameworks/angularjs.js";
 
 export type { ImportBinding } from "./import-types.js";
@@ -47,7 +44,7 @@ export type SymbolDef = {
   isMember?: boolean;
   /** A nonlexical property captured from a named structural type. */
   structuralProperty?: true;
-  /** C# nominal type's own generic parameter count; absent for a non-generic type. */
+  /** @deprecated Always absent, since the Rust engine reads C#. */
   csharpGenericArity?: number;
   /** Direct JVM type owner for nested classifiers and Java members. */
   jvmTypeOwnerStartIndex?: number;
@@ -55,7 +52,7 @@ export type SymbolDef = {
   jvmStaticMember?: boolean;
   /** Non-public Java type or member; static imports remain package-restricted. */
   javaPackagePrivate?: boolean;
-  /** A protected member remains inherited across Java packages. */
+  /** @deprecated Always absent, since the Rust engine reads Java and Kotlin. */
   javaProtectedMember?: boolean;
   /** C tag identity; a reference can introduce an incomplete tag if no visible tag exists. */
   cTag?: "declaration" | "forward" | "reference";
@@ -88,7 +85,15 @@ export type ExportEntry =
       exportedAs: string;
       target: SymbolDef;
       /** Written opening and ancestry, never the result of a lookup in another file. */
-      rubyConstant?: RubyConstantDeclaration;
+      /** @deprecated Always absent, since the Rust engine reads Ruby. */
+      rubyConstant?: {
+        kind: "class" | "module" | "assignment";
+        opening?: string;
+        headers?: string[];
+        superclass?: string;
+        mixins?: string[];
+        extensions?: string[];
+      };
       /** Proven direct module-value assignment, distinct from an ES default export. */
       mechanism?: "cjs-module-value" | "ts-export-assignment";
     }
@@ -145,37 +150,22 @@ export type ModuleIndex = {
   locals: SymbolDef[];
   /** The written Python __all__: absent, unproven, or the exact names in source order. */
   pythonStarNames?: string[] | "dynamic";
-  /** Own-file module declarations that can change another file's import resolution. */
+  /** @deprecated Always absent, since the Rust engine reads Rust. */
   moduleResolutionSignature?: string;
   /** Own-file AngularJS registrations and references; project-wide targets are derived at graph assembly time. */
   angularJsFacts?: AngularJsFileFacts;
-  /** Own-file method owners and their written base names; combined across modules only for reference coverage. */
+  /** @deprecated Always absent, since the Rust engine reads Java and Kotlin. */
   inheritedMethodOwners?: InheritedMethodOwnerFact[];
   /** Set only when a syntax tree and supported docstring syntax checked this module. */
   docstringsChecked?: boolean;
-  /**
-   * Names of containers this file declares for project-wide import resolution (currently the
-   * C++20 `export module foo;` names). Cached with the module so an incremental build can
-   * rebuild the declared-container index without rereading unchanged files, and invalidate the
-   * consumers whose imports name a container this build changed.
-   */
+  /** @deprecated Always absent, since the Rust engine reads C++. */
   declaredContainers?: string[];
-  /** Own C++ syntax was available and contains no file- or namespace-scope using-directive. */
+  /** @deprecated Always absent, since the Rust engine reads C++. */
   cppNamespaceUsingDirectiveAbsent?: boolean;
-  /**
-   * C# only: the namespace regions and declared types of this file alone, read from its own syntax tree
-   * when it is indexed. Every lookup that needs them reads them here instead of parsing the file, and a
-   * lookup that depends on other files' declarations aggregates these over the index when it runs, so a
-   * cached module never holds another file's declarations. Absent when the file's tree was unavailable.
-   */
-  csharpNamespaceFacts?: CsharpNamespaceFacts;
-  /**
-   * Java and Kotlin only: the package and top-level declared names of this file alone. Package lookups
-   * read them here instead of parsing the file, and project-wide lookups combine them across files.
-   * `incomplete` marks a tree with unread declarations or a bounded package-head parse when the whole
-   * file could not be projected. Absent when neither produced facts.
-   */
-  jvmFacts?: JvmFileFacts;
+  /** @deprecated Always absent, since the Rust engine reads C#. */
+  csharpNamespaceFacts?: { regions: { name: string; start: number; end: number }[]; types: string[] };
+  /** @deprecated Always absent, since the Rust engine reads Java and Kotlin. */
+  jvmFacts?: { packageName: string | null; symbols: string[]; javaTypes?: string[]; incomplete?: true };
   /** Go only: this file's single leading build tag, including a leading `!` when negated. */
   goBuildTag?: string;
   /** PHP only: own-file qualified declarations and namespace prefixes, plus an identity marking incomplete facts. */
@@ -191,8 +181,7 @@ export type ModuleIndex = {
   nativeOutcome?: "used" | "skipped";
   /**
    * Set only when part of this file was not indexed: its syntax tree could not be built, the imports of its source or of
-   * an embedded block (a Vue or Svelte style or template block) could not be extracted, a lookup over other project files
-   * could not read one of them (`importLookupIncomplete`), or processing the file failed.
+   * an embedded block (a Vue or Svelte style or template block) could not be extracted, or processing the file failed.
    * The module then came from the extractions that worked, or is empty. Cached with the module, like `nativeOutcome`, so
    * the analysis summary keeps counting the file as parser-degraded after a build reuses it from the module cache or
    * the project snapshot, when that build's report no longer records the degradation.
@@ -209,14 +198,7 @@ export type ModuleIndex = {
    * parts of Vue and Svelte files.
    */
   syntaxTreeUnavailableFingerprint?: string;
-  /**
-   * Set, together with `parserDegraded`, when a lookup over other project files could not read one of them, so an
-   * import of this file may have stayed unresolved only because of it (a C# alias or static using whose type lookup
-   * found a C# file of the project unreadable, or a Java or Kotlin named import that a package file with no usable
-   * syntax tree may declare). That file can read again without this file changing, and no signature or manifest edge
-   * tracks it when no module covers it, such as a file that discovery ignores. A build therefore extracts this module
-   * again instead of reusing it.
-   */
+  /** @deprecated Always absent, since the Rust engine reads the languages whose imports depend on other files' names. */
   importLookupIncomplete?: boolean;
 };
 
@@ -289,7 +271,7 @@ export type ProjectIndex = {
   parsed?: Map<string, ParsedFileContext> | undefined;
   bloomFilters?: import("../util/bloom-filter.js").BloomFilterCache;
   projectFiles?: ProjectFileInfo[];
-  /** Literal global Using items declared by individual project/props files, never resolved across files here. */
+  /** @deprecated Always absent, since the Rust engine reads C#. */
   csharpProjectUsings?: CsharpProjectUsingFacts[];
   referenceCandidates?: ReferenceCandidateIndex;
   sqlNavigation?: SqlNavigationCache;

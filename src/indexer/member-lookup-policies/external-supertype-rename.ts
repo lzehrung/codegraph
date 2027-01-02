@@ -19,15 +19,9 @@ import type { MemberLookupPolicy, MemberOwnerRef } from "./types.js";
 type RenameHook = NonNullable<MemberLookupPolicy["renameCompanions"]>;
 type Rules = {
   properties?: true;
-  implicitBase?: string;
   constructorName?: string;
-  methodsWithoutMemberFlag?: true;
-  classOnly?: true;
-  staticMembers?: "exclude";
   sharedParts?: true;
   marked?: (name: SyntaxNodeLike) => boolean | undefined;
-  virtualMember?: (name: SyntaxNodeLike) => boolean;
-  indexedOverrideRequiresFamilyRename?: true;
   indexedMethods?: "php" | "swift";
   hidden?: (name: SyntaxNodeLike, owner: MemberOwnerRef) => boolean;
   unmarked?: false | ((base: string, owner: MemberOwnerRef, member: string, declaration: SyntaxNodeLike) => boolean);
@@ -53,39 +47,6 @@ function overrideModifier(name: SyntaxNodeLike) {
   return childrenOf(declaration, "modifiers")?.some((m) => m.type === "member_modifier" && m.text === "override");
 }
 
-function cppPrivate(name: SyntaxNodeLike, { container }: MemberOwnerRef): boolean {
-  let member = name;
-  while (member.parent && member.parent.parent !== container) member = member.parent;
-  for (let sibling = member.previousNamedSibling; sibling; sibling = sibling.previousNamedSibling) {
-    if (sibling.type === "access_specifier") return sibling.text === "private";
-  }
-  return container.type === "class_specifier";
-}
-
-const cppOverride = (name: SyntaxNodeLike) =>
-  name.parent?.namedChildren.some((node) => node.type === "virtual_specifier") ?? false;
-function cppVirtual(name: SyntaxNodeLike): boolean {
-  for (let part: SyntaxNodeLike | null = name; part && part.type !== "field_declaration_list"; part = part.parent) {
-    for (let token = part.previousSibling; token; token = token.previousSibling) {
-      if (token.type === "virtual") return true;
-    }
-  }
-  return false;
-}
-
-function rubyPrivate(name: SyntaxNodeLike): boolean {
-  const method = name.parent;
-  if (method?.type !== "method") return false;
-  const wrapper = method.parent?.parent;
-  if (wrapper?.type === "call" && wrapper.childForFieldName("method")?.text === "private") return true;
-  for (let sibling = method.previousNamedSibling; sibling; sibling = sibling.previousNamedSibling) {
-    if (sibling.type !== "identifier") continue;
-    if (sibling.text === "private") return true;
-    if (sibling.text === "protected" || sibling.text === "public") return false;
-  }
-  return false;
-}
-
 function sameTypeLanguage(left: string, right: string): boolean {
   return left === right || (isJvmLanguage(left) && isJvmLanguage(right));
 }
@@ -99,19 +60,17 @@ const isSwiftStatic = (name: SyntaxNodeLike) =>
   childrenOf(name.parent, "modifiers")?.some((node) => node.type === "property_modifier" && node.text === "static");
 async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rules) {
   const { index, deps, target } = args;
-  if (!target.isMember && !rules.methodsWithoutMemberFlag) return undefined;
+  if (!target.isMember) return undefined;
   const property = rules.properties && target.kind === SymbolKind.Variable;
   if (!property && target.kind !== SymbolKind.Function) return undefined;
   const owner = await deps.keywordClassRefFromDef(index, target).catch(ignoreQueryParseFailure);
   if (!owner) return undefined;
   const { context, container } = owner;
   const name = deps.nameNodeForDef(context, target);
-  if (!name || name.parent?.type === "constructor_declaration") return undefined;
+  if (!name) return undefined;
   const { id, normalizeIdentifier } = context.sup;
   const member = normalizeIdentifier(target.localName);
   if ((rules.indexedMethods === "php" ? foldPhpIdentifierCase(member) : member) === rules.constructorName)
-    return undefined;
-  if (rules.methodsWithoutMemberFlag && member === normalizeIdentifier(container.childForFieldName("name")?.text ?? ""))
     return undefined;
   const marked = rules.marked?.(name);
   const acceptsUnmarked = rules.unmarked || undefined;
@@ -124,9 +83,7 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
     !privateMember &&
     !property &&
     (indexedMethods === "php" ? !hiddenMember : !isSwiftStatic(name));
-  if (!marked && !mayImplement && !rules.virtualMember && !checksIndexedMethod) return undefined;
-  const isStatic = rules.staticMembers && deps.hasStaticModifier(target, context, container);
-  if (isStatic) return undefined;
+  if (!marked && !mayImplement && !checksIndexedMethod) return undefined;
   let outside: string | undefined;
   let possibleProjectType: string | undefined;
   let indexedMatch = false;
@@ -154,10 +111,8 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
         arity !== other
       )
         return false;
-      if (rules.staticMembers && deps.hasStaticModifier(candidate, context, container)) return false;
-      if (match !== "virtual" && rules.methodsWithoutMemberFlag) return true; // C++ can override a private base member.
       const token = deps.nameNodeForDef(context, candidate);
-      if (match === "virtual") return !!token && !!(rules.marked?.(token) || rules.virtualMember?.(token));
+      if (match === "virtual") return !!token && !!rules.marked?.(token);
       if (!token || isPrivateDeclaration(context.sup.id, token)) return false;
       const family = match === "base" || match === "override";
       if (!family || indexedMethods === "php") {
@@ -204,8 +159,6 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
         }
       }
     }
-    // The base member alone makes this an override, with or without the keyword.
-    if (ancestor && rules.virtualMember && !marked && matchingMember(part, "virtual")) return PROJECT_OVERRIDE;
     if (rules.sharedParts) {
       const peers = await deps.resolveSharedOwnerContainers({
         index,
@@ -221,7 +174,6 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
       if (marked || mayImplement) (unresolved ??= []).push({ spelling, simpleName });
     };
     const bases = await deps.baseOwnersOf(index, part, {
-      classOnly: !!(rules.classOnly || isStatic),
       unresolved: report,
     });
     const composed = await rules.composedBases?.(args, part, report);
@@ -240,7 +192,6 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
         for (const file of referenceModuleTable(index).entries) {
           for (const candidate of moduleLocalDefinitionsNamed(index, file.file, simpleName)) {
             if (!deps.declaresMembers(candidate) || !isDeclaredSymbol(candidate)) continue;
-            if (candidate.cTag === "reference") continue;
             const ref = await deps.keywordClassRefFromDef(index, candidate).catch(ignoreQueryParseFailure);
             if (!sameTypeLanguage(part.context.sup.id, ref?.context.sup.id ?? file.support?.id ?? "")) continue;
             projectType ??= candidate.localName;
@@ -262,23 +213,10 @@ async function supertypeRenameReason(args: Parameters<RenameHook>[0], rules: Rul
     for (const base of bases) todo.push({ owner: base, ancestor: true });
     if (composed) for (const base of composed) todo.push({ owner: base, ancestor: true });
   }
-  if (!marked && rules.virtualMember?.(name)) {
-    const offset = container.childForFieldName("name")?.startIndex;
-    const def = owner.module.locals.find(
-      (local) => local.kind === SymbolKind.Class && local.range.start.index === offset,
-    );
-    const descendants = def && args.relatedTypes(def, "sub");
-    const reason = PROJECT_OVERRIDES;
-    if (!descendants?.complete) return reason;
-    for (const subtype of descendants.definitions) {
-      const part = await deps.keywordClassRefFromDef(index, subtype).catch(ignoreQueryParseFailure);
-      if (!part || matchingMember(part, "name")) return reason;
-    }
-  }
   if (!marked) return undefined;
-  if (indexedMatch) return rules.indexedOverrideRequiresFamilyRename ? PROJECT_OVERRIDE : undefined;
+  if (indexedMatch) return undefined;
   if (possibleProjectType) return projectContract(possibleProjectType);
-  const spelling = outside ?? rules.implicitBase;
+  const spelling = outside;
   return spelling ? outsideContract(spelling) : "The override has no matching member in an indexed supertype.";
 }
 
@@ -291,8 +229,6 @@ function withOutsideSupertype(rules: Rules, existing?: RenameHook): RenameHook {
   };
 }
 
-const javaEmpty = ["Object", "Cloneable", "java.lang.Object", "java.io.Serializable", "java.lang.Cloneable"];
-const javaMarkers = ["Override", "java.lang.Override"];
 const phpMarker = (node: SyntaxNodeLike) =>
   ["override", "\\override"].includes(foldPhpIdentifierCase(node.namedChildren[0]?.text ?? ""));
 // The members that known supertypes outside the index declare for others to fill.
@@ -369,35 +305,7 @@ const swift: Rules = {
   },
 };
 
-const cppOutsideSupertype = withOutsideSupertype({
-  methodsWithoutMemberFlag: true,
-  staticMembers: "exclude",
-  hidden: cppPrivate,
-  marked: cppOverride,
-  virtualMember: cppVirtual,
-  indexedOverrideRequiresFamilyRename: true,
-});
-
 export const externalSupertypeRenames = {
-  cpp: async (args: Parameters<RenameHook>[0]) => {
-    const { kind, localName } = args.target;
-    if (kind === SymbolKind.Function && (localName === "begin" || localName === "end")) {
-      return {
-        definitions: [],
-        unprovenReason: `A C++ range-based for can call "${localName}" without a written use.`,
-      };
-    }
-    return cppOutsideSupertype({ ...args, target: args.declaration ?? args.target });
-  },
-  java: withOutsideSupertype({
-    implicitBase: "Object",
-    staticMembers: "exclude",
-    marked: (name) =>
-      childrenOf(name.parent, "modifiers")?.some((n) => javaMarkers.includes(n.childForFieldName("name")?.text ?? "")),
-    unmarked: (base, owner) =>
-      !javaEmpty.includes(owner.module.imports.find((imp) => imp.kind === "named" && imp.local === base)?.from ?? base),
-  }),
-  kotlin: withOutsideSupertype({ properties: true, unmarked: false, marked: overrideModifier, implicitBase: "Any" }),
   php: withOutsideSupertype({
     properties: true,
     constructorName: "__construct",
@@ -407,6 +315,5 @@ export const externalSupertypeRenames = {
     unresolvedBase: phpUnresolvedBase,
     composedBases: phpComposedBases,
   }),
-  ruby: withOutsideSupertype({ constructorName: "initialize", hidden: rubyPrivate, classOnly: true }),
   swift: (existing: RenameHook) => withOutsideSupertype(swift, existing),
 };

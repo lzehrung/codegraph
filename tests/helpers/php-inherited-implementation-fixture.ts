@@ -17,7 +17,7 @@ import { byEngine } from "./engine.js";
  * interface, and `Own` declares `J::m` itself, so the implementation lookup links it: both keep complete
  * references and a safe rename. Each variant calls the inherited method through another receiver.
  */
-export type PhpInheritedImplementationVariant = Readonly<{
+type PhpInheritedImplementationVariant = Readonly<{
   receiver: string;
   child: string;
   use: string;

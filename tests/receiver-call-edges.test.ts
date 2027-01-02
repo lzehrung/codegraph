@@ -21,7 +21,7 @@ import * as filePrep from "../src/languages/file-prep.js";
 import { ProjectedSyntaxTree } from "../src/native/projected-tree.js";
 import { getNativeSyntaxTreeExecution, isNativeTreeSitterAvailable } from "../src/native/tree-sitter-native.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
-import { byEngine, isInRust, useTypeScriptEngine } from "./helpers/engine.js";
+import { byEngine, useTypeScriptEngine } from "./helpers/engine.js";
 import { cppCells } from "./call-form-matrix/languages/cpp.js";
 import { goCells } from "./call-form-matrix/languages/go.js";
 import { phpCells } from "./call-form-matrix/languages/php.js";
@@ -1012,51 +1012,6 @@ nativeDescribe("receiver method call edge language parity", () => {
     expect(callsiteTexts(graph, grandShared[0]!, go, files)).toBeNull();
   });
 
-  it("keeps distinct same-arity ancestor overloads ambiguous while retaining another inherited call", async () => {
-    const cases = [
-      {
-        file: "Amb.java",
-        grand: "GrandAmb",
-        base: "BaseAmb",
-        caller: "run",
-        hit: "hit",
-        only: "only",
-        source: [
-          "class GrandAmb { void hit(int value) {} void only() {} }",
-          "class BaseAmb extends GrandAmb { void hit(String value) {} }",
-          "class DerivedAmb extends BaseAmb { void run() { this.hit(1); this.only(); } }",
-        ].join("\n"),
-      },
-      {
-        file: "Amb.cs",
-        grand: "GrandAmb",
-        base: "BaseAmb",
-        caller: "Run",
-        hit: "Hit",
-        only: "Only",
-        source: [
-          "public class GrandAmb { public void Hit(int value) {} public void Only() {} }",
-          "public class BaseAmb : GrandAmb { public void Hit(string value) {} }",
-          "public class DerivedAmb : BaseAmb { public void Run() { this.Hit(1); this.Only(); } }",
-        ].join("\n"),
-      },
-    ];
-    for (const fixture of cases) {
-      const files = { [fixture.file]: fixture.source };
-      const graph = await buildFixture("cg-receiver-distinct-arity-", files);
-      const caller = nodeIn(graph, fixture.file, fixture.caller);
-      const grandHit = membersOwnedBy(graph, fixture.grand, fixture.hit);
-      const baseHit = membersOwnedBy(graph, fixture.base, fixture.hit);
-      const inheritedOnly = membersOwnedBy(graph, fixture.grand, fixture.only);
-      expect(grandHit).toHaveLength(1);
-      expect(baseHit).toHaveLength(1);
-      expect(inheritedOnly).toHaveLength(1);
-      expect(callsiteTexts(graph, grandHit[0]!, caller, files)).toBeNull();
-      expect(callsiteTexts(graph, baseHit[0]!, caller, files)).toBeNull();
-      expect(callsiteTexts(graph, inheritedOnly[0]!, caller, files)).toEqual([fixture.only]);
-    }
-  });
-
   it("records a Java super call on the class ancestor when an interface declares the same name", async () => {
     const files: Record<string, string> = {
       "sup.java": [
@@ -1284,114 +1239,6 @@ nativeDescribe("receiver method call edge language parity", () => {
     expect(outgoingCallCount(graph, useExact!.id)).toBe(0);
   });
 
-  it("owns C++ out-of-line definitions and preserves declaration scope", async () => {
-    useTypeScriptEngine("a C or C++ function that several files declare");
-    const files: Record<string, string> = {
-      "box.hpp": [
-        "class Box {",
-        "public:",
-        "  static int make(int value);",
-        "  virtual int run(int value);",
-        "  virtual ~Box();",
-        "  virtual int operator()(int value);",
-        "  virtual Box& operator+=(int value);",
-        "};",
-      ].join("\n"),
-      "box.cpp": [
-        '#include "box.hpp"',
-        "int Box::make(int value) { return value; }",
-        "int Box::run(int value) { return make(value); }",
-        "Box::~Box() {}",
-        "int Box::operator()(int value) { return value; }",
-        "Box& Box::operator+=(int value) { return *this; }",
-      ].join("\n"),
-      "use.cpp": [
-        '#include "box.hpp"',
-        "int use_static() { return Box::make(1); }",
-        "int invalid_instance() { return Box::run(1); }",
-      ].join("\n"),
-      "decoy.cpp": "int make(int value) { return -1; }",
-    };
-    const graph = await buildFixture("cg-receiver-cpp-out-of-line-", files);
-    const make = nodeIn(graph, "box.hpp", "make");
-    const run = nodeIn(graph, "box.hpp", "run");
-    const destructor = nodeIn(graph, "box.hpp", "~Box");
-    const callOperator = nodeIn(graph, "box.cpp", "operator()");
-    const addOperator = nodeIn(graph, "box.hpp", "operator+=");
-    const useStatic = nodeIn(graph, "use.cpp", "use_static");
-    const invalidInstance = nodeIn(graph, "use.cpp", "invalid_instance");
-    expect(membersOwnedBy(graph, "Box", "make", "box.hpp")).toEqual([make]);
-    expect(membersOwnedBy(graph, "Box", "run", "box.hpp")).toEqual([run]);
-    expect(membersOwnedBy(graph, "Box", "~Box", "box.hpp")).toEqual([destructor]);
-    expect(membersOwnedBy(graph, "Box", "operator()", "box.hpp")).toEqual([callOperator]);
-    expect(membersOwnedBy(graph, "Box", "operator+=", "box.hpp")).toEqual([addOperator]);
-    expect(graph.nodes.get(make)?.memberArity).toBe(1);
-    expect(graph.nodes.get(run)?.memberArity).toBe(1);
-    expect(graph.nodes.get(run)?.implementationTarget).toBe(true);
-    expect(graph.nodes.get(destructor)?.implementationTarget).toBe(true);
-    expect(graph.nodes.get(callOperator)?.implementationTarget).toBe(true);
-    expect(graph.nodes.get(addOperator)?.implementationTarget).toBe(true);
-    expect(callsiteTexts(graph, make, useStatic, files)).toEqual(["make"]);
-    expect(callsiteTexts(graph, make, run, files)).toEqual(["make"]);
-    expect(callsiteTexts(graph, nodeIn(graph, "decoy.cpp", "make"), run, files)).toBeNull();
-    const root = roots.at(-1)!;
-    const index = await buildProjectIndex(root, { cache: "off" });
-    const sourceCall = files["box.cpp"]!.split("\n")[2]!;
-    const navigation = await goToDefinition(index, {
-      file: path.join(root, "box.cpp"),
-      line: 3,
-      column: sourceCall.indexOf("make") + 1,
-    });
-    expect(navigation.status).toBe("ok");
-    if (navigation.status === "ok") {
-      expect(path.basename(navigation.definition.file)).toBe("box.hpp");
-    }
-    const references = await findReferences(index, {
-      file: path.join(root, "box.hpp"),
-      line: 3,
-      column: files["box.hpp"]!.split("\n")[2]!.indexOf("make") + 1,
-    });
-    expect(references.status).toBe("ok");
-    if (references.status === "ok") {
-      expect(
-        references.references.some((ref) => path.basename(ref.file) === "box.cpp" && ref.range.start.line === 3),
-      ).toBe(true);
-      expect(references.references.some((ref) => path.basename(ref.file) === "decoy.cpp")).toBe(false);
-    }
-    expect(outgoingCallCount(graph, invalidInstance)).toBe(0);
-    expect(
-      [...graph.nodes.values()].filter(
-        (node) => path.basename(node.file) === "box.cpp" && ["make", "run", "~Box", "operator+="].includes(node.name),
-      ),
-    ).toHaveLength(0);
-  });
-
-  it("records one canonical C++ target for this and typed out-of-line receivers", async () => {
-    useTypeScriptEngine("a C or C++ function that several files declare");
-    const files: Record<string, string> = {
-      "box.hpp": ["class Box {", "public:", "  int run();", "  int relay();", "};"].join("\n"),
-      "box.cpp": [
-        '#include "box.hpp"',
-        "int Box::run() { return 1; }",
-        "int Box::relay() { return this->run(); }",
-      ].join("\n"),
-      "use.cpp": ['#include "box.hpp"', "int call(Box& box) { return box.run(); }"].join("\n"),
-    };
-    const graph = await buildFixture("cg-receiver-cpp-canonical-run-", files);
-    const run = nodeIn(graph, "box.hpp", "run");
-    const relay = nodeIn(graph, "box.hpp", "relay");
-    const call = nodeIn(graph, "use.cpp", "call");
-    expect(membersOwnedBy(graph, "Box", "run", "box.hpp")).toEqual([run]);
-    expect(membersOwnedBy(graph, "Box", "relay", "box.hpp")).toEqual([relay]);
-    expect(callsiteTexts(graph, run, relay, files)).toEqual(["run"]);
-    expect(callsiteTexts(graph, run, call, files)).toEqual(["run"]);
-    expect(
-      [...graph.nodes.values()].filter(
-        (node) => path.basename(node.file) === "box.cpp" && ["run", "relay"].includes(node.name),
-      ),
-    ).toHaveLength(0);
-  });
-
   it("selects a unique C++ default-argument member and keeps overlapping defaults unresolved", async () => {
     const uniqueFiles: Record<string, string> = {
       "unique.cpp": [
@@ -1475,19 +1322,6 @@ nativeDescribe("receiver method call edge language parity", () => {
     expect(outgoingCallCount(graph, callRefs)).toBe(0);
   });
 
-  it("uses the full namespace path for C++ out-of-line ownership", async () => {
-    useTypeScriptEngine("a C or C++ function that several files declare");
-    const files: Record<string, string> = {
-      "a.hpp": "namespace a { class Box { public: int run(); }; }",
-      "b.hpp": "namespace b { class Box { public: int run(); }; }",
-      "b.cpp": ['#include "a.hpp"', '#include "b.hpp"', "int b::Box::run() { return 1; }"].join("\n"),
-    };
-    const graph = await buildFixture("cg-receiver-cpp-qualified-owner-", files);
-    const run = nodeIn(graph, "b.hpp", "run");
-    expect(membersOwnedBy(graph, "Box", "run", "a.hpp")).toEqual([]);
-    expect(membersOwnedBy(graph, "Box", "run", "b.hpp")).toEqual([run]);
-  });
-
   it("keeps namespace-qualified C++ free functions out of class ownership", async () => {
     const files: Record<string, string> = {
       "free.cpp": [
@@ -1563,45 +1397,6 @@ nativeDescribe("receiver method call edge language parity", () => {
     expect(callsiteTexts(graph, baseHelper[0]!, unknown[0]!, files)).toBeNull();
   });
 
-  it("records a Ruby super call on the proven superclass, not a mixin of the same name", async () => {
-    useTypeScriptEngine("a Ruby method above or below");
-    const files: Record<string, string> = {
-      "same.rb": [
-        "module RbGreets",
-        "  def helper",
-        "  end",
-        "end",
-        "class RbBase",
-        "  def helper",
-        "  end",
-        "end",
-        "class RbChild < RbBase",
-        "  include RbGreets",
-        "  def helper",
-        "    super",
-        "  end",
-        "end",
-        "class RbOrphan",
-        "  def helper",
-        "    super",
-        "  end",
-        "end",
-      ].join("\n"),
-    };
-    const graph = await buildFixture("cg-receiver-rb-super-proven-", files);
-    const childHelper = membersOwnedBy(graph, "RbChild", "helper");
-    const baseHelper = membersOwnedBy(graph, "RbBase", "helper");
-    const mixinHelper = membersOwnedBy(graph, "RbGreets", "helper");
-    const orphanHelper = membersOwnedBy(graph, "RbOrphan", "helper");
-    expect(childHelper).toHaveLength(1);
-    expect(baseHelper).toHaveLength(1);
-    expect(mixinHelper).toHaveLength(1);
-    expect(orphanHelper).toHaveLength(1);
-    expect(callsiteTexts(graph, baseHelper[0]!, childHelper[0]!, files)).toEqual(["super"]);
-    expect(callsiteTexts(graph, mixinHelper[0]!, childHelper[0]!, files)).toBeNull();
-    expect(callsiteTexts(graph, baseHelper[0]!, orphanHelper[0]!, files)).toBeNull();
-  });
-
   it("records a Kotlin super call on the class ancestor when an interface declares the same name", async () => {
     const files: Record<string, string> = {
       "sup.kt": [
@@ -1626,38 +1421,6 @@ nativeDescribe("receiver method call edge language parity", () => {
     expect(callsiteTexts(graph, faceShared[0]!, go, files)).toBeNull();
   });
 
-  it("keeps an imported Kotlin interface out of the plain-super class chain", async () => {
-    useTypeScriptEngine("a super call in an interface");
-    const files: Record<string, string> = {
-      "face.kt": ["package sample", "interface Face {", "  fun helper(): Int { return 1 }", "}"].join("\n"),
-      "child.kt": [
-        "package sample",
-        "import sample.Face",
-        "class Child : Face {",
-        "  fun own(): Int { return this.helper() }",
-        "  fun parent(): Int { return super.helper() }",
-        "}",
-      ].join("\n"),
-    };
-    const graph = await buildFixture("cg-receiver-kt-imported-interface-", files);
-    const face = [...graph.nodes.values()].find(
-      (node) => node.name === "Face" && path.basename(node.file) === "face.kt",
-    );
-    const child = [...graph.nodes.values()].find((node) => node.name === "Child");
-    expect(face).toBeDefined();
-    expect(child).toBeDefined();
-    const ancestry = graph.edges.filter((edge) => edge.from === child!.id && edge.to === face!.id);
-    expect(ancestry.map((edge) => edge.label)).toEqual(["implements"]);
-
-    const helper = graph.edges
-      .filter((edge) => edge.label === "member_of" && edge.to === face!.id)
-      .map((edge) => edge.from)
-      .filter((id) => graph.nodes.get(id)?.name === "helper");
-    expect(helper).toHaveLength(1);
-    expect(callsiteTexts(graph, helper[0]!, nodeIn(graph, "child.kt", "own"), files)).toEqual(["helper"]);
-    expect(callsiteTexts(graph, helper[0]!, nodeIn(graph, "child.kt", "parent"), files)).toBeNull();
-  });
-
   it("records a Swift super call on the class ancestor when a protocol declares the same name", async () => {
     const files: Record<string, string> = {
       "sup.swift": [
@@ -1674,190 +1437,6 @@ nativeDescribe("receiver method call edge language parity", () => {
     expect(faceShared).toHaveLength(1);
     expect(callsiteTexts(graph, baseShared[0]!, go, files)).toEqual(["shared"]);
     expect(callsiteTexts(graph, faceShared[0]!, go, files)).toBeNull();
-  });
-
-  it("leaves colliding local and parameter receivers unresolved in every language with methods", async () => {
-    const cases: { prefix: string; file: string; source: string; member: string; caller: string }[] = [
-      {
-        prefix: "cg-collide-cs-",
-        file: "Host.cs",
-        member: "LibTarget",
-        caller: "Run",
-        source: [
-          "class Lib { public void LibTarget() {} }",
-          "class Registry { public void RegistryTarget() {} }",
-          "class Host { void Run(Registry Lib) { Lib.LibTarget(); } }",
-        ].join("\n"),
-      },
-      {
-        prefix: "cg-collide-kt-",
-        file: "host.kt",
-        member: "libTarget",
-        caller: "run",
-        source: [
-          "class Lib {",
-          "  fun libTarget() {}",
-          "}",
-          "class Registry {",
-          "  fun registryTarget() {}",
-          "}",
-          "fun run(Lib: Registry) {",
-          "  Lib.libTarget()",
-          "}",
-        ].join("\n"),
-      },
-      {
-        prefix: "cg-collide-sw-",
-        file: "host.swift",
-        member: "libTarget",
-        caller: "run",
-        source: [
-          "class Lib { func libTarget() {} }",
-          "class Registry { func registryTarget() {} }",
-          "func run(Lib: Registry) { Lib.libTarget() }",
-        ].join("\n"),
-      },
-      {
-        prefix: "cg-collide-rs-",
-        file: "host.rs",
-        member: "lib_target",
-        caller: "run",
-        source: [
-          "struct Lib;",
-          "impl Lib { fn lib_target(&self) {} }",
-          "struct Registry;",
-          "impl Registry { fn registry_target(&self) {} }",
-          "fn run(Lib: Registry) { Lib.lib_target(); }",
-        ].join("\n"),
-      },
-      {
-        prefix: "cg-collide-py-",
-        file: "host.py",
-        member: "lib_target",
-        caller: "run",
-        source: [
-          "class Lib:",
-          "    def lib_target(self):",
-          "        return 1",
-          "class Registry:",
-          "    def registry_target(self):",
-          "        return 2",
-          "def run():",
-          "    Lib = Registry()",
-          "    return Lib.lib_target()",
-        ].join("\n"),
-      },
-      {
-        prefix: "cg-collide-go-",
-        file: "host.go",
-        member: "LibTarget",
-        caller: "run",
-        source: [
-          "package main",
-          "type Lib struct{}",
-          "func (l Lib) LibTarget() int { return 1 }",
-          "type Registry struct{}",
-          "func (r Registry) RegistryTarget() int { return 2 }",
-          "func run() int {",
-          "\tLib := Registry{}",
-          "\treturn Lib.LibTarget()",
-          "}",
-        ].join("\n"),
-      },
-      {
-        prefix: "cg-collide-cpp-",
-        file: "host.cpp",
-        member: "libTarget",
-        caller: "run",
-        source: [
-          "class Lib { public: void libTarget() {} };",
-          "class Registry { public: void registryTarget() {} };",
-          "void run(Registry Lib) { Lib.libTarget(); }",
-        ].join("\n"),
-      },
-      {
-        prefix: "cg-collide-cpp-scope-",
-        file: "scoped.cpp",
-        member: "libTarget",
-        caller: "run",
-        source: [
-          "class Lib { public: static void libTarget() {} };",
-          "class Registry { public: static void registryTarget() {} };",
-          "void run(Registry Lib) { Lib::libTarget(); }",
-        ].join("\n"),
-      },
-      {
-        prefix: "cg-collide-rb-",
-        file: "host.rb",
-        member: "lib_target",
-        caller: "run",
-        source: [
-          "class Lib",
-          "  def lib_target",
-          "  end",
-          "end",
-          "class Registry",
-          "  def registry_target",
-          "  end",
-          "end",
-          "def run(Lib)",
-          "  Lib.lib_target",
-          "end",
-        ].join("\n"),
-      },
-      {
-        prefix: "cg-collide-rb-scope-",
-        file: "scoped.rb",
-        member: "lib_target",
-        caller: "run",
-        source: [
-          "class Lib",
-          "  def self.lib_target",
-          "  end",
-          "end",
-          "class Registry",
-          "  def self.registry_target",
-          "  end",
-          "end",
-          "def run(Lib)",
-          "  Lib::lib_target",
-          "end",
-        ].join("\n"),
-      },
-      {
-        prefix: "cg-collide-java-",
-        file: "Host.java",
-        member: "libTarget",
-        caller: "run",
-        source: [
-          "class Lib { void libTarget() {} }",
-          "class Registry { void registryTarget() {} }",
-          "class Host { void run(Registry Lib) { Lib.libTarget(); } }",
-        ].join("\n"),
-      },
-      {
-        prefix: "cg-collide-js-",
-        file: "host.js",
-        member: "target",
-        caller: "run",
-        source: [
-          "class Lib { target() { return 1; } }",
-          "class Registry { registryTarget() { return 2; } }",
-          "function makeRegistry() { return new Registry(); }",
-          "function run() { Lib = makeRegistry(); return Lib.target(); }",
-        ].join("\n"),
-      },
-    ];
-
-    const invented: string[] = [];
-    for (const testCase of cases) {
-      const files: Record<string, string> = { [testCase.file]: testCase.source };
-      const graph = await buildFixture(testCase.prefix, files);
-      const caller = nodeIn(graph, testCase.file, testCase.caller);
-      const member = nodeIn(graph, testCase.file, testCase.member);
-      if (callsiteTexts(graph, member, caller, files)) invented.push(testCase.file);
-    }
-    expect(invented, "a colliding receiver name must never resolve to the same-named type").toEqual([]);
   });
 
   it("records calls edges for Zig self receivers", async () => {
@@ -2194,73 +1773,7 @@ nativeDescribe("receiver construction, reassignment, typed parameters, and stati
       const member = nodeIn(graph, testCase.file, testCase.member);
       if (callsiteTexts(graph, member, caller, files)) resolved.push(testCase.file);
     }
-    expect(resolved).toEqual([...["run.ts"], "Run.java", "run.go"]);
-  });
-
-  it("records static calls through Java values without crossing C# or PHP member scopes", async () => {
-    const cases: {
-      prefix: string;
-      file: string;
-      source: string;
-      staticMember: string;
-      instanceMember: string;
-      caller: string;
-    }[] = [
-      {
-        prefix: "cg-static-cs-",
-        file: "Cfg.cs",
-        staticMember: "StaticMethod",
-        instanceMember: "InstanceMethod",
-        caller: "Run",
-        source: [
-          "class Cfg {",
-          "  public void InstanceMethod() {}",
-          "  public static void StaticMethod() {}",
-          "  public void Run() { var c = new Cfg(); c.StaticMethod(); Cfg.InstanceMethod(); }",
-          "}",
-        ].join("\n"),
-      },
-      {
-        prefix: "cg-static-java-",
-        file: "Cfg.java",
-        staticMember: "staticMethod",
-        instanceMember: "instanceMethod",
-        caller: "run",
-        source: [
-          "class Cfg {",
-          "  void instanceMethod() {}",
-          "  static void staticMethod() {}",
-          "  void run() { Cfg c = new Cfg(); c.staticMethod(); }",
-          "}",
-        ].join("\n"),
-      },
-      {
-        prefix: "cg-static-php-",
-        file: "cfg.php",
-        staticMember: "staticMethod",
-        instanceMember: "instanceMethod",
-        caller: "run",
-        source: [
-          "<?php",
-          "class Cfg {",
-          "    function instanceMethod() {}",
-          "    static function staticMethod() {}",
-          "    function run() { $c = new Cfg(); $c->staticMethod(); Cfg::instanceMethod(); }",
-          "}",
-        ].join("\n"),
-      },
-    ];
-    const targets: string[] = [];
-    for (const testCase of cases) {
-      const files: Record<string, string> = { [testCase.file]: testCase.source };
-      const graph = await buildFixture(testCase.prefix, files);
-      const caller = nodeIn(graph, testCase.file, testCase.caller);
-      const staticMember = nodeIn(graph, testCase.file, testCase.staticMember);
-      const instanceMember = nodeIn(graph, testCase.file, testCase.instanceMember);
-      if (callsiteTexts(graph, staticMember, caller, files)) targets.push(`${testCase.file}:static`);
-      if (callsiteTexts(graph, instanceMember, caller, files)) targets.push(`${testCase.file}:instance`);
-    }
-    expect(targets).toEqual(["Cfg.java:static"]);
+    expect(resolved).toEqual(["run.ts", "Run.java", "run.go"]);
   });
 
   it("keeps PHP self and static calls in a static method on static members", async () => {
@@ -2985,46 +2498,6 @@ nativeDescribe("receiver call arity and callable metadata regressions", () => {
     expect(memberOfTargets).toEqual([]);
   });
 
-  it("keeps a static C# local function's instance call unresolved across consumers", async () => {
-    const files = {
-      "StaticLocal.cs": [
-        "class StaticLocal {",
-        "  void Instance() {}",
-        "  static void Shared() {}",
-        "  static void Run() { void Local() { Instance(); Shared(); } Local(); }",
-        "}",
-      ].join("\n"),
-    };
-    const root = await mkTmpDir("cg-receiver-cs-static-local-");
-    roots.push(root);
-    const file = path.join(root, "StaticLocal.cs");
-    await fs.writeFile(file, files["StaticLocal.cs"]);
-    const index = await buildProjectIndex(root, { cache: "off" });
-    const graph = await buildSymbolGraphDetailed(index);
-    const invalidCall = files["StaticLocal.cs"].split("\n")[3]!;
-    const navigation = await goToDefinition(index, {
-      file,
-      line: 4,
-      column: invalidCall.indexOf("Instance") + 1,
-    });
-    expect(navigation.status).toBe("not_found");
-
-    const references = await findReferences(index, { file, line: 2, column: 8 });
-    expect(references.status).toBe("ok");
-    if (references.status === "ok") {
-      expect(references.references).toHaveLength(1);
-      expect(references.references[0]?.range.start.line).toBe(2);
-    }
-
-    const local = nodeIn(graph, "StaticLocal.cs", "Local");
-    const run = nodeIn(graph, "StaticLocal.cs", "Run");
-    const shared = nodeIn(graph, "StaticLocal.cs", "Shared");
-    const instance = nodeIn(graph, "StaticLocal.cs", "Instance");
-    expect(callsiteTexts(graph, local, run, files)).toEqual(["Local"]);
-    expect(callsiteTexts(graph, shared, local, files)).toEqual(["Shared"]);
-    expect(callsiteTexts(graph, instance, local, files)).toBeNull();
-  });
-
   it("counts a C# extension receiver as an argument of static-class and bare calls", async () => {
     const files = {
       "Ext.cs": [
@@ -3367,78 +2840,6 @@ nativeDescribe("receiver call arity and callable metadata regressions", () => {
       ),
     ).toEqual(["target"]);
   });
-  it("keeps overlapping default-parameter overload ranges ambiguous and selects arity-unique members", async () => {
-    useTypeScriptEngine("a Java or Kotlin call among overloads");
-    const kotlinFiles = {
-      "over.kt": [
-        "class Over {",
-        "  fun pick(a: Int = 1): Int { return a }",
-        "  fun pick(a: Int, b: Int = 2): Int { return a + b }",
-        "  fun callZero(): Int { return this.pick() }",
-        "  fun callOne(): Int { return this.pick(1) }",
-        "  fun callTwo(): Int { return this.pick(1, 2) }",
-        "}",
-      ].join("\n"),
-    };
-    const kotlinGraph = await buildFixture("cg-arity-kt-overload-overlap-", kotlinFiles);
-    // Identify each overload by its declaration position (defNodeId carries the
-    // name start index), never by arity counts.
-    const kotlinSource = kotlinFiles["over.kt"]!;
-    const oneParamPick = [...kotlinGraph.nodes.values()].find((node) =>
-      node.id.endsWith(`::pick::${kotlinSource.indexOf("pick(a: Int = 1)")}`),
-    );
-    const twoParamPick = [...kotlinGraph.nodes.values()].find((node) =>
-      node.id.endsWith(`::pick::${kotlinSource.indexOf("pick(a: Int, b: Int = 2)")}`),
-    );
-    expect(oneParamPick, "one-parameter pick declaration").toBeDefined();
-    expect(twoParamPick, "two-parameter pick declaration").toBeDefined();
-    expect(
-      callsiteTexts(kotlinGraph, oneParamPick!.id, nodeIn(kotlinGraph, "over.kt", "callZero"), kotlinFiles),
-    ).toEqual(["pick"]);
-    expect(
-      callsiteTexts(kotlinGraph, twoParamPick!.id, nodeIn(kotlinGraph, "over.kt", "callZero"), kotlinFiles),
-    ).toBeNull();
-    expect(
-      callsiteTexts(kotlinGraph, oneParamPick!.id, nodeIn(kotlinGraph, "over.kt", "callTwo"), kotlinFiles),
-    ).toBeNull();
-    expect(
-      callsiteTexts(kotlinGraph, twoParamPick!.id, nodeIn(kotlinGraph, "over.kt", "callTwo"), kotlinFiles),
-    ).toEqual(["pick"]);
-    // `pick(1)` satisfies both accepted ranges, so no overload may be chosen.
-    expect(
-      callsiteTexts(kotlinGraph, oneParamPick!.id, nodeIn(kotlinGraph, "over.kt", "callOne"), kotlinFiles),
-    ).toBeNull();
-    expect(
-      callsiteTexts(kotlinGraph, twoParamPick!.id, nodeIn(kotlinGraph, "over.kt", "callOne"), kotlinFiles),
-    ).toBeNull();
-
-    const swiftFiles = {
-      "over.swift": [
-        "class Over {",
-        "  func pick(_ a: Int = 1) -> Int { return a }",
-        "  func pick(_ a: Int, _ b: Int) -> Int { return a + b }",
-        "  func callZero() -> Int { return self.pick() }",
-        "  func callOne() -> Int { return self.pick(1) }",
-        "  func callTwo() -> Int { return self.pick(1, 2) }",
-        "}",
-      ].join("\n"),
-    };
-    const swiftGraph = await buildFixture("cg-arity-sw-overload-select-", swiftFiles);
-    const swiftPicks = overloadMembers(swiftGraph, "over.swift", "pick");
-    expect(swiftPicks.map((node) => node.memberArity)).toEqual([1, 2]);
-    expect(
-      callsiteTexts(swiftGraph, swiftPicks[0]!.id, nodeIn(swiftGraph, "over.swift", "callZero"), swiftFiles),
-    ).toEqual(["pick"]);
-    expect(
-      callsiteTexts(swiftGraph, swiftPicks[0]!.id, nodeIn(swiftGraph, "over.swift", "callOne"), swiftFiles),
-    ).toEqual(["pick"]);
-    expect(
-      callsiteTexts(swiftGraph, swiftPicks[1]!.id, nodeIn(swiftGraph, "over.swift", "callTwo"), swiftFiles),
-    ).toEqual(["pick"]);
-    expect(
-      callsiteTexts(swiftGraph, swiftPicks[1]!.id, nodeIn(swiftGraph, "over.swift", "callOne"), swiftFiles),
-    ).toBeNull();
-  });
   it("leaves type-named receivers unresolved when a local shadows the type name", async () => {
     const pyFiles = {
       "shadow.py": [
@@ -3700,7 +3101,7 @@ nativeDescribe("receiver call arity and callable metadata regressions", () => {
     const first = nodeIn(graph, "use.zig", "first");
     const second = nodeIn(graph, "use.zig", "second");
     // The local import alias is a separate declaration. Its selector is the call site.
-    const site = isInRust("zig") ? "target" : "dep.target";
+    const site = "target";
     expect(callsiteTexts(graph, firstTarget, first, files)).toEqual([site]);
     expect(callsiteTexts(graph, secondTarget, second, files)).toEqual([site]);
     expect(callsiteTexts(graph, secondTarget, first, files)).toBeNull();

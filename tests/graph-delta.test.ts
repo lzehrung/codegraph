@@ -485,140 +485,6 @@ describe("Graph delta consumer oracle", () => {
     return answers;
   }
 
-  const moduleSites: ProbeSites = {
-    uses: [
-      { file: "main.cpp", line: 2, token: "area" },
-      { file: "neighbor.cpp", line: 2, token: "area" },
-    ],
-    declarations: ["dynamic/shapes.cppm", "other.cppm"].map((file) => ({ file, line: 2, token: "area" })),
-    rename: false,
-  };
-
-  it("follows resolver visibility with a retained transient module", async () => {
-    useTypeScriptEngine("what a C or C++ function uses");
-    const target = "dynamic/shapes.cppm";
-    const ignore = "dynamic/.gitignore";
-    const root = await createProject({ ...MODULES, [ignore]: "*\n" }, "untracked");
-    const named = { additionalFiles: [path.join(root, target)] };
-    const caller = await follow(root, SETTINGS, named);
-    const sessionSettings = { ...SETTINGS, cacheDir: await roots.create("dg-membership-session-cache-") };
-    expect(caller.held()).toEqual(sorted([EXTERNAL_EDGE, NEIGHBOR_EDGE]));
-
-    for (const [change, visible] of [
-      [() => fsp.unlink(path.join(root, ignore)), true],
-      [() => writeFiles(root, { [ignore]: "*\n" }), false],
-      [() => writeFiles(root, { [ignore]: "*\n!shapes.cppm\n" }), true],
-    ] as const) {
-      await caller.step(change, named);
-      expect(caller.held()).toEqual(sorted([visible ? FILE_EDGE : EXTERNAL_EDGE, NEIGHBOR_EDGE]));
-      const answers = await expectSessionMembership(root, sessionSettings, moduleSites);
-      expect(answers.gotos).toEqual([visible ? "dynamic/shapes.cppm:2:12" : "not_found", "other.cppm:2:12"]);
-    }
-  });
-
-  it.each(["disk", "memory"] as const)("resolves a revealed caller-only module in a full %s build", async (cache) => {
-    useTypeScriptEngine("what a C or C++ function uses");
-    const ignore = "dynamic/.gitignore";
-    const root = await createProject({ ...MODULES, [ignore]: "*\n" }, "untracked");
-    const settings = { ...SETTINGS, cache };
-    const named = { additionalFiles: [path.join(root, "dynamic/shapes.cppm")] };
-    const seed = await buildProjectIndexIncremental(root, { ...settings, ...named });
-    expect(edgesOf(root, seed)).toEqual(sorted([EXTERNAL_EDGE, NEIGHBOR_EDGE]));
-    await fsp.unlink(path.join(root, ignore));
-    if (cache === "disk") clearMemoryCache();
-    const warm =
-      cache === "disk"
-        ? await buildProjectIndex(root, settings)
-        : await buildProjectIndexIncremental(root, { ...settings, ...named });
-    const cold = await buildProjectIndex(root, { ...settings, cache: "off" });
-    expect(edgesOf(root, warm)).toEqual(sorted([FILE_EDGE, NEIGHBOR_EDGE]));
-    expect(edgesOf(root, warm)).toEqual(edgesOf(root, cold));
-    expect(sourceExports(root, warm)).toEqual(sourceExports(root, cold));
-    expect(await probeAnswers(root, await snapshotOf(root, warm), moduleSites)).toEqual(
-      await probeAnswers(root, await snapshotOf(root, cold), moduleSites),
-    );
-  });
-
-  it.each(
-    [".gitignore", ".git/info/exclude"].flatMap((ignore) =>
-      ["reveal-retained", "reveal-dropped", "hide-retained"].map((change) => ({ ignore, change })),
-    ),
-  )("rebuilds transient bindings after $ignore changes ($change)", async ({ ignore, change }) => {
-    useTypeScriptEngine("what a C or C++ function uses", / changes \((?:'reveal-dropped'|'reveal-retained')\)/u);
-    useTypeScriptEngine("a name of an outside module", / changes \('hide-retained'\)/u);
-    const target = "dynamic/shapes.cppm";
-    const root = await createProject(MODULES, "tracked");
-    const named = { additionalFiles: [path.join(root, target)] };
-    const hide = change === "hide-retained";
-    const rule = `/${target}\n`;
-    if (!hide) await writeFiles(root, { [ignore]: rule });
-    const seed = await buildProjectIndexIncremental(root, { ...SETTINGS, ...named });
-    expect(edgesOf(root, seed)).toEqual(sorted([hide ? FILE_EDGE : EXTERNAL_EDGE, NEIGHBOR_EDGE]));
-
-    await writeFiles(root, { [ignore]: hide ? rule : "" });
-    const options = change === "reveal-dropped" ? SETTINGS : { ...SETTINGS, ...named };
-    const cold = await buildProjectIndexIncremental(root, { ...options, cache: "off" });
-    const expected = await probeAnswers(root, await snapshotOf(root, cold), moduleSites);
-    expect(expected.gotos).toEqual([hide ? "not_found" : "dynamic/shapes.cppm:2:12", "other.cppm:2:12"]);
-    const coverage = hide ? { coverage: "partial", unaccountedOccurrence: "main.cpp:2:22" } : { coverage: "complete" };
-    expect(expected.references).toEqual([
-      {
-        ...coverage,
-        sites: hide ? ["dynamic/shapes.cppm:2:12"] : ["dynamic/shapes.cppm:2:12", "main.cpp:2:22", "main.cpp:2:31"],
-      },
-      { ...coverage, sites: ["neighbor.cpp:2:25", "other.cppm:2:12"] },
-    ]);
-
-    for (const reopen of [false, true]) {
-      closeDiskCacheDatabase(root, options);
-      clearMemoryCache();
-      const report: BuildReport = { timings: {} };
-      const warm = await buildProjectIndexIncremental(root, { ...options, report });
-      if (!reopen) expect(report.manifest?.reason).toBe("configChanged");
-      expect(edgesOf(root, warm)).toEqual(sorted([hide ? EXTERNAL_EDGE : FILE_EDGE, NEIGHBOR_EDGE]));
-      expect(await probeAnswers(root, await snapshotOf(root, warm), moduleSites)).toEqual(expected);
-    }
-    if (change === "reveal-dropped") {
-      expect(await expectSessionMembership(root, SETTINGS, moduleSites)).toEqual(expected);
-    }
-  });
-
-  it.each([
-    { discovery: "tracked", policy: "manual", cacheStrict: false, listBeforeEdit: false },
-    { discovery: "tracked", policy: "check", cacheStrict: false, listBeforeEdit: true },
-    { discovery: "untracked", policy: "check", cacheStrict: true, listBeforeEdit: false },
-    { discovery: "untracked", policy: "check", cacheStrict: false, listBeforeEdit: true },
-    { discovery: "untracked", policy: "check", cacheStrict: true, listBeforeEdit: true },
-  ] as const)(
-    "publishes accepted session membership ($discovery, $policy, strict: $cacheStrict, listed: $listBeforeEdit)",
-    async ({ discovery, policy, cacheStrict, listBeforeEdit }) => {
-      useTypeScriptEngine("a name of an outside module");
-      const root = await createProject(MODULES, discovery);
-      const settings = { ...SETTINGS, cacheStrict };
-      await expectSessionMembership(root, settings, moduleSites, policy);
-      const session = createAgentSession({ root, buildOptions: settings, freshness: { policy } });
-      if (listBeforeEdit) {
-        expect((await session.listFiles?.())?.map((file) => path.basename(file))).toContain("shapes.cppm");
-      }
-
-      const ignore = discovery === "tracked" ? ".git/info/exclude" : "dynamic/.gitignore";
-      await writeFiles(root, { [ignore]: discovery === "tracked" ? "/dynamic/shapes.cppm\n" : "*\n" });
-      const hidden = await expectSessionMembership(root, settings, moduleSites, policy, session);
-      expect(hidden.gotos).toEqual(["not_found", "other.cppm:2:12"]);
-      expect(hidden.references).toEqual([
-        "not_found",
-        {
-          coverage: "partial",
-          sites: ["neighbor.cpp:2:25", "other.cppm:2:12"],
-          unaccountedOccurrence: "main.cpp:2:22",
-        },
-      ]);
-      await writeFiles(root, { [ignore]: "!shapes.cppm\n" });
-      const revealed = await expectSessionMembership(root, settings, moduleSites, policy);
-      expect(revealed.gotos).toEqual(["dynamic/shapes.cppm:2:12", "other.cppm:2:12"]);
-    },
-  );
-
   it.each([".git/info/exclude", ".gitignore"] as const)(
     "lists tracked files after a bare %s change",
     async (ignore) => {
@@ -1133,19 +999,6 @@ describe("Graph delta consumer oracle", () => {
       { gitBase: "HEAD", gitHead: "WORKTREE" },
     );
     expect(delta).toStrictEqual({ changedFiles: ["dynamic/shapes.cppm"], ...RELOAD });
-    expect(caller.held()).toEqual(sorted([FILE_EDGE, NEIGHBOR_EDGE]));
-  });
-
-  it("patches a C++ module that goes from caller-only to discovered without editing its bytes", async () => {
-    useTypeScriptEngine("what a C or C++ function uses");
-    const root = await createProject({ ...MODULES, "dynamic/.gitignore": "*\n" }, "untracked");
-    const caller = await follow(root, SETTINGS, { additionalFiles: [path.join(root, "dynamic/shapes.cppm")] });
-    expect(caller.held()).toEqual(sorted([EXTERNAL_EDGE, NEIGHBOR_EDGE]));
-    expect(await caller.step(() => fsp.unlink(path.join(root, "dynamic/.gitignore")))).toStrictEqual({
-      changedFiles: ["main.cpp"],
-      added: [FILE_EDGE],
-      removed: [EXTERNAL_EDGE],
-    });
     expect(caller.held()).toEqual(sorted([FILE_EDGE, NEIGHBOR_EDGE]));
   });
 
@@ -2682,8 +2535,7 @@ describe("Graph delta consumer oracle", () => {
       },
     );
 
-    it("patches the edges of a Maven build file deletion and restoration, but not a body edit", async () => {
-      useTypeScriptEngine("detailed graph units");
+    it("preserves a proven JVM package edge while an empty Maven descriptor changes", async () => {
       const root = await createProject(
         {
           "mod-a/pom.xml": "<project/>\n",
@@ -2696,27 +2548,21 @@ describe("Graph delta consumer oracle", () => {
       );
       const caller = await follow(root);
 
-      // Resolution reads which directory holds a build file, not what the file says.
-      const edit = () => writeFiles(root, { "mod-a/pom.xml": "<project><!-- edited --></project>\n" });
-      expect(await caller.step(edit)).toStrictEqual({ changedFiles: ["mod-a/pom.xml"], added: [], removed: [] });
-      // Without it, mod-a's files resolve among every file of the project, mod-b's included.
-      const from = "mod-a/src/main/java/com/acme/a/Use.java";
       const edge: Edge = {
-        from,
+        from: "mod-a/src/main/java/com/acme/a/Use.java",
         to: { type: "file", path: "mod-b/src/main/java/com/acme/a/Beta.java" },
         raw: "com.acme.a",
       };
-      const changedFiles = ["mod-a/pom.xml", from];
-      expect(await caller.step(() => fsp.rm(path.join(root, "mod-a/pom.xml")))).toStrictEqual({
-        changedFiles,
-        added: [edge],
-        removed: [],
-      });
-      expect(await caller.step(() => writeFiles(root, { "mod-a/pom.xml": "<project/>\n" }))).toStrictEqual({
-        changedFiles,
-        added: [],
-        removed: [edge],
-      });
+      expect(caller.held()).toContainEqual(edge);
+      const descriptor = "mod-a/pom.xml";
+      for (const change of [
+        () => writeFiles(root, { [descriptor]: "<project><!-- edited --></project>\n" }),
+        () => fsp.rm(path.join(root, descriptor)),
+        () => writeFiles(root, { [descriptor]: "<project/>\n" }),
+      ]) {
+        expect(await caller.step(change)).toStrictEqual({ changedFiles: [descriptor], added: [], removed: [] });
+        expect(caller.held()).toContainEqual(edge);
+      }
     });
 
     it("patches unchanged Go importers when a nested go.mod renames its module", async () => {

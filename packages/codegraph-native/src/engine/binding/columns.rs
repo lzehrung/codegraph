@@ -85,6 +85,7 @@ pub struct DeclarationColumns {
 /// `decls`: [declaration, scope], without labels.
 /// `loaded`: [import, scope], for the names that a declaration takes from `require`.
 /// `uses`: [whether it is an import, the number of the import or declaration, range], without the names in both of those.
+/// A name that only resolving binds has a 2 and no number: one of a wildcard import, or of any import in Java.
 #[napi(object)]
 pub struct ScopeColumns {
     pub scopes: Uint32Array,
@@ -116,6 +117,13 @@ pub(super) fn scopes(facts: &FileFacts) -> ScopeColumns {
         Lexical::Free if each.place == Place::Bare => bound(Binder::Import(*packages.get(&facts.name(each.name))?)),
         Lexical::Free | Lexical::Unsure => None,
     };
+    let has_stars = facts.imports.iter().any(|(_, each)| each.kind == ImportKind::Star);
+    let imported: HashedSet<_> = facts.imports.iter().filter_map(|(_, each)| Some(facts.name(each.local?))).collect();
+    let is_open = |each: &Use| {
+        let is_free = each.lexical == Lexical::Free && each.place == Place::Bare;
+        is_free && (has_stars || imported.contains(&facts.name(each.name)))
+    };
+    let means = |each: &Use| means(each).or_else(|| is_open(each).then_some([2, u32::MAX]));
     let is_use = |each: &Use| !matches!(each.place, Place::Declaration(_));
     let uses = facts.uses.iter().filter(|(_, each)| is_use(each));
     let uses = uses.filter_map(|(_, each)| Some((means(each)?, range(facts, each.span))));
@@ -513,7 +521,7 @@ fn exported<'g>(
         // Every package-level name and method can be reached from other files of the package, and in a program whatever does
         // not keep to its type.
         let shared = |decl: &Decl| {
-            let hidden = decl.flags.has(Flags::LOCAL) || decl.flags.has(Flags::TYPE_PARAMETER);
+            let hidden = [Flags::LOCAL, Flags::TYPE_PARAMETER, Flags::IMPLICIT_PRIVATE].iter().any(|flag| decl.flags.has(*flag));
             let is_internal = decl.flags.has(Flags::INTERNAL) && !decl.flags.has(Flags::MEMBER);
             let kept = if is_internal {
                 true

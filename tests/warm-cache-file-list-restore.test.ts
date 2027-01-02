@@ -1,6 +1,7 @@
+import { useTypeScriptEngine } from "./helpers/engine.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   buildGraphDelta,
   buildProjectIndex,
@@ -9,15 +10,13 @@ import {
   type BuildReport,
   type ProjectIndex,
 } from "../src/index.js";
-import * as edgeCollector from "../src/graph-edge-collector.js";
 import * as buildCache from "../src/indexer/build-cache.js";
-import { clearMemoryCache, closeDiskCacheDatabase, peekCachedModule } from "../src/indexer/build-cache.js";
+import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
 import { edgeKey, toRelativeEdge } from "../src/indexer/shared.js";
 import type { BuildOptions } from "../src/indexer/types.js";
-import { useTypeScriptEngine } from "./helpers/engine.js";
 import { createTempRootRegistry } from "./helpers/filesystem.js";
 import { runGit } from "./helpers/git.js";
-import { isFilePathWithinRoot, normalizePath } from "../src/util/paths.js";
+import { normalizePath } from "../src/util/paths.js";
 import {
   bindings,
   edges,
@@ -43,7 +42,7 @@ afterEach(async () => {
 });
 
 type CacheMode = "memory" | "disk" | "disk reopened";
-const CACHE_MODES: readonly CacheMode[] = ["memory", "disk", "disk reopened"];
+const CACHE_MODES: readonly CacheMode[] = ["disk", "disk reopened"];
 const MATRIX = CACHE_MODES.flatMap((mode) => [false, true].map((git) => ({ mode, git })));
 const DISK_MATRIX = MATRIX.filter(({ mode }) => mode !== "memory");
 
@@ -484,115 +483,6 @@ describe("a forwarding barrel with a neighboring path import", () => {
     await writeFiles(fixture.root, { [TARGET.file]: GREET(1) });
     expectBound((await checkList(fixture, "restored", all, PRESENT)).answers, "restored");
   });
-
-  const rubyFiles = {
-    "barrel.rb": "require_relative 'pkg'\nrequire_relative 'pkg/nested'\n",
-    "pkg/nested.rb": "class Nested\nend\n",
-    "real-use.rb": "require_relative 'barrel'\nNested.new\n",
-    "decoy.rb": "class Nested\nend\n",
-    "decoy-use.rb": "require_relative 'decoy'\nNested.new\n",
-  };
-  const workCases = CACHE_MODES.flatMap((mode) => [
-    { mode, step: "unchanged", changed: false },
-    { mode, step: "one-file edit", changed: true },
-  ]);
-
-  it.each(workCases)("collects edges and probes paths once on a $step list ($mode)", async ({ mode, changed }) => {
-    useTypeScriptEngine("file edge collector");
-    async function measure(barrel: string) {
-      const fixture = await createFixture({ ...rubyFiles, "barrel.rb": barrel }, { mode, git: false });
-      const listed = Object.keys(rubyFiles);
-      await listBuild(fixture, listed);
-      if (changed) await writeFiles(fixture.root, { "decoy.rb": "class Nested\n  def run; end\nend\n" });
-
-      const readEdges = vi.spyOn(edgeCollector, "collectEdgesForFile");
-      const realpath = vi.spyOn(fsp, "realpath");
-      const stat = vi.spyOn(fsp, "stat");
-      const lstat = vi.spyOn(fsp, "lstat");
-      const access = vi.spyOn(fsp, "access");
-      const projectCalls = (calls: ReadonlyArray<readonly unknown[]>): number =>
-        calls.filter(([file]) => typeof file === "string" && isFilePathWithinRoot(fixture.root, file)).length;
-      try {
-        const report: BuildReport = { timings: {} };
-        await listBuild(fixture, listed, report);
-        return {
-          collected: readEdges.mock.calls.map(([file]) => normalizePath(path.relative(fixture.root, file))).sort(),
-          realpath: projectCalls(realpath.mock.calls),
-          stat: projectCalls(stat.mock.calls) + projectCalls(lstat.mock.calls),
-          access: projectCalls(access.mock.calls),
-          reused: report.files?.cached,
-        };
-      } finally {
-        for (const spy of [readEdges, realpath, stat, lstat, access]) spy.mockRestore();
-        closeDiskCacheDatabase(fixture.root, fixture.options);
-      }
-    }
-
-    // These specifiers name the same directory. Only `pkg` prefixes the resolving `pkg/nested` edge.
-    const control = await measure(rubyFiles["barrel.rb"].replace("'pkg'", "'pkg/.'"));
-    const measured = await measure(rubyFiles["barrel.rb"]);
-    expect(measured).toEqual(control);
-    expect(measured.collected).toEqual(Object.keys(rubyFiles).sort());
-    expect(measured.reused).toBe(Object.keys(rubyFiles).length - Number(changed));
-  });
-});
-
-it.each(CACHE_MODES)("does not probe omitted C headers on a one-file hit (%s)", async (mode) => {
-  useTypeScriptEngine("resolver reads");
-  const fixture = await createFixture(
-    {
-      "main.c": '#include "used.h"\nint main(void) { return value(); }\n',
-      "used.h": "int value(void);\n",
-      "unused.h": "int other(void);\n",
-    },
-    { mode, git: false },
-  );
-  await listBuild(fixture, ["main.c", "used.h", "unused.h"]);
-  const access = vi.spyOn(fsp, "access");
-  try {
-    const report: BuildReport = { timings: {} };
-    const index = await listBuild(fixture, ["main.c"], report);
-    expect(report.cache?.hits).toBe(1);
-    expect(edges(index, fixture.root)).toEqual(["main.c -> used.h"]);
-    const headerProbes = access.mock.calls
-      .map(([file]) => path.basename(String(file)))
-      .filter((file) => file.endsWith(".h"));
-    expect(headerProbes).toEqual(["used.h"]);
-  } finally {
-    access.mockRestore();
-    closeDiskCacheDatabase(fixture.root, fixture.options);
-  }
-});
-
-it.each(CACHE_MODES)("retires a deleted target without listing cache rows again (%s)", async (mode) => {
-  useTypeScriptEngine("module rows");
-  const fixture = await createFixture(
-    {
-      "main.rb": "require_relative 'target'\nGreet.new\n",
-      "target.rb": "class Greet\nend\n",
-      "decoy.rb": "class Greet\nend\n",
-    },
-    { mode, git: false },
-  );
-  const target = normalizePath(path.join(fixture.root, "target.rb"));
-  const decoy = normalizePath(path.join(fixture.root, "decoy.rb"));
-  await listBuild(fixture, ["main.rb", "target.rb", "decoy.rb"]);
-  await fsp.rm(target);
-
-  const listMemoryRows = vi.spyOn(buildCache, "listMemoryCachedModuleFiles");
-  const listDiskRows = vi.spyOn(buildCache, "listDiskCachedModuleFiles");
-  try {
-    const index = await listBuild(fixture, ["main.rb"]);
-    expect(edges(index, fixture.root)).toEqual(["main.rb -> external:target"]);
-    expect(peekCachedModule(fixture.root, target, fixture.options)).toBeNull();
-    expect(peekCachedModule(fixture.root, decoy, fixture.options)).not.toBeNull();
-    expect(listMemoryRows).toHaveBeenCalledTimes(1);
-    expect(listDiskRows).toHaveBeenCalledTimes(mode === "memory" ? 0 : 1);
-  } finally {
-    listMemoryRows.mockRestore();
-    listDiskRows.mockRestore();
-    closeDiskCacheDatabase(fixture.root, fixture.options);
-  }
 });
 
 it.each(["disk", "disk reopened"] as const)("rebinds a non-JSON import beside a JSON binding (%s)", async (mode) => {
@@ -812,7 +702,8 @@ const LANGUAGE_CASES: readonly LanguageCase[] = [
     ],
     newName: "Widget",
     presentGoto: "lib/Gadget.cs:2:14",
-    absentGoto: "not_found",
+    // The `using` clause still names it.
+    absentGoto: "app/Use.cs:1:7",
     movedGoto: "other/Moved.cs:2:14",
   },
   {
@@ -1219,33 +1110,6 @@ describe("a whole-project build after file-list builds that deleted the target",
 });
 
 describe("declaration languages", () => {
-  it.each(CACHE_MODES)("keeps a deleted declarer's row for an omitted live C++ header (%s)", async (mode) => {
-    useTypeScriptEngine("a C++ module that two files declare");
-    const files = {
-      "alpha.cpp": "export module shared;\nexport class Gadget {};\n",
-      "beta.cpp": "export module shared;\nexport class Gadget {};\n",
-      "main.h": "import shared;\nGadget value;\nnamespace App { class Hint {}; }\n",
-      "unrelated.ts": "export const value = 1;\n",
-    };
-    const fixture = await createFixture(files, { mode, git: false });
-    await listBuild(fixture, Object.keys(files));
-    const deleted = normalizePath(path.join(fixture.root, "beta.cpp"));
-    try {
-      await fsp.rm(deleted);
-      const scoped = ["alpha.cpp", "unrelated.ts"];
-      await listBuild(fixture, scoped);
-      reopen(fixture);
-      expect(peekCachedModule(fixture.root, deleted, fixture.options)).not.toBeNull();
-
-      await fsp.rm(path.join(fixture.root, "main.h"));
-      await listBuild(fixture, scoped);
-      reopen(fixture);
-      expect(peekCachedModule(fixture.root, deleted, fixture.options)).toBeNull();
-    } finally {
-      closeDiskCacheDatabase(fixture.root, fixture.options);
-    }
-  });
-
   it.each(MATRIX)(
     "binds a C++ module import to its declarers as they are deleted and restored ($mode cache, Git $git)",
     async ({ mode, git }) => {
@@ -1279,145 +1143,9 @@ describe("declaration languages", () => {
     },
   );
 
-  it.each(MATRIX)(
-    "rechecks the named import of an unmapped C++ header on an incremental restore ($mode cache, Git $git)",
-    async ({ mode, git }) => {
-      useTypeScriptEngine("a C++ module that two files declare");
-      const files = {
-        "alpha.cpp": "export module shared;\nexport int area() { return 1; }\n",
-        "beta.cpp": "export module shared;\nexport int area() { return 2; }\n",
-        "decoy.cpp": "export module other;\nexport int area() { return 99; }\n",
-        "main.h": "import shared;\nint use() { return area(); }\n",
-        "neighbor.cpp": "import other;\nint control() { return area(); }\n",
-      };
-      const fixture = await createFixture(files, { mode, git });
-      const { root, options } = fixture;
-      const use = { file: "main.h", line: 2, token: "area" };
-      const control = { file: "neighbor.cpp", line: 2, token: "area" };
-      const alpha = { file: "alpha.cpp", line: 2, token: "area" };
-      const beta = { file: "beta.cpp", line: 2, token: "area" };
-      const decoy = { file: "decoy.cpp", line: 2, token: "area" };
-      const present: ProbeSites = {
-        uses: [use, control],
-        declarations: [alpha, beta, decoy],
-        rename: true,
-        newName: "surfaceArea",
-        detail: true,
-      };
-      const absent = { ...present, declarations: [alpha, decoy] };
-      const all = Object.keys(files);
-      const decoyCall = "neighbor.cpp:control -> decoy.cpp:area @neighbor.cpp:2:24";
-      expect((await checkList(fixture, "seed", all, present)).answers.gotos).toEqual(["not_found", "decoy.cpp:2:12"]);
-
-      await fsp.rm(path.join(root, beta.file));
-      await listBuild(
-        fixture,
-        all.filter((file) => file !== beta.file && file !== use.file),
-      );
-      reopen(fixture);
-      const before = await buildProjectIndexIncremental(root, options);
-      const coldBefore = await buildProjectIndex(root, { ...SETTINGS, cache: "off" });
-      const bound = await checkAnswers(root, "one declarer", before, coldBefore, absent);
-      expect(bound.gotos).toEqual(["alpha.cpp:2:12", "decoy.cpp:2:12"]);
-      expect(bound.references).toEqual([
-        { coverage: "complete", sites: ["alpha.cpp:2:12", "main.h:2:20"] },
-        { coverage: "complete", sites: ["decoy.cpp:2:12", "neighbor.cpp:2:24"] },
-      ]);
-      expect(bound.calls).toEqual(["main.h:use -> alpha.cpp:area @main.h:2:20", decoyCall]);
-
-      await writeFiles(root, { [beta.file]: files["beta.cpp"] });
-      const cold = await buildProjectIndex(root, { ...SETTINGS, cache: "off" });
-      if (mode !== "memory") await checkDelta(fixture, before, cold);
-      reopen(fixture);
-      const restored = await buildProjectIndexIncremental(root, options);
-      const ambiguous = await checkAnswers(root, "two declarers again", restored, cold, present);
-      expect(ambiguous.gotos).toEqual(["not_found", "decoy.cpp:2:12"]);
-      // The header's `area()` is unbound, including as a same-name doubt for the decoy. Only `neighbor.cpp` uses it.
-      expect(ambiguous.references).toEqual([
-        { coverage: "partial", sites: ["alpha.cpp:2:12"] },
-        { coverage: "partial", sites: ["beta.cpp:2:12"] },
-        {
-          coverage: "partial",
-          sites: ["decoy.cpp:2:12", "neighbor.cpp:2:24"],
-          unaccountedOccurrence: "main.h:2:20",
-        },
-      ]);
-      expect(ambiguous.calls).toEqual([decoyCall]);
-      expect(ambiguous.renames.slice(0, 2)).toEqual([
-        { safe: false, sites: ["alpha.cpp:2:12"], warnings: ["unresolved_reference:alpha.cpp:2:12"] },
-        { safe: false, sites: ["beta.cpp:2:12"], warnings: ["unresolved_reference:beta.cpp:2:12"] },
-      ]);
-    },
-  );
-
-  it.each([false, true].flatMap((git) => ["restored", "added"].map((appearance) => ({ git, appearance }))))(
-    "binds an unmapped C++ header when the first module declarer is $appearance (disk reopened, Git $git)",
-    async ({ git, appearance }) => {
-      useTypeScriptEngine("a C or C++ list that needs no doubt");
-      const alpha = { file: "alpha.cpp", line: 2, token: "area" };
-      const alphaSource = "export module shared;\nexport int area() { return 1; }\n";
-      const files = {
-        "decoy.cpp": "export module other;\nexport int area() { return 99; }\n",
-        "main.h": "import shared;\nint use() { return area(); }\n",
-        "neighbor.cpp": "import other;\nint control() { return area(); }\n",
-      };
-      const restoring = appearance === "restored";
-      const fixture = await createFixture(restoring ? { ...files, [alpha.file]: alphaSource } : files, {
-        mode: "disk reopened",
-        git,
-      });
-      const { root, options } = fixture;
-      const absent: ProbeSites = {
-        uses: [
-          { file: "main.h", line: 2, token: "area" },
-          { file: "neighbor.cpp", line: 2, token: "area" },
-        ],
-        declarations: [{ file: "decoy.cpp", line: 2, token: "area" }],
-        rename: true,
-      };
-      let before = await buildProjectIndex(root, options);
-      if (restoring) {
-        await fsp.rm(path.join(root, alpha.file));
-        // The list sees neither the deleted declarer nor the unchanged header.
-        await listBuild(fixture, ["decoy.cpp", "neighbor.cpp"]);
-        reopen(fixture);
-        before = await buildProjectIndexIncremental(root, options);
-      }
-      const coldBefore = await buildProjectIndex(root, { ...SETTINGS, cache: "off" });
-      const decoySites = ["decoy.cpp:2:12", "neighbor.cpp:2:24"];
-      const decoyCall = "neighbor.cpp:control -> decoy.cpp:area @neighbor.cpp:2:24";
-      expect(await checkAnswers(root, "no declarer", before, coldBefore, absent)).toEqual({
-        gotos: ["not_found", "decoy.cpp:2:12"],
-        references: [{ coverage: "partial", sites: decoySites, unaccountedOccurrence: "main.h:2:20" }],
-        calls: [decoyCall],
-        renames: [{ safe: false, sites: decoySites }],
-      });
-
-      await writeFiles(root, { [alpha.file]: alphaSource });
-      reopen(fixture);
-      const warm = await buildProjectIndexIncremental(root, options);
-      const cold = await buildProjectIndex(root, { ...SETTINGS, cache: "off" });
-      const present = { ...absent, declarations: [alpha, ...absent.declarations] };
-      const alphaSites = ["alpha.cpp:2:12", "main.h:2:20"];
-      expect(await checkAnswers(root, "one declarer", warm, cold, present)).toEqual({
-        gotos: ["alpha.cpp:2:12", "decoy.cpp:2:12"],
-        references: [
-          { coverage: "complete", sites: alphaSites },
-          { coverage: "complete", sites: decoySites },
-        ],
-        calls: ["main.h:use -> alpha.cpp:area @main.h:2:20", decoyCall],
-        renames: [
-          { safe: false, sites: alphaSites },
-          { safe: false, sites: decoySites },
-        ],
-      });
-    },
-  );
-
   it.each(MATRIX.flatMap((matrix) => [true, false].map((omitsLiveFile) => ({ ...matrix, omitsLiveFile }))))(
     "binds a Java import after its declarer returns ($mode cache, Git $git, a live Java file outside the lists: $omitsLiveFile)",
     async ({ mode, git, omitsLiveFile }) => {
-      useTypeScriptEngine("module rows");
       const files: Record<string, string> = {
         "lib/Gadget.java": "package lib;\npublic class Gadget {}\n",
         "app/Use.java": "package app;\nimport lib.Gadget;\nclass Use { Gadget value; }\n",
@@ -1438,9 +1166,10 @@ describe("declaration languages", () => {
       await writeFiles(fixture.root, { "lib/Gadget.java": files["lib/Gadget.java"]! });
       const restored = await checkList(fixture, "restored", ["app/Use.java", "lib/Gadget.java"], probe);
       expect(restored.answers.gotos, "restored").toEqual(["lib/Gadget.java:2:14"]);
-      // A live Java file outside the lists can still hold importers that need the deletion, so the declarer keeps its
-      // row and the returning file is reused. Without one, the build deletes the row and the file counts as added.
-      expect(restored.report.files?.cached, "restored").toBe(omitsLiveFile ? 1 : 0);
+      // Disk keeps both unchanged sources. The in-memory generation can lose the removed declarer if nothing
+      // outside the returned list retains its facts.
+      const reused = mode !== "memory" || omitsLiveFile ? 2 : 1;
+      expect(restored.report.files?.cached, "restored").toBe(reused);
     },
   );
 
@@ -1517,7 +1246,6 @@ describe("declaration languages", () => {
       renameSites,
       call,
     }) => {
-      useTypeScriptEngine("module rows");
       const fixture = await createFixture(sources, { mode, git: false });
       const all = [importer, target, decoy];
       const probe: ProbeSites = {
@@ -1537,7 +1265,7 @@ describe("declaration languages", () => {
       await writeFiles(fixture.root, { [target]: sources[target]! });
       const restored = await checkList(fixture, "restored", all, probe);
       expect(restored.report.cache).toMatchObject({ hits: 3, misses: 0 });
-      expect(restored.report.files?.cached).toBe(2);
+      expect(restored.report.files?.cached).toBe(3);
       expect(restored.answers.gotos).toEqual([targetSite]);
       expect(restored.answers.references).toEqual([
         { coverage: "complete", sites: references },

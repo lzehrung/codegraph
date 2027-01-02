@@ -161,7 +161,7 @@ export type MovedVariant = {
   decoy?: TokenAddress;
 };
 
-export type MatrixEdge = {
+type MatrixEdge = {
   label: "calls" | "instantiates";
   fromFile: string;
   fromName: string;
@@ -183,7 +183,7 @@ export type MatrixExtraEdge = {
   absent?: boolean;
 };
 
-export type GapClassification = "confident-wrong" | "common-code-miss" | "rare-form-miss";
+type GapClassification = "confident-wrong" | "common-code-miss" | "rare-form-miss";
 
 export const GAP_CLASSIFICATION_LABELS: Readonly<Record<GapClassification, string>> = {
   "confident-wrong": "confident wrong answer",
@@ -191,7 +191,7 @@ export const GAP_CLASSIFICATION_LABELS: Readonly<Record<GapClassification, strin
   "rare-form-miss": "rare-form miss",
 };
 
-export type KnownGap = {
+type KnownGap = {
   reason: string;
   classification: GapClassification;
   /** The minimal repro: current vs. expected behavior. */

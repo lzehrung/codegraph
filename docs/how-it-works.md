@@ -12,7 +12,7 @@ This guide gives the user mental model and follows one answer through it. For ca
 4. **Query** one shared model for navigation, search, calls, dependencies, impact, and review.
 5. **Reuse** unchanged results through the disk cache or a running session.
 
-Two engines share steps 2 and 3. The Rust engine in the native addon reads C, C++, Go, Python, C#, Java, Kotlin, PHP, Ruby, Rust, SQL, Terraform, Zig, JavaScript, and TypeScript, and the TypeScript engine reads every other language. Both feed the same model, so commands and answers look alike. [Engines](./language-parity.md#engines) says which languages both can read.
+Two engines share steps 2 and 3. The Rust engine in the native addon reads C, C++, Go, Python, C#, CSS, Java, Kotlin, Less, PHP, Ruby, Rust, SCSS, SQL, Terraform, Zig, JavaScript, and TypeScript, and the TypeScript engine reads every other language. Both feed the same model, so commands and answers look alike. See [Engines](./language-parity.md#engines).
 
 The first index-backed command builds the index and reports progress on stderr after one second. Later compatible commands reuse the disk cache.
 

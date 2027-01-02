@@ -1,8 +1,5 @@
 import { type LanguageSupport } from "../languages.js";
-import { collectCsharpImportDirectives, csharpUsingDirective } from "../util/csharp-tree.js";
-import { collectJvmImportDirectives } from "../util/jvm-tree.js";
-import { isJvmLanguage, parseSyntaxTree, readsSyntaxTree } from "../util/syntax-tree.js";
-import { recordNativeExecutionOutcome, recordParserBackendDegradation } from "../native/native-backend-report.js";
+import { recordNativeExecutionOutcome } from "../native/native-backend-report.js";
 import { errorMessage } from "../util/errors.js";
 import { DEFAULT_NATIVE_SOURCE_MAX_BYTES } from "../native/source-limits.js";
 import {
@@ -20,7 +17,6 @@ import {
   isGraphOnlyLanguage,
 } from "../document-links.js";
 import { unquote } from "../util/ast.js";
-import { utf8ByteOffsetToStringIndex } from "../util/rust-test-modules.js";
 import { extractDynamicImportSpecifiers, type ModuleSpecifier } from "../util/specifiers.js";
 import { appendUniqueSpecifiers, makeSeenSet } from "./specifiers/collection-utils.js";
 import { specifierExtractionPolicyFor } from "./specifiers/language-specifiers.js";
@@ -41,7 +37,6 @@ function normalizeModuleSpecifiers(specifiers: ModuleSpecifier[]): ModuleSpecifi
       : {
           spec: entry.spec,
           ...(entry.raw !== undefined ? { raw: entry.raw } : {}),
-          ...(entry.jvmPackageWildcard ? { jvmPackageWildcard: true } : {}),
           ...(entry.phpImportType ? { phpImportType: entry.phpImportType } : {}),
           ...(entry.nameOnly ? { nameOnly: true } : {}),
           ...(entry.resolutionKind ? { resolutionKind: entry.resolutionKind } : {}),
@@ -49,16 +44,8 @@ function normalizeModuleSpecifiers(specifiers: ModuleSpecifier[]): ModuleSpecifi
           ...(entry.dropIfUnresolved ? { dropIfUnresolved: true } : {}),
           ...(entry.resolved ? { resolved: entry.resolved } : {}),
           ...(entry.confidence !== undefined ? { confidence: entry.confidence } : {}),
-          ...(entry.pathAttribute ? { pathAttribute: entry.pathAttribute } : {}),
-          ...(entry.statementStartIndex !== undefined ? { statementStartIndex: entry.statementStartIndex } : {}),
-          ...(entry.includeForm ? { includeForm: entry.includeForm } : {}),
-          ...(entry.rubyLoadForm ? { rubyLoadForm: entry.rubyLoadForm } : {}),
         },
   );
-}
-
-function nativeCaptureStartIndex(source: string, capture: CompactCapture | NativeCapture): number {
-  return utf8ByteOffsetToStringIndex(source, "startIndex" in capture ? capture.startIndex : capture.start.index);
 }
 
 function resolveNativeImportMatches(
@@ -103,55 +90,12 @@ export function collectModuleSpecifiersFromSource(
     });
     return [];
   }
-
-  const jvmLanguageId = isJvmLanguage(support.id) ? support.id : undefined;
-  if (readsSyntaxTree(support.id)) {
-    let tree = opts?.tree;
-    if (!tree) {
-      const parsed = parseSyntaxTree(source, support);
-      if (!parsed.tree) {
-        if (opts?.file) {
-          recordParserBackendDegradation(opts.report, {
-            file: opts.file,
-            languageId: support.id,
-            ...(parsed.fallbackReason ? { nativeFallbackReason: parsed.fallbackReason } : {}),
-            ...(parsed.error ? { nativeError: parsed.error } : {}),
-          });
-        }
-        return [];
-      }
-      tree = parsed.tree;
-    }
-    if (jvmLanguageId) {
-      for (const directive of collectJvmImportDirectives(tree, jvmLanguageId)) {
-        // The edge resolves what the binding resolves, so a static member import names the file of its owner type. The
-        // import as written stays in `raw`, which names the edge when no file is proven.
-        const spec = directive.from || directive.name;
-        const jvmPackageWildcard = directive.wildcard && !directive.isStatic;
-        out.push({
-          spec,
-          ...(spec !== directive.name ? { raw: directive.name } : {}),
-          typeOnly: false,
-          ...(jvmPackageWildcard ? { jvmPackageWildcard } : {}),
-        });
-      }
-    } else {
-      for (const directive of collectCsharpImportDirectives(tree)) {
-        const parsed = csharpUsingDirective(directive);
-        if (parsed) out.push({ spec: parsed.value, typeOnly: false });
-      }
-    }
-    return normalizeModuleSpecifiers(out);
-  }
   const nativeImportsArray = resolveNativeImportMatches(support, source, opts).matches;
   if (!nativeImportsArray) return [];
   const nativeImportsToProcess = htmlLikeLanguage ? [] : nativeImportsArray;
   const collection = specifierExtractionPolicyFor(support.id).collect;
   const handleStatement = collection?.statement;
-  const statementNeedsStartIndex = collection?.statementNeedsStartIndex;
   const resolutionKind = collection?.resolutionKind;
-  const captureIncludeForm = collection?.includeForm;
-  const methodLoadForm = collection?.loadForm;
   collection?.prependSpecifiers?.(support, source, opts, out);
 
   if (nativeImportsArray) {
@@ -164,22 +108,14 @@ export function collectModuleSpecifiersFromSource(
         const stmtText = capMap["stmt"]?.text ?? "";
         const typeOnly = support.isTypeOnly(stmtText);
         if (handleStatement) {
-          const statement = capMap["stmt"];
-          const startIndex =
-            statementNeedsStartIndex && statement ? nativeCaptureStartIndex(source, statement) : undefined;
-          if (handleStatement(stmtText, source, opts?.file, startIndex, out)) continue;
+          if (handleStatement(stmtText, source, opts?.file, out)) continue;
         }
-        const methodText = match.captures.find((capture) => capture.name === "method")?.text;
-        const rubyLoadForm = methodLoadForm?.(methodText);
         for (const capture of match.captures) {
           if (capture.name !== "from") continue;
-          const includeForm = captureIncludeForm?.(stmtText, capture.text);
           out.push({
             spec: unquote(capture.text),
             typeOnly,
             ...(resolutionKind ? { resolutionKind } : {}),
-            ...(includeForm ? { includeForm } : {}),
-            ...(rubyLoadForm ? { rubyLoadForm } : {}),
           });
         }
       }

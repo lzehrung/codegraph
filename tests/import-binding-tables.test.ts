@@ -14,11 +14,8 @@ function declaredCapabilityFields(row: ImportBindingRow): string[] {
   if (row.applyStatement) fields.push("applyStatement");
   if (row.appendImplicit) fields.push("appendImplicit");
   if (row.appendImplicitFiles) fields.push("appendImplicitFiles");
-  if (row.treeBindings) fields.push("treeBindings");
   if (row.fallbackBindingsFromSpecifiers) fields.push("fallbackBindingsFromSpecifiers");
   if (row.maskTrivia !== undefined) fields.push("maskTrivia");
-  if (row.statementKeyUsesOffset) fields.push("statementKeyUsesOffset");
-  if (row.rescanTextBindings) fields.push("rescanTextBindings");
   if (row.statementOmittedReason) fields.push("statementOmittedReason");
   if (row.implicitOmittedReason) fields.push("implicitOmittedReason");
   return fields;

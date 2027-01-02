@@ -1,14 +1,11 @@
 import { expect } from "vitest";
 import type { ProjectIndex } from "../../src/index.js";
 import { expectGoto, expectReferences, type Batch3Fixture, type Sources } from "./csharp-java-batch3-fixture.js";
-import { isInRust } from "./engine.js";
 import { edges, probeAnswers, requestAt, snapshotOf, type Site } from "./warm-builds.js";
-
-const RUST_ENGINE = isInRust("rust");
 
 export const RUST_PARENT_PATHS = ["src/model/mod.rs", "src/model.rs"] as const;
 export const RUST_PARENT_SOURCE = "pub mod checks;\npub fn ping() -> i32 { 1 }\n";
-export const RUST_SUPER_IMPORTER = "src/model/checks.rs";
+const RUST_SUPER_IMPORTER = "src/model/checks.rs";
 export const RUST_SUPER_CALL = { file: RUST_SUPER_IMPORTER, line: 2, token: "ping" };
 const RUST_SUPER_NAME = { ...RUST_SUPER_CALL, line: 1 };
 const DECOYS: Site[] = [
@@ -71,12 +68,9 @@ export async function rustSuperAnswers(
     expect(answers.references[position], declaration.file).toMatchObject({ sites });
     if (parent) {
       expect(answers.references[position], declaration.file).toMatchObject({ coverage: "complete" });
-      if (form === "named" || RUST_ENGINE) {
-        expect(answers.renames[position], declaration.file).toMatchObject({ safe: true, sites });
-      }
+      expect(answers.renames[position], declaration.file).toMatchObject({ safe: true, sites });
     }
   }
-  if (parent && form === "glob" && !RUST_ENGINE) expect(answers.renames[0]).toMatchObject({ safe: false });
   const fileEdges = edges(index, root);
   const moduleTarget = parent ?? "external:model";
   const modelEdges = fileEdges.filter(

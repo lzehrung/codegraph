@@ -53,7 +53,7 @@ afterEach(() => {
 /** The index of the project with some of the families on trial. */
 async function build(trials: string, opts: BuildOptions = {}, engine = "rust"): Promise<ProjectIndex> {
   vi.stubEnv("CODEGRAPH_ENGINE", engine);
-  for (const name of ["SCSS", "SWIFT"]) vi.stubEnv(`CODEGRAPH_RUST_${name}`, trials.includes(name) ? "1" : "");
+  for (const name of ["SWIFT"]) vi.stubEnv(`CODEGRAPH_RUST_${name}`, trials.includes(name) ? "1" : "");
   return await buildProjectIndex(root, { ...BUILD, ...opts });
 }
 
@@ -80,12 +80,11 @@ describe("a language on trial in the Rust engine", () => {
     const engines = async (trials: string, engine?: string): Promise<unknown> =>
       enginesOf(await build(trials, {}, engine));
     const old = "typescript";
-    const today = { [ruby]: "rust", [cpp]: "rust", scss: old, swift: old, [go]: "rust" };
+    const today = { [ruby]: "rust", [cpp]: "rust", scss: "rust", swift: old, [go]: "rust" };
     expect(await engines("")).toEqual(today);
-    expect(await engines("SCSS")).toEqual({ ...today, scss: "rust" });
     expect(await engines("SWIFT")).toEqual({ ...today, swift: "rust" });
-    const older = { ...today, [ruby]: old, [cpp]: old };
-    expect(await engines("SCSS SWIFT", "typescript")).toMatchObject(older);
+    const older = { ...today, scss: old };
+    expect(await engines("SWIFT", "typescript")).toMatchObject(older);
   });
 
   it.each([
@@ -346,7 +345,7 @@ describe("a language on trial in the Rust engine", () => {
         "function shadow(s: { card: number }) { return s.card; }\n",
     );
     await fsp.writeFile(at("use.js"), 'const styles = require("./a.module.scss");\nstyles.card;\n');
-    const index = await build("SCSS");
+    const index = await build("");
     const sites = async (line: number) => {
       const answer = await findReferences(index, { file: at("a.module.scss"), line, column: 2 });
       if (answer.status !== "ok") throw new Error(answer.reason);
@@ -381,11 +380,9 @@ describe("a language on trial in the Rust engine", () => {
           '";\ns.card;\ns["card"];\nnamed;\ns.cardTitle;\ns.foreign;\ns.badge;\ns[key];\nfunction f(s: unknown) { return s.card; }\n',
       );
     }
-    const off = await build("");
-    const trial = await build("SCSS");
+    const trial = await build("");
     for (const ext of ["css", "scss", "less"]) {
       const file = ext + ".ts";
-      expect(await targetOf(off, file, 2, "card")).toBe("not_found");
       for (const [line, name] of [
         [2, "card"],
         [3, "card"],
@@ -417,7 +414,7 @@ describe("a language on trial in the Rust engine", () => {
       '@use "barrel";\n%card { color: blue; }\n.box {}\n.probe { @extend %card; @extend .box; }\n',
     );
     await fsp.writeFile(at("other.scss"), "%card {} .box {}\n");
-    const index = await build("SCSS");
+    const index = await build("");
     for (const [file, line] of [
       ["_base.scss", 1],
       ["_base.scss", 2],
@@ -442,7 +439,7 @@ describe("a language on trial in the Rust engine", () => {
 
   it("never opens the implicit namespace in an unresolved URL and marks a unique load path as likely", async () => {
     await fsp.writeFile(at("page.scss"), '@use "colors";\n');
-    const open = async () => goToDefinition(await build("SCSS"), { file: at("page.scss"), line: 1, column: 7 });
+    const open = async () => goToDefinition(await build(""), { file: at("page.scss"), line: 1, column: 7 });
     expect((await open()).status).toBe("not_found");
     await fsp.mkdir(at("lib/colors"), { recursive: true });
     await fsp.writeFile(at("lib/colors/_index.scss"), "$ink: red;\n");
@@ -462,7 +459,7 @@ describe("a language on trial in the Rust engine", () => {
   it("lists selector patterns and imports the names of legacy partials into the graph", async () => {
     await fsp.writeFile(at("_lib.scss"), "$space: 2;\n@mixin spacing {}\n");
     await fsp.writeFile(at("page.scss"), '@import "lib";\n.p-#{$space} { @include spacing; }\n');
-    const index = await build("SCSS");
+    const index = await build("");
     expect(namesIn(index, "page.scss")).toContain("p-#{$space}");
     expect(await targetOf(index, "page.scss", 2, "$space")).toBe("_lib.scss:1");
     const graph = await buildSymbolGraphDetailed(index, { scope: "imported" });
@@ -476,9 +473,12 @@ describe("a language on trial in the Rust engine", () => {
   });
 
   it("keeps stylesheet selectors open and resolves Sass in the order written", async () => {
-    const trial = await build("SCSS");
+    await Promise.all(["css", "less"].map((ext) => fsp.writeFile(at("card.module." + ext), ".card { color: red; }\n")));
+    const trial = await build("");
     expect(await targetOf(trial, "theme.scss", 3, "$ink-color")).toBe("theme.scss:1");
-    for (const file of ["theme.scss", "theme.css", "theme.less"]) {
+    // Compiled sheets have thousands of classes, and nobody looks one up. Only a CSS module hands them to scripts.
+    for (const file of ["theme.css", "theme.less"]) expect(namesIn(trial, file)).toEqual([]);
+    for (const file of ["theme.scss", "card.module.css", "card.module.less"]) {
       const def = trial.byFile.get(fileIdentityKey(at(file)))!.locals.find(({ localName }) => localName === "card")!;
       const uses = await findReferences(trial, { def });
       if (uses.status !== "ok") throw new Error(uses.reason);
@@ -495,7 +495,7 @@ describe("a language on trial in the Rust engine", () => {
     await fsp.writeFile(at("x.module.scss"), ".card {}\n");
     await fsp.writeFile(at("x.module.scss.d.ts"), "declare const a: { card: string }; export default a;\n");
     await fsp.writeFile(at("other.scss"), '@use "theme";\n.a { color: theme.$ink-color; }\n');
-    const trial = await build("SCSS");
+    const trial = await build("");
     expect(await targetOf(trial, "use.ts", 2, "card")).toBe("x.module.scss:1");
     const def = trial.byFile
       .get(fileIdentityKey(at("theme.scss")))!
@@ -513,7 +513,7 @@ describe("a language on trial in the Rust engine", () => {
       at("app.scss"),
       '@use "palette";\n.#{palette.$ui-pen_color} { color: palette.$ui-pen-color; }\n',
     );
-    const trial = await build("SCSS");
+    const trial = await build("");
     const def = trial.byFile
       .get(fileIdentityKey(at("_ink.scss")))!
       .locals.find(({ localName }) => localName === "$pen_color")!;

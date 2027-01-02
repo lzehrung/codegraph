@@ -3,7 +3,7 @@ import type { Dirent } from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { mapLimit } from "../../util/concurrency.js";
-import { directoryListingPath, isFilePathWithinRoot, isPhysicalPathWithinRoot } from "../../util/paths.js";
+import { directoryListingPath, isFilePathWithinRoot } from "../../util/paths.js";
 import { supportForFileWithoutHeaderSample } from "../../languages.js";
 import { graphOnlyLanguageSupportsImportAliases } from "../../document-links.js";
 import {
@@ -14,7 +14,6 @@ import {
 import type { Observation } from "../../util/observation-types.js";
 import { pythonPackagingInputs } from "../../util/resolution/python.js";
 import { PYTHON_MANIFEST } from "../../util/resolution/python-source-layout.js";
-import type { CargoManifestRead } from "../../util/resolution/cargo-targets.js";
 import type { WorkspaceConfig } from "../../util/workspace.js";
 import type { BuildOptions, ResolverConfigInputs } from "../types.js";
 import { csharpProjectUsingFiles } from "../../util/csharp-project-usings.js";
@@ -46,7 +45,9 @@ export function setResolverEnvironmentLimitsForTests(next?: Partial<typeof DEFAU
 const RESOLUTION_INPUT_SAMPLE_BYTES = 4 * 1024;
 const RESOLUTION_INPUT_CONCURRENCY = 16;
 
-type ResolutionInput = CargoManifestRead & {
+type ResolutionInput = {
+  /** Relative to the project root. */
+  path: string;
   mtimeMs: number;
   size: number;
   contentHash: string;
@@ -56,18 +57,13 @@ function normalizedRelativePath(projectRoot: string, target: string): string {
   return path.relative(projectRoot, target).replace(/\\/g, "/");
 }
 
-/**
- * Stat a resolution input and hash its content. An input that is not a manifest hashes a leading and a trailing
- * sample. A `manifest` is one that a resolver reads: it hashes the whole file, so an edit anywhere
- * in it changes the digest, and keeps the bytes when they fit in one sample.
- */
-async function statInput(projectRoot: string, target: string, manifest = false): Promise<ResolutionInput | null> {
+/** Stat a resolution input and hash a leading and a trailing sample of it. */
+async function statInput(projectRoot: string, target: string): Promise<ResolutionInput | null> {
   try {
     const stat = await fsp.stat(target);
     if (!stat.isFile()) return null;
     const sampleBytes = Math.min(stat.size, RESOLUTION_INPUT_SAMPLE_BYTES);
     const hash = crypto.createHash("sha256");
-    let source: Buffer | undefined;
     if (sampleBytes) {
       const first = Buffer.allocUnsafe(sampleBytes);
       const handle = await fsp.open(target, "r");
@@ -75,17 +71,9 @@ async function statInput(projectRoot: string, target: string, manifest = false):
         const firstRead = await handle.read(first, 0, sampleBytes, 0);
         hash.update(first.subarray(0, firstRead.bytesRead));
         if (stat.size > sampleBytes) {
-          if (manifest) {
-            const remainder = Buffer.allocUnsafe(stat.size - firstRead.bytesRead);
-            const remainderRead = await handle.read(remainder, 0, remainder.length, firstRead.bytesRead);
-            hash.update(remainder.subarray(0, remainderRead.bytesRead));
-          } else {
-            const last = Buffer.allocUnsafe(sampleBytes);
-            const lastRead = await handle.read(last, 0, sampleBytes, stat.size - sampleBytes);
-            hash.update(last.subarray(0, lastRead.bytesRead));
-          }
-        } else if (manifest && firstRead.bytesRead === stat.size) {
-          source = first;
+          const last = Buffer.allocUnsafe(sampleBytes);
+          const lastRead = await handle.read(last, 0, sampleBytes, stat.size - sampleBytes);
+          hash.update(last.subarray(0, lastRead.bytesRead));
         }
       } finally {
         await handle.close();
@@ -96,7 +84,6 @@ async function statInput(projectRoot: string, target: string, manifest = false):
       mtimeMs: stat.mtimeMs,
       size: stat.size,
       contentHash: hash.digest("hex"),
-      ...(source ? { source } : {}),
     };
   } catch {
     return null;
@@ -169,36 +156,6 @@ async function installedPackageManifests(projectRoot: string, root: string): Pro
   return inputs.length > limits.packageManifests ? null : inputs;
 }
 
-/** Cargo.toml files inside the project root, from each Rust source's directory up to the root. */
-async function cargoManifestInputs(
-  projectRoot: string,
-  files: readonly string[],
-  opts: Pick<BuildOptions, "languageExtensions">,
-): Promise<ResolutionInput[]> {
-  const manifests = new Set<string>();
-  const visited = new Set<string>();
-  for (const file of files) {
-    const languageId = supportForFileWithoutHeaderSample(file, opts.languageExtensions)?.id;
-    const manifestNames = languageId ? IMPORT_RESOLUTION_ROWS[languageId]?.resolverManifests : undefined;
-    if (!manifestNames) continue;
-    let directory = path.dirname(file);
-    while (isFilePathWithinRoot(projectRoot, directory) && !visited.has(directory)) {
-      visited.add(directory);
-      for (const manifestName of manifestNames) manifests.add(path.join(directory, manifestName));
-      if (path.resolve(directory) === path.resolve(projectRoot)) break;
-      const parent = path.dirname(directory);
-      if (parent === directory) break;
-      directory = parent;
-    }
-  }
-  const inputs = await mapLimit([...manifests], RESOLUTION_INPUT_CONCURRENCY, async (manifest) =>
-    (await isPhysicalPathWithinRoot(projectRoot, manifest)) ? await statInput(projectRoot, manifest, true) : null,
-  );
-  return inputs
-    .filter((input): input is ResolutionInput => input !== null)
-    .sort((left, right) => compareStrings(left.path, right.path));
-}
-
 type ConfigDirectory = { file: string; sources: number; reads?: TsconfigFilesRead };
 type ActiveConfig = { resolution: TsconfigResolution; directories: number };
 
@@ -211,7 +168,6 @@ export type ResolverEnvironment = ResolverEnvironmentSummary & {
   directories: Map<string, ConfigDirectory>;
   configs: Map<TsconfigFilesRead, ActiveConfig>;
   sharedInputs: crypto.Hash | null | undefined;
-  cargoManifests: readonly CargoManifestRead[];
   pythonPackagingDigest: string | undefined;
   hasPythonSourceLayout: boolean;
 };
@@ -404,10 +360,8 @@ export async function readResolverEnvironment(
 }
 
 /**
- * Hash the non-TypeScript inputs. Ancestor resolution manifests are hashed in full. A Cargo.toml
- * that fits in a sample also narrows the added-file recheck without being read again. Other inputs
- * (project lockfiles and installed package manifests) hash fixed leading and trailing samples;
- * a same-metadata edit outside both samples can still remain stale.
+ * Hash the non-TypeScript inputs. Project lockfiles and installed package manifests hash fixed leading and trailing
+ * samples; a same-metadata edit outside both samples can still remain stale.
  */
 async function readSharedResolverInputs(
   projectRoot: string,
@@ -415,16 +369,14 @@ async function readSharedResolverInputs(
   opts: Pick<BuildOptions, "graph" | "languageExtensions">,
   workspace: WorkspaceConfig | undefined,
   discoveryContext: ProjectDiscoveryContext | undefined,
-): Promise<
-  Pick<ResolverEnvironment, "sharedInputs" | "cargoManifests" | "pythonPackagingDigest" | "hasPythonSourceLayout">
-> {
+): Promise<Pick<ResolverEnvironment, "sharedInputs" | "pythonPackagingDigest" | "hasPythonSourceLayout">> {
   const { digest: pythonPackagingDigest, layout } = pythonPackagingInputs(projectRoot);
   const hasPythonSourceLayout = !!layout;
   const pythonInputs = { pythonPackagingDigest, hasPythonSourceLayout };
   const nodeModulesRoots = opts.graph?.resolveNodeModules
     ? await activeNodeModulesRoots(projectRoot, files)
     : undefined;
-  if (nodeModulesRoots === null) return { ...pythonInputs, sharedInputs: null, cargoManifests: [] };
+  if (nodeModulesRoots === null) return { ...pythonInputs, sharedInputs: null };
   const hash = crypto.createHash("sha256");
   const packages = [...(workspace?.packages.values() ?? [])].sort((left, right) =>
     compareStrings(left.name, right.name),
@@ -444,12 +396,6 @@ async function readSharedResolverInputs(
       .sort(compareStrings);
     for (const file of boundaries) hash.update(`python-boundary\0${file}\n`);
   }
-  // Rust `use` resolution reads each crate's Cargo.toml and the ancestor workspace manifest for
-  // path and `workspace = true` dependencies, so those files are resolution inputs too.
-  const cargoInputs = await cargoManifestInputs(projectRoot, files, opts);
-  for (const input of cargoInputs) {
-    hash.update(`cargo\0${input.path}\0${input.size}\0${input.contentHash}\n`);
-  }
   // Project boundaries affect cached ordinary using resolution; Using items themselves are project-level facts.
   const csharpManifests = await csharpProjectUsingFiles(
     projectRoot,
@@ -463,9 +409,8 @@ async function readSharedResolverInputs(
   });
   for (const file of csharpProjects) hash.update(`csharp-project\0${normalizedRelativePath(projectRoot, file)}\n`);
   if (!nodeModulesRoots) {
-    const sharedInputs =
-      packages.length || cargoInputs.length || csharpProjects.length || pythonPackagingDigest ? hash : undefined;
-    return { ...pythonInputs, sharedInputs, cargoManifests: cargoInputs };
+    const sharedInputs = packages.length || csharpProjects.length || pythonPackagingDigest ? hash : undefined;
+    return { ...pythonInputs, sharedInputs };
   }
   const inputs: ResolutionInput[] = [];
   for (const name of PROJECT_RESOLUTION_INPUTS) {
@@ -479,7 +424,7 @@ async function readSharedResolverInputs(
     }
     const manifests = await installedPackageManifests(projectRoot, root);
     if (!manifests || inputs.length + manifests.length > limits.packageManifests) {
-      return { ...pythonInputs, sharedInputs: null, cargoManifests: cargoInputs };
+      return { ...pythonInputs, sharedInputs: null };
     }
     inputs.push(...manifests);
   }
@@ -488,5 +433,5 @@ async function readSharedResolverInputs(
   for (const input of inputs) {
     hash.update(`${input.path}\0${input.mtimeMs}\0${input.size}\0${input.contentHash}\n`);
   }
-  return { ...pythonInputs, sharedInputs: hash, cargoManifests: cargoInputs };
+  return { ...pythonInputs, sharedInputs: hash };
 }

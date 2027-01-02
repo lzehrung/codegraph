@@ -9,6 +9,7 @@ pub(crate) const VALUES: &[&str] = &[
     "number", "unit", "plain_value", "property_name", "tag_selector", "string_content", "operator", "boolean", "null",
     "flag", "raw_text", "at_keyword", "attribute_name", "pseudo_name", "type_name", "keyframe_selector", "color_value",
     "hex_color", "hash_value", "dotted_value", "keyword_query", "tag_name", "comment_content", "escape_sequence", "from",
+    "keyframes_name",
 ];
 
 // An unread lookup still keeps the corresponding kind of member open.
@@ -64,8 +65,9 @@ pub(crate) fn pattern(node: Node) -> bool {
 /// The Sass grammar includes the punctuation, whereas the CSS grammar names a child of the selector.
 pub(crate) fn selector_name(node: Node, _: &str) -> Option<std::ops::Range<usize>> {
     if node.kind() == "string_content" { return Some(node.byte_range()); }
-    ((node.named_child_count() == 0 || pattern(node)) && !node.has_error()
-        && matches!(node.kind(), "class_selector" | "id_selector" | "placeholder_selector"))
+    let named = matches!(node.kind(), "class_selector" | "id_selector" | "placeholder_selector")
+        || node.kind() == "parent_selector" && node.byte_range().len() > 1;
+    (named && (node.named_child_count() == 0 || pattern(node)) && !node.has_error())
         .then(|| node.start_byte() + 1..node.end_byte())
 }
 
@@ -85,14 +87,32 @@ impl<'s> Lowering<'s> for Sheet<'_, 's> {
     fn read(&mut self, node: Node) -> TermId {
         let sass = self.b.facts.language == Language::Scss;
         match node.kind() {
+            "rule_set" if self.module => {
+                let saved = self.global;
+                self.children(node);
+                self.global = saved;
+            }
             "selectors" if self.module => self.selectors(node),
             "pseudo_selector" | "pseudo_class_selector" if self.module => self.pseudo(node),
             "declaration" | "property_declaration" if self.module => self.composition(node),
-            "class_selector" | "id_selector" if self.global => self.children(node),
+            "class_selector" | "id_selector" if self.global && !sass => self.children(node),
             "class_selector" | "id_selector" | "placeholder_selector" => self.selector(node, sass),
             "import_statement" | "use_statement" | "forward_statement" => self.directive(node),
             "query_statement" if node.child(0).is_some_and(|n| self.b.text(n) == "@import") => self.directive(node),
             _ if !sass => self.children(node),
+            // The rest of a class name: `&__title` inside `.card` is `.card__title`, which nobody writes as a whole here.
+            "parent_selector" if !self.extends && selector_name(node, "").is_some() => {
+                let text = self.b.text(node);
+                let name = self.b.name_as(text, &text[1..]);
+                self.declare(node, name, DeclKind::Class, Builder::module_scope(), Flags::INTERNAL);
+            }
+            // CSS and the syntax of Sass have these two. No function of the project can take their names.
+            "url" | "conditional" => {
+                for part in parts(node) {
+                    if part.kind() != "function_name" { self.node(part); }
+                    else { self.b.add_use(part, Place::Excluded(Exclusion::Description), Usage::Read); }
+                }
+            }
             "extend_statement" => {
                 self.extends = true;
                 self.children(node);
@@ -147,8 +167,13 @@ impl Sheet<'_, '_> {
     fn declare(&mut self, word: Node, name: NameId, kind: DeclKind, scope: ScopeId, flags: Flags) -> DeclId {
         let private = self.b.facts.text(name).trim_start_matches('$').starts_with(['-', '_']);
         let flags = if flags.has(Flags::INTERNAL) { flags }
-            else if private { flags | Flags::PRIVATE }
+            // `@use` and `@forward` leave such a name out, so it is nothing that a sheet offers to others.
+            else if private { flags | Flags::PRIVATE | Flags::IMPLICIT_PRIVATE }
             else { flags | Flags::EXPORTED };
+        // A script can import the class of a CSS module. It is no part of what the project offers to others.
+        let is_placeholder = self.b.facts.name(name) == Name::new(&format!("%{}", self.b.facts.text(name)));
+        let is_class = kind == DeclKind::Class && !is_placeholder;
+        let flags = if is_class { flags | Flags::IMPLICIT_PRIVATE } else { flags };
         self.b.declare_at(word, name, kind, flags, scope, self.b.container())
     }
 
@@ -199,14 +224,20 @@ impl Sheet<'_, '_> {
         let text = self.b.text(word);
         let name = if sass {
             let Some(bare) = text.get(1..).filter(|s| !s.is_empty()) else { return };
-            self.b.name_as(text, bare)
+            // A global class of a module is none of its exports, and not the local class of the same name.
+            if self.global { self.b.name_as(&format!(":global {text}"), bare) } else { self.b.name_as(text, bare) }
         } else {
             let marker = if node.kind() == "class_selector" { '.' } else { '#' };
             self.b.name_as(&format!("{marker}{text}"), text)
         };
-        let class = self.module && node.kind() == "class_selector" && !self.extends;
+        let class = self.module && !self.global && node.kind() == "class_selector" && !self.extends;
         if self.extends {
             self.b.add_use_as(word, name, Place::Key(Builder::unknown()), Usage::Read);
+            return;
+        }
+        // Compiled sheets hold thousands of classes that nobody looks up. Only a CSS module hands its own to scripts.
+        if !sass && !class {
+            self.b.add_use_as(word, name, Place::Unplaced, Usage::Perhaps);
             return;
         }
         if (class || node.kind() == "placeholder_selector") && self.b.meant(Builder::module_scope(), name).0.is_some() {
@@ -227,14 +258,17 @@ impl Sheet<'_, '_> {
         }
     }
 
+    // A rule whose selectors all end in a bare `:global` has that for its block too, once Sass or Less has unfolded it.
     fn selectors(&mut self, node: Node) {
         let saved = self.global;
+        let mut all = true;
         let mut cursor = node.walk();
         for part in node.children(&mut cursor) {
-            if part.kind() == "," { self.global = saved; }
+            if part.kind() == "," { all &= std::mem::replace(&mut self.global, saved); }
             else if part.is_named() { self.node(part); }
         }
-        self.global = saved;
+        let unfolds = self.b.facts.language != Language::Css && node.parent().is_some_and(|rule| rule.kind() == "rule_set");
+        self.global = if unfolds { all && self.global } else { saved };
     }
 
     fn pseudo(&mut self, node: Node) {
@@ -462,8 +496,9 @@ impl Sheet<'_, '_> {
                 let inferred = inferred.strip_prefix('_').unwrap_or(inferred);
                 let text = alias.map_or(inferred, |n| self.b.text(n));
                 let name = self.namespace(text);
-                let decl = self.b.declare_at(alias.unwrap_or(word), name, DeclKind::Namespace,
-                    Flags::PRIVATE | Flags::ALIAS | Flags::OUTLINE_HIDDEN, self.b.scope(), self.b.container());
+                // No other file can use it, so nobody searches for it.
+                let flags = Flags::PRIVATE | Flags::IMPLICIT_PRIVATE | Flags::ALIAS | Flags::UNLISTED | Flags::OUTLINE_HIDDEN;
+                let decl = self.b.declare_at(alias.unwrap_or(word), name, DeclKind::Namespace, flags, self.b.scope(), self.b.container());
                 if alias.is_none() { self.b.facts.decls[decl].flags |= marks::INFERRED; }
                 self.b.facts.decls[decl].typing = Typing::Value(term);
                 self.b.facts.decls[decl].visible_from = self.b.span(node).end;

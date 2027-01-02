@@ -14,6 +14,7 @@ import {
   goToDefinition,
   LANG_CONFIGS,
   listSymbols,
+  symbolId,
   type BuildOptions,
   type ProjectIndex,
 } from "../src/index.js";
@@ -85,6 +86,25 @@ function watchScripts(): () => string[] {
 }
 
 describe("PHP in the Rust engine", () => {
+  it("calls a static method on an object, and a method of the same object by its class", async () => {
+    const declared = ["class Cfg {", "  function read() {}", "  static function make() {}"];
+    const run = "  function run() { $cfg = new Cfg(); $cfg->make(); Cfg::read(); static::make(); }";
+    const other = "class Other { function read() {} static function make() {} }";
+    await writeFiles(root, { "src/Cfg.php": ["<?php", ...declared, run, "}", other, ""].join("\n") });
+    const index = await buildProjectIndex(root, BUILD);
+    for (const [call, line] of [
+      ["make(); Cfg", 4],
+      ["read(); static", 3],
+      ["make(); }", 4],
+    ] as const) {
+      expect(await targetOf(index, "src/Cfg.php", 5, call), call).toBe(`src/Cfg.php:${line}`);
+    }
+    const graph = await buildSymbolGraphDetailed(index);
+    const calls = graph.edges.filter(({ from, label }) => label === "calls" && graph.nodes.get(from)?.name === "run");
+    const lines = calls.map(({ to }) => index.byFile.get(fileIdentityKey(at("src/Cfg.php")))!.locals.find((def) => symbolId(def) === to)?.range.start.line);
+    expect(lines.sort()).toEqual([3, 4, 4]);
+  });
+
   it("reads scripts without an ending, and finds classes where Composer looks for them", async () => {
     const index = await buildProjectIndex(root, BUILD);
     expect(index.buildReport?.engine?.families.php).toEqual({ engine: "rust", files: 3 });

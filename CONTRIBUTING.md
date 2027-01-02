@@ -10,7 +10,7 @@ Linux CI and `npm run check:fixtures` run `npm run docs:examples:check`, rejecti
 
 ## Engine conformance cases
 
-The engine finds definitions, references and graph edges. It moves from TypeScript to Rust, one language family at a time. C, C++, Go, Python, C#, Java, Kotlin, Rust, SQL, Terraform, Zig and the JavaScript family have moved, and Go, Python and the JavaScript family have no rules in TypeScript any more. The conformance cases show whether another engine gives the same answers.
+The engine finds definitions, references and graph edges. It moves from TypeScript to Rust, one language family at a time. C, C++, Go, Python, C#, CSS, Java, Kotlin, Less, Ruby, Rust, SCSS, SQL, Terraform, Zig and the JavaScript family have moved, and Go, Python and the JavaScript family have no rules in TypeScript any more. The conformance cases show whether another engine gives the same answers.
 
 A recording holds the projects that our language tests build, the edits that they make, and what the TypeScript engine answered, or the Rust engine where no other one is left. It has two layers of questions:
 
@@ -116,7 +116,7 @@ npm run build
 node scripts/accuracy/combos/combos.mjs dist <report.json>
 ```
 
-It runs Go and C# in sealed containers and Python with `python3` on this machine, and takes about an hour for both engines. `--engine`, `--language` and `--every <n>` select less. A new form is one entry in the language's table under `scripts/accuracy/combos`, and meets the other forms. `python-library.mjs` lists every method of Python's containers and every function that takes one, with the arguments that a program calls it with, and each way to write an attribute. A run stops if the installed Python has a method, a function or an operator that is not listed, or if a form is in no program that runs.
+It runs Go and C# in sealed containers and Python with `python3` on this machine, and takes about an hour. `--engine`, `--language` and `--every <n>` select less. A new form is one entry in the language's table under `scripts/accuracy/combos`, and meets the other forms. `python-library.mjs` lists every method of Python's containers and every function that takes one, with the arguments that a program calls it with, and each way to write an attribute. A run stops if the installed Python has a method, a function or an operator that is not listed, or if a form is in no program that runs.
 
 `tests/accuracy/combos.test.ts` keeps about 130 of the programs without a container or Python. It fails when the engine offers a rename in a Go or Python program that nobody has proven: `--sample` runs those programs and stores the proof.
 
@@ -172,7 +172,7 @@ certain 164970 likely 9976 open 1171 guessed 0 lost 28 denied 0 wrong 0
 - While iterating, run the narrowest affected tests plus `npm run check:fixtures`.
 - Before merging source changes, run `npm run check:pr` once on the final rebased head. It runs static checks, builds, runs affected Vitest tests (based on the merge base with `origin/main`), and checks fixtures, snapshots and generated documentation examples.
 - Preview which tests run and why with `npm run test:affected -- --dry-run`. Changes to native packages, dependency fields in `package.json`, `package-lock.json`, Vitest config, or heavily shared helpers select the full Vitest suite. `npm run merge:pr` skips that full local run, because it merges only after CI has run every suite.
-- `npm test` and the coverage shards ask the Rust engine about its languages, as users do. `npm run test:engine:guard` runs the suites about C, C++, C#, Java, Kotlin, PHP, Ruby, Rust, SQL, Terraform and Zig with the older rules of the TypeScript engine; CI has a job for it until those are deleted. `npm run test:engine:off` runs every suite with the TypeScript engine, except for those that ask no engine (`scripts/test-engine.mjs`). A test that checks TypeScript engine internals says so with `useTypeScriptEngine` (`tests/helpers/engine.ts`). Intentional differences have a program and reason in `tests/helpers/engine-differences.ts`.
+- `npm test` and the coverage shards ask the Rust engine about its languages, as users do. A language that moves to the Rust engine keeps its older rules for a while. `npm run test:engine:guard` runs the suites that such rules answer, and those that many languages share, with `CODEGRAPH_ENGINE=typescript`; CI has a job for it until the last older rules are deleted. `npm run test:engine:off` runs every suite with the TypeScript engine, except for those that ask no engine (`scripts/test-engine.mjs`). A test that checks TypeScript engine internals says so with `useTypeScriptEngine` (`tests/helpers/engine.ts`). Intentional differences have a program and reason in `tests/helpers/engine-differences.ts`.
 - Run `npm run check` before a release or for a wide change (includes Rust tests and JavaScript coverage).
 - Docs-only PRs check formatting and change records in CI and skip the Codegraph build and test lanes. The site workflow separately checks the published site.
 - CI runs Linux coverage in six shards of two workers each, one Linux job with the TypeScript engine, and Windows checks. Trigger the macOS source lane manually (`coverage_workers` overrides the shard worker count).

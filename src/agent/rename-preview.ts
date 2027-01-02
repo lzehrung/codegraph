@@ -56,11 +56,8 @@ import { definitionWithId } from "./symbol-lookup.js";
 import { newNameConflicts } from "./rename-new-name.js";
 import {
   isTerraformFile,
-  isTerraformReservedRename,
   terraformAddressChange,
   terraformDeclarationForDefinition,
-  terraformRenameCollisions,
-  terraformScopedDataCaptures,
   unreadTerraformFiles,
 } from "../languages/terraform/resolution.js";
 import {
@@ -571,7 +568,7 @@ export async function previewRenameInSnapshot(
     if (definition === resolved.def) continue;
     await addScopeConflicts(snapshot, definition, newName, [], conflicts, unsafeSites, provenance, loadSource);
   }
-  // Terraform exports inputs and outputs in separate namespaces; addTerraformConflicts checks them.
+  // Terraform exports inputs and outputs in separate namespaces; the Rust engine checks them.
   if (!isTerraformFile(snapshot.index, resolved.def.file) && !isScssFile(snapshot.index, resolved.def.file)) {
     addExportDeclarationConflicts(snapshot, semanticDefinitions, request.newName, conflicts);
   }
@@ -1083,47 +1080,6 @@ async function addTerraformEffects(
 }
 
 /**
- * Terraform keeps one namespace per declaration kind (and per type for resources and data
- * sources) across the module directory, so the generic same-file and export checks do not apply.
- */
-async function addTerraformConflicts(
-  snapshot: AgentProjectSnapshot,
-  target: SymbolDef,
-  newName: string,
-  references: readonly Reference[],
-  conflicts: RenameConflict[],
-): Promise<void> {
-  if (await isTerraformReservedRename(snapshot.index, target, newName)) {
-    const file = normalizeAgentFilePath(snapshot.root, target.file);
-    conflicts.push({
-      file,
-      location: { file, range: target.range },
-      reason: "invalid_identifier",
-      message: `"${newName}" is reserved for Terraform module call arguments and cannot name an input variable.`,
-    });
-  }
-  for (const collision of await terraformRenameCollisions(snapshot.index, target, newName)) {
-    const collisionFile = normalizeAgentFilePath(snapshot.root, collision.file);
-    conflicts.push({
-      file: collisionFile,
-      location: { file: collisionFile, range: collision.range },
-      reason: "name_collision",
-      existingHandle: semanticSymbolFromDef(snapshot, collision).handle,
-      message: `The Terraform module already declares "${newName}".`,
-    });
-  }
-  for (const capture of await terraformScopedDataCaptures(snapshot.index, target, newName, references)) {
-    const captureFile = normalizeAgentFilePath(snapshot.root, capture.file);
-    conflicts.push({
-      file: captureFile,
-      location: { file: captureFile, range: capture.range },
-      reason: "shadowing",
-      message: `A check block declares its own data source "${newName}", which would capture this reference.`,
-    });
-  }
-}
-
-/**
  * An SCSS name is a module member. A same-kind member that a scope seeing the renamed one
  * already declares or exposes under the new name collides. A scoped variable, mixin, or function
  * that would capture a bare use is a shadowing conflict. A new name that starts with `-` or `_` is private, so a use through
@@ -1196,14 +1152,11 @@ async function addScopeConflicts(
   // Scope checks parse indexed source. A failed verified load already reports
   // an unsafe site and must not be followed by parsing the replaced text.
   if ((await loadSource(target.file)) === null) return;
-  const isTerraform = isTerraformFile(snapshot.index, target.file);
-  if (isTerraform) await addTerraformEffects(snapshot, target, newName, references, conflicts, unsafeSites, provenance);
+  if (isTerraformFile(snapshot.index, target.file)) {
+    await addTerraformEffects(snapshot, target, newName, references, conflicts, unsafeSites, provenance);
+  }
   // The Rust engine has looked at the new name where it found the uses.
   if (engineFileOf(snapshot.index, target.file)) return;
-  if (isTerraform) {
-    await addTerraformConflicts(snapshot, target, newName, references, conflicts);
-    return;
-  }
   if (isScssFile(snapshot.index, target.file)) {
     if (await scssMemberForDefinition(snapshot.index, target)) {
       await addScssConflicts(snapshot, target, newName, conflicts);

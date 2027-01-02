@@ -12,19 +12,22 @@ import type { Binding, BindingKind, Scope, ScopeIndex } from "../indexer/scope-t
 import { SymbolKind, type ExportEntry, type ModuleIndex, type SymbolDef } from "../indexer/types.js";
 import { supportForFileWithoutHeaderSample, type LanguageSupport } from "../languages.js";
 import type { SyntaxNodeLike, SyntaxTreeLike } from "../languages/types.js";
-import { recordNativeExecutionOutcome } from "../native/native-backend-report.js";
+import type { NativeFallbackReason } from "../native/contracts.js";
+import { recordNativeExecutionOutcome, recordParserBackendDegradation } from "../native/native-backend-report.js";
 import { DEFAULT_NATIVE_SOURCE_MAX_BYTES } from "../native/source-limits.js";
 import type { Range } from "../types.js";
-import { normalizePath } from "../util/paths.js";
+import { toRange } from "../util/ast.js";
+import { fileIdentityKey, normalizePath } from "../util/paths.js";
 import { resolveImportSpecifier } from "../util/resolution.js";
 import { resolveGoImportPath } from "../util/resolution/go.js";
 import { resolvePythonModule } from "../util/resolution/python.js";
 import { isJsTsTypeOnlySpecifierStatement, type ModuleSpecifier } from "../util/specifiers.js";
-import { parseSyntaxTree } from "../util/syntax-tree.js";
+import { parseSyntaxTree, type SyntaxTreeResult } from "../util/syntax-tree.js";
 import { loadWorkspaceConfig } from "../util/workspace.js";
 import { readWithEngine } from "./build.js";
 import { scriptOf, scriptsOf } from "./components.js";
 import type { EngineScopeColumns } from "./contracts.js";
+import { familyAround, signatureOfText, type LanguageFamily } from "./families.js";
 import {
   decodeDeclarations,
   decodeModules,
@@ -35,15 +38,25 @@ import {
 } from "./modules.js";
 import type { EngineModule } from "./modules.js";
 import { engineOfText, isOnlyInRust } from "./selection.js";
+import { definitionOf } from "./navigation.js";
+import { declarationAt, type EngineView } from "./view.js";
+import { WRITTEN_IMPORTS, type WrittenImport } from "./written-imports.js";
 
 type EngineText = { row: EngineModule; declarations: EngineDeclarations; scopes: EngineScopeColumns | null };
 
 const SCOPE_WORDS = 4;
 const BOUND_WORDS = 2;
 const USE_WORDS = 8;
+/** In place of whether a use means an import: nothing in the text binds the name. */
+const UNBOUND = 2;
 
 /** Standalone ECMAScript APIs distinguish a lexical declaration from a published property or load. */
-const SOURCE_RULES: Readonly<Record<string, { mergeNamedCommonJs?: true; checkTypeScriptClause?: true }>> = {
+const SOURCE_RULES: Readonly<
+  Record<string, { mergeNamedCommonJs?: true; checkTypeScriptClause?: true; clauseNamesImport?: true }>
+> = {
+  // The name in the clause counts as the first use of an import.
+  java: { clauseNamesImport: true },
+  kotlin: { clauseNamesImport: true },
   js: { mergeNamedCommonJs: true },
   ts: { checkTypeScriptClause: true },
   tsx: { checkTypeScriptClause: true },
@@ -177,21 +190,34 @@ export function specifiersOfText(
   opts?: CollectModuleSpecifiersOptions,
 ): ModuleSpecifier[] {
   if (!isOnlyInRust(support.id)) return collectModuleSpecifiersFromSource(support, source, opts);
-  const tooLarge = Buffer.byteLength(source, "utf8") > DEFAULT_NATIVE_SOURCE_MAX_BYTES;
-  const row = tooLarge ? undefined : readText("text", source, support.id, true)?.row;
-  const fallbackReason = tooLarge ? "sourceTooLarge" : (row?.fallbackReason ?? (!row && "unavailable"));
-  if (fallbackReason) {
+  const failed = (fallbackReason: NativeFallbackReason, error?: string): ModuleSpecifier[] => {
     opts?.onDegraded?.();
     recordNativeExecutionOutcome(opts?.report, {
       ...(opts?.file ? { file: opts.file } : {}),
       support,
       results: null,
       fallbackReason,
-      ...(row?.degraded ? { error: row.degraded } : {}),
+      ...(error ? { error } : {}),
     });
     return [];
+  };
+  if (Buffer.byteLength(source, "utf8") > DEFAULT_NATIVE_SOURCE_MAX_BYTES) return failed("sourceTooLarge");
+  const readWritten = WRITTEN_IMPORTS[support.id];
+  if (readWritten) {
+    const parsed: SyntaxTreeResult = opts?.tree ? { tree: opts.tree } : parseSyntaxTree(source, support);
+    if (!parsed.tree) {
+      const { fallbackReason = "queryFailure", error } = parsed;
+      if (opts?.file) {
+        const failure = { nativeFallbackReason: fallbackReason, ...(error ? { nativeError: error } : {}) };
+        recordParserBackendDegradation(opts.report, { file: opts.file, languageId: support.id, ...failure });
+      }
+      return failed(fallbackReason, error);
+    }
+    return readWritten(parsed.tree, source).flatMap(({ specifier }) => specifier ?? []);
   }
-  if (!row) return [];
+  const row = readText("text", source, support.id, true)?.row;
+  if (!row) return failed("unavailable");
+  if (row.fallbackReason) return failed(row.fallbackReason, row.degraded);
   if (!row.specifiers) return row.edges.map(({ raw: spec, typeOnly }) => (typeOnly ? { spec, typeOnly } : { spec }));
 
   const result: ModuleSpecifier[] = [];
@@ -232,30 +258,118 @@ export async function importsOfText(
   if (!engine) return undefined;
   const source = given ?? (await fsp.readFile(path.resolve(projectRoot, file), "utf8"));
   const own = normalizePath(path.resolve(projectRoot, file));
-  const read = async (packages: readonly string[]): Promise<ImportBinding[]> => {
+  const readWritten = WRITTEN_IMPORTS[support.id];
+  const tree = readWritten && parseSyntaxTree(source, support).tree;
+  const written = tree ? readWritten(tree, source) : undefined;
+  if (written && !written.length) return [];
+  const read = async (packages: readonly string[], around?: LanguageFamily): Promise<ImportBinding[]> => {
     const files = [own, ...packages.filter((each) => each !== own)];
-    const languages = new Map(files.map((each) => [each, support.id]));
-    const { rows } = await readWithEngine({ engine, languages, families: [] }, projectRoot, files, {
-      opts: { threads: 1, ...(graph ? { graph } : {}) },
-      knownText: (each) => (each === own ? source : undefined),
+    const languages = new Map(files.map((each) => [each, around?.languages.get(each) ?? support.id]));
+    const { rows, view } = await readWithEngine({ engine, languages, families: [] }, projectRoot, files, {
+      opts: { ...(around ? {} : { threads: 1 }), ...(graph ? { graph } : {}) },
+      knownText: (each) => (each === own ? source : around?.texts.get(each)),
+      signatureOf: (each) => (around && each === own ? signatureOfText(source) : around?.signatures.get(each)),
+      history: around?.history,
     });
-    const { module, isPython, nested } = rows.get(own)!;
+    around?.texts.clear();
+    const row = rows.get(own)!;
+    if (written?.some(({ binding }) => binding)) return withTargets(written, row, view);
+    const { module, isPython, nested } = row;
     if (!isPython) return module.imports;
     return module.imports.map((each) => ({ ...each, moduleLevel: !nested?.has(each) }));
   };
   const imports = await read([]);
   // The engine looks for the file behind a path itself. A name leads only to the files that somebody lists.
-  const filesBehind = FILES_BEHIND[support.rustEngineManifests!]!;
+  const filesBehind = FILES_BEHIND[support.rustEngineManifests!];
+  if (!filesBehind) {
+    if (!imports.length) return imports;
+    const around = await familyAround(projectRoot, support.id);
+    return await read([...around.languages.keys()], around);
+  }
   const importer = { file: own, projectRoot, language: support.id, graph };
   const packages = await Promise.all(imports.map((imp) => filesBehind(imp, importer)));
   const beside = Array.from(new Set(packages.flat()));
   return beside.length ? await read(beside) : imports;
 }
 
+/** The files that declare a part of a C# type or namespace, in the order of their paths. */
+function filesOfParts(view: EngineView, { file }: SymbolDef, meant: { file: number; decl: number }): string[] {
+  const { twins } = view.generation.references(meant.file, meant.decl);
+  const files = [file];
+  for (let at = 0; at < twins.length; at += 2) {
+    const twin = declarationAt(view, twins[at]!, twins[at + 1]!);
+    if (twin && !files.includes(twin.file)) files.push(twin.file);
+  }
+  return files.sort((left, right) => left.localeCompare(right));
+}
+
+/** The imports as the text writes them, each with the target that the engine has found for it. */
+function withTargets(written: readonly WrittenImport[], row: EngineModule, view: EngineView): ImportBinding[] {
+  const number = view.numbers.get(fileIdentityKey(row.module.file))!;
+  return written.flatMap(({ binding, isOutside, name, alias }): ImportBinding[] => {
+    if (!binding) return [];
+    if (isOutside) return [binding];
+    const { from } = binding;
+    if (name) {
+      const { line, column } = toRange(name).start;
+      const meant = view.generation.definition(number, line, column);
+      const target = definitionOf(view, meant);
+      const resolved = target?.file ?? { external: from };
+      if (binding.kind === "star") {
+        const [first = resolved, other] = target && !meant.kind ? filesOfParts(view, target, meant) : [];
+        const { staticMembersOf, ...plain } = binding;
+        if (!staticMembersOf) return [{ ...plain, resolved: first }];
+        // The static members of a type come from one file, or from nobody knows which.
+        return [target && !other ? { ...binding, resolved } : { ...plain, resolved: { external: from } }];
+      }
+      const isNamespace = !!target && view.declarationsOf(meant.file).isNamespace(meant.decl);
+      if (!alias || binding.kind !== "named" || !isNamespace) return [{ ...binding, resolved }];
+      // `using Kit = Some.Kit;` names a whole namespace, which has a file only if nobody else adds to it.
+      const isDivided = filesOfParts(view, target, meant).length > 1;
+      const { localRange } = binding;
+      return [
+        {
+          kind: "namespace",
+          localNS: alias,
+          from,
+          ...(isDivided ? {} : { resolved }),
+          typeOnly: false,
+          ...(localRange ? { localRange } : {}),
+        },
+      ];
+    }
+    const known = row.module.imports.filter((each) => isSameImport(each, binding));
+    // Each file of a package is a target of its own in an index.
+    const files = known.map(({ resolved }) => resolved).filter((resolved) => typeof resolved === "string");
+    files.sort((left, right) => left.localeCompare(right));
+    const edge = row.edges.find(({ raw }) => raw === from)?.to;
+    const resolved = files[0] ?? (edge?.type === "file" ? edge.path : { external: from });
+    if (binding.kind === "star" && binding.jvmTypeWildcardName && files.length) {
+      return [{ ...binding, resolved, jvmPackageFiles: files }];
+    }
+    const isBeside = binding.kind === "named" && known.some((each) => each.kind === "named" && each.jvmSamePackage);
+    return [{ ...binding, resolved, ...(isBeside ? { jvmSamePackage: true } : {}) }];
+  });
+}
+
+/** Whether two bindings stand for the same import: at the same name, or with the same path where there is no name. */
+function isSameImport(one: ImportBinding, other: ImportBinding): boolean {
+  if (one.kind === "named" && other.kind === "named") {
+    return one.importedRange?.start.index === other.importedRange?.start.index;
+  }
+  if (one.kind === "namespace" && other.kind === "namespace") {
+    return one.localRange?.start.index === other.localRange?.start.index;
+  }
+  return one.kind === "star" && other.kind === "star" && one.from === other.from;
+}
+
 type Importer = { file: string; projectRoot: string; language: string; graph: GraphBuildOptions | undefined };
 
-/** By the manifests of a family: the files that a name in an import could mean, which an index would have listed. */
-const FILES_BEHIND: Readonly<Record<string, (imp: ImportBinding, importer: Importer) => Promise<string[]>>> = {
+/**
+ * By the manifests of a family: the files that a name in an import could mean, which an index would have listed. Where
+ * a path does not tell, as with a namespace, every file of the family could.
+ */
+const FILES_BEHIND: Readonly<Partial<Record<string, (imp: ImportBinding, importer: Importer) => Promise<string[]>>>> = {
   "go-module": async ({ from }, { file, projectRoot }) => {
     const entry = await resolveGoImportPath(projectRoot, file, from);
     if (!entry) return [];
@@ -380,6 +494,7 @@ export function scopesOfText(
     const key = importKey(imp, own.name);
     supplied.set(imp.localRange ? `${key}\0${imp.localRange.start.index}` : key, imp);
   }
+  const countsClause = row.isPython || !!SOURCE_RULES[support.id]?.clauseNamesImport;
   const imported = new Map<number, Binding>();
   const claimed = new Set<ImportBinding>();
   for (const [number, imp] of row.imports.entries()) {
@@ -393,7 +508,7 @@ export function scopesOfText(
     if (given) claimed.add(given);
     const canonicalName = support.normalizeIdentifier(own.name);
     const scope = loadedScope === undefined ? root : scopeAt(loadedScope, def?.start.index ?? 0)!;
-    const occurrences = def && (row.isPython || loadedScope !== undefined) ? [def] : [];
+    const occurrences = def && (countsClause || loadedScope !== undefined) ? [def] : [];
     const binding: Binding = given
       ? { ...own, canonicalName, occurrences, import: given }
       : { name: own.name, canonicalName, kind: "local", occurrences, ...(def ? { def } : {}) };
@@ -443,8 +558,16 @@ export function scopesOfText(
   }
   for (let at = 0; at < uses.length; at += USE_WORDS) {
     const number = uses[at + 1]!;
+    const range = readRange(uses, at + 2);
+    if (uses[at] === UNBOUND) {
+      // The caller knows what a wildcard brings.
+      const name = support.normalizeIdentifier(source.slice(range.start.index, range.end.index));
+      const known = root.map.get(name);
+      if (known?.import) known.occurrences.push(range);
+      continue;
+    }
     const binding = uses[at] ? imported.get(number) : declared.get(number);
-    binding?.occurrences.push(readRange(uses, at + 2));
+    binding?.occurrences.push(range);
   }
   for (const { mergedDeclarations, occurrences } of all) {
     if (mergedDeclarations) occurrences.sort((left, right) => left.start.index! - right.start.index!);
