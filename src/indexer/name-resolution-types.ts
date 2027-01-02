@@ -207,18 +207,10 @@ export type NameLookupPolicy = {
   fromClosestBinding?(state: NameLookupState): NameResolution | null | undefined;
   /** Wraps the rest of the lookup, for a deferred step whose fallback is that rest. */
   wrapRest?(state: NameLookupState, rest: () => NameResolution | null): NameResolution | null;
-  /** Before the closest binding's definition is taken (C++ same-scope overload collisions). */
-  beforeLocal?(state: NameLookupState): NameResolution | null | undefined;
   /** Adjusts a lexical hit (member precedence, role checks). */
   onLocal?(state: NameLookupState, local: SymbolDef): NameResolution | null | undefined;
   /** No lexical hit, before the shared later-local check. */
   onUnboundLocal?(state: NameLookupState): NameResolution | null | undefined;
-  /** No lexical hit, before cross-module lookup (visible C++ callables, `using namespace`). */
-  beforeCrossModule?(state: NameLookupState): NameResolution | null | undefined;
   /** Adjusts the cross-module result (arity, roles, member precedence, deferred recovery). */
   afterCrossModule?(state: NameLookupState, resolved: GoToResult | null): NameResolution | null | undefined;
-  /** Whether a file import alias remains visible at this use, after lexical shadowing. */
-  moduleAliasIsUnshadowed?(state: NameLookupState): boolean;
-  /** Files a synchronous consumer loads before resolving names in a module of this language. */
-  preloadFiles?(index: ProjectIndex, mod: ModuleIndex): Iterable<FileId>;
 };

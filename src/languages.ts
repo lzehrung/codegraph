@@ -62,7 +62,9 @@ export type LanguageSupport = {
   unreadScriptSharesNames?: true;
   isTextHidden?: true;
   rustEngineManifests?: LanguageDefinition["rustEngineManifests"];
+  /** @deprecated Always absent, since the Rust engine reads C#. */
   bloomUnprobeableIdentifiers?: boolean;
+  /** @deprecated Always absent, since the Rust engine reads C#. */
   alternateUseNames?: (declared: string) => readonly string[];
   normalizeIdentifier: (name: string) => string;
   renameMatchesNormalizedIdentifiers?: boolean;
@@ -116,8 +118,6 @@ function adaptDefinition(def: LanguageDefinition): LanguageSupport {
     get rustEngineManifests() {
       return def.rustEngineManifests;
     },
-    ...(def.bloomUnprobeableIdentifiers ? { bloomUnprobeableIdentifiers: true } : {}),
-    ...(def.alternateUseNames ? { alternateUseNames: def.alternateUseNames } : {}),
     get renameMatchesNormalizedIdentifiers() {
       return !!def.renameMatchesNormalizedIdentifiers;
     },

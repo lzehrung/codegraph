@@ -31,7 +31,6 @@ import {
 } from "../../util/sqlite-schema.js";
 import type { BuildOptions, BuildReport, ExportEntry, ModuleIndex, ParseErrorRange, SymbolDef } from "../types.js";
 import { callableIdentityWithFile, isCallableIdentity } from "../callable-identity.js";
-import { isOptionalInheritedMethodFacts } from "../inherited-method-facts.js";
 import { syntaxProjectionLimitDetail } from "../parse-context.js";
 import type { Pos, Range } from "../../types.js";
 import {
@@ -572,7 +571,6 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
     Array.isArray(mod.locals) &&
     mod.locals.every(hasValidCallableSymbol) &&
     (mod.goBuildTag === undefined || typeof mod.goBuildTag === "string") &&
-    isOptionalInheritedMethodFacts(mod.inheritedMethodOwners) &&
     isOptionalPythonStarNames(mod.pythonStarNames) &&
     (mod.phpDeclarationNames === undefined ||
       (Array.isArray(mod.phpDeclarationNames) &&

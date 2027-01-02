@@ -42,9 +42,7 @@ const SURFACE_HEX_LENGTH = 16;
  */
 export function publicSurfaceKind(file: string, languageExtensions?: LanguageExtensionMap): PublicSurfaceKind {
   const languageId = supportForFileWithoutHeaderSample(file, languageExtensions)?.id;
-  if (languageId === undefined) return "api";
-  if (DECLARATION_RESOLVED_IMPORT_LANGUAGES.has(languageId)) return "content";
-  return indexLanguagePolicyFor(languageId).publicSurface?.kind?.(file) ?? "api";
+  return languageId !== undefined && DECLARATION_RESOLVED_IMPORT_LANGUAGES.has(languageId) ? "content" : "api";
 }
 
 function projectRelative(projectRoot: string, file: string): string {

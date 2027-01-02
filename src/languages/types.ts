@@ -323,16 +323,6 @@ export interface LanguageDefinition {
   /** Set for a language of the Rust engine that the TypeScript engine can read as well (`CODEGRAPH_ENGINE=typescript`). */
   hasOlderRules?: true;
 
-  /** Mark files whose identifier spellings cannot be ruled out by a single normalized Bloom probe. */
-  bloomUnprobeableIdentifiers?: boolean;
-
-  /**
-   * Other spellings under which a use can name a declaration, for reference candidates: a C# attribute class
-   * `MarkerAttribute` is written `Marker` in an attribute list. A token with one of these names is only a candidate;
-   * navigation decides whether it names the declaration.
-   */
-  alternateUseNames?: (declared: string) => readonly string[];
-
   /**
    * Whether the language supports cross-module symbol resolution.
    */

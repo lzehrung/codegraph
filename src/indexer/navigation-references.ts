@@ -714,7 +714,6 @@ async function receiverProofUnavailable(
   parsed: ParsedFileContext,
   range: Range,
   expectedDef: SymbolDef,
-  expectedNameNode: SyntaxNodeLike,
   methodMayReference: boolean | undefined,
   receiverMemberDefinition: boolean,
 ): Promise<boolean> {
@@ -769,8 +768,6 @@ async function receiverProofUnavailable(
           current,
           object,
           sliceText(property, parsed.source),
-          expectedDef,
-          expectedNameNode,
           resolvePositionedName,
         ))
       ) {
@@ -1021,7 +1018,6 @@ export async function collectVerifiedNamedNodeReferences(
           parsed,
           range,
           expectedDef,
-          expectedNameNode,
           memberNeedsReceiverProof,
           receiverMemberDefinition,
         ));

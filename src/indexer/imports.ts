@@ -63,7 +63,7 @@ export function importResolutionKey(
   phpImportType?: "class" | "function" | "const",
   resolverOpts?: ImportResolverOptions,
 ): string {
-  return `${from}\0${phpImportType ?? ""}\0${resolverOpts?.resolutionKind ?? ""}\0${resolverOpts?.includeForm ?? ""}\0${resolverOpts?.rubyLoadForm ?? ""}\0${resolverOpts?.jvmPackageWildcard ? "package" : "symbol"}\0${resolverOpts?.pathAttribute ?? ""}\0${resolverOpts?.statementStartIndex ?? ""}`;
+  return `${from}\0${phpImportType ?? ""}\0${resolverOpts?.resolutionKind ?? ""}\0${resolverOpts?.includeForm ?? ""}\0${resolverOpts?.rubyLoadForm ?? ""}`;
 }
 
 /**
@@ -106,15 +106,10 @@ export async function createFileImportResolver(
           ...(opts?.languageExtensions ? { languageExtensions: opts.languageExtensions } : {}),
           ...(opts?.parsedFiles ? { parsedFiles: opts.parsedFiles } : {}),
           ...(opts?.report ? { report: opts.report } : {}),
-          ...(resolverOpts?.jvmPackageWildcard ? { jvmPackageWildcard: true } : {}),
           ...(phpImportType ? { phpImportType } : {}),
           ...(resolutionKind ? { resolutionKind } : {}),
           ...(includeForm ? { includeForm } : {}),
           ...(rubyLoadForm ? { rubyLoadForm } : {}),
-          ...(resolverOpts?.pathAttribute ? { pathAttribute: resolverOpts.pathAttribute } : {}),
-          ...(resolverOpts?.statementStartIndex !== undefined
-            ? { statementStartIndex: resolverOpts.statementStartIndex }
-            : {}),
         },
         targetPolicy,
       );

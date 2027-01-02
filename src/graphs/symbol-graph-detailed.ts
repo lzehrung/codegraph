@@ -1,6 +1,5 @@
 import {
   moduleAliasIsUnshadowed,
-  nameResolutionPreloadFiles,
   phpImportAtPosition,
   resolveBareName,
   resolvePositionedName,
@@ -687,7 +686,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   const lexicalBinding = memberPolicy.lexicalBinding;
   // The rules the module's walks read, selected once for its language.
   const roleQualifiedImports = !!memberPolicy.roleQualifiedImports;
-  const positionedAliasProof = !!graphRules.positionedAliasProof;
   const graphDeclarationParameters = getCallableArityProfile(sup.id)?.graphDeclarationParameters;
   inputs.ownershipParsedContexts.set(fileKey, Promise.resolve(parsed));
 
@@ -750,19 +748,11 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   });
   const { memberExpressionType, optionalMemberTypes, propertyIdentifierTypes, resolveMemberChainTarget } =
     memberResolver;
-  // Files the shared name lookup reads synchronously for this module (imports).
-  const parsedForResolution = new Map<string, ParsedFileContext>([[fileIdentityKey(file), { source: src, tree, sup }]]);
-  for (const preload of nameResolutionPreloadFiles(index, moduleEntry, sup.id)) {
-    const key = fileIdentityKey(preload);
-    if (parsedForResolution.has(key)) continue;
-    const parsedFile = await loadParsedFile(preload);
-    if (parsedFile) parsedForResolution.set(key, parsedFile);
-  }
-  debug?.lap("preload");
-  const resolutionFiles = {
-    get: (target: string): ParsedFileContext | null => parsedForResolution.get(fileIdentityKey(target)) ?? null,
-  };
   const moduleParsed: ParsedFileContext = { source: src, tree, sup };
+  // The shared name lookup reads no other file synchronously.
+  const resolutionFiles = {
+    get: (target: string): ParsedFileContext | null => (fileIdentityKey(target) === fileKey ? moduleParsed : null),
+  };
   const bareNameUse = (name: string, node: SyntaxNodeLike): BareNameUse => {
     const phpImport = roleQualifiedImports
       ? phpImportAtPosition(moduleEntry.imports, node.startPosition.row, node.startPosition.column)
@@ -817,21 +807,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
   };
   const unshadowedModuleAlias = (name: string, node: SyntaxNodeLike): boolean =>
     moduleAliasIsUnshadowed(bareNameUse(name, node));
-  // Deferred member lookup must settle before its import fallback can prove a use; a type-position alias keeps its type namespace,
-  // so only a type binding (a type parameter or a same-named type) can hide it there.
-  const aliasTableAnswers = (
-    name: string,
-    node: SyntaxNodeLike,
-    positionedResolution?: NameResolution | null,
-  ): boolean => {
-    if (!positionedAliasProof) return true;
-    const target = aliasToTargetDef.get(aliasKey(name));
-    if (!target) return true;
-    const resolved = positionedResolution === undefined ? resolveName(name, node) : positionedResolution;
-    const resolvesToTarget = resolved?.status === "ok" && defNodeId(target) === defNodeId(resolved.definition);
-    if (node.parent?.type === "user_type") return resolved?.status !== "ok" || resolvesToTarget;
-    return resolvesToTarget;
-  };
 
   const edgePassContext = {
     policy: memberPolicy,
@@ -848,11 +823,7 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     ignoredBaseSpecifierTypes: graphRules.ignoredBaseSpecifierTypes,
     invalidClassHeritage: graphRules.invalidClassHeritage,
     callableNameForm: graphRules.callableNameForm,
-    membersNeedReceiver: graphRules.membersNeedReceiver,
-    qualifiedTypeChains: graphRules.qualifiedTypeChains,
-    positionedAliasProof: graphRules.positionedAliasProof,
     typeCallsInstantiate: graphRules.typeCallsInstantiate,
-    memberReadSelector: graphRules.memberReadSelector,
     memberCallEdge: memberPolicy.callEdge,
     dottedCallsUseMemberLookup: memberPolicy.dottedCallsUseMemberLookup,
     graphDeclarationParameters,
@@ -864,7 +835,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
     aliasToTargetDef,
     aliasToTargetModule,
     aliasKey,
-    aliasTableAnswers,
     resolveIdentifier,
     resolveName,
     settleName,
@@ -889,10 +859,7 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
         receiver,
         construction,
       ),
-    resolveMemberAccessTarget: async (
-      node: SyntaxNodeLike,
-      onBoundExtension?: () => void,
-    ): Promise<SymbolDef | null> => {
+    resolveMemberAccessTarget: async (node: SyntaxNodeLike): Promise<SymbolDef | null> => {
       const useNode = tree.rootNode.descendantForIndex(node.startIndex, node.endIndex);
       const resolved = await resolveMemberAccessDefinition({
         index,
@@ -904,7 +871,6 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
         scopeIndex,
         resolvePositionedName,
         resolveCallee: resolveLambdaCallee,
-        ...(onBoundExtension ? { onBoundExtension } : {}),
         ...(memberPolicy.receiverResolution?.syntax?.writtenType
           ? { writtenOwners: (inputs.writtenOwners ??= new Map()) }
           : {}),
@@ -917,7 +883,7 @@ async function runFilePasses(inputs: FileUnitInputs, moduleEntry: ModuleIndex, u
             });
           }
           // The receiver lookup selects the alias in scope itself.
-          const imported = aliasTableAnswers(name, expression) ? aliasToTargetDef.get(aliasKey(name)) : undefined;
+          const imported = aliasToTargetDef.get(aliasKey(name));
           if (imported) return imported;
           return resolveIdentifier(name, expression);
         },

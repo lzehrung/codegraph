@@ -14,10 +14,6 @@ export type ImportResolverOptions = {
   includeForm?: CFamilyIncludeForm;
   rubyLoadForm?: RubyLoadForm;
   resolutionKind?: ModuleSpecifierResolutionKind;
-  jvmPackageWildcard?: true;
-  /** Rust `#[path = "..."]` on this module item. Resolved only inside the project root. */
-  pathAttribute?: string;
-  statementStartIndex?: number;
 };
 
 export type ImportResolver = (

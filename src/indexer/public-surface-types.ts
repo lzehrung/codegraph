@@ -25,7 +25,6 @@ export type DeclarationImportRecheck = "none" | "resolve" | "reextract";
 
 /** Language-specific public-surface and incremental import decisions. */
 export type PublicSurfaceHooks = Readonly<{
-  kind?: (file: string) => PublicSurfaceKind | undefined;
   nameSeparator?: string;
   normalizeImportName?: (name: string, support: LanguageSupport) => string;
   declarationNames?: (module: ModuleIndex, support: LanguageSupport) => Set<string> | undefined;

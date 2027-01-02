@@ -12,21 +12,6 @@ import type { ModuleIndex, ProjectIndex, Reference, SymbolDef } from "../types.j
 import type { SharedOwnerRules } from "./owner-identity-types.js";
 import type { ImplicitReceiverRules } from "./receiver-syntax-types.js";
 import type { PhpObjectCreationKeyword } from "./receiver-operation-types.js";
-type BoundedReceiverReferences = {
-  keys: ReadonlySet<string>;
-};
-
-export type ReceiverReferenceScan = {
-  candidates(
-    index: ProjectIndex,
-    definition: SymbolDef,
-    definitionName: SyntaxNodeLike,
-    support: LanguageSupport,
-    references: readonly Reference[],
-    counterpart: SymbolDef | undefined,
-  ): BoundedReceiverReferences | Promise<BoundedReceiverReferences>;
-};
-
 /** The detailed-graph edge a resolved member call records. */
 export type MemberCallEdge = "calls" | "instantiates";
 
@@ -196,21 +181,6 @@ export type MemberAccessRules = {
   unnameableMember(member: SymbolDef, isStatic: () => boolean): string | undefined;
 };
 
-/** Arguments already available to positioned member access resolution. */
-export type ReceiverAccessContext = {
-  index: ProjectIndex;
-  mod: ModuleIndex;
-  node: SyntaxNodeLike;
-  source: string;
-  tree: SyntaxTreeLike;
-  sup: LanguageSupport;
-  scopeIndex?: ScopeIndex;
-  resolveLexicalBinding?: (expression: SyntaxNodeLike) => SymbolDef | null;
-  loadParsedFile?: (file: string) => Promise<ParsedFileContext | null>;
-  resolveWrittenOwner(receiver: SyntaxNodeLike): Promise<SymbolDef | null | undefined>;
-  deps: MemberLookupDeps;
-};
-
 /**
  * How a constructed receiver (`new T()`, `T()`, `T.new`) names its type where the language departs from the generic
  * local, expression, and named lookup.
@@ -235,27 +205,11 @@ export type AccessTraversalRules = Readonly<{
   traitPropertyAccessType?: string;
 }>;
 
-/** An extension belongs to the call site's scope, not the nominal receiver's member table. */
-export type ReceiverExtensionRules = {
-  mayDeclare(index: ProjectIndex, mod: ModuleIndex, name: string): boolean;
-  isDeclaration(definition: SymbolDef, name: SyntaxNodeLike): boolean;
-  resolve(
-    site: Pick<ReceiverAccessContext, "index" | "mod" | "node"> & {
-      deps: MemberLookupDeps;
-      resolveType: (mod: ModuleIndex, parsed: ParsedFileContext, type: SyntaxNodeLike) => Promise<SymbolDef | null>;
-    },
-    receiver: SymbolDef,
-    member: string,
-    argumentCount: number | undefined,
-  ): Promise<SymbolDef | undefined>;
-};
-
 /** Language-specific receiver paths; undefined continues the generic lookup. */
 export type ReceiverHooks = Readonly<{
   ownMemberMissReason?: string;
   implicit?: ImplicitReceiverRules;
   syntax?: ReceiverSyntaxRules;
-  extensions?: ReceiverExtensionRules;
   construction?: ReceiverConstructionRules;
   access?: AccessTraversalRules;
 }>;
@@ -359,17 +313,6 @@ export type GraphHooks = Readonly<{
       methodName: string;
     }>;
   }>;
-  /** A member is never called by its bare name, even inside its own type: the call needs a receiver (`Self.helper()`). */
-  membersNeedReceiver?: true;
-  /** A selector whose proven member is recorded as a detailed uses edge, not a call target. */
-  memberReadSelector?: (node: SyntaxNodeLike) => boolean;
-  /** A qualified type name (`pkg.Type{}`, `ns.Type{}`) names the declaration its member chain reaches. */
-  qualifiedTypeChains?: true;
-  /**
-   * The file-wide alias tables answer for a name only where the positioned lookup agrees: a value hides an alias only in
-   * an expression, a deferred lookup settles first, and a star import of an incomplete package may bind any other name.
-   */
-  positionedAliasProof?: true | "lookup";
   /** A call of a type's name constructs it, so a deferred call that settles on a type records `instantiates`. */
   typeCallsInstantiate?: true;
   declaration?: (context: GraphHookContext, node: SyntaxNodeLike, definition: SymbolDef) => void | Promise<void>;
@@ -510,25 +453,12 @@ export type MemberLookupPolicy = {
     | Pick<Reference, "file" | "range">
     | Promise<FileId | Pick<Reference, "file" | "range"> | undefined>
     | undefined;
-  /** A bounded receiver scan, including extra sites of a declaration that is otherwise lexical. */
-  receiverReferenceSyntax?(definitionName: SyntaxNodeLike): ReceiverReferenceScan | undefined;
   /** An unproven reference family can only make the definition's own reference coverage partial. */
   referenceFamilyUnproven?(
     definitionNameNode: SyntaxNodeLike,
     module: ModuleIndex,
     context: ParsedFileContext,
   ): boolean;
-  /** An alternate declaration that shares this name, or an unproven declaration that prevents complete coverage. */
-  declarationCounterpart?(
-    index: ProjectIndex,
-    definition: SymbolDef,
-    definitionName: SyntaxNodeLike,
-    context: ParsedFileContext,
-    mode?: "tagged-only",
-  ):
-    | Promise<{ definition?: SymbolDef; unprovenFile?: FileId } | undefined>
-    | { definition?: SymbolDef; unprovenFile?: FileId }
-    | undefined;
   /** A same-spelled declaration might need a rename edit, even when its token also proves a reference. */
   unprovenDeclarationCounterpart?(
     index: ProjectIndex,

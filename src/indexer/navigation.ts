@@ -614,11 +614,10 @@ async function findReferencesInternal(
 
   const definitionFile = def.file;
   const definitionSiteKey = referenceSiteKey(definitionFile, def.range);
-  let counterpartSiteKey: string | undefined;
   const includeReference = (ref: Reference): boolean => {
     if (collectionMode === "all") return true;
     const site = referenceSiteKey(ref.file, ref.range);
-    if (ref.via?.reexport || site === definitionSiteKey || site === counterpartSiteKey) return false;
+    if (ref.via?.reexport || site === definitionSiteKey) return false;
     if (collectionMode === "usages") return ref.via?.importBinding === undefined;
     if (ref.via?.namespaceMember) return ref.via.namespaceMember === def.localName;
     const binding = ref.via?.import;
@@ -633,7 +632,7 @@ async function findReferencesInternal(
     if (collectionMode === "all") return (reference) => !seenRefs.has(referenceSiteKey(fileId, reference.range));
     return (reference) => {
       const site = referenceSiteKey(fileId, reference.range);
-      return !reference.via?.reexport && site !== definitionSiteKey && site !== counterpartSiteKey;
+      return !reference.via?.reexport && site !== definitionSiteKey;
     };
   };
   let parsedContext: ParsedFileContext;
@@ -706,23 +705,10 @@ async function findReferencesInternal(
     (!isLexical || !!callNames.length || (definition.isMember && collectionMode === "rename"));
   pushRef({ file: definitionFile, range: definition.range });
   if (site.firstDeclaration) pushRef({ file: definitionFile, range: site.firstDeclaration });
-  const receiverReferenceSyntax = memberPolicy.receiverReferenceSyntax?.(referenceDefinitionName);
-  const receiverMemberDefinition = !!receiverReferenceSyntax || isReceiverMemberDefinition(definition, parsedContext);
+  const receiverMemberDefinition = isReceiverMemberDefinition(definition, parsedContext);
   const rubyReopen = projectConstant ? findRubyReopenedConstantParts(index, definition) : undefined;
-  const counterpart = await memberPolicy.declarationCounterpart?.(
-    index,
-    definition,
-    referenceDefinitionName,
-    parsedContext,
-  );
-  const counterpartDefinition = counterpart?.definition;
-  if (counterpartDefinition && collectionMode !== "all") {
-    counterpartSiteKey = referenceSiteKey(counterpartDefinition.file, counterpartDefinition.range);
-    if (collectionMode === "rename") opts?.includeCounterpart?.(counterpartDefinition, def);
-  }
   const equivalentDefinitions = [
     ...(rubyReopen?.parts ?? []),
-    ...(counterpart?.definition ? [counterpart.definition] : []),
     ...generatedPeerDefinitions(mod, definition, parsedContext.sup),
   ];
   for (const equivalent of equivalentDefinitions) {
@@ -784,8 +770,6 @@ async function findReferencesInternal(
   if (unprovenFamily) {
     receiverProofUnavailableFiles.set(fileIdentityKey(definitionFile), definitionFile);
   }
-  const unprovenCounterpart = counterpart?.unprovenFile;
-  if (unprovenCounterpart) receiverProofUnavailableFiles.set(fileIdentityKey(unprovenCounterpart), unprovenCounterpart);
   let memberCallOccurrencesNeedVerification = false;
   if (localBinding && !requiresSameFileVerifiedScan && !scansReceiverReferences) {
     const verifyMemberCalls = memberSyntaxNamesFreeFunction(parsedContext.sup.id);
@@ -1411,20 +1395,8 @@ async function findReferencesInternal(
   // visited are a prefix of that table; coverage counts them without listing them.
   let receiverScannedFileCount = 0;
   let boundedReceiverScannedFiles: FileId[] | undefined;
-  const receiverCandidates = scansReceiverReferences
-    ? await receiverReferenceSyntax?.candidates(
-        index,
-        definition,
-        referenceDefinitionName,
-        parsedContext.sup,
-        refs,
-        counterpartDefinition,
-      )
-    : undefined;
 
   if (scansReceiverReferences) {
-    const receiverFileKeys = receiverCandidates?.keys;
-    const receiverDeclarationKey = receiverFileKeys && fileIdentityKey(definitionFile);
     // A Swift name that splits into Bloom tokens (including quoted names with spaces) needs a full scan.
     const nonTokenNameRequiresFullScan =
       unprobeableNameScan === "non-token" &&
@@ -1433,11 +1405,7 @@ async function findReferencesInternal(
     const nameProbes = new Map<LanguageSupport | undefined, { name: string; digest: Buffer }>();
     for (const entry of referenceModuleTable(index).entries) {
       if (hasReachedCollectionLimit()) break;
-      if (receiverFileKeys) {
-        if (!receiverFileKeys.has(entry.key)) continue;
-        // The bare-name candidate pass already verified other unit peers with the same name and declaration.
-        if (entry.key !== receiverDeclarationKey && unitPeerKeys.has(entry.key)) continue;
-      } else if (!projectConstant) {
+      if (!projectConstant) {
         receiverScannedFileCount += 1;
       }
       const fileId = entry.file;
@@ -1461,7 +1429,7 @@ async function findReferencesInternal(
         if (canUseFilter && !filter.mightContainDigest(probe.digest)) continue;
       }
       // Exact properties and constant path segments cannot occur in files the spelling filter ruled out.
-      if (receiverFileKeys || projectConstant) (boundedReceiverScannedFiles ??= []).push(fileId);
+      if (projectConstant) (boundedReceiverScannedFiles ??= []).push(fileId);
       const remainingReferences = remainingCollectionSlots();
       const ranges = await collectVerifiedNamedNodeReferences(
         index,

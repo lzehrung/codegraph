@@ -1,10 +1,8 @@
 import type { SyntaxNodeLike } from "../languages/types.js";
-import type { FileId } from "../types.js";
 
 import { sliceText } from "../util/ast.js";
 import { memberLookupPolicyFor } from "./member-lookup-policies/index.js";
 import { swiftShorthandContextType } from "./swift-enum.js";
-import { fileIdentityKey } from "../util/paths.js";
 import { AMBIGUOUS_IMPLICIT_MEMBER_REASON } from "./ambiguous-resolution.js";
 import { declaresMembers } from "../graphs/symbol-graph-detailed/receiver-calls.js";
 
@@ -33,7 +31,7 @@ export type {
   NameResolution,
 } from "./name-resolution-types.js";
 
-import { type GoToResult, type ImportBinding, type ModuleIndex, type ProjectIndex, type SymbolDef } from "./types.js";
+import { type GoToResult, type ImportBinding, type SymbolDef } from "./types.js";
 import { fileBindingIsUnshadowed } from "./scope.js";
 import { rangeContains } from "./reference-context.js";
 
@@ -74,11 +72,7 @@ export const resolvePositionedName: PositionedNameResolver = async (
 
 /** File import aliases yield to closer lexical bindings unless a language policy says otherwise. */
 export function moduleAliasIsUnshadowed(use: BareNameUse): boolean {
-  const policy = nameLookupPolicyFor(use.parsed.sup.id);
   const closestBinding = findClosestScopeBinding(use.scopeIndex, use.name, use.node, use.parsed.sup);
-  if (policy.moduleAliasIsUnshadowed) {
-    return policy.moduleAliasIsUnshadowed({ use, lookupName: use.name, closestBinding });
-  }
   return fileBindingIsUnshadowed(use.scopeIndex, closestBinding);
 }
 
@@ -190,17 +184,4 @@ export async function settleNameResolution(
     current = fallback;
   }
   return current;
-}
-
-/**
- * Files a synchronous consumer must load before resolving names in `mod`: the file itself, its
- * resolved imports (TS/TSX overload checks read import targets), and for C++ the transitive
- * include closure. A lookup that reads any other file finds it missing and skips that check.
- */
-export function nameResolutionPreloadFiles(index: ProjectIndex, mod: ModuleIndex, languageId: string): FileId[] {
-  const files = new Map<string, FileId>([[fileIdentityKey(mod.file), mod.file]]);
-  for (const file of nameLookupPolicyFor(languageId).preloadFiles?.(index, mod) ?? []) {
-    files.set(fileIdentityKey(file), file);
-  }
-  return [...files.values()];
 }

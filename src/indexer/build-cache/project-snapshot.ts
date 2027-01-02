@@ -24,7 +24,6 @@ import { getNativeRuntimeFingerprint } from "../../native/tree-sitter-native.js"
 import { logWithLevel } from "../../logging.js";
 import { SymbolKind } from "../types.js";
 import { isCallableIdentity } from "../callable-identity.js";
-import { isOptionalInheritedMethodFacts } from "../inherited-method-facts.js";
 import type {
   BackendReport,
   BuildOptions,
@@ -1537,7 +1536,6 @@ function isModuleIndex(value: unknown): value is ModuleIndex {
     Array.isArray(moduleIndex.exports) &&
     moduleIndex.exports.every(isExportEntry) &&
     (moduleIndex.goBuildTag === undefined || typeof moduleIndex.goBuildTag === "string") &&
-    isOptionalInheritedMethodFacts(moduleIndex.inheritedMethodOwners) &&
     isOptionalPythonStarNames(moduleIndex.pythonStarNames) &&
     (moduleIndex.phpDeclarationNames === undefined ||
       (Array.isArray(moduleIndex.phpDeclarationNames) &&
@@ -1559,7 +1557,6 @@ function isSymbolDef(value: unknown): value is SymbolDef {
       ? isCallableIdentity(symbol.callable)
       : symbol.callable === undefined || isCallableIdentity(symbol.callable)) &&
     isOptionalBoolean(symbol.javaPackagePrivate) &&
-    isOptionalBoolean(symbol.javaProtectedMember) &&
     (symbol.jvmTypeOwnerStartIndex === undefined || typeof symbol.jvmTypeOwnerStartIndex === "number") &&
     isOptionalBoolean(symbol.jvmStaticMember) &&
     isOptionalBoolean(symbol.swiftExtensionOwner) &&

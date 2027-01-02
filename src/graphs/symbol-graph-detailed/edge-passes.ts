@@ -126,11 +126,7 @@ type EdgePassContext = ReceiverSyntaxContext & {
   ignoredBaseSpecifierTypes: GraphHooks["ignoredBaseSpecifierTypes"];
   invalidClassHeritage: GraphHooks["invalidClassHeritage"];
   callableNameForm: GraphHooks["callableNameForm"];
-  membersNeedReceiver: GraphHooks["membersNeedReceiver"];
-  qualifiedTypeChains: GraphHooks["qualifiedTypeChains"];
-  positionedAliasProof: GraphHooks["positionedAliasProof"];
   typeCallsInstantiate: GraphHooks["typeCallsInstantiate"];
-  memberReadSelector: GraphHooks["memberReadSelector"];
   memberCallEdge: MemberLookupPolicy["callEdge"];
   dottedCallsUseMemberLookup: MemberLookupPolicy["dottedCallsUseMemberLookup"];
   graphDeclarationParameters: GraphParameterShapes | undefined;
@@ -147,8 +143,6 @@ type EdgePassContext = ReceiverSyntaxContext & {
   aliasToTargetModule: Map<string, string>;
   /** The key both alias tables above are stored under; a use-site spelling must go through it. */
   aliasKey: (name: string) => string;
-  /** Whether the two alias tables above, built for the whole file, answer for `name` at `node`. */
-  aliasTableAnswers: (name: string, node: SyntaxNodeLike, positionedResolution?: NameResolution | null) => boolean;
   resolveIdentifier: (name: string, node: SyntaxNodeLike, resolution?: NameResolution | null) => SymbolDef | null;
   /** The shared lookup's raw answer, including steps deferred to async member lookup. */
   resolveName: (name: string, node: SyntaxNodeLike) => NameResolution | null;
@@ -158,7 +152,7 @@ type EdgePassContext = ReceiverSyntaxContext & {
   moduleAliasIsUnshadowed: (name: string, node: SyntaxNodeLike) => boolean;
   resolveExportFrom: (file: string, exportedName: string) => SymbolDef | null;
   resolveMemberChainTarget: (chainNode: SyntaxNodeLike) => SymbolDef | null;
-  resolveMemberAccessTarget: (node: SyntaxNodeLike, onBoundExtension?: () => void) => Promise<SymbolDef | null>;
+  resolveMemberAccessTarget: (node: SyntaxNodeLike) => Promise<SymbolDef | null>;
   resolveWrittenOwner: (
     receiver: SyntaxNodeLike,
     node: SyntaxNodeLike,
@@ -260,9 +254,6 @@ function tryResolveNode(
     const name = sliceText(node, context.source);
     const target = context.resolveIdentifier(name, node, resolution);
     if (target) {
-      // A member that needs a receiver (Zig `Self.helper()`) is never the call of an unqualified identifier, even
-      // inside its own struct.
-      if (label === "calls" && context.membersNeedReceiver && target.isMember) return false;
       recordDefEdge(context, fromId, target, label, node);
       return true;
     }
@@ -457,12 +448,6 @@ function memberOwner(
 
 /** Type-like defs only, so a PHP `use function` alias cannot steal `Example::m()`. */
 function resolveNamedType(context: EdgePassContext, name: string, node: SyntaxNodeLike): SymbolDef | null {
-  // A Zig struct initializer can name a qualified cross-file type (`ns.Type{}`); the receiver's typeName is then
-  // dotted text, not one identifier, so resolve the chain directly instead of treating it as a plain name.
-  if (context.qualifiedTypeChains && context.optionalMemberTypes.has(node.type)) {
-    const qualified = context.resolveMemberChainTarget(node);
-    return qualified && declaresMembers(qualified) ? qualified : null;
-  }
   // A type parameter shadows a same-named class, and it declares no members.
   if (bindsTypeParameter(name, node, context.source, context.sup)) return null;
   const target = context.resolveIdentifier(name, node);
@@ -476,7 +461,7 @@ function resolveNamedType(context: EdgePassContext, name: string, node: SyntaxNo
   );
   if (typed.length === 1) return typed[0]!;
   const imported = context.aliasToTargetDef.get(context.aliasKey(name));
-  if (imported && context.aliasTableAnswers(name, node) && declaresMembers(imported)) return imported;
+  if (imported && declaresMembers(imported)) return imported;
   return null;
 }
 
@@ -776,7 +761,6 @@ export async function emitFunctionBodyEdges(
       }
     }
   }
-  const positionedAliasProof = context.positionedAliasProof;
   let deferredSpecializedCalls: Array<() => Promise<void>> | undefined;
   const qualifiedConstructionTargets: Array<{
     fromId: string;
@@ -787,8 +771,6 @@ export async function emitFunctionBodyEdges(
   // C# calls through a dotted receiver (`P.Mix.M()`, `Imported.Outer.Inner.M()`), and `this`/`super` calls in an
   // unnamed type body (`new Base() { ... }`), which no declaration owns for the deferred hierarchy lookup.
   const dottedReceiverCalls: Array<{ fromId: string; access: ReceiverCallAccess }> = [];
-  const { memberReadSelector } = context;
-  let memberReads: { fromId: string; node: SyntaxNodeLike }[] | undefined;
   const newNodeTypes: Record<string, true> = {
     new_expression: true,
     object_creation_expression: true,
@@ -833,12 +815,6 @@ export async function emitFunctionBodyEdges(
     // C/C++ declarations of one callable); settled after the walk.
     const deferredCalls: Array<{ fromId: string; callee: SyntaxNodeLike; name: string; resolution: NameResolution }> =
       [];
-    const deferredAliasUses: Array<{
-      node: SyntaxNodeLike;
-      name: string;
-      resolution: NameResolution;
-      target: SymbolDef;
-    }> = [];
 
     const recordAliasUse = (node: SyntaxNodeLike, fromId: string): void => {
       if (context.membersOnly || !isIdentifierType(context.sup, node.type)) return;
@@ -875,37 +851,11 @@ export async function emitFunctionBodyEdges(
       }
       const nameKey = context.aliasKey(name);
       const tableDef = context.aliasToTargetDef.get(nameKey);
-      const qualifiedExpression = false;
-      if (qualifiedExpression) {
-        // The shared lookup may prove the qualified target, but the bare alias cannot.
-        const qualified = context.resolveIdentifier(name, node);
-        if (qualified) recordDefEdge(context, fromId, qualified, "uses");
-        return;
-      }
       if (seenAliases.has(nameKey) || (tableDef && scopeRow.nonLexicalUse?.(node))) return;
-      let positionedResolution: NameResolution | null | undefined;
-      const expressionAlias = positionedAliasProof && node.parent?.type !== "user_type";
-      if (tableDef && expressionAlias) {
-        positionedResolution = context.resolveName(name, node);
-        if (positionedResolution?.status === "deferred") {
-          deferredAliasUses.push({ node, name, resolution: positionedResolution, target: tableDef });
-          return;
-        }
-      }
-      let target: SymbolDef | null =
-        tableDef && context.aliasTableAnswers(name, node, positionedResolution) ? tableDef : null;
-      // The modules of one file can import different items under one name, and the table holds one of them.
-      if (!target && positionedAliasProof === "lookup" && positionedResolution?.status === "ok") {
-        if (positionedResolution.provenance?.resolution === "import") target = positionedResolution.definition;
-      }
+      let target: SymbolDef | null = tableDef ?? null;
       if (!target) {
         const modFile = context.aliasToTargetModule.get(nameKey);
-        if (
-          modFile &&
-          !scopeRow.nonLexicalUse?.(node) &&
-          context.aliasTableAnswers(name, node) &&
-          context.moduleAliasIsUnshadowed(name, node)
-        ) {
+        if (modFile && !scopeRow.nonLexicalUse?.(node) && context.moduleAliasIsUnshadowed(name, node)) {
           let exportedName: string | null = null;
           const parent = node.parent;
           if (
@@ -1120,22 +1070,11 @@ export async function emitFunctionBodyEdges(
           (deferredSpecializedCalls ??= []).push(async () => {
             const owner = await context.resolveWrittenOwner(access.receiver, access.property, construction);
             if (owner) {
-              const rules = context.policy?.receiverResolution;
-              if (
-                rules?.extensions?.mayDeclare(
-                  context.index,
-                  context.moduleEntry,
-                  invokedMemberName(context.sup, access.property, context.source),
-                )
-              ) {
-                dottedReceiverCalls.push({ fromId, access });
-              } else {
-                recordReceiverCall(fromId, node, access, undefined, {
-                  kind: "exact-owner",
-                  definition: owner,
-                  memberScope: "instance",
-                });
-              }
+              recordReceiverCall(fromId, node, access, undefined, {
+                kind: "exact-owner",
+                definition: owner,
+                memberScope: "instance",
+              });
             } else if (owner === undefined) {
               recordReceiverCall(fromId, node, access, undefined, receiverProof);
             }
@@ -1208,13 +1147,8 @@ export async function emitFunctionBodyEdges(
       const fromId = rootId!;
       const walkFunctionBody = (node: SyntaxNodeLike, allowCallProcessing: boolean, recordsOwnCall = true): void => {
         if (node !== root && namedBodies.has(node)) return;
-        // A field selector is not a bare use of a same-named import.
-        if (memberReadSelector?.(node)) {
-          (memberReads ??= []).push({ fromId, node });
-        } else {
-          recordAliasUse(node, fromId);
-          recordMemberUse(node, fromId);
-        }
+        recordAliasUse(node, fromId);
+        recordMemberUse(node, fromId);
         const childCalls =
           allowCallProcessing &&
           (recordsOwnCall ? recordCallOrInstantiation(node, fromId) : (visitNode?.(node, fromId) ?? true));
@@ -1256,36 +1190,14 @@ export async function emitFunctionBodyEdges(
       const label = context.typeCallsInstantiate && target && declaresMembers(target) ? "instantiates" : "calls";
       if (target) recordDefEdge(context, call.fromId, target, label, call.callee);
     }
-    for (const use of deferredAliasUses) {
-      const nameKey = context.aliasKey(use.name);
-      if (seenAliases.has(nameKey)) continue;
-      const target = await context.settleName(use.name, use.node, use.resolution);
-      if (!target || defNodeId(target) !== defNodeId(use.target)) continue;
-      seenAliases.add(nameKey);
-      recordDefEdge(context, rootId!, target, "uses");
-    }
   }
   if (deferredSpecializedCalls) {
     for (const call of deferredSpecializedCalls) await call();
   }
-  if (memberReads) {
-    for (const { fromId, node } of memberReads) {
-      const member = await context.resolveMemberAccessTarget(node);
-      if (member) recordDefEdge(context, fromId, member, "uses", node);
-    }
-  }
   for (const { fromId, access } of dottedReceiverCalls) {
-    let boundExtension = false;
-    const member = await context.resolveMemberAccessTarget(
-      access.property,
-      context.policy?.receiverResolution?.extensions
-        ? () => {
-            boundExtension = true;
-          }
-        : undefined,
-    );
+    const member = await context.resolveMemberAccessTarget(access.property);
     if (!member) continue;
-    const edge = boundExtension ? "calls" : await dottedCallEdge(context, member, access.accessNode);
+    const edge = await dottedCallEdge(context, member, access.accessNode);
     if (edge) recordDefEdge(context, fromId, member, edge, access.property);
   }
   for (const target of qualifiedConstructionTargets) {

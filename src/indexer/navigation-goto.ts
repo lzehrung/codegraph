@@ -1,7 +1,6 @@
 import { isEngineModule } from "../engine/modules.js";
 import { filterEarlierReplacedMembers, isGeneratedMember } from "../languages/generated-members.js";
 import { supportForFileWithoutHeaderSample, type LanguageSupport } from "../languages.js";
-import type { ReceiverCallShape } from "./member-lookup-policies/receiver-syntax-types.js";
 import type { RubyConstantReference } from "./member-lookup-policies/ruby-owner-types.js";
 import {
   readRubyConstantReference,
@@ -504,7 +503,6 @@ type MemberAccessDefinitionParams = {
   resolvePositionedName: PositionedNameResolver;
   resolveCallee?: (callee: SyntaxNodeLike) => Promise<SymbolDef | null>;
   writtenOwners?: Map<string, Promise<SymbolDef | null | undefined>>;
-  onBoundExtension?: () => void;
   receiverDepth?: number;
   loadParsedFile?: PythonParsedFileLoader;
 };
@@ -1148,46 +1146,6 @@ export async function resolveMemberAccessDefinition(
               return { status: "not_found", reason: keywordMemberMissReason(report) };
             }
             if (!memberDef && accessRules?.missReason) return { status: "not_found", reason: accessRules.missReason };
-            const extensions = lookupPolicy?.receiverResolution?.extensions;
-            if (
-              !memberDef &&
-              written &&
-              extensions &&
-              memberAccessUse(sup.id, memberNode) === "call" &&
-              extensions.mayDeclare(index, mod, member)
-            ) {
-              const extension = await extensions.resolve(
-                {
-                  index,
-                  mod,
-                  node,
-                  deps: memberLookupDeps,
-                  resolveType: (m, p, type) => positionedOwner(params, m, p, type),
-                },
-                written,
-                member,
-                knownArgumentCount,
-              );
-              if (
-                extension &&
-                (await hierarchyOmitsMember(
-                  index,
-                  written,
-                  member,
-                  memberScope,
-                  new Set(),
-                  undefined,
-                  params.resolvePositionedName,
-                ))
-              ) {
-                if (!params.receiverDepth) params.onBoundExtension?.();
-                return okGoToResult(index, extension, {
-                  via: { exportedName: member },
-                  resolution: "member-access",
-                  confidence: "high",
-                });
-              }
-            }
           }
           if (!memberDef) {
             memberDef = await findReceiverMemberDefinition(
@@ -1921,12 +1879,9 @@ export async function provenClassifiedReceiverOmitsMember(
   accessNode: SyntaxNodeLike,
   objectNode: SyntaxNodeLike,
   memberName: string,
-  expected: SymbolDef,
-  declarationName: SyntaxNodeLike,
   resolvePositionedName: PositionedNameResolver,
 ): Promise<boolean> {
   const policy = MEMBER_LOOKUP_POLICIES[parsed.sup.id];
-  if (policy?.receiverResolution?.extensions?.isDeclaration(expected, declarationName)) return false;
   const mod = index.byFile.get(fileIdentityKey(fileId));
   if (!mod) return false;
   const receiver = classifyReceiver(
@@ -1957,17 +1912,7 @@ export async function provenClassifiedReceiverOmitsMember(
     );
     if (owner !== undefined) {
       if (!owner) return false;
-      const rules = policy?.receiverResolution;
-      const positioned = rules?.extensions || undefined;
-      return hierarchyOmitsMember(
-        index,
-        owner,
-        memberName,
-        "instance",
-        new Set(),
-        undefined,
-        positioned ? resolvePositionedName : undefined,
-      );
+      return hierarchyOmitsMember(index, owner, memberName, "instance", new Set());
     }
   }
   if (receiver.kind === "unknown" || receiver.kind === "module-import") return false;
@@ -2616,11 +2561,6 @@ export async function sameParameterTypes(index: ProjectIndex, left: SymbolDef, r
   }
   return true;
 }
-/** The callee of a receiverless call (`f()`), which may name a member through the implicit `this`. */
-export function implicitSelfCallee(shape: ReceiverCallShape | undefined, call: SyntaxNodeLike): SyntaxNodeLike | null {
-  if (!shape || call.type !== shape.nodeType) return null;
-  return null;
-}
 
 /** Search the implicit receiver only at a bare name, call or member root admitted by the policy. */
 export async function resolveImplicitSelfMember(
@@ -2637,24 +2577,13 @@ export async function resolveImplicitSelfMember(
   if (mayDeclareMember && !mayDeclareMember(index, name, policy.useOf?.(node))) return undefined;
   const call = node.parent ?? node;
   const implicit = policy.receiverResolution?.implicit;
-  const kotlinReference = !!implicit?.references?.[call.type] && call.namedChildren.at(-1)?.id === node.id;
-  if (implicit?.names !== "all" && !kotlinReference && implicitSelfCallee(implicit?.call, call)?.id !== node.id)
-    return undefined;
+  if (implicit?.names !== "all") return undefined;
   const argumentCount = getCallArgumentCount({ languageId, source, call }) ?? undefined;
   // An unnamed type body (`new Base() { ... }`) sees its own hierarchy first; a name that hierarchy lacks
   // belongs to the enclosing owner, innermost first, so each hop runs from the container it just left.
   let anchor = node;
   for (;;) {
-    const resolved = await resolveImplicitSelfAt(
-      index,
-      mod,
-      anchor,
-      name,
-      parsed,
-      policy,
-      argumentCount,
-      kotlinReference,
-    );
+    const resolved = await resolveImplicitSelfAt(index, mod, anchor, name, parsed, policy, argumentCount);
     if (resolved !== undefined) return resolved;
     const container = nearestMemberContainer(anchor);
     if (!container || !isAnonymousMemberContainer(languageId, container)) break;
@@ -2704,14 +2633,10 @@ async function resolveImplicitSelfAt(
   parsed: ParsedFileContext,
   policy: MemberLookupPolicy,
   argumentCount: number | undefined,
-  kotlinReference = false,
 ): Promise<SymbolDef | null | undefined> {
   const memberScope: ReceiverMemberScope = "any";
   const report = { named: false, ambiguous: false };
-  let memberUse: MemberUse | undefined;
-  const policyUse = policy.useOf?.(anchor);
-  if (policyUse) memberUse = policyUse;
-  else if (!kotlinReference) memberUse = "call";
+  const memberUse: MemberUse = policy.useOf?.(anchor) ?? "call";
   const member = await resolveKeywordReceiverMember(
     index,
     mod,
@@ -2727,20 +2652,16 @@ async function resolveImplicitSelfAt(
     parsed,
   );
   if (member) return member;
-  // Two inherited overloads of one arity are ambiguous without type ranking; in Java and C# any
-  // inherited method of that name hides imports even when none accepts the call.
-  const namedMissHidesImports = kotlinReference;
-  if (report.ambiguous || (report.named && namedMissHidesImports)) return null;
-  return undefined;
+  // Two inherited overloads of one arity are ambiguous without type ranking.
+  return report.ambiguous ? null : undefined;
 }
 
 /** Members that a type can have from a root type that the index does not hold, with their number of arguments. */
 const ROOT_MEMBER_ARITY: Readonly<Record<string, number>> = { equals: 1, hashCode: 0, toString: 0 };
 
 /**
- * Looks up actual members on an implicit receiver and its supertypes. Kotlin extension candidates are selected
- * separately from the call site's scope, after accessible members have been considered. `memberUse` tells a call,
- * which prefers methods and invokable properties, from a read, as it does for an explicit receiver.
+ * Looks up actual members on an implicit receiver and its supertypes. `memberUse` tells a call, which prefers methods
+ * and invokable properties, from a read, as it does for an explicit receiver.
  */
 export async function findReceiverTypeMember(
   index: ProjectIndex,

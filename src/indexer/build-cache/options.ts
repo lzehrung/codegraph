@@ -50,7 +50,6 @@ type LanguageDefinitionFingerprintDescriptor = {
     supportsExportFromReferences: boolean;
     exportedNamePattern?: string;
     capturesDocstrings: boolean;
-    bloomUnprobeableIdentifiers: boolean;
     renameMatchesNormalizedIdentifiers: boolean;
     exportScopeBlockers: string[];
   };
@@ -88,7 +87,6 @@ function languageDefinitionFingerprintDescriptor(
       supportsExportFromReferences: false,
       ...(definition.exportedNamePattern ? { exportedNamePattern: definition.exportedNamePattern.toString() } : {}),
       capturesDocstrings: definition.capturesDocstrings ?? false,
-      bloomUnprobeableIdentifiers: definition.bloomUnprobeableIdentifiers ?? false,
       renameMatchesNormalizedIdentifiers: definition.renameMatchesNormalizedIdentifiers ?? false,
       exportScopeBlockers: [...(definition.exportScopeBlockers ?? [])].sort(),
       ...(scopeDeclarationNames ? { scopeDeclarationNames } : {}),
@@ -152,8 +150,6 @@ export const languageDefinitionFingerprintCoverage: Readonly<Record<keyof Langua
   isTextHidden: true, // Covered by the chunker version of the query index.
   rustEngineManifests: true, // Which engine indexes a file is a part of the engine selection.
   hasOlderRules: true, // Chooses between the engines, which keep their indexes apart.
-  bloomUnprobeableIdentifiers: true,
-  alternateUseNames: true,
 };
 
 /**

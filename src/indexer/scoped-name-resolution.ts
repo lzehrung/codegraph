@@ -31,8 +31,6 @@ export function resolveScopedName(
   const fromBinding = policy.fromClosestBinding?.(state);
   if (fromBinding !== undefined) return fromBinding;
   const rest = (): NameResolution | null => {
-    const beforeLocal = policy.beforeLocal?.(state);
-    if (beforeLocal !== undefined) return beforeLocal;
     const { closestBinding } = state;
     const local = closestBinding ? definitionForBinding(closestBinding, file) : null;
     if (local) {
@@ -42,8 +40,6 @@ export function resolveScopedName(
     }
     const unbound = policy.onUnboundLocal?.(state);
     if (unbound !== undefined) return unbound;
-    const beforeCrossModule = policy.beforeCrossModule?.(state);
-    if (beforeCrossModule !== undefined) return beforeCrossModule;
     if (!sup.supportsCrossModuleSymbols) return null;
     const namedImports = policy.namedImports ?? genericNamedImportStage;
     const resolved = namedImports(
