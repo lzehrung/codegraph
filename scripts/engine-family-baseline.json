@@ -19,6 +19,9 @@
       "is_decided": "Only a flag says whether `#ifdef TRACE` holds.",
 
       "exported_as": "`Kit::Box` is the name by which others know a class in a namespace."
+    },
+    "nobody yet": {
+      "takes_found": "Only SQL still has an older reader that knows dialects which the parser does not."
     }
   },
   "sites": []

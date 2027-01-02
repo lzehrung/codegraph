@@ -425,7 +425,8 @@ describe.runIf(PREFERS_RUST)("SQL that the grammar of PostgreSQL cannot read", (
       const affectedFiles = [close.file, at(all.root, "report.sql")];
       expect(uses.referenceCoverage).toMatchObject({ state: "partial", affectedFiles });
       expect(uses.referenceCoverage.reasons).toContain("parse_error");
-      expect(uses.provenance?.confidence).toBe("low");
+      // Whoever asks from the definition itself has found it.
+      expect(uses.provenance?.confidence).toBe("def" in request ? "high" : "low");
     }
     const handle = symbolId(close);
     const rename = await previewRename({ root: all.root, handle, newName: "Shut", buildOptions: BUILD });

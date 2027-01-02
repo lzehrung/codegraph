@@ -66,7 +66,7 @@ fn of_file(generation: &Generation, file: FileId) -> Option<Vec<Dependency>> {
         let (one, several) = match results.of(id) {
             Resolution::Target(symbol) => (Some(Target::Declaration(symbol)), &[][..]),
             Resolution::Several(set) => (None, &results.sets[set as usize].targets[..]),
-            Resolution::OneOf(_) if facts.rules().shows_likely => match generation.likely(file, id) {
+            Resolution::OneOf(_) if facts.rules().takes_found => match generation.likely(file, id) {
                 Some(Resolution::Target(symbol)) => (Some(Target::Declaration(symbol)), &[][..]),
                 _ => continue,
             },

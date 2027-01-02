@@ -922,7 +922,7 @@ impl Search<'_> {
                     continue;
                 }
             }
-            if facts.rules().shows_likely && matches!(self.generation.likely(file, id), Some(Resolution::Target(symbol))
+            if facts.rules().takes_found && matches!(self.generation.likely(file, id), Some(Resolution::Target(symbol))
                 if Declared::of_symbol(self.generation, symbol).is_some_and(|likely| self.targets.contains(&likely)))
             {
                 found.sites.push(Site { file, at: id, how: How::Tentative, through: None });

@@ -22,7 +22,6 @@ pub(super) static RULES: Rules = Rules {
     parts: Some(answers::sql::parts),
     // What only T-SQL, MySQL or SQLite understands is never certain, and better than nothing.
     takes_found: true,
-    shows_likely: true,
     // Most names ask a table or a place for what has them, which can be anything.
     reach: &[(At::Key, &[Reach::Shown, Reach::Hidden, Reach::Global, Reach::Member, Reach::Parameter])],
     normal: Some(sql::normal),

@@ -93,7 +93,7 @@ fn role_at(facts: &FileFacts, results: &FileResults, line: u32, column: u32) -> 
     let before = uses.partition_point(|each| each.span.start <= offset);
     let around = (before.saturating_sub(MOST_AROUND)..before).rev().filter(|at| uses[*at].span.end >= offset).map(UseId::new);
     let mut inside_out = facts.uses_at(offset).chain(around);
-    let likely = || inside_out.find(|id| facts.rules().shows_likely && results.candidates(*id).is_some());
+    let likely = || inside_out.find(|id| facts.rules().takes_found && results.candidates(*id).is_some());
     own.or(answered).or_else(likely).or_else(|| facts.uses_at(offset).next())
 }
 
