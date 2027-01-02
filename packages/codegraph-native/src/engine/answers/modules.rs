@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use super::references::{lost_takers, spellings, unfollowed, Unread, Walked, Ways};
 use super::{Doubt, DoubtKind, How, References, Site, Through};
-use crate::engine::facts::{ExportTarget, Family, FileFacts, ImportId, ImportKind, Place, UseId, WHOLE};
+use crate::engine::facts::{ExportTarget, Family, FileFacts, ImportId, ImportKind, Manner, Place, UseId, WHOLE};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::{HashedSet, Name};
@@ -78,14 +78,14 @@ pub(crate) fn module_references(generation: &Generation, module: ModuleName, thr
             };
             let is_it = named.contains(&module);
             if is_it {
-                let how = if each.tentative { How::Tentative } else { how };
+                let how = if each.manner == Manner::Tentative { How::Tentative } else { how };
                 found.sites.push(Site { file, at: id, how, through: Through::of(facts, results, id) });
             }
             let is_candidate =
                 || results.candidates(id).is_none_or(|set| set.targets.contains(&Target::File(module.file)));
             let kind = match results.open(id) {
                 _ if (is_it || can_be) && facts.is_broken(each.span) => DoubtKind::SyntaxError,
-                _ if (is_it || can_be) && each.tentative => DoubtKind::OpenUse(Reason::Unsupported),
+                _ if (is_it || can_be) && each.manner == Manner::Tentative => DoubtKind::OpenUse(Reason::Unsupported),
                 Some(reason) if can_be && is_candidate() => DoubtKind::of(reason),
                 _ => continue,
             };

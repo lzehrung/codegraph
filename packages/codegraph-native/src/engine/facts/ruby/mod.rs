@@ -93,12 +93,21 @@ const CALLING_BACK: [&str; 20] = [
     "before_save", "before_validation", "helper_method", "memoize", "skip_before_action", "validate",
 ];
 
+/// Whether a text of a single word is taken for a constant as well.
+const WORDS_COUNT: bool = true;
+
 /// Words whose symbols name constants of the module.
 const OF_CONSTANTS: [&str; 4] = ["autoload", "deprecate_constant", "private_constant", "public_constant"];
+
+/// Methods whose first symbol names one that the values of a class have.
+const OF_INSTANCES: [&str; 3] = ["instance_method", "method_defined?", "public_instance_method"];
 
 /// Methods whose first symbol names one of the receiver.
 const SENDING: [&str; 8] =
     ["__send__", "method", "public_method", "public_send", "respond_to?", "send", "try", "try!"];
+
+/// Those of them that only ask about the method.
+const ASKING: [&str; 3] = ["method", "public_method", "respond_to?"];
 
 /// Calls by which a method can run its block for another object.
 const HANDING_ON: [&str; 7] =
@@ -130,7 +139,15 @@ pub(crate) const NOT_NAMES: &[&str] = &[
     "uninterpreted",
 ];
 
+/// `# frozen_string_literal: true` is for Ruby, and documents nothing.
+fn is_magic(comment: &str) -> bool {
+    let words = comment.trim_start_matches(['#', ' ', '-', '*']).split_once(':');
+    let word = words.map_or("", |(word, _)| word.trim());
+    ["coding", "encoding", "frozen_string_literal", "shareable_constant_value", "typed", "warn_indent"].contains(&word)
+}
+
 pub(crate) fn lower(root: Node, builder: &mut Builder) {
+    builder.docs.leave_out(builder.source, is_magic);
     let module = Builder::module_scope();
     let main = builder.unnamed_path();
     let around = Around {
@@ -157,6 +174,8 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         is_torn: root.is_error(),
         read: HashSet::new(),
         methods: HashMap::new(),
+        copies: HashMap::new(),
+        is_loose: false,
         hands_on: false,
         hands_to: Vec::new(),
         passes_all: false,
@@ -171,6 +190,9 @@ pub(crate) fn lower(root: Node, builder: &mut Builder) {
         core: HashMap::new(),
         calling: HashSet::new(),
         taking: HashSet::new(),
+        giving: HashSet::new(),
+        includer: None,
+        mode: Mode::default(),
     };
     if ruby.b.source.contains("<<") {
         ruby.collect_texts(root);
@@ -199,6 +221,21 @@ pub(crate) fn handed_to(method: TypePath) -> TypePath {
     of_values(path_of(method, Name::new("&")))
 }
 
+/// Where to find the definitions of a name that stands behind `::` in them: `class Kit::Box`.
+pub(crate) fn headed(name: Name) -> TypePath {
+    of_values(path_of(path_of(EXPORTS_PATH, name), Name::new("::")))
+}
+
+/// Where to find the objects that get a call whose name code works out: `row.public_send(name)`.
+pub(crate) fn sent_to() -> TypePath {
+    of_values(path_of(EXPORTS_PATH, Name::new("public_send")))
+}
+
+/// Where to find what a class gets by including the module with this path: `base.extend(ClassMethods)`.
+pub(crate) fn given_by(module: TypePath) -> TypePath {
+    of_values(path_of(module, Name::new("<<")))
+}
+
 /// The same for a class without a name, which only its own file knows, by its identity.
 pub(crate) fn below_unnamed(stable: u64) -> TypePath {
     own_file_path(hash_of((stable, "<")))
@@ -215,6 +252,19 @@ pub(crate) fn symbol(node: Node, source: &str) -> Option<Range<usize>> {
     let start = range.start + usize::from(node.kind() == "simple_symbol");
     let is_name = source[start..range.end].starts_with(|first: char| matches!(first, '_' | '@' | '$') || first.is_alphabetic());
     (is_name && !source[start..range.end].contains("#{")).then_some(start..range.end)
+}
+
+/// Whether a text is the name of a method.
+fn is_word(text: &str) -> bool {
+    let plain = text.trim_end_matches(['?', '!', '=']);
+    plain.starts_with(|first: char| first == '_' || first.is_alphabetic()) && plain.chars().all(|each| each == '_' || each.is_alphanumeric())
+}
+
+/// Whether a symbol or a text at a place in the arguments of a call names a method.
+fn names_methods(word: &str, at: usize, is_in_class: bool) -> bool {
+    at == 0 && (SENDING.contains(&word) || OF_INSTANCES.contains(&word))
+        || is_in_class && (OF_METHODS.contains(&word) || CALLING_BACK.contains(&word))
+        || is_in_class && matches!(word, "private_class_method" | "public_class_method")
 }
 
 /// What `self` is at a place.
@@ -258,6 +308,31 @@ struct Around {
     callee: Option<TermId>,
 }
 
+/// What `private`, `public` and `module_function` say of the methods that follow.
+#[derive(Clone, Copy, Default)]
+struct Mode {
+    /// `private`, and `protected`, which only differs between objects of one class.
+    hides: bool,
+    is_protected: bool,
+    is_function: bool,
+}
+
+impl Mode {
+    fn of(word: &str) -> Option<Self> {
+        match word {
+            "private" => Some(Self { hides: true, ..Self::default() }),
+            "protected" => Some(Self { hides: true, is_protected: true, ..Self::default() }),
+            "public" => Some(Self::default()),
+            "module_function" => Some(Self { is_function: true, ..Self::default() }),
+            _ => None,
+        }
+    }
+
+    fn hidden(self) -> crate::engine::facts::flags::Mark {
+        if self.is_protected { marks::PROTECTED } else { marks::HIDDEN }
+    }
+}
+
 /// The text behind `<<~TEXT`.
 struct Text<'t> {
     /// Where `<<~TEXT` stands.
@@ -283,7 +358,11 @@ struct Ruby<'b, 's, 't> {
     /// The names with `::` that the file has read, each once for the module around it.
     read: HashSet<(TypePath, &'s str)>,
     /// The last definition of each method so far, by the path of the name.
-    methods: HashMap<TypePath, DeclId>,
+    methods: HashMap<TypePath, (DeclId, bool)>,
+    /// The uses that give a method a second name, by the path of the method.
+    copies: HashMap<TypePath, Vec<UseId>>,
+    /// Whether the place stands in a module without a name.
+    is_loose: bool,
     /// Whether the method around the place hands its block on to what nobody follows.
     hands_on: bool,
     /// The calls of its own object that get its block.
@@ -312,6 +391,11 @@ struct Ruby<'b, 's, 't> {
     calling: HashSet<NameId>,
     /// The names of calls that can get keys without spelling them.
     taking: HashSet<NameId>,
+    /// The modules whose `ClassMethods` go to whoever includes them.
+    giving: HashSet<TypePath>,
+    /// What `def self.included(base)` calls the class that includes the module.
+    includer: Option<&'s str>,
+    mode: Mode,
 }
 
 impl<'s> Lowering<'s> for Ruby<'_, 's, '_> {
@@ -326,7 +410,10 @@ impl<'s> Lowering<'s> for Ruby<'_, 's, '_> {
         }
         match node.kind() {
             "identifier" => return self.identifier(node),
-            "super" => self.passes_all = true,
+            "super" => {
+                self.passes_all = true;
+                self.calls_above(node);
+            }
             "constant" => return self.name_term(node, Place::Bare, Usage::Type),
             "scope_resolution" => return self.path(node),
             "self" => return self.around.asked,
@@ -346,7 +433,7 @@ impl<'s> Lowering<'s> for Ruby<'_, 's, '_> {
             "alias" => self.alias(node),
             "undef" => {
                 for name in parts(node) {
-                    self.unknown(name);
+                    self.names_method(name, self.around.is_meta);
                     self.change_module(self.around.class, Some(self.b.text(name).trim_start_matches(':')));
                 }
             }
@@ -424,6 +511,8 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         let class = around.class;
         match around.itself {
             Itself::Main => self.b.term(Term::Inline(self.main)),
+            // `class << self; run; end` asks the object that holds the methods of the class, and not the class.
+            Itself::Class if around.is_meta && around.is_body => Builder::unknown(),
             Itself::Class => self.b.term(Term::This { class, instance: false }),
             Itself::Instance => self.b.term(Term::This { class, instance: true }),
             Itself::Either => {
@@ -463,8 +552,12 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             self.unknown(node);
         } else {
             let name = self.called(node, self.around.asked, Usage::Call(Some(0)));
-            if text == "module_function" && self.around.is_body && self.around.itself == Itself::Class {
-                self.add_all_methods();
+            self.b.facts.uses[name].manner = Manner::Alone;
+            if let Some(mode) = Mode::of(text).filter(|_| self.around.is_body && self.around.itself == Itself::Class) {
+                self.mode = mode;
+                if mode.is_function {
+                    self.add_functions();
+                }
             }
             return self.asked_of(name);
         }
@@ -491,7 +584,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             self.can_run(self.b.facts.uses[call].name, "initialize");
         }
         // Whoever calls it under another name or by a symbol gives it keys as well.
-        if usage == Usage::Call(None) {
+        if matches!(usage, Usage::Call(None) | Usage::Named) {
             self.takes_any(call);
         }
         call
@@ -504,6 +597,13 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             let any = self.b.name(ANY_KEY);
             self.b.facts.use_names.push((any, name));
         }
+    }
+
+    /// `super` runs the method with the name of the one around it that comes next.
+    fn calls_above(&mut self, node: Node) {
+        self.read_texts(node.start_byte());
+        let of = self.b.term(Term::InstanceSuper(self.around.asked));
+        self.b.add_use(node, Place::Member(of), Usage::Call(None));
     }
 
     /// Lets the uses of a name count for the method that they can run.
@@ -538,8 +638,10 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         let field = |name| node.child_by_field_name(name);
         let (receiver, method, arguments, block) = (field("receiver"), field("method"), field("arguments"), field("block"));
         let name = method.map_or("call", |method| self.b.text(method));
+        let mut is_alone = false;
         if let (None, Some(method), Some(arguments), None) = (receiver, method, arguments, block) {
-            if self.is_operand(method, arguments) {
+            is_alone = self.is_operand(method, arguments);
+            if is_alone && self.b.declaring_scope(self.b.text(method)).is_some() {
                 self.name_term(method, Place::Bare, Usage::Read);
                 self.children(arguments);
                 return Builder::unknown();
@@ -551,10 +653,15 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         let of = receiver.map_or(self.around.asked, |receiver| self.node(receiver));
         let is_own = receiver.is_none_or(|receiver| receiver.kind() == "self");
         let is_in_class = is_own && self.around.is_body && self.around.itself == Itself::Class;
-        let called = method.filter(|method| method.kind() != "super").map(|method| {
-            let count = count(arguments.map_or(0, |arguments| parts(arguments).count()));
-            self.called(method, of, Usage::Call(count))
-        });
+        let count = count(arguments.map_or(0, |arguments| parts(arguments).count()));
+        if name == "new" && receiver.is_some_and(|receiver| matches!(receiver.kind(), "constant" | "scope_resolution")) {
+            self.b.set_usage(of, Usage::Construct(count));
+        }
+        method.filter(|method| method.kind() == "super").into_iter().for_each(|method| self.calls_above(method));
+        let called = method.filter(|method| method.kind() != "super").map(|method| self.called(method, of, Usage::Call(count)));
+        if let Some(called) = called.filter(|_| is_alone) {
+            self.b.facts.uses[called].manner = Manner::Alone;
+        }
         let hands_keys = |list: Node| parts(list).any(|each| matches!(each.kind(), "forward_argument" | "hash_splat_argument"));
         if arguments.is_some_and(hands_keys) {
             match called {
@@ -575,6 +682,10 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         self.hands_on |= HANDING_ON.contains(&name);
         self.passes_all |= arguments.is_none() && method.is_some_and(|method| method.kind() == "super");
         self.changed_by(name, receiver, arguments, is_in_class);
+        if name == "delegate_missing_to" && is_in_class {
+            let hands_on = self.b.term(Term::This { class: self.around.class, instance: true });
+            self.b.base(self.around.class, BaseKind::Reads, hands_on, None);
+        }
         if let ("require" | "require_relative" | "load" | "autoload", None, Some(arguments)) = (name, receiver, arguments) {
             self.load(name, arguments);
         }
@@ -584,9 +695,15 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         match (made::by_word(name).filter(|_| is_own && self.around.itself == Itself::Class), arguments) {
             (_, None) => {}
             (Some(makes), Some(arguments)) => made = self.make(arguments, makes),
-            (None, Some(arguments)) if is_in_class && ADDING.contains(&name) => self.add_modules(name, arguments),
+            (None, Some(arguments)) if is_in_class && ADDING.contains(&name) => {
+                self.add_modules(name, arguments, definitions::is_plain(node) && !self.around.is_in_branch);
+            }
+            (None, Some(arguments)) if self.is_includer(receiver) => self.changes_includer(name, arguments, definitions::is_plain(node)),
             (None, Some(arguments)) => {
                 let given = self.arguments(name, arguments, callee.filter(|_| called.is_some()), of, is_in_class);
+                if name == "include" && receiver.is_none() && self.around.itself == Itself::Main {
+                    parts(arguments).for_each(|module| self.adds_to_all(module));
+                }
                 self.filled_by(name, receiver, given);
             }
         }
@@ -595,6 +712,8 @@ impl<'s, 't> Ruby<'_, 's, 't> {
                 self.group(block);
             } else if name == "class_methods" && is_in_class {
                 self.class_methods(block);
+            } else if let ("refine", true, Some(of)) = (name, is_in_class, arguments.and_then(first_part)) {
+                self.refine(of, block);
             } else if let Some(made) = made {
                 let outer_ends = std::mem::take(&mut self.ends);
                 let last = self.block(block, Around { is_made: true, ..self.inside_block_of(name, receiver) }, None);
@@ -634,12 +753,26 @@ impl<'s, 't> Ruby<'_, 's, 't> {
     /// value.
     fn arguments(&mut self, word: &str, list: Node, callee: Option<TermId>, of: TermId, is_in_class: bool) -> Option<TermId> {
         let mut last = None;
+        // `private def size`
+        let set = Mode::of(word).filter(|_| is_in_class);
+        let mode = self.mode;
+        self.mode = set.unwrap_or(mode);
         for (at, each) in parts(list).enumerate() {
             let is_symbol = each.kind() == "simple_symbol" && symbol(each, self.b.source).is_some();
+            // `send("size")` names a method as `send(:size)` does.
+            let text = || self.whole_text(each).filter(|text| is_word(self.b.text(*text)));
+            let named = if is_symbol { Some(each) } else { text().filter(|_| names_methods(word, at, is_in_class)) };
+            let (each, is_symbol) = (named.unwrap_or(each), named.is_some());
             match each.kind() {
+                _ if at == 0 && SENDING.contains(&word) && !is_symbol => {
+                    last = Some(self.node(each));
+                    if word != "respond_to?" && of != Builder::unknown() {
+                        self.b.base(sent_to(), BaseKind::Reads, of, None);
+                    }
+                }
                 "pair" => {
                     let (key, value) = (each.child_by_field_name("key"), each.child_by_field_name("value"));
-                    match (key.filter(|key| key.kind() == "hash_key_symbol"), value, callee) {
+                    match (key.and_then(|key| self.keyword(key)), value, callee) {
                         (Some(key), value, Some(callee)) => {
                             self.read_texts(key.start_byte());
                             // `size:` alone is the variable or the method as well.
@@ -657,28 +790,51 @@ impl<'s, 't> Ruby<'_, 's, 't> {
                     }
                 }
                 _ if !is_symbol => last = Some(self.node(each)),
-                _ if at == 0 && SENDING.contains(&word) => {
-                    self.called(each, of, Usage::Call(None));
+                // That one cannot reach a private method, like a call that is written out.
+                _ if at == 0 && word == "public_send" => {
+                    let call = self.called(each, of, Usage::Call(Some(0)));
+                    self.takes_any(call);
                 }
-                _ if at == 0 && matches!(word, "const_defined?" | "const_get" | "const_source_location") => {
-                    self.name_term(each, Place::Member(of), Usage::Type);
+                _ if at == 0 && SENDING.contains(&word) => {
+                    self.called(each, of, if ASKING.contains(&word) { Usage::Named } else { Usage::Call(None) });
+                }
+                _ if at == 0 && OF_INSTANCES.contains(&word) => {
+                    let object = match self.b.facts.terms[of] {
+                        Term::This { class, .. } => self.b.term(Term::This { class, instance: true }),
+                        _ => self.kind_of(of),
+                    };
+                    self.called(each, object, Usage::Named);
+                }
+                // Which module has it, and whether those above count, the call says in ways that nobody follows.
+                _ if at == 0 && matches!(word, "const_defined?" | "const_get" | "const_source_location" | "remove_const") => {
+                    self.name_term(each, Place::Member(Builder::unknown()), Usage::Type);
                 }
                 _ if !is_in_class => self.symbol(each),
                 _ if OF_CONSTANTS.contains(&word) => {
                     self.name_term(each, Place::Bare, Usage::Type);
                 }
-                _ if OF_METHODS.contains(&word) => self.names_method(each, self.around.is_meta),
+                _ if OF_METHODS.contains(&word) => {
+                    self.names_method(each, self.around.is_meta);
+                    set.into_iter().for_each(|mode| self.sets_mode(each, mode, self.around.is_meta));
+                }
                 _ if CALLING_BACK.contains(&word) => {
                     let own = self.b.term(Term::This { class: self.around.class, instance: true });
                     let likely = self.one_of(&[own, Builder::unknown()]);
-                    self.called(each, likely, Usage::Call(None));
+                    self.called(each, likely, Usage::Named);
                 }
-                _ if matches!(word, "private_class_method" | "public_class_method") => self.names_method(each, true),
-                _ => self.symbol(each),
+                _ if matches!(word, "private_class_method" | "public_class_method") => {
+                    self.names_method(each, true);
+                    self.sets_mode(each, Mode { hides: word.starts_with("private"), ..Mode::default() }, true);
+                }
+                _ => {
+                    self.may_make(each);
+                    self.symbol(each);
+                }
             }
         }
+        self.mode = mode;
         if word == "module_function" && is_in_class {
-            self.add_all_methods();
+            self.add_functions();
         }
         last
     }
@@ -688,24 +844,51 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         let Some(path) = parts(arguments).last().filter(|path| path.kind() == "string") else { return };
         let mut texts = parts(path);
         let (Some(text), None) = (texts.next().filter(|text| text.kind() == "string_content"), texts.next()) else { return };
-        let mut import = Import::new(self.b.text(text).into(), ImportKind::Effect, self.b.scope());
+        let mut import = Import::new(self.b.text(text).into(), ImportKind::Star, self.b.scope());
         import.way = if word == "require_relative" { Way::Plain } else { Way::Require };
         self.b.import(import);
+        self.b.lacks(text, Roles::ANY);
     }
 
-    /// `module_function`: the methods are some of the module itself as well. Nobody calls one there that the word leaves out.
-    fn add_all_methods(&mut self) {
+    /// `private :size` and `module_function :size`
+    fn sets_mode(&mut self, symbol: Node, mode: Mode, is_of_class: bool) {
+        let name = Name::new(self.b.text(symbol).trim_start_matches(':'));
+        let container = if is_of_class { of_name(self.around.class) } else { self.around.class };
+        let Some((decl, _)) = self.methods.get(&(path_of(container, name) | container & 1)).copied() else {
+            return if mode.is_function { self.may_make(symbol) };
+        };
+        let flags = &mut self.b.facts.decls[decl].flags;
+        if mode.is_function {
+            *flags |= marks::FUNCTION;
+        } else if mode.hides {
+            *flags |= mode.hidden();
+        } else {
+            *flags |= marks::SHOWN;
+        }
+    }
+
+    /// `module_function`: the module itself has some of its methods as well, which have a mark.
+    fn add_functions(&mut self) {
         let class = self.around.class;
         let own = self.b.term(Term::This { class, instance: true });
         self.b.base(class, BaseKind::Singleton, own, None);
     }
 
     /// `include Kit`, `extend Kit` and `prepend Kit` in the body of a class.
-    fn add_modules(&mut self, name: &str, arguments: Node) {
+    /// One that stands in a branch may never run.
+    fn add_modules(&mut self, name: &str, arguments: Node, is_sure: bool) {
         let each: Vec<_> = parts(arguments).map(|each| (each, self.node(each))).collect();
         let class = self.around.class;
+        if name == "extend" && each.iter().any(|(each, _)| self.b.text(*each).trim_start_matches("::") == "ActiveSupport::Concern") {
+            self.gives_class_methods();
+        }
         let kind = match name {
-            "include" | "prepend" if self.around.is_meta => BaseKind::Singleton,
+            // The class itself asks that one first.
+            "prepend" if self.around.is_meta => {
+                each.into_iter().rev().for_each(|(_, term)| self.adds(of_name(class), BaseKind::Prepends, term, is_sure));
+                return;
+            }
+            "include" if self.around.is_meta => BaseKind::Singleton,
             "include" => BaseKind::Embeds,
             "prepend" => BaseKind::Prepends,
             _ if self.around.is_meta => return,
@@ -714,7 +897,17 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         // The first of several comes first, and of several calls the last.
         for (written, term) in each.into_iter().rev() {
             self.base(class, kind, Some(written), term);
+            self.doubts(class, term, is_sure);
         }
+    }
+
+    /// Says that every object has the methods of a module: `include Kit` outside of every class.
+    fn adds_to_all(&mut self, module: Node) {
+        let name = if module.kind() == "scope_resolution" { module.child_by_field_name("name") } else { Some(module) };
+        let Some(name) = name.filter(|name| name.kind() == "constant") else { return };
+        let text = Name::new(self.b.text(name));
+        let anybody = self.b.term(Term::Dispatch(Builder::unknown(), Builder::unknown()));
+        self.b.base(below(text), BaseKind::Embeds, anybody, None);
     }
 
     /// Says what stands above a class, and to whoever asks for that one what stands below it.
@@ -756,22 +949,23 @@ impl<'s, 't> Ruby<'_, 's, 't> {
 
     /// `class_methods do` writes the module `ClassMethods`.
     fn class_methods(&mut self, block: Node) {
+        self.gives_class_methods();
         let path = of_values(path_of(self.around.class, Name::new(CLASS_METHODS)));
         let home = self.body_scope(block, path, None);
         self.block(block, Around { class: path, home, ..self.around }, None);
     }
 
-    /// The grammar takes `size -1` and `list *2` for calls. With a variable of the name, they are sums and products.
+    /// The grammar takes `size -1`, `list *2` and `list [0]` for calls. With a variable of the name, they are none.
     fn is_operand(&self, name: Node, arguments: Node) -> bool {
         if name.kind() != "identifier" || self.b.source[arguments.byte_range()].starts_with('(') {
             return false;
         }
-        let is_sign = first_part(arguments).is_some_and(|first| match first.kind() {
-            "unary" | "splat_argument" | "block_argument" => true,
+        first_part(arguments).is_some_and(|first| match first.kind() {
+            "unary" => !self.b.text(first).starts_with(['!', '~']),
+            "splat_argument" | "hash_splat_argument" | "block_argument" | "array" => true,
             "integer" | "float" => self.b.text(first).starts_with(['+', '-']),
             _ => false,
-        });
-        is_sign && self.b.declaring_scope(self.b.text(name)).is_some()
+        })
     }
 
     /// What `self` is in the block that a method gets. Most methods run it as the code around it, and some do not.
@@ -797,8 +991,10 @@ impl<'s, 't> Ruby<'_, 's, 't> {
     /// Reads a block. The method of a `call` can run it for another object than the one around it.
     fn block(&mut self, node: Node, around: Around, call: Option<UseId>) -> TermId {
         let whole = self.b.span(node);
-        self.b.enter(ScopeKind::Block, whole);
+        let scope = self.b.enter(ScopeKind::Block, whole);
+        self.b.facts.scopes[scope].unnamed = Unnamed::Block;
         let outer = self.around;
+        let mode = std::mem::take(&mut self.mode);
         if (around.itself, around.class) != (outer.itself, outer.class) {
             self.stand_for(around);
         } else {
@@ -807,7 +1003,7 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         self.parameters(node.child_by_field_name("parameters"));
         let last = self.field(node, "body");
         self.end_texts(node.end_byte());
-        self.around = outer;
+        (self.around, self.mode) = (outer, mode);
         self.b.leave();
         last.unwrap_or(Builder::unknown())
     }
@@ -829,7 +1025,8 @@ impl<'s, 't> Ruby<'_, 's, 't> {
     /// `->(row) { row }`
     fn lambda(&mut self, node: Node) {
         let around = self.inside_block_of("lambda", None);
-        self.b.enter(ScopeKind::Block, self.b.span(node));
+        let scope = self.b.enter(ScopeKind::Block, self.b.span(node));
+        self.b.facts.scopes[scope].unnamed = Unnamed::Lambda;
         let outer = self.around;
         if around.itself == outer.itself {
             self.around = Around { asked: self.kept(None), ..around };
@@ -854,12 +1051,53 @@ impl<'s, 't> Ruby<'_, 's, 't> {
             self.unknown_key(key);
             return value;
         }
-        if key.kind() == "hash_key_symbol" {
+        if let Some(key) = self.keyword(key).filter(|_| key.kind() != "simple_symbol") {
             self.unknown_key(key);
         } else {
             self.node(key);
         }
         value.map_or(Builder::unknown(), |value| self.node(value))
+    }
+
+    /// The word of a key that can name a parameter: `size: 1`, `"size": 1`, `:size => 1`.
+    fn keyword<'n>(&self, key: Node<'n>) -> Option<Node<'n>> {
+        match key.kind() {
+            "hash_key_symbol" | "simple_symbol" => Some(key),
+            "string" if self.b.source[key.end_byte()..].starts_with(':') => self.whole_text(key),
+            _ => None,
+        }
+    }
+
+    /// The token that spells the name in a symbol or a text. Nothing if code works a part of it out.
+    fn named<'n>(&self, node: Node<'n>) -> Option<Node<'n>> {
+        match node.kind() {
+            "simple_symbol" | "bare_symbol" => symbol(node, self.b.source).map(|_| node),
+            _ => self.whole_text(node),
+        }
+    }
+
+    /// What stands between the quotes of a string or a symbol, if code works nothing of it out.
+    fn whole_text<'n>(&self, node: Node<'n>) -> Option<Node<'n>> {
+        let text = first_part(node).filter(|_| matches!(node.kind(), "string" | "bare_string" | "delimited_symbol"))?;
+        (text.kind() == "string_content" && text.next_named_sibling().is_none()).then_some(text)
+    }
+
+    /// A text that is the path of a constant, as in `class_name: "Kit::Box"`. Each part can be any constant of the name.
+    fn constant_text(&mut self, node: Node) {
+        let Some(content) = self.whole_text(node) else { return };
+        let text = self.b.text(content);
+        let is_name = |part: &str| part.starts_with(char::is_uppercase) && part.chars().all(|each| each.is_alphanumeric() || each == '_');
+        let path = text.trim_start_matches("::");
+        if !path.split("::").all(is_name) || !WORDS_COUNT && path == text && !text.contains("::") {
+            return;
+        }
+        self.read_texts(content.start_byte());
+        let mut start = content.start_byte() + text.len() - path.len();
+        for part in path.split("::") {
+            let (name, span) = (self.b.name(part), self.b.byte_span(&(start..start + part.len())));
+            self.b.push_use(name, span, Place::Member(Builder::unknown()), Usage::Type);
+            start += part.len() + 2;
+        }
     }
 
     /// What `size:` alone stands for besides the key.
@@ -877,9 +1115,12 @@ impl<'s, 't> Ruby<'_, 's, 't> {
         self.b.add_use(key, Place::Key(Builder::unknown()), Usage::Read);
     }
 
-    /// What a symbol names depends on who gets it.
+    /// What a symbol names depends on who gets it. `:Box` can be a constant.
     fn symbol(&mut self, node: Node) {
-        if symbol(node, self.b.source).is_some() {
+        if let Some(range) = symbol(node, self.b.source) {
+            if self.b.source[range].starts_with(char::is_uppercase) {
+                self.name_term(node, Place::Member(Builder::unknown()), Usage::Type);
+            }
             self.unknown(node);
         } else {
             self.children(node);

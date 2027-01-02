@@ -14,8 +14,10 @@ import { createAgentSession } from "../src/agent/session.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
 import { expectReferenceDoubt } from "./helpers/coverage-witness.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 it("reads Ruby method defaults without declaring their expression identifiers as parameters", async () => {
+  useTypeScriptEngine("a Ruby variable");
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-method-defaults-"));
   const file = path.join(root, "defaults.rb");
   // Ruby 3.3 prints 7,7,42; 8,8,42; 9,9; and 42 for this program.

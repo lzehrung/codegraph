@@ -91,8 +91,11 @@ export type EngineGeneration = {
    * Null if it has all of that already. After any other answer it can seek further paths.
    */
   beside(files: string[], closed: string[], manifests: EngineManifest[]): EngineGeneration | null;
-  /** Marks the files that spell `word`, and leaves out those that say what they said in `base`. */
-  modules(files: Uint32Array, word: string, base?: EngineGeneration): EngineModuleColumns;
+  /**
+   * Marks the files that spell `word`, and leaves out those that say what they said in `base`. Without `hasEdges` the
+   * dependencies are missing that only the file graph shows, which take the meaning of every name.
+   */
+  modules(files: Uint32Array, word: string, hasEdges: boolean, base?: EngineGeneration): EngineModuleColumns;
   /** The rest of what an index shows of these files, which is most of it. */
   declarations(files: Uint32Array): EngineDeclarationColumns;
   /** The scopes of a file, or null for one without facts. */

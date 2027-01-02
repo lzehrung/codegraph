@@ -23,6 +23,7 @@ export const RUST_LANGUAGES: Readonly<Record<string, { hasOlderRules: boolean }>
   js: { hasOlderRules: false },
   kotlin: { hasOlderRules: true },
   python: { hasOlderRules: false },
+  ruby: { hasOlderRules: true },
   rust: { hasOlderRules: true },
   svelte: { hasOlderRules: false },
   terraform: { hasOlderRules: true },
@@ -183,6 +184,12 @@ type DifferenceAfterEdit =
   | "a Python file with old line ends"
   /** The engine keeps the documentation of a Python name, so a name without one can be reported. */
   | "the documentation of a Python name"
+  /** The same for Ruby. A comment for the interpreter, such as `# frozen_string_literal: true`, documents nothing. */
+  | "the documentation of a Ruby name"
+  /** The imports of a Ruby file are the files that it requires, and not the classes that come with them. */
+  | "what a Ruby file requires"
+  /** `Point = Struct.new(:x)` makes a method `x`, which an outline lists. */
+  | "the members of a Ruby struct"
   /** A listing names a declaration with what is around it, whatever a `using` makes of the name elsewhere. */
   | "the name of a C or C++ declaration"
   /** An include does not introduce a named alias for every declaration in a C or C++ header. */

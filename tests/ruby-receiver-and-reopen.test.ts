@@ -7,6 +7,7 @@ import type { ProjectIndex } from "../src/index.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
 import { referenceDoubtSite } from "./helpers/coverage-witness.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const options = { cache: "off" as const, threads: 1, useNativeWorkers: false };
 const MAIN = "fixture.rb";
@@ -97,6 +98,7 @@ async function withFixture(
 }
 
 it("finds the receiver calls of a method defined on a constant outside its body", async () => {
+  useTypeScriptEngine("a Ruby call on a known value");
   // Ruby 3.3: [:foo, :bar], :foo
   const source = [
     "class Foo; end",
@@ -123,6 +125,7 @@ it("finds the receiver calls of a method defined on a constant outside its body"
 });
 
 it("follows a method defined on a constant into another file's receiver calls", async () => {
+  useTypeScriptEngine("a Ruby call on a known value");
   // Ruby 3.3: :bar
   const declaring = ["class Foo; end", "def Foo.bar; :bar; end", ""].join("\n");
   const source = ['require_relative "foo"', "class Client", "  def go; Foo.bar; end", "end", "p Client.new.go"].join(
@@ -141,6 +144,7 @@ it("follows a method defined on a constant into another file's receiver calls", 
 });
 
 it("finds or doubts the receiver calls of a method defined on an object that is no constant", async () => {
+  useTypeScriptEngine("a Ruby call that stays open");
   // Ruby 3.3: :h, :hi
   const source = [
     "class Foo; end",
@@ -231,6 +235,7 @@ it("resolves an instance call on a fresh constructor result beside a class metho
 });
 
 it("renames an instance method called on a constructor result beside another class method", async () => {
+  useTypeScriptEngine("a Ruby call on a known value");
   // Ruby 3.3: :run
   const source = ["class Svc", "  def self.other; :o; end", "  def run; :run; end", "end", "p Svc.new.run"].join("\n");
   await withFixture(source, async (fixture) => {
@@ -293,6 +298,7 @@ it("detects a redefinition in a reopened body when code runs between the definit
 });
 
 it("binds a call to the reopened body's definition that replaces the first before any code runs", async () => {
+  useTypeScriptEngine("a Ruby class that several files open");
   // Ruby 3.3: 2
   const source = [
     "class Calc",
@@ -345,6 +351,7 @@ it("selects the method a type name reaches among same-named methods of one file"
 });
 
 it("binds each call between two outside definitions of one method to the one it runs", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   // Ruby 3.3: 1, 2
   const source = ["class Foo; end", "def Foo.bar; 1; end", "p Foo.bar", "def Foo.bar; 2; end", "p Foo.bar"].join("\n");
   await withFixture(source, async (fixture) => {
@@ -356,6 +363,7 @@ it("binds each call between two outside definitions of one method to the one it 
 });
 
 it("keeps a type name off the class methods of a sibling or a subclass", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   // Ruby 3.3: :circle_new, Square, :area, :none, :shape, :none
   const source = [
     "class Shape",
@@ -395,6 +403,7 @@ it("keeps a type name off the class methods of a sibling or a subclass", async (
 });
 
 it("lets a bare call reach a subclass's or a co-mixin's method, never a sibling's", async () => {
+  useTypeScriptEngine("a Ruby method above or below");
   // Ruby 3.3: :left, :none, "hi bob"
   const source = [
     "class Base",
@@ -455,6 +464,7 @@ it("records the call edge of a qualified module_function call that goto resolves
 });
 
 it("keeps an instance method reachable through the class name where the class may answer class calls with it", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   // Ruby 3.3: :k, :a, true
   const base = [
     "class ForwardingBase",
@@ -530,6 +540,7 @@ it("leaves a constructor call unproven where an alias or a defining call gives t
 });
 
 it("keeps a class body opened under a condition out of the class and its redefinitions partial", async () => {
+  useTypeScriptEngine("a Ruby class that several files open");
   // Ruby 3.3: 1, :b
   const source = [
     "class C",
@@ -559,6 +570,7 @@ it("keeps a class body opened under a condition out of the class and its redefin
 });
 
 it("reaches no top-level def self through a type name", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   // Ruby 3.3: :nm
   const source = [
     "def self.bar; :main_bar; end",
@@ -576,6 +588,7 @@ it("reaches no top-level def self through a type name", async () => {
 });
 
 it("records no module_function call edge where the module's own method or its privacy may answer the call", async () => {
+  useTypeScriptEngine("the class level of Ruby");
   // Ruby 3.3: :outside, :private
   const source = [
     "module Tools",

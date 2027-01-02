@@ -7,6 +7,7 @@ import { findReferences, goToDefinition } from "../src/indexer/navigation.js";
 import { mkTmpDir } from "./helpers/filesystem.js";
 import { QUALIFIED_BASE_FIXTURES, expectQualifiedBases, lines, positionOf } from "./helpers/qualified-base-fixture.js";
 import { writeFixtureFiles } from "./languages/callable-consumer-fixtures.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const roots: string[] = [];
 
@@ -18,6 +19,7 @@ describe("Qualified base classes resolve through their qualifier", () => {
   it.each(QUALIFIED_BASE_FIXTURES)(
     "binds $language bases by qualifier, never by a same-named decoy or the qualifier itself",
     async (fixture) => {
+      useTypeScriptEngine("a Ruby class that several files open", /Ruby/);
       const root = await mkTmpDir("cg-qualified-base-");
       roots.push(root);
       await writeFixtureFiles(root, fixture.files);
@@ -28,6 +30,7 @@ describe("Qualified base classes resolve through their qualifier", () => {
   );
 
   it("leaves an unproven reopened Ruby root unresolved instead of selecting an enclosing decoy", async () => {
+    useTypeScriptEngine("a Ruby class that several files open");
     const root = await mkTmpDir("cg-ruby-unproven-reopening-");
     roots.push(root);
     const files = {

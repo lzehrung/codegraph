@@ -421,10 +421,10 @@ impl<'s> Builder<'s> {
         }
     }
 
-    /// Takes note of a later write of a variable, which a reader is shown for the uses behind it.
-    pub(crate) fn write_again(&mut self, decl: DeclId, node: Node, flags: Properties) {
+    /// Takes note of a later write of a variable, which a reader is shown for the uses behind `visible_from`.
+    pub(crate) fn write_again(&mut self, decl: DeclId, node: Node, flags: Properties, visible_from: u32) {
         let span = self.spelled_range(node);
-        let again = Decl { doc: None, span, visible_from: span.start, flags, narrows: Some(decl), ..self.facts.decls[decl] };
+        let again = Decl { doc: None, span, visible_from, flags, narrows: Some(decl), ..self.facts.decls[decl] };
         self.facts.decls.push(again);
     }
 
@@ -541,7 +541,7 @@ impl<'s> Builder<'s> {
             self.flow.read(span.start, self.facts.name(name), scope, &self.facts);
         }
         self.facts.uses.push(Use {
-            name, span, scope, place, usage, lexical, opened, is_spaced: false, tentative: false,
+            name, span, scope, place, usage, lexical, opened, is_spaced: false, manner: Manner::Plain,
         })
     }
 

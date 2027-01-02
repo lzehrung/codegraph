@@ -271,7 +271,7 @@ pub(crate) fn shown(decl: &Decl) -> DeclPresentation {
         _ => 0,
     };
     let kind = if marks::of_type(of) { DeclKind::Type } else { decl.kind };
-    DeclPresentation { kind, expression_local: false, own }
+    DeclPresentation { kind, ending: "", expression_local: false, own }
 }
 
 impl<'s> Sql<'_, 's> {

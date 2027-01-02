@@ -28,6 +28,7 @@ const DOCUMENT_FORMAT_LANGUAGE_IDS: Record<string, true> = {
   mdx: true,
   rst: true,
   svelte: true,
+  "ruby-template": true,
   "terraform-values": true,
   vue: true,
 };

@@ -13,6 +13,7 @@ import {
 import { createAgentSession } from "../src/agent/session.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
 import { clearMemoryCache, closeDiskCacheDatabase } from "../src/indexer/build-cache.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const options = { cache: "off" as const, threads: 1, useNativeWorkers: false };
 it.each([
@@ -83,6 +84,7 @@ it.each([
 });
 
 it("keeps unmodeled lambda operand binders partial instead of renaming the outer local", async () => {
+  useTypeScriptEngine("a Ruby variable");
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-shadowed-operands-"));
   const file = path.join(root, "fixture.rb");
   try {

@@ -1,4 +1,3 @@
-import { engineChoice } from "../../engine/choice.js";
 import { registerLanguage } from "../registry.js";
 import { htmlStubLanguage } from "./html-stub.js";
 
@@ -15,5 +14,4 @@ export const RUBY_TEMPLATE_DEF = {
   bloomProbeName: (name: string): string => name.replace(/^[@$]+|[?!=]$/g, ""),
 };
 
-// Only the Rust rules make a list partial for a file that they cannot read.
-if (engineChoice().trials.has("ruby")) registerLanguage(RUBY_TEMPLATE_DEF);
+registerLanguage(RUBY_TEMPLATE_DEF);

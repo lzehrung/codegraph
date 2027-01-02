@@ -95,6 +95,7 @@ const RUBY_PROJECT = {
 
 describe("incremental updates extract importers only for a changed public surface", () => {
   it("extracts only the edited file for a body edit", async () => {
+    useTypeScriptEngine("importers of an edit");
     const root = await indexedProject(RUBY_PROJECT);
     await fsp.writeFile(path.join(root, "b.rb"), "def b(x)\n  doubled = x * 2\n  doubled + 1\nend\n", "utf8");
     const { index, extracted, report } = await update(root);
@@ -105,6 +106,7 @@ describe("incremental updates extract importers only for a changed public surfac
   });
 
   it("extracts only the edited file for an added optional parameter", async () => {
+    useTypeScriptEngine("importers of an edit");
     const root = await indexedProject(RUBY_PROJECT);
     await fsp.writeFile(path.join(root, "b.rb"), "def b(x, extra = 0)\n  x + 1\nend\n", "utf8");
     const { index, extracted } = await update(root);
@@ -113,6 +115,7 @@ describe("incremental updates extract importers only for a changed public surfac
   });
 
   it("extracts the direct importers of a renamed export, and not theirs", async () => {
+    useTypeScriptEngine("importers of an edit");
     const root = await indexedProject(RUBY_PROJECT);
     await fsp.writeFile(path.join(root, "b.rb"), "def b_renamed(x)\n  x + 1\nend\n", "utf8");
     const { index, extracted } = await update(root);
@@ -121,6 +124,7 @@ describe("incremental updates extract importers only for a changed public surfac
   });
 
   it("extracts the importers of an export that is added or removed", async () => {
+    useTypeScriptEngine("importers of an edit");
     const root = await indexedProject(RUBY_PROJECT);
     await fsp.writeFile(path.join(root, "b.rb"), `${RUBY_PROJECT["b.rb"]}\nclass Extra\nend\n`, "utf8");
     const added = await update(root);
@@ -159,6 +163,7 @@ describe("incremental updates extract importers only for a changed public surfac
   });
 
   it("extracts only the importer when it drops an import", async () => {
+    useTypeScriptEngine("importers of an edit");
     const root = await indexedProject(RUBY_PROJECT);
     await fsp.writeFile(path.join(root, "a.rb"), "def a\n  1\nend\n", "utf8");
     const { index, extracted } = await update(root);
@@ -168,6 +173,7 @@ describe("incremental updates extract importers only for a changed public surfac
   });
 
   it("extracts the importers of an importer whose own exports changed", async () => {
+    useTypeScriptEngine("importers of an edit");
     const root = await indexedProject(RUBY_PROJECT);
     await fsp.writeFile(path.join(root, "a.rb"), `${RUBY_PROJECT["a.rb"]}\nclass More\nend\n`, "utf8");
     const { index, extracted } = await update(root);
@@ -176,6 +182,7 @@ describe("incremental updates extract importers only for a changed public surfac
   });
 
   it("extracts the importers of a deleted file, and not theirs", async () => {
+    useTypeScriptEngine("importers of an edit");
     const root = await indexedProject(RUBY_PROJECT);
     await fsp.rm(path.join(root, "b.rb"));
     const { index, extracted } = await update(root);
@@ -185,6 +192,7 @@ describe("incremental updates extract importers only for a changed public surfac
   });
 
   it("falls back to extracting the importers when the manifest has no recorded surface", async () => {
+    useTypeScriptEngine("importers of an edit");
     const root = await indexedProject(RUBY_PROJECT);
     const manifestPath = path.join(cacheFolder(root), "manifest.json");
     const manifest = JSON.parse(await fsp.readFile(manifestPath, "utf8")) as {
@@ -206,6 +214,7 @@ describe("incremental updates extract importers only for a changed public surfac
   });
 
   it("starts the worker pool for a later wave of importers that is large enough to need one", async () => {
+    useTypeScriptEngine("importers of an edit");
     const files: Record<string, string> = { "hub.rb": "def hub\n  1\nend\n" };
     const padding = `# ${"x".repeat(NATIVE_WORKER_AUTO_BYTES / 40)}\n`;
     for (let index = 0; index < 40; index += 1) {
@@ -328,6 +337,7 @@ describe("incremental updates of star-import and declaration languages", () => {
   });
 
   it("expands a Ruby require again only when the required file's top-level names change", async () => {
+    useTypeScriptEngine("importers of an edit");
     const root = await indexedProject({
       "base.rb": "class Base\n  def run\n    1\n  end\nend\n\ndef helper\n  2\nend\n",
       "use.rb": "require_relative 'base'\n\nclass Use < Base\n  def go\n    helper\n  end\nend\n",

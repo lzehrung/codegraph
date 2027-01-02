@@ -21,7 +21,7 @@ const MAX_DEPTH: usize = crate::projection::DEFAULT_MAX_PROJECTED_DEPTH as usize
 
 /// What the walk has to know about a kind of node, combined with `|`.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Kind(u16);
+pub(crate) struct Kind(u32);
 
 impl Kind {
     /// A token of the kind can be a name.
@@ -55,6 +55,8 @@ impl Kind {
     pub(crate) const LINKS: Self = Self(1 << 14);
     /// A list that the grammar nests to the left. The rules read it in a loop, so a long one is not deep.
     pub(crate) const LIST: Self = Self(1 << 15);
+    /// The grammar puts the comments above its first part before it.
+    pub(crate) const BODY: Self = Self(1 << 16);
 
     fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0
@@ -252,7 +254,8 @@ impl<'t> Walk<'_, 't> {
             if name.is_none() && !kind.has(Kind::TEXT) && cursor.goto_first_child() {
                 let block = if self.is_below(Kind::BLOCK) { Kind::BLOCK } else { Kind::default() };
                 lists += usize::from(self.goes_on(node, kind));
-                self.around.push(Level { node, kind: Kind(kind.0 | block.0), before, run: None, last: None });
+                let run = before.filter(|_| kind.has(Kind::BODY));
+                self.around.push(Level { node, kind: Kind(kind.0 | block.0), before, run, last: None });
                 if self.around.len() - lists > MAX_DEPTH {
                     return Err(LowerError::TooDeep);
                 }
@@ -430,7 +433,7 @@ impl Builder<'_> {
     /// Reads one tree. The rules take the names they know, and every other name that the walk found becomes a use
     /// without a role, and so does every role that a name still needs.
     pub(crate) fn read_tree(&mut self, tokens: Tokens, rules: impl FnOnce(&mut Self)) {
-        let Tokens { mut names, quotes, mut errors, docs } = tokens;
+        let Tokens { mut names, mut quotes, mut errors, docs } = tokens;
         self.docs = docs;
         rules(self);
         let inner = std::mem::take(&mut self.inner);
@@ -449,6 +452,8 @@ impl Builder<'_> {
             let span = self.byte_span(error);
             self.facts.errors.push(span);
         }
+        // `require "price"` names a file, and nothing that is called so.
+        quotes.retain(|quoted| self.lacking.get(&quoted.start) != Some(&Roles::ANY));
         for quoted in quotes {
             let span = self.byte_span(&quoted);
             let name = self.name(&self.source[quoted]);
@@ -580,7 +585,7 @@ fn add_uses(facts: &mut FileFacts, open: Vec<Open>) {
             around(facts, Span { start: at, end: at }, before.map_or(ScopeId::new(0), |i| ScopeId::new(starts[i].1)))
         });
         let (lexical, opened) = (Lexical::Free, None);
-        facts.uses.push(Use { name, span, scope, place, usage, lexical, opened, is_spaced, tentative: false });
+        facts.uses.push(Use { name, span, scope, place, usage, lexical, opened, is_spaced, manner: Manner::Plain });
     };
     for each in old.into_iter() {
         while let Some(before) = open.next_if(|open| open.span.start < each.span.start) {

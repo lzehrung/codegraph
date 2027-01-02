@@ -66,7 +66,11 @@ impl Ruby<'_, '_, '_> {
             "hash" => self.list(node, "Hash"),
             "element_reference" => self.element(node),
             "string_array" | "symbol_array" => self.of_core(node, "Array"),
-            "string" | "chained_string" | "heredoc_beginning" | "character" | "subshell" => self.of_core(node, "String"),
+            "string" => {
+                self.constant_text(node);
+                self.of_core(node, "String")
+            }
+            "chained_string" | "heredoc_beginning" | "character" | "subshell" => self.of_core(node, "String"),
             "integer" => self.of_core(node, "Integer"),
             "float" => self.of_core(node, "Float"),
             "regex" => self.of_core(node, "Regexp"),

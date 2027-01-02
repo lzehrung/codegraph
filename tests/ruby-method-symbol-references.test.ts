@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 import { buildProjectIndex, buildSymbolGraphDetailed, findReferences, goToDefinition } from "../src/index.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 const options = { cache: "off" as const, threads: 1, useNativeWorkers: false };
 const namingForms = [
@@ -23,6 +24,7 @@ const namingForms = [
 ];
 
 it.each(namingForms)("includes $statement in method navigation and rename", async (form) => {
+  useTypeScriptEngine("a Ruby name that a word makes");
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-method-symbol-"));
   const file = path.join(root, "fixture.rb");
   const qualifier = form.singleton ? "self." : "";
@@ -89,6 +91,7 @@ it.each([
   "other.send(:calculate)",
   "other.method(:calculate)",
 ])("retains partial coverage for %s without editing unproven names", async (expression) => {
+  useTypeScriptEngine("a Ruby name that a word makes");
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-dynamic-method-"));
   const file = path.join(root, "fixture.rb");
   const source = ["class Tools", "  def calculate; 42; end", "  def unrelated; 7; end", "end", expression, ""].join(
@@ -122,6 +125,7 @@ it.each([
 });
 
 it("includes an attr_reader name later replaced by an explicit method", async () => {
+  useTypeScriptEngine("a Ruby name that a word makes");
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-replaced-reader-"));
   const file = path.join(root, "fixture.rb");
   try {
@@ -148,6 +152,7 @@ it("includes an attr_reader name later replaced by an explicit method", async ()
 });
 
 it("keeps inherited naming statements partial without involving unrelated owners", async () => {
+  useTypeScriptEngine("a Ruby name that a word makes");
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-inherited-symbol-"));
   const file = path.join(root, "fixture.rb");
   const source = [
@@ -235,6 +240,7 @@ it("preserves generated writers and excludes literal values from graph import al
 });
 
 it("includes aliases of generated readers without conflating reader/writer pairs", async () => {
+  useTypeScriptEngine("a Ruby name that a word makes");
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-generated-alias-"));
   const file = path.join(root, "fixture.rb");
   try {
@@ -300,6 +306,7 @@ it.each([
     definitionLine: 2,
   },
 ])("excludes alias tokens from an incompatible declaration at $definitionLine", async (fixture) => {
+  useTypeScriptEngine("a Ruby name that a word makes");
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-alias-namespace-"));
   const file = path.join(root, "fixture.rb");
   try {

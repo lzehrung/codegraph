@@ -8,6 +8,7 @@ pub(super) static RULES: Rules = Rules {
     declaration: |flags, role| matches!(role, super::DeclRole::CallAlias) && marks::call_alias(flags),
     presentation: Some(|decl| super::DeclPresentation {
         kind: if marks::type_value(decl.flags) { DeclKind::Type } else { decl.kind },
+        ending: "",
         expression_local: false,
         own: u16::from(marks::receiver(decl.flags)),
     }),

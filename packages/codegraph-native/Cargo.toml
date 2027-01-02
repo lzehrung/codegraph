@@ -23,7 +23,7 @@ tree-sitter-kotlin-ng = { git = "https://github.com/lzehrung/tree-sitter-kotlin"
 tree-sitter-php = "0.24.2"
 tree-sitter-postgres = "=19.0.0"
 tree-sitter-python = "0.25.0"
-tree-sitter-ruby = "0.23.1"
+tree-sitter-ruby = { git = "https://github.com/lzehrung/tree-sitter-ruby", rev = "35f20408b2c1db78cd0ad5028e08b3c78775e458" }
 tree-sitter-rust = "0.24.0"
 tree-sitter-sequel = "0.3.11"
 tree-sitter-scss = { git = "https://github.com/lzehrung/tree-sitter-scss", rev = "1ae2e0d7c4def508609787bd30d1d9a4737f9322" }
