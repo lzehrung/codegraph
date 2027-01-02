@@ -20,4 +20,16 @@ own_flags! {
     CAPTURED = 8 => captured,
     /// `alias run go` gives a method of the class a second name.
     SECOND = 9 => second,
+    /// The name ends with `=`, which the token does not: `def size=(value)`.
+    SETS = 10 => sets,
+    /// `module_function` makes it a method of the module itself as well.
+    FUNCTION = 11 => function,
+    /// Only code of the object itself can call it: `private`.
+    HIDDEN = 12 => hidden,
+    /// The class and its objects have it: `class_attribute :size`.
+    BOTH = 13 => both,
+    /// A later word takes that back: `public :size`.
+    SHOWN = 14 => shown,
+    /// Only code of its class and of those below can call it: `protected`.
+    PROTECTED = 15 => protected,
 }

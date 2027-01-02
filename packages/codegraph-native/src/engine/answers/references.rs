@@ -10,7 +10,7 @@ use super::renames::{new_name_obstacles, obstacles};
 use super::things::{block_name, keep_way, other_names, same, together};
 use super::{is_type, name_in, qualifier, Declared, How, Through};
 use crate::engine::facts::{
-    is_inner, of_values, Decl, DeclId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Meaning, Opening, Place,
+    is_inner, of_values, Decl, DeclId, ExportTarget, FileFacts, Flags, ImportId, ImportKind, Lexical, Manner, Meaning, Opening, Place,
     ProjectedSpelling, Term, Usage, Use, UseId, EXPORTS_PATH, WHOLE,
 };
 use crate::engine::generation::Generation;
@@ -848,7 +848,7 @@ impl Search<'_> {
             if is_broken && self.unlike.iter().any(is_near) {
                 found.doubts.push(doubt(DoubtKind::SyntaxError));
             }
-            if each.tentative && self.unlike.iter().any(is_near) {
+            if each.manner == Manner::Tentative && self.unlike.iter().any(is_near) {
                 found.doubts.push(doubt(DoubtKind::OpenUse(Reason::Unsupported)));
             }
             let mut meant = None;
@@ -881,7 +881,12 @@ impl Search<'_> {
                 let defines = matches!(each.place, Place::Declaration(decl) if file == reached.file || !facts.can_rebind(decl));
                 if !defines {
                     let how = How::of(self.generation, file, id, reached);
-                    found.sites.push(Site { file, at: id, how, through: Through::of(facts, results, id) });
+                    let site = Site { file, at: id, how, through: Through::of(facts, results, id) };
+                    // `size += 1` runs both methods that one word makes.
+                    let is_same = |last: &Site| last.file == file && facts.uses[last.at].span == each.span;
+                    if !found.sites.last().is_some_and(is_same) {
+                        found.sites.push(site);
+                    }
                 }
                 // One of several bindings can keep the old name, or belong to an alias. Where a build decides, only what
                 // some build means is left.

@@ -44,6 +44,7 @@ pub(super) fn language_of(path: &str) -> Option<Language> {
         "rb" | "rake" | "gemspec" => Some(Language::Ruby),
         "sql" => Some(Language::Sql),
         "swift" => Some(Language::Swift),
+        "php" => Some(Language::Php),
         "zig" => Some(Language::Zig),
         "scss" => Some(Language::Scss),
         "css" => Some(Language::Css),
@@ -110,7 +111,8 @@ fn script_in(path: &str, source: &str) -> Option<Script> {
 }
 
 fn is_manifest(path: &str) -> bool {
-    const NAMES: [&str; 9] = [
+    const NAMES: [&str; 10] = [
+        "composer.json",
         ".build-directory",
         ".csproj",
         "go.mod",
@@ -398,7 +400,7 @@ pub(super) fn listed_as(generation: &Generation, found: &References) -> Vec<Stri
 pub(super) fn depends(project: &Fixture, path: &str) -> Vec<String> {
     let now = project.now();
     let file = file_id(&now, path);
-    let mut found = dependencies(&now, &[file], 1);
+    let mut found = dependencies(&now, &[file], true, 1);
     let each = found.remove(&file).unwrap().into_iter().map(|each| {
         let target = match each.target {
             ImportTarget::File(file) => now.file(file).path["/p/".len()..].to_string(),

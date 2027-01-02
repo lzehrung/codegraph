@@ -72,7 +72,7 @@ node ./dist/cli.js doctor
 
 Run checkout commands through `node ./dist/cli.js`. `npm run build` rebuilds `dist/` and builds the native workspace when Cargo is available; run `npm run build:native` when the native addon must build successfully. To use the global `codegraph` command instead, run `npm install -g .` after the build.
 
-Building the native addon needs Rust 1.90 or newer, which the Tree-sitter 0.27 runtime requires; run `rustup update stable` when the build reports a crate that needs a newer `rustc`. It also needs Git access to `github.com/lzehrung/tree-sitter-cpp`, `github.com/lzehrung/tree-sitter-kotlin`, `github.com/lzehrung/tree-sitter-scss` and `github.com/lzehrung/tree-sitter-typescript` for the pinned C++, Kotlin, SCSS and TypeScript grammar forks. A fully offline or registry-only Cargo environment cannot build the addon until those revisions ship in a release. Installing the published package is unaffected, because it ships prebuilt binaries.
+Building the native addon needs Rust 1.90 or newer, which the Tree-sitter 0.27 runtime requires; run `rustup update stable` when the build reports a crate that needs a newer `rustc`. It also needs Git access to the [pinned grammar forks](grammar-forks.md) unless Cargo already has them in its cache. Installing the published package is unaffected, because it ships prebuilt binaries.
 
 The native addon also builds PostgreSQL and PL/pgSQL from the released [`tree-sitter-postgres`](https://github.com/gmr/tree-sitter-postgres) crate. They are internal grammars; SQL navigation and chunking still use `tree-sitter-sequel`. Cargo compiles the generated C files shipped in the crate without running a grammar generator.
 

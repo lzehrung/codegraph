@@ -106,6 +106,7 @@ pub(super) static RULES: Rules = Rules {
     new_name_obstacle: |generation, _, targets, sites, name| other_form(generation, targets, sites, name),
     parted: Some(answers::members::alike),
     depends: super::is_no_namespace,
+    depends_silently: false,
     overloads: Some(super::OverloadOwner::Scope),
     files_behind: resolve::ecma_modules::files_behind,
     held: None,

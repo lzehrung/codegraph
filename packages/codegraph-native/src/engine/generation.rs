@@ -238,6 +238,9 @@ pub(crate) struct Generation {
 /// them each time takes ten times as long as the answers.
 pub(crate) const MOST_OPEN: usize = 32 << 20;
 
+/// The room for a look at many files that lead to the same others again and again.
+const MOST_SHARED: usize = MOST_OPEN / 2;
+
 /// If more files leave something out, another build only reads the one that somebody asks about.
 const MOST_ELSEWHERE: usize = 512;
 
@@ -257,12 +260,14 @@ struct Open {
     other: Mutex<OtherBuild>,
     /// How many bytes they have when they are closed.
     bytes: AtomicUsize,
+    /// How many of those belong to files that somebody has asked about, and not only to what these lead to.
+    asked: AtomicUsize,
 }
 
 impl Open {
     fn new(files: usize) -> Self {
         let files = (0..files).map(|_| OnceLock::new()).collect();
-        Self { files, other: Mutex::default(), bytes: AtomicUsize::new(0) }
+        Self { files, other: Mutex::default(), bytes: AtomicUsize::new(0), asked: AtomicUsize::new(0) }
     }
 
     fn get(&self, id: FileId) -> Option<&Arc<FileFacts>> {
@@ -339,6 +344,18 @@ impl Generation {
         let before = std::iter::once(&self.opened).chain(&self.before).cloned().collect();
         let (state, opened) = (self.state.clone(), Arc::new(Open::new(self.files.len())));
         Self { state, opened, before, room: self.small_room() }
+    }
+
+    /// The same after a question about one file. A view that is full of what other files say gets more room, because the next
+    /// question leads to most of it again.
+    pub(crate) fn settled_after(&self, file: FileId) -> Option<Self> {
+        let own = self.head(file).map_or(0, FileFacts::bytes_at_rest);
+        let asked = self.opened.asked.fetch_add(own, Ordering::Relaxed) + own;
+        let mut next = self.settled()?;
+        if 2 * asked < self.opened.bytes.load(Ordering::Relaxed) {
+            next.room = next.room.max((2 * next.room).min(MOST_SHARED));
+        }
+        Some(next)
     }
 
     /// The view for the next question, if this one has used up its room.

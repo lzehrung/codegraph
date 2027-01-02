@@ -18,6 +18,7 @@ mod limits;
 mod modules;
 mod order;
 mod passed;
+mod php;
 mod python_members;
 mod python_names;
 mod renames;

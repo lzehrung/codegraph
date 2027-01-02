@@ -9,9 +9,9 @@ export type EngineChoice = {
 
 /** Families whose rules in the Rust engine are not finished. Only tests and the answer checkers ask for them. */
 const TRIALS: Readonly<Record<string, string>> = {
-  ruby: "CODEGRAPH_RUST_RUBY",
   scss: "CODEGRAPH_RUST_SCSS",
   swift: "CODEGRAPH_RUST_SWIFT",
+  php: "CODEGRAPH_RUST_PHP",
 };
 
 /**

@@ -56,6 +56,7 @@ nativeDescribe("native worker parity", () => {
 
   for (const { name, dir } of fixtureRoots) {
     it(`produces identical output for ${name} fixtures`, async () => {
+      useTypeScriptEngine("native workers", /ruby/);
       useTypeScriptEngine("native workers", /al output for c fixtures/u);
       const files = await listProjectFiles(dir);
       expect(files.length).toBeGreaterThan(0);

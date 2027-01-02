@@ -344,9 +344,16 @@ impl EngineGeneration {
     }
 
     /// The contents of the module index of these files, without what their declarations say, and without the files that
-    /// say what they said in `base`. Those that spell `word` get a mark.
+    /// say what they said in `base`. Those that spell `word` get a mark. Without `has_edges` the dependencies that only the
+    /// file graph shows are missing.
     #[napi]
-    pub fn modules(&self, files: Uint32Array, word: String, base: Option<&EngineGeneration>) -> Result<ModuleColumns> {
+    pub fn modules(
+        &self,
+        files: Uint32Array,
+        word: String,
+        has_edges: bool,
+        base: Option<&EngineGeneration>,
+    ) -> Result<ModuleColumns> {
         let (files, word) = (files.iter().map(|file| FileId(*file)), Name::new(&word));
         guarded(|| {
             let generation = &self.generation.aside();
@@ -354,7 +361,7 @@ impl EngineGeneration {
                 Some(base) => generation.news_since(&base.generation, files),
                 None => files.collect(),
             };
-            columns::modules(generation, &files, word, self.threads)
+            columns::modules(generation, &files, word, has_edges, self.threads)
         })
     }
 

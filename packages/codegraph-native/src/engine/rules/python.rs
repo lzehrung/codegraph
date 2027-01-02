@@ -17,6 +17,7 @@ pub(super) static RULES: Rules = Rules {
     declaration: |_, _| false,
     presentation: Some(|decl| super::DeclPresentation {
         kind: decl.kind,
+        ending: "",
         expression_local: marks::expression_local(decl.flags),
         own: u16::from(marks::class_method(decl.flags)),
     }),
@@ -104,6 +105,7 @@ pub(super) static RULES: Rules = Rules {
     new_name_obstacle: answers::python::new_name_obstacle,
     parted: Some(answers::python::alike),
     depends: super::is_no_namespace,
+    depends_silently: false,
     overloads: None,
     files_behind: |_, _, _| Vec::new(),
     held: Some(answers::python::held),

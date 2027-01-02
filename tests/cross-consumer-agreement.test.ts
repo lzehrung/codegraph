@@ -1590,6 +1590,7 @@ suite("cross-consumer agreement", () => {
           / agreement > C > 'C header prototype and definition' 'use'/u,
         );
         useTypeScriptEngine("a Java or Kotlin call among overloads", /'Kotlin explicit import beside a same-…' 'use'/);
+        useTypeScriptEngine("a Ruby class that several files open", /Ruby Widget/);
         await runAgreementRow(row);
       });
       // Beyond the named sites, every call site in each fixture must agree between goto and the graph.
@@ -1597,6 +1598,7 @@ suite("cross-consumer agreement", () => {
         (row, position) => languageRows.findIndex((other) => other.files === row.files) === position,
       );
       it.each(fixtureRows)("$id: goto and the graph agree on every call site", async (row) => {
+        useTypeScriptEngine("a Ruby class that several files open", /Ruby Widget/);
         const fixture = await loadFixture(row);
         expect(await collectGraphNavigationMismatches(fixture.index, fixture.graph, fixture.root)).toEqual([]);
       });

@@ -140,6 +140,7 @@ A **cold build** (`--cache off`) reads, parses, and resolves every file from scr
 - Use `--cache off` for a clean one-off answer without reading or writing cache files (or to avoid writing source text to the search store).
 - Use `--cache-strict` when Git status might miss a change, such as line-ending-only edits or symlink retargets.
 - Use `--cache-verify` to detect changed or missing cached files before reuse.
+- In the library, leave `cacheStrict` unset or pass `true` if a tool can restore the time of a file. With `cacheStrict: false`, a build in a new process takes a file for unchanged if its size and time are the same.
 - Delete the cache directory or run `codegraph uninit --purge` (removes `<root>/.codegraph/`, cache included) to clear all cached data.
 
 Cold, `memory`, and `disk` builds normally return the same results in the same order. Disk mode uses `node:sqlite` (Node.js 22.16+); without it, Codegraph warns once and skips SQLite caches.

@@ -232,6 +232,7 @@ pub(crate) mod csharp;
 pub(crate) mod ecma;
 pub(crate) mod go;
 pub(crate) mod jvm;
+pub(crate) mod php;
 pub(crate) mod python;
 pub(crate) mod ruby;
 pub(crate) mod rust;
@@ -253,6 +254,7 @@ mod tests {
             ecma::BITS,
             go::BITS,
             jvm::BITS,
+            php::BITS,
             python::BITS,
             ruby::BITS,
             rust::BITS,

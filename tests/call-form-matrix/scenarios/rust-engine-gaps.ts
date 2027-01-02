@@ -3,7 +3,7 @@
  * list exactly, so a fix has to take its entry out.
  */
 import type { useTypeScriptEngine } from "../../helpers/engine.js";
-import type { ScenarioGap } from "../types.js";
+import type { MatrixCell, ScenarioGap } from "../types.js";
 import { SCENARIO_GAPS } from "./gaps.js";
 
 /** The cells of the call-form matrix that state an answer of the TypeScript engine on which the engines differ on purpose. */
@@ -57,7 +57,28 @@ export const RUST_ENGINE_CELLS: Readonly<Record<string, Parameters<typeof useTyp
   "kotlin/overload-arity": "a Java or Kotlin call among overloads",
   "kotlin/lambda-receiver-unproven": "a receiver in Kotlin",
   "kotlin/unproven-receiver-is-not-a-container": "a member of a known Java or Kotlin value",
+  "ruby/bare-field": "a Ruby call on a known value",
+  "ruby/this-field": "a Ruby call on a known value",
+  "ruby/bare-call": "a Ruby call on a known value",
+  "ruby/generated-reader-sibling-class": "a Ruby name that a word makes",
+  "ruby/generated-accessor-static-receiver": "a Ruby name that a word makes",
+  "ruby/static-receiver-redefined-method": "the class level of Ruby",
+  "ruby/qualified-call-other-constant": "the class level of Ruby",
+  "ruby/singleton-class-body-call": "a Ruby call that stays open",
+  "ruby/static-receiver-sibling-class-method": "the class level of Ruby",
+  "ruby/bare-call-reopened-redefinition": "a Ruby class that several files open",
 };
+
+/** The cells whose known gap only the TypeScript engine has. */
+const CLOSED_BY_RUST: ReadonlySet<string> = new Set(["ruby/inherited-field"]);
+
+/** The cells as the engine in question answers them, each with the gaps that this engine has. */
+export function cellsOf(cells: readonly MatrixCell[], isRust: boolean): readonly MatrixCell[] {
+  return cells.map(({ knownGap, ...cell }) => {
+    const isOpen = knownGap && !(isRust && CLOSED_BY_RUST.has(cell.id));
+    return isOpen ? { ...cell, knownGap } : cell;
+  });
+}
 
 const LIKELY_BUILD: ScenarioGap = {
   frequency: "rare",
@@ -353,11 +374,49 @@ export const RUST_ENGINE_GAPS: Readonly<Record<string, ScenarioGap>> = {
     reason: "Of two functions for a feature and for its absence the first opens, whatever the manifest turns on.",
     failures: ["wrong: definition u: opens fast", "wrong: graph u: edge to fast"],
   },
+  "ruby/two-types": {
+    frequency: "usual",
+    reason: "Only a run says which of two values the variable has. One of the two methods is shown as likely.",
+    failures: ["wrong: definition u: opens second"],
+  },
+  "ruby/type-and-value": {
+    frequency: "rare",
+    reason: "A method that is written like a constant keeps its name.",
+    failures: ["cautious: rename fn to to_money: says unsafe"],
+  },
+  "ruby/neighbour-import": {
+    frequency: "rare",
+    reason:
+      '`Set` after `require "set"` opens a class in a file that nothing loads. Two files define `width`, and the one that `require_relative` names is shown as likely.',
+    failures: [
+      "wrong: definition t: opens local",
+      "wrong: references local: lists t",
+      "cautious: references file: misses u2",
+      "cautious: references dir: says partial",
+      "cautious: rename local to Bag: says unsafe",
+      "cautious: rename file to breadth: says unsafe",
+    ],
+  },
+  "ruby/build-variants": {
+    frequency: "usual",
+    reason: "Only a run says which of two branches defines the method. One of them is shown as likely.",
+    failures: ["wrong: definition u: opens win"],
+  },
+  "ruby/two-meanings": {
+    frequency: "usual",
+    reason: "The shorthand `{ name: }` is a key as well, so the rename of the local is refused.",
+    failures: ["cautious: rename var to who: says unsafe"],
+  },
+  "ruby/unread-text": {
+    frequency: "usual",
+    reason: "A symbol that names the method (`send(:save)`) makes its list partial.",
+    failures: ["cautious: references fn: says partial"],
+  },
 };
 
 /** The gaps of the engines that answer: those of the TypeScript engine, except where the Rust engine owns the language. */
 export function scenarioGaps(isRust: boolean): Readonly<Record<string, ScenarioGap>> {
-  const owned = isRust ? /^(?:c|cpp|go|java|js|kotlin|python|rust|ts|tsx|zig)\//u : /^(?:go|js|python|ts|tsx)\//u;
+  const owned = isRust ? /^(?:c|cpp|go|java|js|kotlin|python|ruby|rust|ts|tsx|zig)\//u : /^(?:go|js|python|ts|tsx)\//u;
   const own = Object.entries(RUST_ENGINE_GAPS).filter(([id]) => owned.test(id));
   const others = Object.entries(SCENARIO_GAPS).filter(([id]) => !owned.test(id));
   return Object.fromEntries([...others, ...own]);

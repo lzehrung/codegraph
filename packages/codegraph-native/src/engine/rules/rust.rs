@@ -12,7 +12,7 @@ mod edits;
 
 pub(super) static RULES: Rules = Rules {
     lower: rust::lower,
-    presentation: Some(|decl| super::DeclPresentation {
+    presentation: Some(|decl| super::DeclPresentation { ending: "",
         kind: if marks::list_class(decl.flags) {
             DeclKind::Class
         } else if marks::list_variable(decl.flags) {
@@ -135,6 +135,7 @@ pub(super) static RULES: Rules = Rules {
     },
     parted: None,
     depends: super::is_no_namespace,
+    depends_silently: false,
     overloads: None,
     files_behind: |_, _, _| Vec::new(),
     held: None,

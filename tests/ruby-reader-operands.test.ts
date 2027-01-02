@@ -5,12 +5,14 @@ import { expect, it } from "vitest";
 import { buildProjectIndex, buildSymbolGraphDetailed, findReferences, goToDefinition } from "../src/index.js";
 import { createAgentSession } from "../src/agent/session.js";
 import { previewRenameWithSession } from "../src/agent/rename-preview.js";
+import { useTypeScriptEngine } from "./helpers/engine.js";
 
 it.each([
   { expression: "total -1", binding: "10" },
   { expression: "total -x", binding: "10" },
   { expression: "total [1]", binding: "[10, 20]" },
 ])("keeps $expression out of generated-reader references and rename edits", async ({ expression, binding }) => {
+  useTypeScriptEngine("a Ruby name that a word makes");
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "cg-ruby-reader-operands-"));
   const file = path.join(root, "fixture.rb");
   // The uninitialized reader isolates call-namespace renames from implicit backing-field renames.

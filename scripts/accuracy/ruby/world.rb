@@ -205,7 +205,18 @@ class World
   # The symbol that names the method in the call that made it, as in `attr_reader :size` or `alias length size`.
   def made_by(file, node_id, name)
     text = name.name.delete_suffix("=")
-    symbols_of(file)[node_id]&.find { |site| site.name == text || (site.role == "label" && site.name == text) }
+    symbols_of(file)[node_id]&.find { |site| made_name(site) == text }
+  end
+
+  # `delegate :tier, to: :account, prefix: true` makes `account_tier`.
+  def made_name(site)
+    call = site.outer
+    return site.name unless site.role == "symbol" && call.is_a?(Prism::CallNode) && call.name == :delegate
+
+    pairs = call.arguments.arguments.grep(Prism::KeywordHashNode).flat_map(&:elements).grep(Prism::AssocNode)
+    to, prefix = %w[to prefix].map { |key| pairs.find { |pair| pair.key.slice == "#{key}:" }&.value }
+    prefix = to if prefix.is_a?(Prism::TrueNode)
+    [prefix, *site.name].grep_v(Prism::FalseNode).compact.map { |part| part.is_a?(String) ? part : part.unescaped }.join("_")
   end
 
   def symbols_of(file)

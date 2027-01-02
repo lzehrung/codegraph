@@ -183,7 +183,12 @@ export const MEMBER_LOOKUP_POLICIES: Readonly<Record<string, MemberLookupPolicy>
       return false;
     },
   },
-  php: { ...phpMemberLookupPolicy, renameCompanions: externalSupertypeRenames.php, graph: graphRulesFor("php") },
+  php: {
+    ...phpMemberLookupPolicy,
+    renameCompanions: externalSupertypeRenames.php,
+    engineFindsRelatives: true,
+    graph: graphRulesFor("php"),
+  },
   python: { engineFindsRelatives: true },
   ruby: { ...rubyMemberLookupPolicy, renameCompanions: externalSupertypeRenames.ruby, graph: graphRulesFor("ruby") },
   rust: {

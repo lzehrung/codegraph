@@ -264,20 +264,24 @@ class Own < Kit::Deep::Box; LID; end
 
 #[test]
 fn a_text_that_the_parser_lost_gives_its_methods_to_nobody() {
-    // Nothing stands behind `&`, which the parser does not know.
+    // Nothing stands behind `&`, which hands the block on.
     let line = "tag.div class: \"x\", &";
     let whole = format!("class Kit\n  def show(&)\n    {line}\n  end\n  def fill = @size = 1\nend\n");
+    let branches = format!(
+        "class Kit\n  def show(width, &)\n    if width\n      {line}\n    else\n      {line}\n    end\n  end\n  \
+         def fill\n    @size = 1\n  end\nend\n"
+    );
     // Without one of its words `end` the class falls apart.
     let torn = "class Kit\n  def show\n    if width\n      1\n  end\n  def fill\n    @size = 1\n  end\nend\n";
     let main = "def near = @size\n@size = 2\n";
-    let files = [("whole.rb", &whole[..]), ("torn.rb", torn), ("main.rb", main)];
+    let files = [("whole.rb", &whole[..]), ("branches.rb", &branches), ("torn.rb", torn), ("main.rb", main)];
     let now = Fixture::new(&files).now();
     let of_file = |path: &str| {
         let facts = now.facts(file_id(&now, path)).unwrap();
         let methods = facts.decls.iter().filter(|(_, decl)| decl.kind == DeclKind::Function);
         methods.map(|(_, decl)| is_own_file(decl.container)).collect::<Vec<_>>()
     };
-    assert_eq!(of_file("whole.rb"), [false, false]);
+    assert_eq!((of_file("whole.rb"), of_file("branches.rb")), (vec![false, false], vec![false, false]));
     assert_eq!(of_file("torn.rb"), [true, true]);
     // The variable of nobody is none of the program's own object.
     assert_eq!(ask(&now, "main.rb", main, "near = |@size"), ["main.rb:2:1 @size"]);
@@ -333,4 +337,28 @@ fn a_module_leads_to_its_part_in_the_file_first() {
     // Elsewhere one with members of its own says more than one that only holds others.
     let elsewhere = first(&all, "Kit.go\n");
     assert!(elsewhere.find("b.rb") < elsewhere.find("a.rb"), "{elsewhere}");
+}
+
+#[test]
+fn a_variable_before_a_bracket_or_a_sign_is_no_call() {
+    let main = "def size(at = 0) = at\ndef go(size, at)\n  [size [at], size -at, size *at, size(at), size, (size !at)]\nend\ndef far(at) = [size([at]), size [at]]\n";
+    let (method, variable) = ("main.rb:1:5 size", "main.rb:2:8 size");
+    check(&[], main, &[
+        ("  [|size [at]", variable),
+        ("|size -at", variable),
+        ("|size *at", variable),
+        ("|size(at)", method),
+        ("size(at), |size", variable),
+        ("(|size !at)", method),
+        ("= [|size([at])", method),
+        ("]), |size [at]", method),
+    ]);
+}
+
+#[test]
+fn of_several_definitions_the_one_of_a_required_file_comes_first() {
+    let part = "class Box\n  def size = 1\nend\n";
+    let main = "require_relative 'real'\nBox.new.size\n";
+    let of_real = "real.rb:1:7 Box + decoy.rb:1:7 Box";
+    check(&[("decoy.rb", part), ("real.rb", part)], main, &[("|Box.new", of_real), ("new.|size", "one of real.rb:2:7 size + decoy.rb:2:7 size")]);
 }
