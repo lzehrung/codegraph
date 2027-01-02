@@ -1601,6 +1601,30 @@ it("renames a trait method in conditional implementations as well, and not witho
   expect(result.renames).toMatchObject([{ safe: false }, { safe: true, sites: read }]);
 });
 
+it("opens a name that one glob brings, and none that two globs bring", async () => {
+  vi.stubEnv("CODEGRAPH_ENGINE", "rust");
+  const run = "fn run() -> i32 { shared() }\n";
+  const root = await createTempProjectRoot("cg-rust-two-globs-", [
+    { path: "lib.rs", contents: "mod left; mod right; mod one; mod two; mod decoy;\n" },
+    { path: "left.rs", contents: "pub fn shared() -> i32 { 1 }\n" },
+    { path: "right.rs", contents: "pub fn shared() -> i32 { 2 }\n" },
+    { path: "one.rs", contents: `use crate::left::*;\n${run}` },
+    { path: "two.rs", contents: `use crate::left::*;\nuse crate::right::*;\n${run}` },
+    { path: "decoy.rs", contents: `fn shared() -> i32 { 3 }\n${run}` },
+  ]);
+  const at = (file: string): string => normalizePath(path.join(root, file));
+  const index = await buildProjectIndex(root, options);
+  expect(await target(index, at("one.rs"), 2, 19)).toBe("left.rs:1");
+  expect(await target(index, at("two.rs"), 3, 19)).toBe("not_found");
+  expect(await target(index, at("decoy.rs"), 2, 19)).toBe("decoy.rs:1");
+
+  const uses = await findReferences(index, { file: at("left.rs"), line: 1, column: 8 });
+  if (uses.status !== "ok") throw new Error(uses.reason);
+  expect(uses.referenceCoverage.state).toBe("partial");
+  const places = uses.references.map(({ file, range }) => `${path.basename(file)}:${range.start.line}`);
+  expect(places.sort()).toEqual(["left.rs:1", "one.rs:2"]);
+});
+
 it.each(["pub(crate)", "pub(super)", "pub(in crate)"])(
   "checks %s collisions through glob forwards",
   async (visibility) => {
