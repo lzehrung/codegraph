@@ -14,7 +14,8 @@ use std::collections::HashMap;
 use super::*;
 use crate::engine::facts::flags::php as marks;
 use crate::engine::facts::php::Room;
-use crate::engine::tables::{directory_of, join, Loads, Manifest, Standing};
+use crate::engine::tables::php_composer::Loads;
+use crate::engine::tables::{directory_of, join, Manifest, Standing};
 
 const MANIFEST: &str = "composer.json";
 
