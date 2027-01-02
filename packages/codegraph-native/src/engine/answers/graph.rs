@@ -458,5 +458,5 @@ pub(super) fn is_unrun(facts: &FileFacts, scope: ScopeId) -> bool {
 
 /// Whether a function is no node of its own.
 fn is_hidden_function(decl: &Decl) -> bool {
-    decl.kind == DeclKind::Function && decl.flags.has(Flags::UNLISTED)
+    decl.kind == DeclKind::Function && decl.flags.has(Flags::UNLISTED) && !decl.flags.has(Flags::ALIAS)
 }

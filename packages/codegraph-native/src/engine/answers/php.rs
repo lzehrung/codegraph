@@ -7,6 +7,7 @@
 //! | a file that nobody here has read | everything that it can see |
 //! | `new Row`, `"$row"`, `$row->missing` | the method with the name that PHP gives this |
 //! | `$row->go(size: 1)` | the parameter of whichever method runs: the written one or one that stands in for it |
+//! | `go(...$options)` | each parameter whose name stands in a text, which can be the key of an option |
 
 use super::members::{Holder, Kin, Related};
 use super::new_names::uses_of;
@@ -14,7 +15,7 @@ use super::references::Site;
 use super::{is_type, Declared, Doubt, DoubtKind};
 use crate::engine::facts::flags::php as marks;
 use crate::engine::facts::php::{self, room_of, Room};
-use crate::engine::facts::{Decl, DeclKind, Family, FileFacts, Flags, Meaning, Place, ScopeKind, Use, UseId};
+use crate::engine::facts::{Decl, DeclKind, Family, FileFacts, Flags, Meaning, Place, ScopeId, ScopeKind, Usage, Use, UseId};
 use crate::engine::generation::Generation;
 use crate::engine::mentions::About;
 use crate::engine::name::Name;
@@ -24,6 +25,9 @@ use crate::engine::tables::FileId;
 
 pub(crate) fn unlisted(generation: &Generation, target: Declared, visible: &mut Spellings) -> Option<Doubt> {
     let (facts, decl) = (generation.facts(target.file)?, target.get(generation)?);
+    if room_of(facts, decl) == Room::Variable && is_of_file(facts, decl.scope) {
+        return beside(generation, target, facts, facts.name(decl.name));
+    }
     let is_open = decl.flags.has(Flags::MEMBER | Flags::PARAMETER | Flags::EXPORTED);
     if !is_open || decl.flags.has(Flags::ALIAS) {
         return None;
@@ -51,9 +55,29 @@ pub(crate) fn unlisted(generation: &Generation, target: Declared, visible: &mut 
     quoted(generation, name).or_else(|| computed(generation, target, facts, decl))
 }
 
+fn is_of_file(facts: &FileFacts, scope: ScopeId) -> bool {
+    facts.scopes_from(scope).all(|(_, each)| each.kind == ScopeKind::Module)
+}
+
+/// A variable of the same name in another file. Both are one if either file includes the other, on whatever way.
+fn beside(generation: &Generation, target: Declared, own: &FileFacts, name: Name) -> Option<Doubt> {
+    let includes = |facts: &FileFacts| facts.imports.iter().any(|(_, import)| import.by_require());
+    generation.mentions().of([About::Name(name)]).into_iter().filter(|file| *file != target.file).find_map(|file| {
+        let facts = generation.facts(file).filter(|facts| includes(own) || includes(facts))?;
+        let at = uses_of(facts, name).find(|id| is_of_file(facts, facts.uses[*id].scope))?;
+        Some(Doubt { kind: DoubtKind::Linked, file, at: Some(at) })
+    })
+}
+
 /// A call that names the parameter of a method which another one can stand in for. That one needs the same name then.
 fn labelled(generation: &Generation, target: Declared, facts: &FileFacts, decl: &Decl) -> Option<Doubt> {
-    let own = function_of(facts, decl).filter(|own| own.flags.has(Flags::MEMBER))?;
+    let own = function_of(facts, decl)?;
+    if let Some(spread) = spread(generation, facts, own, facts.text(decl.name)) {
+        return Some(spread);
+    }
+    if !own.flags.has(Flags::MEMBER) {
+        return None;
+    }
     let (name, method) = (facts.name(decl.name), facts.name(own.name));
     let kin = Kin::new(generation, Family::Php);
     let is_stand_in = |other: Declared| {
@@ -69,6 +93,21 @@ fn labelled(generation: &Generation, target: Declared, facts: &FileFacts, decl: 
         let mut labels = uses_of(there, name).filter(|id| matches!(there.uses[*id].place, Place::Argument(_)));
         let at = labels.find(|id| Declared::all(generation, file, results, *id).any(is_stand_in))?;
         Some(Doubt { kind: DoubtKind::Linked, file, at: Some(at) })
+    })
+}
+
+/// A call that takes its arguments from an array, which can have the name of the parameter for a key.
+fn spread(generation: &Generation, facts: &FileFacts, function: &Decl, parameter: &str) -> Option<Doubt> {
+    quoted(generation, Name::new(&Room::Function.member(parameter.trim_start_matches('$'))))?;
+    let class = facts.first_with_path(function.container).filter(|_| facts.text(function.name) == "__construct");
+    let names = [Some(function.name), class.map(|class| facts.decls[class].name)];
+    names.into_iter().flatten().map(|name| facts.name(name)).find_map(|name| {
+        generation.mentions().of([About::Name(name)]).into_iter().find_map(|file| {
+            let there = generation.facts(file)?;
+            let is_open = |id: &UseId| matches!(there.uses[*id].usage, Usage::Call(None) | Usage::Construct(None));
+            let at = uses_of(there, name).find(is_open)?;
+            Some(Doubt { kind: DoubtKind::OpenUse(Reason::Unsupported), file, at: Some(at) })
+        })
     })
 }
 
@@ -113,13 +152,14 @@ fn computed(generation: &Generation, target: Declared, facts: &FileFacts, decl: 
     let (own, kin) = ((target.file, decl.container), Kin::new(generation, Family::Php));
     generation.mentions().of([About::Name(name)]).into_iter().find_map(|file| {
         let there = generation.facts(file)?;
-        let at = uses_of(there, name).find(|id| reaches(&kin, file, there, *id, own, decl.flags.shared))?;
+        let at = uses_of(there, name).find(|id| reaches(generation, &kin, (file, *id), own, decl.flags.shared))?;
         Some(Doubt { kind: DoubtKind::OpenUse(Reason::UnknownName), file, at: Some(at) })
     })
 }
 
 /// Whether a member of a class can be what stands at a place behind `->` or `::`.
-fn reaches(kin: &Kin, file: FileId, facts: &FileFacts, id: UseId, own: Holder, flags: Flags) -> bool {
+fn reaches(generation: &Generation, kin: &Kin, (file, id): (FileId, UseId), own: Holder, flags: Flags) -> bool {
+    let Some(facts) = generation.facts(file) else { return true };
     let Place::Member(of) = facts.uses[id].place else { return false };
     let mut around = facts.scopes_from(facts.uses[id].scope);
     let class = around.find(|(_, scope)| scope.kind == ScopeKind::Type).map(|(_, scope)| (file, scope.container));
@@ -128,7 +168,20 @@ fn reaches(kin: &Kin, file: FileId, facts: &FileFacts, id: UseId, own: Holder, f
     if flags.has(Flags::PRIVATE | Flags::GUARDED) && !class.is_some_and(is_related) {
         return false;
     }
-    kin.types_behind(file, of).is_none_or(|types| types.into_iter().any(is_related))
+    // A class below the receiver can take a trait, which then has the name as well.
+    let meets = |one: Holder| {
+        let mut below = Kin::new(generation, Family::Php);
+        below.enter(one, true);
+        std::iter::from_fn(|| below.next_below(&mut Vec::new())).any(|class| kin.is_above(own, class))
+    };
+    let is_it = |one: Holder| is_related(one) || (is_trait(generation, one) || is_trait(generation, own)) && meets(one);
+    kin.types_behind(file, of).is_none_or(|types| types.into_iter().any(is_it))
+}
+
+fn is_trait(generation: &Generation, (file, path): Holder) -> bool {
+    generation.facts(file).is_some_and(|facts| {
+        facts.first_with_path(path).is_some_and(|class| marks::is_trait(facts.decls[class].flags))
+    })
 }
 
 /// The methods that have to keep one name with these: those which stand in for each other.

@@ -142,17 +142,19 @@ pub(super) fn quoted(text: &str) -> Vec<String> {
     keys
 }
 
-/// The names of methods that a comment tells a test library to call: `@dataProvider rows`.
+/// The names of methods that a comment tells a test library to call or to look for: `@dataProvider rows`.
 pub(crate) fn in_comment(text: &str) -> Vec<std::ops::Range<usize>> {
-    const TAGS: [&str; 2] = ["@dataProvider", "@depends"];
+    const TAGS: [(&str, bool); 4] = [("@dataProvider", false), ("@depends", false), ("@covers", true), ("@uses", true)];
     let mut found = Vec::new();
-    for (at, tag) in TAGS.iter().flat_map(|tag| text.match_indices(tag)) {
+    for (at, tag, needs_class) in TAGS.iter().flat_map(|(tag, needs)| text.match_indices(tag).map(|(at, tag)| (at, tag, *needs))) {
         let line = text[at + tag.len()..].lines().next().unwrap_or_default();
         // `@dependsUsingShallowClone other`
         let words = line.split_once([' ', '\t']).map(|(_, rest)| rest.trim_start()).unwrap_or_default();
         let word = words.split_whitespace().next().unwrap_or_default();
-        let last = word.rsplit("::").next().unwrap_or_default().trim_end_matches("*/");
-        if !last.is_empty() {
+        let (class, last) = word.rsplit_once("::").unwrap_or(("", word));
+        let last = last.trim_end_matches("*/").trim_end_matches("()");
+        // The last two name a class without a method as well.
+        if !last.is_empty() && (!class.is_empty() || !needs_class) {
             let start = last.as_ptr() as usize - text.as_ptr() as usize;
             found.push(start..start + last.len());
         }
@@ -181,6 +183,8 @@ mod tests {
         assert_eq!(names("/**\n * @dataProvider rows\n * @return Row\n */"), ["rows"]);
         assert_eq!(names("/** @depends Other::testRead */"), ["testRead"]);
         assert_eq!(names("/** @dependsUsingShallowClone one */"), ["one"]);
+        assert_eq!(names("/** @covers \\App\\Row::read() */"), ["read"]);
+        assert!(names("/** @covers \\App\\Row */").is_empty());
         assert!(names("/** @var Row $rows */").is_empty());
     }
 }

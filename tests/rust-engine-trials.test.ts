@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildProjectIndex,
   buildProjectIndexFromFiles,
+  buildProjectIndexIncremental,
   buildSymbolGraphDetailed,
   findReferences,
   goToDefinition,
@@ -590,12 +591,10 @@ describe("a language on trial in the Rust engine", () => {
   });
 
   it("reads PHP scripts without an ending, and finds classes where Composer looks for them", async () => {
-    await build("PHP");
-    const files = ["src/Row.php", "src/go.php", "bin/tool", "bin/other"].map(at);
-    const trial = await buildProjectIndexFromFiles(root, files, BUILD);
+    const trial = await build("PHP");
     expect(await targetOf(trial, "src/go.php", 3, "read")).toBe("src/Row.php:5");
     expect(await targetOf(trial, "bin/tool", 4, "read")).toBe("src/Row.php:5");
-    expect(namesIn(trial, "bin/other")).toEqual([]);
+    expect(trial.byFile.has(fileIdentityKey(at("bin/other")))).toBe(false);
     const read = trial.byFile.get(fileIdentityKey(at("src/Row.php")))!.locals.find((def) => def.localName === "read")!;
     const uses = await findReferences(trial, { def: read });
     if (uses.status !== "ok") throw new Error(uses.reason);
@@ -606,6 +605,25 @@ describe("a language on trial in the Rust engine", () => {
     await fsp.writeFile(at("composer.json"), '{"autoload": {"psr-4": {"Other\\\\": "src/"}}}\n');
     const moved = await build("PHP");
     expect(await targetOf(moved, "src/go.php", 3, "Row")).toBe("not_found");
+  });
+
+  it.each(["off", "memory", "disk"] as const)("follows the first line of a script (%s cache)", async (cache) => {
+    const text = await fsp.readFile(at("bin/tool"), "utf8");
+    const has = async (trials: string): Promise<boolean> => {
+      vi.stubEnv("CODEGRAPH_RUST_PHP", trials);
+      const index = await buildProjectIndexIncremental(root, { ...BUILD, cache });
+      const listed = await buildProjectIndexFromFiles(root, [at("bin/tool"), at("src/Row.php")], BUILD);
+      const isListed =
+        namesIn(index, "src/Row.php").includes("Row") && index.byFile.has(fileIdentityKey(at("bin/tool")));
+      expect(!!listed.byFile.get(fileIdentityKey(at("bin/tool")))?.imports.length).toBe(isListed);
+      return isListed;
+    };
+    expect(await has("1")).toBe(true);
+    await fsp.writeFile(at("bin/tool"), text.replace("env php", "env sh"));
+    expect(await has("1")).toBe(false);
+    await fsp.writeFile(at("bin/tool"), text);
+    expect(await has("1")).toBe(true);
+    expect(await has("")).toBe(false);
   });
 
   it("neither takes nor leaves a stored index of the usual rules", async () => {

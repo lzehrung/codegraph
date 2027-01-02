@@ -260,7 +260,7 @@ function go(Row $typed, $open, Row $other) {
     check(
         &[("kit.php", kit), ("user.php", user)],
         &[
-            ("$made->|read", "likely", "class Row { public ?Row $next; public function |read"),
+            ("$made->|read", "", "class Row { public ?Row $next; public function |read"),
             ("next->|read", "", "class Row { public ?Row $next; public function |read"),
             ("new Row)->|read", "", "class Row { public ?Row $next; public function |read"),
             ("make()->|read", "", "class Row { public ?Row $next; public function |read"),
@@ -401,4 +401,84 @@ fn an_edit_gives_what_a_new_start_gives() {
     }
     let stored = kept(&project.now());
     assert_eq!(everything(&reopen(&project, &stored).0), everything(&project.now()));
+}
+
+#[test]
+fn a_local_value_is_certain_as_long_as_nothing_can_change_it() {
+    let kit = "class Row { public function read() {} }\nclass Other { public function read() {} }\n";
+    for (code, is_certain) in [
+        ("$row = new Row; $row->read();", true),
+        ("if ($any) { $row = new Row; $row->read(); }", true),
+        ("while ($any) { $row = new Row; $row->read(); take($row); $row = null; }", true),
+        ("$row = new Row; $other = $row; $other->read();", true),
+        ("$row = new Row; return fn() => $row->read();", true),
+        ("$row = new Row; return function () use ($row) { $row->read(); };", true),
+        ("$row = new Row; take($row); $row->read();", false),
+        ("$row = new Row; while ($any) { $row->read(); take($row); }", false),
+        ("$row = new Row; while ($any) { $row->read(); $row = new Other; }", false),
+        ("$row = new Row; $second = &$row; $second = new Other; $row->read();", false),
+        ("$row = new Row; $change = function () use (&$row) { $row = new Other; }; $change(); $row->read();", false),
+        ("$row = new Other; if ($any) $row = new Row; $row->read();", false),
+        ("switch ($any) { case 1: $row = new Row; break; case 2: $row->read(); }", false),
+        ("$row = new Row; $$any = 1; $row->read();", false),
+        ("static $row; $row = new Row; next: $row->read(); $row = new Other; goto next;", false),
+        ("$row = new Row; return function () use ($row) { take($row); $row->read(); };", false),
+    ] {
+        let text = format!("<?php\n{kit}function go($any) {{ {code} }}\n");
+        let sites = listed(&[("a.php", &text)], "a.php", "class Row { public function |read").0;
+        assert_eq!(sites == 1, is_certain, "{code}");
+    }
+}
+
+#[test]
+fn a_variable_of_a_file_has_a_likely_value() {
+    let kit = "class Row { public ?Row $next; public function read() {} public function me(): static { return $this; } public static function of(): self { return new self; } }\nclass Box { public function read() {} }\n";
+    let row = "class Row { public ?Row $next; public function |read";
+    for (code, how, declared) in [
+        ("$row = new Row;\n$row->read();", "likely", row),
+        ("$row = Row::of();\n$row->read();", "likely", row),
+        ("$row = new Row;\n$row->me()->read();", "likely", row),
+        ("require 'other.php';\n$row = new Row;\n$row->read();", "likely", row),
+        ("$row = new Box;\n$row = new Row;\n$row->read();", "likely", row),
+        ("$row = new Box;\nif ($argc) { $row = new Row; }\n$row->read();", "UnknownReceiver", ""),
+        ("function zap() { global $row; $row = new Box; }\n$row = new Row;\nzap();\n$row->read();", "likely", row),
+    ] {
+        let text = format!("<?php\n{kit}{code}\n");
+        check(&[("other.php", "<?php\n$row = 1;\n"), ("a.php", &text)], &[("->|read();", how, declared)]);
+        assert!(!listed(&[("a.php", &text)], "a.php", row).1, "{code}");
+    }
+    // Another file or a function can write the variable, and then its list does not have everything.
+    let files = |user: &'static str| [("a.php", "<?php\n$row = 1;\necho $row;\n"), ("b.php", user)];
+    for user in ["<?php\n$row = 2;\ninclude 'a.php';\n", "<?php\nfunction go() { global $row; $row = 2; }\n"] {
+        assert!(!listed(&files(user), "a.php", "|$row = 1").1, "{user}");
+        assert_eq!(renamed(&files(user), "a.php", "|$row = 1", "$line"), None, "{user}");
+    }
+    assert!(listed(&files("<?php\nfunction go($row) { return $row; }\n"), "a.php", "|$row = 1").1);
+}
+
+#[test]
+fn a_trait_that_a_class_below_the_receiver_takes_can_have_a_computed_name() {
+    let kit = "<?php
+class Row {}
+trait Named { public function title() {} }
+trait Apart { public function other() {} }
+class Line extends Row { use Named; }
+class Far { use Apart; }
+function go(Row $row, $name) { $row->$name(); }
+";
+    assert!(!listed(&[("kit.php", kit)], "kit.php", "function |title").1);
+    assert!(listed(&[("kit.php", kit)], "kit.php", "function |other").1);
+}
+
+#[test]
+fn an_array_can_name_the_parameters_of_a_call() {
+    for (code, is_complete) in [
+        ("take(...$all);", false),
+        ("take(1);", true),
+        ("new Row(...['size' => 1]);", false),
+    ] {
+        let kit = format!("<?php\nclass Row {{ function __construct($size) {{}} }}\nfunction take($size) {{}}\n$all = ['size' => 1];\n{code}\n");
+        let quote = if code.starts_with("new") { "__construct(|$size" } else { "take(|$size" };
+        assert_eq!(listed(&[("kit.php", &kit)], "kit.php", quote).1, is_complete, "{code}");
+    }
 }

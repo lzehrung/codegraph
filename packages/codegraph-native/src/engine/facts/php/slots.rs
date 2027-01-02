@@ -22,8 +22,9 @@ pub(super) struct Write {
     pub is_statement: bool,
     /// What it holds then, once the rules have read that.
     pub value: Option<TermId>,
-    /// The variable with just that value.
+    /// The variable with just that value, as a reader sees it, and where nothing else can have changed it.
     pub narrowed: Option<DeclId>,
+    pub settled: Option<DeclId>,
 }
 
 /// What one function says about its variables.
@@ -38,6 +39,12 @@ pub(super) struct Slots<'s> {
     pub spelled: HashedSet<&'s str>,
     /// Whether code finds variables by names that nobody can read.
     pub is_computed: bool,
+    /// The places that hand a variable to a function, which can take it by reference and change it.
+    passes: HashedMap<&'s str, Vec<usize>>,
+    /// Those with a second name, or with a value from another call of the function: `&$row`, `static $row`.
+    shared: HashedSet<&'s str>,
+    loops: Vec<Range<usize>>,
+    has_jumps: bool,
 }
 
 /// Variables that the language fills by itself.
@@ -59,11 +66,39 @@ pub(super) fn in_braces(node: Node) -> Option<Node> {
 }
 
 impl<'s> Slots<'s> {
+    /// Whether a function takes the variable before a place.
+    pub(super) fn is_passed_before(&self, name: &str, at: usize) -> bool {
+        self.shared.contains(name) || self.passes.get(name).is_some_and(|passes| passes[0] < at)
+    }
+
+    /// Whether the value that a write gives is certainly the one at a place behind it in the same block.
+    pub(super) fn is_settled(&self, name: &str, write: &Write, at: usize) -> bool {
+        if self.is_computed || self.has_jumps || self.shared.contains(name) {
+            return false;
+        }
+        let passes = self.passes.get(name).map_or(&[][..], |passes| &passes[..]);
+        let next = passes.partition_point(|pass| *pass < write.from);
+        if passes.get(next).is_some_and(|pass| *pass < at) {
+            return false;
+        }
+        // What stands further down runs before the place if a loop comes back to it, and not to the write.
+        let writes = self.writes.get(name).into_iter().flatten().rev().take_while(|other| other.from > at);
+        let mut later = writes.map(|other| other.at).chain(passes[next..].iter().copied()).peekable();
+        if later.peek().is_none() {
+            return true;
+        }
+        let later: Vec<_> = later.collect();
+        let first = self.loops.partition_point(|each| each.start < write.at);
+        let around = self.loops[first..].iter().take_while(|each| each.start < at).find(|each| each.contains(&at));
+        around.is_none_or(|around| !later.iter().any(|other| around.contains(other)))
+    }
+
     /// Reads the code of one function, or what stands outside of all of them.
     pub(super) fn of<'t>(source: &'s str, code: impl Iterator<Item = Node<'t>>, is_file: bool) -> Self {
         let mut scan = Scan { source, is_file, slots: Self::default(), loose: Vec::new() };
         for node in code {
-            scan.node(node, node.byte_range(), false);
+            // The statements of a file are one block.
+            scan.node(node, if is_file { 0..source.len() } else { node.byte_range() }, false);
         }
         let Scan { mut slots, loose, .. } = scan;
         // A list only says where a variable comes from that nothing else gives a value.
@@ -71,6 +106,7 @@ impl<'s> Slots<'s> {
             slots.anchors.entry(name).or_insert((at, from));
         }
         slots.writes.values_mut().for_each(|writes| writes.sort_by_key(|write| write.at));
+        slots.passes.values_mut().for_each(|passes| passes.sort_unstable());
         slots
     }
 }
@@ -84,7 +120,7 @@ struct Scan<'s> {
 
 impl<'s> Scan<'s> {
     fn write(&mut self, node: Node, from: usize, block: &Range<usize>, is_statement: bool) {
-        let write = Write { at: node.start_byte(), from, block: block.clone(), is_statement, value: None, narrowed: None };
+        let write = Write { at: node.start_byte(), from, block: block.clone(), is_statement, value: None, narrowed: None, settled: None };
         self.slots.writes.entry(plain(self.source, node)).or_default().push(write);
     }
 
@@ -123,7 +159,9 @@ impl<'s> Scan<'s> {
     fn children(&mut self, node: Node, block: &Range<usize>) {
         let is_statement = node.kind() == "expression_statement";
         for part in parts(node) {
-            self.node(part, block.clone(), is_statement);
+            // Without braces, one statement is the whole block.
+            let is_body = Some(part) == node.child_by_field_name("body");
+            self.node(part, if is_body { part.byte_range() } else { block.clone() }, is_statement);
         }
     }
 
@@ -135,6 +173,7 @@ impl<'s> Scan<'s> {
                 let clause = parts(node).find(|part| part.kind() == "anonymous_function_use_clause");
                 for reference in clause.into_iter().flat_map(parts).filter(|part| part.kind() == "by_ref") {
                     parts(reference).for_each(|name| self.write(name, name.end_byte(), &block, false));
+                    self.share(reference);
                 }
                 return;
             }
@@ -144,7 +183,17 @@ impl<'s> Scan<'s> {
                 let arguments = parts(node).filter(|part| part.kind() == "arguments");
                 return arguments.for_each(|part| self.node(part, block.clone(), false));
             }
+            "by_ref" => self.share(node),
+            "argument" => {
+                if let Some(value) = parts(node).last().filter(|value| value.kind() == "variable_name") {
+                    self.slots.passes.entry(plain(self.source, value)).or_default().push(value.start_byte());
+                }
+            }
+            "goto_statement" => self.slots.has_jumps = true,
             "assignment_expression" | "reference_assignment_expression" => {
+                if node.kind() == "reference_assignment_expression" {
+                    self.share(node);
+                }
                 if let Some(left) = node.child_by_field_name("left") {
                     self.given(left, end, &block, is_statement);
                 }
@@ -171,6 +220,9 @@ impl<'s> Scan<'s> {
                 }
             }
             "static_variable_declaration" | "catch_clause" => {
+                if node.kind() == "static_variable_declaration" {
+                    self.share(node);
+                }
                 if let Some(name) = node.child_by_field_name("name") {
                     let block = if node.kind() == "catch_clause" { node.byte_range() } else { block.clone() };
                     self.given(name, name.end_byte(), &block, true);
@@ -188,8 +240,18 @@ impl<'s> Scan<'s> {
             "function_call_expression" => self.call(node),
             _ => {}
         }
-        let block = if matches!(node.kind(), "compound_statement" | "colon_block") { node.byte_range() } else { block };
+        if matches!(node.kind(), "for_statement" | "foreach_statement" | "while_statement" | "do_statement") {
+            self.slots.loops.push(node.byte_range());
+        }
+        let is_block = matches!(node.kind(), "compound_statement" | "colon_block" | "case_statement" | "default_statement");
+        let block = if is_block { node.byte_range() } else { block };
         self.children(node, &block);
+    }
+
+    /// The variables of a node can change through another name.
+    fn share(&mut self, node: Node) {
+        let names = parts(node).filter(|part| part.kind() == "variable_name").map(|part| plain(self.source, part));
+        self.slots.shared.extend(names);
     }
 
     /// Functions that find variables by their names.

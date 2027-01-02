@@ -4,7 +4,7 @@
 //! |---|---|
 //! | one declaration in the project | that one, if an autoloader or the file itself gets there |
 //! | one that only some way through the code makes | that one, and nobody knows whether it is there |
-//! | several | nobody knows which |
+//! | several | the one of a file that is required here, or the one that the nearest `composer.json` leads to, or nobody knows |
 //! | none | something of a library or of the language, or a mistake: nobody here can tell |
 //!
 //! A function or a constant that a namespace does not have is the one without a namespace.
@@ -100,8 +100,33 @@ impl<'g> Resolver<'g> {
             [] => Said::Unread(Reason::MissingModule),
             [only] if is_sure && !marks::chosen(only.flags) => Said::Here(self.found(&only)),
             [only] => Said::Perhaps(self.found(&only)),
+            _ if let Some(near) = self.php_nearest(from, &known, name) => Said::Here(self.found(near)),
             _ => Said::Here(self.at_most(known.iter().map(|each| each.symbol), Reason::SeveralMembers)),
         }
+    }
+
+    /// Which of several declarations the code of a file gets. PHP could not load two of them in one run.
+    fn php_nearest<'f>(&self, from: FileId, known: &'f [Found], name: Name) -> Option<&'f Found> {
+        fn only<'f>(mut each: impl Iterator<Item = &'f Found>) -> Option<&'f Found> {
+            each.next().filter(|_| each.next().is_none())
+        }
+        let is_read = |each: &&Found| {
+            let file = each.symbol.file;
+            (file == from || from == self.file && self.php_included().contains(&file)) && !marks::chosen(each.flags)
+        };
+        let mut manifests = self.reader.build_manifests(from, MANIFEST);
+        only(known.iter().filter(is_read)).or_else(|| {
+            let of_manifest = |(_, manifest): (_, &Manifest)| {
+                let Manifest::Composer(composer) = manifest else { return None };
+                let path = |each: &Found| self.reader.path_of(each.symbol.file);
+                let mut led = known.iter().filter(|each| {
+                    is_type(each.kind) && composer.loads(path(each), name, marks::named(each.flags)) == Loads::Yes
+                });
+                let first = led.next()?;
+                Some(led.next().is_none().then_some(first))
+            };
+            manifests.find_map(of_manifest).flatten().filter(|near| !marks::chosen(near.flags))
+        })
     }
 
     /// Whether the code of a file gets a class from the file that declares it. Without any manifest, nobody says that it
@@ -179,16 +204,24 @@ impl<'g> Resolver<'g> {
             let is_written = import.local.is_some();
             return Lead::only(if is_written { ImportTarget::File(file) } else { ImportTarget::Outside });
         }
-        for (_, manifest) in self.reader.build_manifests(self.file, MANIFEST) {
-            let Manifest::Composer(composer) = manifest else { continue };
-            for path in composer.places(from) {
-                match self.reader.standing(&path) {
-                    None => self.sought.borrow_mut().push((path.into(), "".into(), 0)),
-                    Some(Standing::File(_, Some(_))) => {}
-                    Some(Standing::File(file, None) | Standing::Closed(file)) => {
-                        self.reached.borrow_mut().push(file);
-                        return Lead { is_dependency_only: true, ..Lead::only(ImportTarget::File(file)) };
-                    }
+        let manifests: Vec<_> = self.reader.build_manifests(self.file, MANIFEST).map(|(_, manifest)| manifest).collect();
+        let places = manifests.iter().flat_map(|manifest| match manifest {
+            Manifest::Composer(composer) => composer.places(from).collect(),
+            _ => Vec::new(),
+        });
+        // Without a manifest, a path that is spelled like the name says at least as much as an autoloader could.
+        let plain = manifests.is_empty().then(|| join(&self.reader.rules().root, &format!("{}.php", from.replace('\\', "/"))));
+        for path in places.chain(plain) {
+            match self.reader.standing(&path) {
+                None => self.sought.borrow_mut().push((path.into(), "".into(), 0)),
+                // The parser gave up in the file, so it can have the declaration.
+                Some(Standing::File(file, Some(_))) if self.reader.unread(self.unit).any(|(each, _)| each == path) => {
+                    return Lead { is_dependency_only: true, ..Lead::only(ImportTarget::File(file)) };
+                }
+                Some(Standing::File(_, Some(_))) => {}
+                Some(Standing::File(file, None) | Standing::Closed(file)) => {
+                    self.reached.borrow_mut().push(file);
+                    return Lead { is_dependency_only: true, ..Lead::only(ImportTarget::File(file)) };
                 }
             }
         }

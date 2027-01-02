@@ -26,7 +26,7 @@ impl<'s> Php<'_, 's> {
         let id = self.b.add_use_as(node, known, Place::Bare, usage);
         let is_about = |guard: &&usize| self.guards[**guard].name == name && self.guards[**guard].depth == depth;
         let guard = self.active.iter().rev().find(is_about).copied();
-        self.frames[depth - 1].open.push(Open { id, name, at: node.start_byte(), guard, is_rewritten: false });
+        self.frames[depth - 1].open.push(Open { id, name, at: node.start_byte(), guard, is_rewritten: false, is_passed: false });
         self.b.term(Term::Name(id))
     }
 
@@ -40,7 +40,8 @@ impl<'s> Php<'_, 's> {
                     Some(outer) => {
                         let writes = frame.slots.writes.get(open.name);
                         let is_rewritten = open.is_rewritten || writes.is_some_and(|writes| writes[0].at < open.at);
-                        outer.open.push(Open { guard: None, is_rewritten, ..open });
+                        let is_passed = open.is_passed || frame.slots.is_passed_before(open.name, open.at);
+                        outer.open.push(Open { guard: None, is_rewritten, is_passed, ..open });
                     }
                     // Nothing gives it a value, and it is none of another function.
                     None if !frame.is_file && !frame.slots.globals.contains(open.name) => {
@@ -70,17 +71,25 @@ impl<'s> Php<'_, 's> {
         if open.is_rewritten {
             return Some(*frame.untyped.entry(decl).or_insert_with(|| narrowed(self.b, decl, Term::Unknown)));
         }
-        let writes = frame.slots.writes.get_mut(open.name);
-        let behind = writes.as_ref().map_or(0, |writes| writes.partition_point(|write| write.at < open.at));
-        let last = writes.and_then(|writes| writes[..behind].iter_mut().rev().find(|write| write.from <= open.at));
+        let writes = frame.slots.writes.get(open.name);
+        let behind = writes.map_or(0, |writes| writes.partition_point(|write| write.at < open.at));
+        let last = writes.and_then(|writes| writes[..behind].iter().rposition(|write| write.from <= open.at));
+        let last = last.zip(writes).map(|(at, writes)| (at, &writes[at]));
         if let Some(guard) = open.guard.map(|guard| &mut self.guards[guard]) {
-            if last.as_ref().is_none_or(|last| last.at < guard.from) {
+            if last.is_none_or(|(_, last)| last.at < guard.from) {
                 let term = Term::Cast(guard.ty);
                 return Some(*guard.narrowed.get_or_insert_with(|| narrowed(self.b, decl, term)));
             }
         }
-        let last = last.filter(|last| last.block.contains(&open.at) && (behind == 1 || last.is_statement))?;
-        let value = self.b.facts.terms[last.value?];
+        let (at, last) = last.filter(|(_, last)| last.block.contains(&open.at) && (behind == 1 || last.is_statement))?;
+        let value = last.value?;
+        // Any function can change a variable of the file.
+        let is_known = last.is_statement && !frame.is_file && !open.is_passed && frame.slots.is_settled(open.name, last, open.at);
+        let last = &mut frame.slots.writes.get_mut(open.name)?[at];
+        if is_known {
+            return Some(*last.settled.get_or_insert_with(|| again(self.b, decl, value)));
+        }
+        let value = self.b.facts.terms[value];
         Some(*last.narrowed.get_or_insert_with(|| narrowed(self.b, decl, value)))
     }
 
@@ -310,6 +319,11 @@ impl<'s> Php<'_, 's> {
 fn narrowed(b: &mut Builder, decl: DeclId, value: Term) -> DeclId {
     let open = b.term(Term::Unknown);
     b.facts.hints.push((open, value));
-    let again = Decl { doc: None, typing: Typing::Value(open), narrows: Some(decl), ..b.facts.decls[decl] };
+    again(b, decl, open)
+}
+
+/// The variable once more, with a value.
+fn again(b: &mut Builder, decl: DeclId, value: TermId) -> DeclId {
+    let again = Decl { doc: None, typing: Typing::Value(value), narrows: Some(decl), ..b.facts.decls[decl] };
     b.facts.decls.push(again)
 }

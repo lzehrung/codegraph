@@ -160,8 +160,9 @@ struct Open<'s> {
     name: &'s str,
     at: usize,
     guard: Option<usize>,
-    /// A closure that took the variable along has given its own copy another value.
+    /// A closure that took the variable along has given its own copy another value, or can have.
     is_rewritten: bool,
+    is_passed: bool,
 }
 
 /// `if ($row instanceof Row) { ... }`
@@ -299,7 +300,8 @@ impl<'s> Php<'_, 's> {
             self.space.name = full.join("\\");
             self.prefix(name);
             let (word, key) = (leaf(name), Room::Namespace.full(&self.space.name));
-            let decl = self.declare(word, &key, DeclKind::Namespace, Flags::EXPORTED.into(), scope, TOP);
+            let flags = Flags::EXPORTED | Flags::UNLISTED;
+            let decl = self.declare(word, &key, DeclKind::Namespace, flags.into(), scope, TOP);
             let whole = self.b.name(&self.space.name);
             self.b.facts.also.push((decl, whole));
             self.b.facts.scopes[scope].decl = Some(decl);
@@ -356,6 +358,10 @@ impl<'s> Php<'_, 's> {
         let mut flags = Properties::from(Flags::EXPORTED);
         if self.is_chosen(around) {
             flags |= marks::CHOSEN;
+        }
+        // Everybody can name it once the function around it has run, but the file does not offer it.
+        if self.frames.iter().any(|frame| !frame.is_file) {
+            flags |= Flags::IMPLICIT_PRIVATE;
         }
         let file = self.b.path.rsplit('/').next().unwrap_or_default();
         let stem = file.split('.').next().unwrap_or_default();

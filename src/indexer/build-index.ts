@@ -9,6 +9,7 @@ import {
   supportForFileWithoutHeaderSample,
   type LanguageSupport,
 } from "../languages.js";
+import { readPhpScript } from "../languages/php-scripts.js";
 import { isUnmappedCHeader } from "../languages/extension-mapping.js";
 import {
   DECLARATION_RESOLVED_IMPORT_LANGUAGES,
@@ -4099,6 +4100,8 @@ export async function buildProjectIndexFromFiles(
       inputFiles,
       "Index file",
     );
+    // No listing has looked at these.
+    for (const file of normalizedInputFiles) readPhpScript(file);
 
     return await buildIndexFromFileListShared(projectRoot, normalizedInputFiles, opts, {
       manifestMode: useDiskCache ? "read-only" : "off",

@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { engineChoice } from "./engine/choice.js";
+import { isPhpScript } from "./languages/php-scripts.js";
 import type { GeneratedMember, LanguageDefinition, NativeCompatibility, SyntaxNodeLike } from "./languages/types.js";
 import { getAllLanguages, getLanguageById } from "./languages/registry.js";
 import { maskJsLikeCommentsAndStrings } from "./util/comments.js";
@@ -220,23 +220,7 @@ export function supportForFileWithoutHeaderSample(
   const ext = path.extname(filename).toLowerCase();
   if (ext === ".tf" && isTerraformIgnoredBasename(path.basename(filename))) return undefined;
   const known = LANGUAGE_SUPPORTS.find((s) => s.matchExts.includes(ext)) ?? supportForLongEnding(filename);
-  return known ?? (ext ? undefined : supportForScript(filename));
-}
-
-/** Which program runs a file without an ending: `#!/usr/bin/env php`. Nobody asks before the Rust rules for PHP do. */
-function supportForScript(filename: string): LanguageSupport | undefined {
-  if (!engineChoice().trials.has("php") || !path.isAbsolute(filename)) return undefined;
-  const head = Buffer.alloc(64);
-  let file: number | undefined;
-  try {
-    file = fs.openSync(filename, "r");
-    const length = fs.readSync(file, head);
-    return /^#![^\n]*\bphp[\d.]*\s/.test(head.toString("latin1", 0, length)) ? PHP_SUPPORT : undefined;
-  } catch {
-    return undefined;
-  } finally {
-    if (file !== undefined) fs.closeSync(file);
-  }
+  return known ?? (isPhpScript(filename) ? PHP_SUPPORT : undefined);
 }
 
 /** The endings that hold more than the last extension of a file, such as `.tfvars.json`, and whole names of files. */

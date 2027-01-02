@@ -64,8 +64,11 @@ export async function prepareViewScore(data, probe, check, options = {}) {
   );
   const records = new Map(data.declarations.map((record) => [positionKey(record.at), record]));
   // A receiver the compiler cannot type may or may not be a use.
+  // A declaration says what it is in its reason.
+  const isCaseless = ({ declares, reason, role }) => data.caseless?.includes(declares ? reason : role);
+  const spelled = (site) => (isCaseless(site) ? site.name.toLowerCase() : site.name);
   const unknownByName = new Map(
-    [...group(data.sites.filter((s) => s.unknown).map((s) => [s.name, positionKey(s.at)]))].map(([name, ids]) => [
+    [...group(data.sites.filter((s) => s.unknown).map((s) => [spelled(s), positionKey(s.at)]))].map(([name, ids]) => [
       name,
       new Set(ids),
     ]),
@@ -160,7 +163,7 @@ export async function prepareViewScore(data, probe, check, options = {}) {
       ]);
       want.delete(key);
       want.delete(targetKey);
-      const unsure = unknownByName.get(site.name);
+      const unsure = unknownByName.get(spelled(site));
       // A judge that does not see every text, such as the body of a macro, has no site at all there.
       const isUnseen = (id) => !!data.hasUnseen && !sites.has(id);
       const unknown = { has: (id) => isUnseen(id) || !!unsure?.has(id) };

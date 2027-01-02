@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { mayBePhpScript, phpScriptPatterns, readPhpScript } from "../languages/php-scripts.js";
 import { isIgnoredTerraformFile } from "../languages/terraform/files.js";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -91,6 +92,11 @@ export const DEFAULT_PROJECT_PATTERNS = [
   "**/{terragrunt.hcl,Rakefile,Guardfile,Capfile}",
   ...DEFAULT_PROJECT_MANIFESTS.map((name) => `**/${name}`),
 ];
+
+/** Whether somebody asks for every source, and not only for files with certain names. */
+function listsAllSources(patterns: readonly string[]): boolean {
+  return DEFAULT_PROJECT_PATTERNS.every((pattern) => patterns.includes(pattern));
+}
 
 const REALPATH_FILTER_CONCURRENCY = 64;
 
@@ -1433,6 +1439,7 @@ async function listProjectFilesInternal(
   const includeMatchers = includeGlobs.map((globPattern) => picomatch(globPattern, { dot: true }));
   const userIgnoreGlobs = (options?.ignoreGlobs ?? []).map(normalizeGlobPattern).filter(Boolean);
   const userIgnoreMatchers = userIgnoreGlobs.map((globPattern) => picomatch(globPattern, { dot: true }));
+  const listsSources = listsAllSources(patterns);
   const defaultIgnoreMatchers = DEFAULT_PROJECT_FILE_IGNORES.map((globPattern) =>
     picomatch(globPattern, { dot: true }),
   );
@@ -1477,7 +1484,7 @@ async function listProjectFilesInternal(
     } else {
       emitDiscoveryActivity(options?.onDiscoveryProgress, "Scanning project files");
       const scanStart = performance.now();
-      files = await globPaths(patterns, {
+      files = await globPaths(listsSources ? [...patterns, ...phpScriptPatterns()] : patterns, {
         cwd: root,
         dot: true,
         followSymbolicLinks: false,
@@ -1571,7 +1578,8 @@ async function listProjectFilesInternal(
       seen.add(filePath);
       const rootRelative = normalizePath(path.relative(root, filePath));
       if (!isRelativePathInside(rootRelative)) continue;
-      if (!patternMatchers.some((matcher) => matcher(rootRelative))) continue;
+      const isNamed = patternMatchers.some((matcher) => matcher(rootRelative));
+      if (!isNamed && !(listsSources && mayBePhpScript(filePath))) continue;
       if (isIgnoredTerraformFile(rootRelative)) continue;
       if (
         includeMatchers.length &&
@@ -1583,6 +1591,7 @@ async function listProjectFilesInternal(
       // Explicit include globs are a deliberate request to re-open default-ignored trees.
       if (!includeMatchers.length && defaultIgnoreMatchers.some((matcher) => matcher(rootRelative))) continue;
       if (isIgnoredByGitignore(toGitPath?.(filePath) ?? filePath, gitignoreIndex)) continue;
+      if (!isNamed && !readPhpScript(filePath)) continue;
       indexableCandidates.push(filePath);
     }
     const rootSafeFiles = await filterRealPathsWithinRootEntries(indexableCandidates, realRoot, reportSourcePathChecks);
@@ -1663,11 +1672,14 @@ export function createDiscoveredFileMatcher(
     .filter(Boolean)
     .map((pattern) => picomatch(pattern, { dot: true }));
 
+  const listsSources = listsAllSources(patterns);
+
   return (absolutePath: string): boolean => {
     const rootRelative = path.relative(root, absolutePath);
     if (!isRelativePathInside(rootRelative)) return false;
     const normalizedRootRelative = normalizePath(rootRelative);
-    if (!patternMatchers.some((matcher) => matcher(normalizedRootRelative))) return false;
+    const isNamed = patternMatchers.some((matcher) => matcher(normalizedRootRelative));
+    if (!isNamed && !(listsSources && mayBePhpScript(absolutePath))) return false;
     if (isIgnoredTerraformFile(normalizedRootRelative)) return false;
     const matchesInclude =
       !includeMatchers.length ||
@@ -1676,7 +1688,8 @@ export function createDiscoveredFileMatcher(
     if (defaultIgnoreMatchers.some((matcher) => matcher(normalizedRootRelative))) {
       if (!(includeMatchers.length > 0 && matchesInclude)) return false;
     }
-    return !userIgnoreMatchers.some((matcher) => matchesDiscoveryGlob(absolutePath, globRoot, matcher));
+    if (userIgnoreMatchers.some((matcher) => matchesDiscoveryGlob(absolutePath, globRoot, matcher))) return false;
+    return isNamed || readPhpScript(absolutePath);
   };
 }
 
